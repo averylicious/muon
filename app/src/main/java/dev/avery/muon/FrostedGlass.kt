@@ -158,8 +158,8 @@ internal const val FROST_REACH = 2f
  * rows, so each line of text crossing an edge flickers the whole edge (#825).
  */
 internal fun frostReads(at: Offset, size: Size, page: IntSize, reach: Float): Rect = Rect(
-    left = -reach.coerceAtMost(at.x).coerceAtLeast(0f),
-    top = -reach.coerceAtMost(at.y).coerceAtLeast(0f),
+    left = 0f - reach.coerceAtMost(at.x).coerceAtLeast(0f),
+    top = 0f - reach.coerceAtMost(at.y).coerceAtLeast(0f),
     right = size.width + reach.coerceAtMost(page.width - at.x - size.width).coerceAtLeast(0f),
     bottom = size.height + reach.coerceAtMost(page.height - at.y - size.height).coerceAtLeast(0f),
 )
