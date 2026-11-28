@@ -1,7 +1,6 @@
 package dev.avery.muon
 
 import androidx.activity.compose.PredictiveBackHandler
-import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.SeekableTransitionState
 import androidx.compose.animation.core.rememberTransition
 import android.os.Build
@@ -88,14 +87,9 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
         blackSurfaces = useBlackSurfaces(appearance.amoled, darkTheme)) {
         val colors = MaterialTheme.colorScheme
         var tab by rememberSaveable { mutableStateOf(Tab.Library) }
-        // Two booleans rather than a navigation library: the overlay sits above whichever tab is
-        // showing, and Lyrics sits above the overlay. Album and artist pages will need more than
-        // this, and that is the point at which a real back stack earns its keep.
+        // A boolean rather than a navigation library: the player sits above whichever tab is showing.
         var playerOpen by rememberSaveable { mutableStateOf(false) }
-        var lyricsOpen by rememberSaveable { mutableStateOf(false) }
-        // Queue sits over the player exactly as Lyrics does; only one of the two is ever open.
-        var queueOpen by rememberSaveable { mutableStateOf(false) }
-        // In portrait, Lyrics and Up next are views inside the player (Gen 4); each opening starts on the cover.
+        // Lyrics and Up next are views inside the player (Gen 4); each opening starts on the cover.
         var playerView by rememberSaveable { mutableStateOf(PlayerView.Cover) }
         LaunchedEffect(playerOpen) { if (!playerOpen) playerView = PlayerView.Cover }
         // Saved copies (#213), opened from Settings while Tauon is reachable; offline, they are the library.
@@ -119,9 +113,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
         val loudnessNotices = remember { LoudnessNoticeHistory() }
         var loudnessDetails by remember { mutableStateOf(false) }
         val loudnessPlayback = PlaybackLoudness.current
-        LaunchedEffect(loudnessPlayback, queueOpen, lyricsOpen) {
-            // Queue owns its Undo host; wait until overlays close before consuming this reminder.
-            if (queueOpen || lyricsOpen) return@LaunchedEffect
+        LaunchedEffect(loudnessPlayback) {
             if (!loudnessNotices.shouldShow(loudnessPlayback)) return@LaunchedEffect
             // Do not replace an Undo. Existing snackbars finish before this short, actionable notice.
             val result = snackbar.showSnackbar("No ReplayGain tags for this song.", actionLabel = "Details",
@@ -312,21 +304,11 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
         // the empty one for a frame after a controller reconnects.
         LaunchedEffect(player, ui.item) {
             if (overlayShouldClose(player != null, player?.currentMediaItem != null)) {
-                lyricsOpen = false; queueOpen = false; playerOpen = false
+                playerOpen = false
             }
         }
         val overlayOpen = connected && playerOpen && ui.item != null
-        val lyricsShown = overlayOpen && lyricsOpen
-        val queueShown = overlayOpen && queueOpen && !lyricsShown
-        val playerShown = overlayOpen && !lyricsShown && !queueShown
-        // Queue and Lyrics cover the player rather than putting it away, so a held Back gesture on
-        // either can show Now Playing underneath (issue #658). Once one has fully covered it, the
-        // player leaves composition until that overlay closes or previews going back.
-        val lyricsCover = remember { MutableTransitionState(false) }.apply { targetState = lyricsShown }
-        val queueCover = remember { MutableTransitionState(false) }.apply { targetState = queueShown }
-        var overlayPeeking by remember { mutableStateOf(false) }
-        val playerCovered = !overlayPeeking &&
-            ((lyricsCover.isIdle && lyricsCover.currentState) || (queueCover.isIdle && queueCover.currentState))
+        val playerShown = overlayOpen
         // The player's one vertical position, held outside its composition so it outlives the
         // closing animation. Opening and closing drive it from the logical state; progress never
         // decides where Back goes.
@@ -349,9 +331,9 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
         }
         // Only a detail that is actually on screen takes a Back press. Both handlers read this one
         // decision, so they cannot disagree about where Back goes.
-        val target = backTarget(connected, lyricsShown, overlayOpen,
+        val target = backTarget(connected, overlayOpen,
             onLibraryTab = tab == Tab.Library, playlistOpen = openList != null || artistPage || albumPage,
-            queueShown = queueShown, playerViewShown = playerView != PlayerView.Cover)
+            playerViewShown = playerView != PlayerView.Cover)
         // Leaves the library page on show: an album opened from an artist's page goes back to that
         // page; anything else goes to the top, or back to Search if it was opened from there.
         fun closePage() {
@@ -367,8 +349,6 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
         }
         fun goBack() {
             when (target) {
-                BackTarget.Lyrics -> lyricsOpen = false
-                BackTarget.Queue -> queueOpen = false
                 BackTarget.PlayerView -> playerView = PlayerView.Cover
                 BackTarget.Player -> playerOpen = false
                 BackTarget.Tab -> tab = Tab.Library
@@ -653,7 +633,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                     }
                 }
                 // The rail takes the start inset itself, so the content leaves it out.
-                Scaffold(Modifier.weight(1f), containerColor = colors.background, snackbarHost = { if (!playerShown && !lyricsShown && !queueShown) SnackbarHost(snackbar,
+                Scaffold(Modifier.weight(1f), containerColor = colors.background, snackbarHost = { if (!playerShown) SnackbarHost(snackbar,
                     // Down with the floating bars as they tuck, as the page toolbar does.
                     Modifier.offset { IntOffset(0, barsDrop.px) }) { data -> SurfaceSnackbar(queueNotices.observeAction(data), surface) } },
                     // The player panel, when it is there, takes the end inset in the same way.
@@ -805,7 +785,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                                 songList = LazyListState(); artistList = LazyListState(); albumGrid = LazyGridState()
                                                 playlistList = LazyListState()
                                                 libraryBar = TopAppBarState(-Float.MAX_VALUE, 0f, 0f)
-                                                lyricsOpen = false; queueOpen = false; playerOpen = false; tab = Tab.Library; fromSearch = false
+                                                playerOpen = false; tab = Tab.Library; fromSearch = false
                                                 searchOpen = false; savedOpen = false
                                             }
                                         }
@@ -1101,7 +1081,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
             // it; a finger already down keeps its own stream, so the drag itself carries on.
             // It deepens with the player's growth (PlayerMorph), so a drag that has barely begun,
             // or has come back down, dims nothing, the mini player included.
-            AnimatedVisibility(visible = (overlayOpen && !playerCovered) || sheet.previewing, enter = fadeIn(motionMedium()),
+            AnimatedVisibility(visible = overlayOpen || sheet.previewing, enter = fadeIn(motionMedium()),
                 exit = fadeOut(motionMedium())) {
                 PlayerScrim { morph.scrimFactor() }
             }
@@ -1111,7 +1091,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
             ArtworkTheme(ui.item) {
             // Captured here, where the cover's scheme is in force, for the mini player's face below.
             val tinted = MaterialTheme.colorScheme
-            PlayerHost(sheet, open = playerShown, covered = playerCovered, backdrop = ui.item?.mediaMetadata?.artworkUri?.toString(), morph = morph,
+            PlayerHost(sheet, open = playerShown, backdrop = ui.item?.mediaMetadata?.artworkUri?.toString(), morph = morph,
                 // The mini player as the panel starts: its colour and content, in the cover's colours
                 // exactly as the mini player draws them. Under glass that is its translucent tint, over
                 // the same blurred library the mini player shows (frostedPanel), thickening to Now
@@ -1135,8 +1115,8 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                 NowPlayingOverlay(ui, position, revision, player, sheet.takeIf { playerShown },
                     lyricsAvailable = playingLyrics,
                     more = playingTrack?.let { track -> { actionTrack = track; actionList = emptyList(); actionFromPlayer = true } },
-                    // Guarded, so a drag that ends after Lyrics opened over the player, or after
-                    // the player has gone, cannot put away whatever took its place.
+                    // Guarded, so a drag that ends after the player has gone cannot put away
+                    // whatever took its place.
                     collapse = { if (playerShown) playerOpen = false },
                     morph = morph,
                     view = playerView, setView = { playerView = it }, viewBack = target == BackTarget.PlayerView,
@@ -1146,15 +1126,9 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
             }
             // The cover flying between the mini player and Now Playing while the player grows or
             // shrinks, over both (PlayerMorph). Only while any of the player is on screen.
-            if (!playerCovered && playerSheetPresent(playerShown, sheet.onScreen)) MorphingCover(morph, ui.item?.mediaMetadata?.artworkUri?.toString())
-            FullScreenOverlay(lyricsCover, { overlayPeeking = it }, close = { lyricsOpen = false }) {
-                LyricsScreen(ui.item, position = position, seek = { player?.seekTo(it) }) { lyricsOpen = false }
-            }
-            FullScreenOverlay(queueCover, { overlayPeeking = it }, close = { queueOpen = false }) {
-                QueueScreen(player, revision, ui.playing) { queueOpen = false }
-            }
+            if (playerSheetPresent(playerShown, sheet.onScreen)) MorphingCover(morph, ui.item?.mediaMetadata?.artworkUri?.toString())
             // Overlay notices stay above the player instead of resizing artwork or hiding behind it.
-            if (playerShown && !lyricsShown && !queueShown) SnackbarHost(snackbar,
+            if (playerShown) SnackbarHost(snackbar,
                 Modifier.align(androidx.compose.ui.Alignment.BottomCenter).safeDrawingPadding().padding(12.dp)) { data ->
                 SurfaceSnackbar(queueNotices.observeAction(data), surface)
             }
@@ -1172,14 +1146,12 @@ private fun TabIcon(destination: Tab) {
 }
 
 /** What a Back press acts on, named in the order the screens are stacked. */
-internal enum class BackTarget { None, Lyrics, Queue, PlayerView, Player, Tab, Playlist }
+internal enum class BackTarget { None, PlayerView, Player, Tab, Playlist }
 
 /** [playerViewShown]: the open player shows Lyrics or Up next in place of its cover, which Back returns to. */
-internal fun backTarget(connected: Boolean, lyricsShown: Boolean, overlayOpen: Boolean,
-    onLibraryTab: Boolean, playlistOpen: Boolean, queueShown: Boolean = false, playerViewShown: Boolean = false): BackTarget = when {
+internal fun backTarget(connected: Boolean, overlayOpen: Boolean,
+    onLibraryTab: Boolean, playlistOpen: Boolean, playerViewShown: Boolean = false): BackTarget = when {
     !connected -> BackTarget.None
-    lyricsShown -> BackTarget.Lyrics
-    queueShown -> BackTarget.Queue
     overlayOpen && playerViewShown -> BackTarget.PlayerView
     overlayOpen -> BackTarget.Player
     !onLibraryTab -> BackTarget.Tab
@@ -1191,14 +1163,14 @@ internal fun backTarget(connected: Boolean, lyricsShown: Boolean, overlayOpen: B
  * Whether a Back gesture that began over the player should still act when it is let go.
  *
  * A held gesture outlives the state it started in: `PredictiveBackHandler` hands it to a coroutine
- * and, in activity-compose 1.11.0, does not cancel it when the handler stops being enabled. Lyrics
- * can open over the player meanwhile, or the player can be closed by its own button or by the
- * queue emptying. Lyrics is part of what the gesture was aiming at, so Back acts on it; a player
- * that has gone is not, and sending the user back a tab they never aimed at would be a surprise,
- * so the gesture is let go without navigating.
+ * and, in activity-compose 1.11.0, does not cancel it when the handler stops being enabled. A view
+ * can open in the player meanwhile, or the player can be closed by its own button or by the queue
+ * emptying. A view is part of what the gesture was aiming at, so Back acts on it; a player that has
+ * gone is not, and sending the user back a tab they never aimed at would be a surprise, so the
+ * gesture is let go without navigating.
  */
 internal fun playerGestureCommits(target: BackTarget): Boolean =
-    target == BackTarget.Lyrics || target == BackTarget.Queue || target == BackTarget.PlayerView || target == BackTarget.Player
+    target == BackTarget.PlayerView || target == BackTarget.Player
 
 /** Material's modal-sheet scrim opacity (`ScrimTokens.ContainerOpacity` in material3 1.4.0). */
 private const val PLAYER_SCRIM_ALPHA = 0.32f
@@ -1216,64 +1188,6 @@ private fun PlayerScrim(amount: () -> Float) {
 }
 
 /**
- * A surface that covers the tabs and insets itself, because the scaffold below cannot reach it.
- * Material's own `Surface` already blocks touches from reaching what it covers, so nothing here
- * adds a click target that a screen reader would announce. Lyrics and Queue use this; the player
- * has [PlayerHost], because its position is driven by gestures as well as by being opened.
- *
- * Like [PlayerHost], once it is no longer [visible] and only sliding away, its content leaves the
- * accessibility tree and a non-semantic cover takes new touches, so the outgoing screen cannot be
- * tapped or read while what replaces it is already in use. A touch already in progress keeps its
- * own stream, and hardware keyboard focus is not changed by this.
- */
-@Composable
-private fun FullScreenOverlay(state: MutableTransitionState<Boolean>, peeking: (Boolean) -> Unit, close: () -> Unit,
-    content: @Composable () -> Unit) {
-    val visible = state.targetState
-    AnimatedVisibility(visibleState = state,
-        enter = slideInVertically(motionSpatialFull()) { it } + fadeIn(motionShort()),
-        exit = slideOutVertically(motionSpatialFull()) { it } + fadeOut(motionShort())) {
-        // A held Back gesture shrinks the overlay to a card over Now Playing, like a Library page
-        // (issue #658). After a commit the card has already faded, so the slide out shows nothing;
-        // a Back with no gesture behind it shows no card and slides out like the close button.
-        val peek = remember { BackPeek() }
-        val peekScope = rememberCoroutineScope()
-        val currentClose by rememberUpdatedState(close)
-        val currentPeeking by rememberUpdatedState(peeking)
-        DisposableEffect(Unit) { onDispose { currentPeeking(false) } }
-        LaunchedEffect(visible) {
-            peek.interrupt()
-            if (visible) peek.reset()
-            currentPeeking(false)
-        }
-        // Composed after the app's own handlers and the player's, so it takes Back while on show.
-        PredictiveBackHandler(visible) { events ->
-            val gesture = peek.begin()
-            try {
-                // A Back with no progress (a button) shows no card, and the overlay's own exit plays.
-                events.collect { event -> peek.follow(event) { currentPeeking(true) } }
-                if (peek.active) peek.commit.animateTo(1f, motionShort())
-                if (peek.owns(gesture)) currentClose()
-            } catch (cancelled: CancellationException) {
-                if (peek.active) peek.restore(peekScope, gesture) {
-                    peek.progress.animateTo(0f, motionSpatialFull())
-                    peek.reset()
-                    currentPeeking(false)
-                }
-                throw cancelled
-            }
-        }
-        val ground = MaterialTheme.colorScheme.background
-        Surface(Modifier.fillMaxSize().then(if (peek.active) Modifier.peekCard(peek, ground) else Modifier), color = ground) {
-            Box(Modifier.safeDrawingPadding()) {
-                Box(if (visible) Modifier else Modifier.clearAndSetSemantics {}) { content() }
-                if (!visible) Box(Modifier.matchParentSize().pointerInput(Unit) {})
-            }
-        }
-    }
-}
-
-/**
  * The player's own host, positioned only by [sheet].
  *
  * It is composed while the player is logically [open], from zero progress, so an opening sheet can
@@ -1286,11 +1200,10 @@ private fun FullScreenOverlay(state: MutableTransitionState<Boolean>, peeking: (
  * focused while they slide away.
  */
 @Composable
-private fun PlayerHost(sheet: PlayerSheet, open: Boolean, covered: Boolean, backdrop: String?, morph: PlayerMorph,
+private fun PlayerHost(sheet: PlayerSheet, open: Boolean, backdrop: String?, morph: PlayerMorph,
     miniColor: Color, frost: Frost?, libraryGround: Color, face: @Composable () -> Unit,
     preview: @Composable () -> PlayerBackPreview?, content: @Composable () -> Unit) {
-    // Under a Queue or Lyrics that has fully covered it, nothing of the player would show.
-    if (covered || !playerSheetPresent(open, sheet.onScreen)) return
+    if (!playerSheetPresent(open, sheet.onScreen)) return
     // Two layers, each owning its own properties: the sheet moves the surface, the Back preview
     // scales and drifts it, and neither writes what the other reads. On pure black the sheet also
     // outlines its top edge, since nothing else can show where the player ends.

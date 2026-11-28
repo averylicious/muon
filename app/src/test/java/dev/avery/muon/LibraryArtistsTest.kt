@@ -207,7 +207,7 @@ class LibraryArtistsTest {
     @Test fun aWaitingArtistKeepsItsPageAndBackClosesItForGood() {
         val waiting = storedArtist("http://a", "artist:b", "http://a", null)
         assertTrue(artistPageShown(waiting, connected = true))
-        assertEquals(BackTarget.Playlist, backTarget(connected = true, lyricsShown = false, overlayOpen = false,
+        assertEquals(BackTarget.Playlist, backTarget(connected = true, overlayOpen = false,
             onLibraryTab = true, playlistOpen = artistPageShown(waiting, connected = true)))
         // Back cleared the selection; the grouping that then arrives does not bring the page back.
         val arrived = groupArtists(listOf(track(1, "A"), track(2, "B")))
