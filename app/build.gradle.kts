@@ -18,7 +18,9 @@ android {
         // At 37, reaching the LAN needs ACCESS_LOCAL_NETWORK, asked for before connecting (LocalNetwork.kt).
         targetSdk = 37
         versionCode = providers.environmentVariable("MUON_VERSION_CODE").orNull?.toInt() ?: 1
-        versionName = providers.environmentVariable("MUON_VERSION_NAME").getOrElse("0.1.0")
+        // CI names the build after the release it leads up to (tools/next_version.py); a local build uses version.txt.
+        versionName = providers.environmentVariable("MUON_VERSION_NAME")
+            .orElse(providers.fileContents(rootProject.layout.projectDirectory.file("version.txt")).asText.map { it.trim() }).get()
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     signingConfigs.getByName("debug") {
