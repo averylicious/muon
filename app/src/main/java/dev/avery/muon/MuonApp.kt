@@ -590,8 +590,6 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
             // A phone on its side: the tabs move to a rail at the start, so the height they took
             // along the bottom goes to the list instead, and the mini player keeps the bottom alone.
             val rail = sidewaysLayout(maxWidth.value, maxHeight.value)
-            // Sideways, the player has no views: it opens Lyrics and Queue over itself, as before.
-            LaunchedEffect(rail) { if (rail) playerView = PlayerView.Cover }
             // The Canary experiment's blur: the library, and the side panel in the same row, soften
             // under the player as it rises, and behind the song menu. Draw phase only (BlurBehind.kt).
             val menuBlur by animateFloatAsState(if (actionTrack != null) 1f else 0f, motionMedium(), label = "menu blur")
@@ -1062,19 +1060,22 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                 AnimatedVisibility(visible = rail && connected && ui.item != null,
                     enter = slideInHorizontally(motionSpatial()) { it } + fadeIn(motionShort()),
                     exit = slideOutHorizontally(motionSpatial()) { it } + fadeOut(motionShort())) {
-                    // Lyrics and Queue are layered over the player, so they open it too; Back from
-                    // either then steps down through Now Playing, as it does when they are opened there.
+                    // Lyrics and Up next are views of the player, so they open it on that view; Back
+                    // returns to the cover, then closes the player.
                     fun openPlayer(): Boolean {
                         if (connected && player != null && playback.ui.item != null) playerOpen = true
                         return playerOpen
                     }
+                    // Tinted by the cover, as the mini player and Now Playing are.
+                    ArtworkTheme(ui.item) {
                     PlayerPanel(ui, position, revision, player,
                         open = { if (!overlayOpen) openPlayer() },
-                        lyrics = { if (openPlayer()) lyricsOpen = true },
-                        queue = { if (openPlayer()) queueOpen = true },
+                        lyrics = { if (openPlayer()) playerView = PlayerView.Lyrics },
+                        queue = { if (openPlayer()) playerView = PlayerView.Queue },
                         modifier = Modifier.windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout)
                             .only(WindowInsetsSides.Top + WindowInsetsSides.End + WindowInsetsSides.Bottom))
                             .padding(top = 8.dp, end = 12.dp, bottom = 8.dp))
+                    }
                 }
             }
             actionTrack?.let { track ->
@@ -1137,10 +1138,10 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                     // Guarded, so a drag that ends after Lyrics opened over the player, or after
                     // the player has gone, cannot put away whatever took its place.
                     collapse = { if (playerShown) playerOpen = false },
-                    queue = { queueOpen = true }, morph = morph,
+                    morph = morph,
                     view = playerView, setView = { playerView = it }, viewBack = target == BackTarget.PlayerView,
                     lyricsBody = { LyricsScreen(ui.item, embedded = true, position = position, seek = { player?.seekTo(it) }) { playerView = PlayerView.Cover } },
-                    queueBody = { QueueScreen(player, revision, ui.playing, embedded = true) { playerView = PlayerView.Cover } }) { lyricsOpen = true }
+                    queueBody = { QueueScreen(player, revision, ui.playing, embedded = true) { playerView = PlayerView.Cover } })
             }
             }
             // The cover flying between the mini player and Now Playing while the player grows or

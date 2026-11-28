@@ -84,17 +84,13 @@ enum class PlayerView { Cover, Lyrics, Queue }
 /** Room at each end of a view's body for its soft edge, so its first and last lines start clear of it. */
 internal val PLAYER_VIEW_EDGE: Dp = 24.dp
 
-/**
- * [lyrics] and [queue] open those screens over the player, which only landscape still does; in
- * portrait they are the player's own [view], switched by [setView] and drawn by [lyricsBody] and
- * [queueBody].
- */
+/** Lyrics and Up next are the player's own [view], switched by [setView] and drawn by [lyricsBody] and [queueBody]. */
 @Composable
 internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: () -> Int,
-    player: MediaController?, dismiss: PlayerSheet?, collapse: () -> Unit, queue: () -> Unit,
+    player: MediaController?, dismiss: PlayerSheet?, collapse: () -> Unit,
     morph: PlayerMorph? = null, lyricsAvailable: Boolean = false, more: (() -> Unit)? = null,
     view: PlayerView = PlayerView.Cover, setView: (PlayerView) -> Unit = {}, viewBack: Boolean = false,
-    lyricsBody: @Composable () -> Unit = {}, queueBody: @Composable () -> Unit = {}, lyrics: () -> Unit) {
+    lyricsBody: @Composable () -> Unit = {}, queueBody: @Composable () -> Unit = {}) {
     // The song's panel from a ⋮ at the bar's end, as every song row has (the Refined mockup).
     val menu: (@Composable RowScope.() -> Unit)? = if (more != null) ({
         IconButton(onClick = more, modifier = Modifier.semantics { contentDescription = "More options for this song" }) {
@@ -109,71 +105,82 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
         val tall = maxHeight
         val dragHeight = with(LocalDensity.current) { tall.toPx() }
         val away by rememberUpdatedState(collapse)
-        if (sidewaysLayout(maxWidth.value, maxHeight.value)) {
-            // Landscape: stacked, the controls fell off the bottom of a short screen. The cover takes
-            // the height on the start side and everything else sits beside it, scrolling only if
-            // large text still needs more room than the height gives.
-            val side = minOf(maxHeight - 24.dp, maxWidth * 0.45f).coerceAtLeast(0.dp)
-            Row(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(24.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                SwipeableArtwork(p, player, revision, Modifier.size(side))
-                BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
-                    val narrow = maxWidth < 360.dp
-                    // At least the pane's height, so the controls are centred beside the cover
-                    // whenever they fit, and scroll from the top when they do not.
-                    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight),
-                        verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically)) {
-                        // Lyrics and Queue join the top bar: along the bottom they fell below the fold,
-                        // where only a scroll with nothing hinting at it would find them.
-                        PlayerBar(dismiss, dragHeight, collapse, actions = {
-                            IconButton(onClick = lyrics, modifier = Modifier.semantics { contentDescription = "Lyrics" }) {
-                                MuonIcon("lyrics", Modifier.size(20.dp))
-                            }
-                            IconButton(onClick = queue, modifier = Modifier.semantics { contentDescription = "Queue" }) {
-                                MuonIcon("queue", Modifier.size(20.dp))
-                            }
-                            menu?.invoke(this)
-                        }) { away() }
-                        // One line, scrolling when it is long: a second line pushed the volume row off the pane.
-                        PlayerTitles(p, oneLine = true)
-                        PlayerControls(p, position, player, narrow, gap = 8.dp)
-                    }
+        val sideways = sidewaysLayout(maxWidth.value, maxHeight.value)
+        val narrow = maxWidth < 360.dp
+        // Keep the compact portrait design, but allow every control to remain reachable in
+        // split screen, large text, or when an error needs additional space.
+        val scrollable = maxHeight < 600.dp * fontScale || narrow || p.error != null
+        // Sideways, the cover takes the height on the start side and everything else sits beside it.
+        val side = minOf(maxHeight - 24.dp, maxWidth * 0.45f).coerceAtLeast(0.dp)
+        // Seekable, so a held Back gesture from a view scrubs the way back to the cover.
+        val layouts = remember { SeekableTransitionState(view) }
+        LaunchedEffect(view) { layouts.animateTo(view) }
+        val settle = rememberCoroutineScope()
+        PredictiveBackHandler(viewBack && view != PlayerView.Cover) { events ->
+            val from = view
+            try {
+                events.collect { layouts.seekTo(PredictiveBackEasing.transform(it.progress), PlayerView.Cover) }
+                setView(PlayerView.Cover)
+            } catch (cancelled: CancellationException) {
+                settle.launch {
+                    val back = Animatable(layouts.fraction)
+                    val follow = launch { snapshotFlow { back.value }.collect { layouts.seekTo(it, PlayerView.Cover) } }
+                    back.animateTo(0f, motionSpatialFull())
+                    follow.cancel()
+                    layouts.snapTo(from)
                 }
+                throw cancelled
             }
-        } else {
-            val narrow = maxWidth < 360.dp
-            // Keep the compact portrait design, but allow every control to remain reachable in
-            // split screen, large text, or when an error needs additional space.
-            val scrollable = maxHeight < 600.dp * fontScale || narrow || p.error != null
-            // Seekable, so a held Back gesture from a view scrubs the way back to the cover.
-            val layouts = remember { SeekableTransitionState(view) }
-            LaunchedEffect(view) { layouts.animateTo(view) }
-            val settle = rememberCoroutineScope()
-            PredictiveBackHandler(viewBack && view != PlayerView.Cover) { events ->
-                val from = view
-                try {
-                    events.collect { layouts.seekTo(PredictiveBackEasing.transform(it.progress), PlayerView.Cover) }
-                    setView(PlayerView.Cover)
-                } catch (cancelled: CancellationException) {
-                    settle.launch {
-                        val back = Animatable(layouts.fraction)
-                        val follow = launch { snapshotFlow { back.value }.collect { layouts.seekTo(it, PlayerView.Cover) } }
-                        back.animateTo(0f, motionSpatialFull())
-                        follow.cancel()
-                        layouts.snapTo(from)
-                    }
-                    throw cancelled
+        }
+        // Sideways there is no room for the capsule: Lyrics and Up next join the bar.
+        val sideActions: @Composable RowScope.() -> Unit = {
+            ViewToggle("lyrics", "Lyrics", view == PlayerView.Lyrics, if (lyricsAvailable) "Lyrics available" else null) {
+                setView(if (view == PlayerView.Lyrics) PlayerView.Cover else PlayerView.Lyrics)
+            }
+            ViewToggle("queue", "Up next", view == PlayerView.Queue, null) {
+                setView(if (view == PlayerView.Queue) PlayerView.Cover else PlayerView.Queue)
+            }
+            menu?.invoke(this)
+        }
+        SharedTransitionLayout(Modifier.fillMaxSize()) {
+            val scope = this
+            rememberTransition(layouts, label = "player view").AnimatedContent(Modifier.fillMaxSize(),
+                contentKey = { it == PlayerView.Cover },
+                transitionSpec = { fadeIn(motionMedium()) togetherWith fadeOut(motionShort()) using null },
+            ) { shown ->
+                val shared = PlayerShared(scope, this)
+                val body: @Composable () -> Unit = {
+                    AnimatedContent(shown, transitionSpec = { fadeIn(motionMedium()) togetherWith fadeOut(motionShort()) using null },
+                        label = "player view body") { v -> if (v == PlayerView.Lyrics) lyricsBody() else queueBody() }
                 }
-            }
-            SharedTransitionLayout(Modifier.fillMaxSize()) {
-                val scope = this
-                rememberTransition(layouts, label = "player view").AnimatedContent(Modifier.fillMaxSize(),
-                    contentKey = { it == PlayerView.Cover },
-                    transitionSpec = { fadeIn(motionMedium()) togetherWith fadeOut(motionShort()) using null },
-                ) { shown ->
-                    val shared = PlayerShared(scope, this)
-                    if (shown == PlayerView.Cover) {
+                when {
+                    sideways && shown == PlayerView.Cover -> Row(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.CenterVertically) {
+                        SwipeableArtwork(p, player, revision, sharedPart("cover", shared).size(side))
+                        BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
+                            val tight = maxWidth < 360.dp
+                            // At least the pane's height, so the controls are centred beside the cover
+                            // whenever they fit, and scroll from the top when they do not.
+                            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight),
+                                verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically)) {
+                                PlayerBar(dismiss, dragHeight, collapse, actions = sideActions, modifier = sharedPart("bar", shared)) { away() }
+                                // One line, scrolling when it is long: a second line pushed the volume row off the pane.
+                                PlayerTitles(p, shared, oneLine = true)
+                                PlayerControls(p, position, player, tight, gap = 8.dp, shared = shared)
+                            }
+                        }
+                    }
+                    // The cover's column becomes the song and its controls; the view takes the rest of the width.
+                    sideways -> Row(Modifier.fillMaxSize().padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(Modifier.padding(start = 16.dp).width(side).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            PlayerBar(dismiss, dragHeight, collapse, actions = sideActions, modifier = sharedPart("bar", shared)) { away() }
+                            SongRow(p, Modifier, shared)
+                            Spacer(Modifier.weight(1f))
+                            PlayerControls(p, position, player, narrow = true, volume = false, toggles = false, gap = 8.dp, shared = shared)
+                        }
+                        Box(Modifier.weight(1f).fillMaxHeight().softEdges()) { body() }
+                    }
+                    shown == PlayerView.Cover -> {
                         val scroll = rememberScrollState()
                         Column(Modifier.fillMaxSize()
                             .then(if (scrollable) Modifier.verticalScroll(scroll) else Modifier)
@@ -190,27 +197,35 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
                             PlayerTitles(p, shared)
                             PlayerControls(p, position, player, narrow, shared = shared) { ViewCapsule(view, setView, lyricsAvailable, shared) }
                         }
-                    } else {
-                        // The body runs edge to edge so the queue's rows keep their own insets; the rest keeps the player's.
-                        Column(Modifier.fillMaxSize().padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Box(Modifier.padding(horizontal = 16.dp)) {
-                                PlayerBar(dismiss, dragHeight, collapse, actions = menu, modifier = sharedPart("bar", shared)) { away() }
-                            }
-                            SongRow(p, Modifier.padding(horizontal = 16.dp), shared)
-                            Box(Modifier.weight(1f).fillMaxWidth().softEdges()) {
-                                AnimatedContent(shown, transitionSpec = { fadeIn(motionMedium()) togetherWith fadeOut(motionShort()) using null },
-                                    label = "player view body") { body -> if (body == PlayerView.Lyrics) lyricsBody() else queueBody() }
-                            }
-                            Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                PlayerControls(p, position, player, narrow, volume = false, shared = shared) {
-                                    ViewCapsule(view, setView, lyricsAvailable, shared)
-                                }
+                    }
+                    // The body runs edge to edge so the queue's rows keep their own insets; the rest keeps the player's.
+                    else -> Column(Modifier.fillMaxSize().padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Box(Modifier.padding(horizontal = 16.dp)) {
+                            PlayerBar(dismiss, dragHeight, collapse, actions = menu, modifier = sharedPart("bar", shared)) { away() }
+                        }
+                        SongRow(p, Modifier.padding(horizontal = 16.dp), shared)
+                        Box(Modifier.weight(1f).fillMaxWidth().softEdges()) { body() }
+                        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            PlayerControls(p, position, player, narrow, volume = false, shared = shared) {
+                                ViewCapsule(view, setView, lyricsAvailable, shared)
                             }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+/** Lyrics or Up next as an icon in the sideways player's bar, lit while that view is open. */
+@Composable
+private fun ViewToggle(icon: String, label: String, chosen: Boolean, state: String?, choose: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    IconToggleButton(checked = chosen, onCheckedChange = { choose() },
+        colors = IconButtonDefaults.iconToggleButtonColors(checkedContainerColor = colors.secondaryContainer,
+            checkedContentColor = colors.onSecondaryContainer),
+        modifier = Modifier.semantics { contentDescription = label; if (state != null && !chosen) stateDescription = state }) {
+        MuonIcon(icon, Modifier.size(20.dp))
     }
 }
 
@@ -284,18 +299,22 @@ private fun PlayerTitles(p: PlaybackUi, shared: PlayerShared? = null, oneLine: B
     }
 }
 
-/** Everything under the titles, [gap] apart: seek, transport, volume unless [volume] is false, then [bottom]. */
+/**
+ * Everything under the titles, [gap] apart: seek, transport, volume unless [volume] is false, then
+ * [bottom]. Shuffle and repeat sit beside the transport, under it when [narrow], or not at all without [toggles].
+ */
 @Composable
 private fun ColumnScope.PlayerControls(p: PlaybackUi, position: () -> Long, player: MediaController?,
-    narrow: Boolean, volume: Boolean = true, gap: Dp = 12.dp, shared: PlayerShared? = null, bottom: @Composable () -> Unit = {}) {
+    narrow: Boolean, volume: Boolean = true, toggles: Boolean = true, gap: Dp = 12.dp, shared: PlayerShared? = null,
+    bottom: @Composable () -> Unit = {}) {
     val item = p.item ?: return
     if (p.error != null) ErrorCard(p.error, "Retry stream", modifier = Modifier) { player?.prepare(); player?.play() }
     Column(sharedPart("controls", shared).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(gap)) {
         // Buffering shows in the seek bar's own place (SeekControls), not as a bar above it: inserting one
         // pushed everything up and shrank the cover each time a track buffered.
         SeekControls(item.mediaId, position, p.duration, p.seekable, p.buffering, player, p.playing)
-        ExpressiveTransport(p, player, toggles = !narrow)
-        if (narrow) Row(Modifier.align(Alignment.CenterHorizontally), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+        ExpressiveTransport(p, player, toggles = toggles && !narrow)
+        if (toggles && narrow) Row(Modifier.align(Alignment.CenterHorizontally), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
             ShuffleControl(p, player)
             RepeatControl(p, player)
         }

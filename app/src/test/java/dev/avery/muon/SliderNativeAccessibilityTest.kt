@@ -79,7 +79,7 @@ class SliderNativeAccessibilityTest {
             NowPlayingOverlay(PlaybackUi(item = item, duration = 120_000L, seekable = true,
                 buffering = buffering.value),
                 position = { 30_000L }, revision = { 0 }, player = null, dismiss = null,
-                collapse = {}, queue = {}, lyrics = {})
+                collapse = {})
         }
         val seek = nativeSlider("Playback position")
         assertTrue(seek.info.isVisibleToUser)
