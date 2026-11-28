@@ -1,5 +1,21 @@
 package dev.avery.muon
 
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.BoundsTransform
+import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.SharedTransitionScope
+import androidx.compose.animation.core.SeekableTransitionState
+import androidx.compose.animation.core.rememberTransition
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import kotlinx.coroutines.CancellationException
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -76,7 +92,7 @@ internal val PLAYER_VIEW_EDGE: Dp = 24.dp
 internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: () -> Int,
     player: MediaController?, dismiss: PlayerSheet?, collapse: () -> Unit, queue: () -> Unit,
     morph: PlayerMorph? = null, lyricsAvailable: Boolean = false, more: (() -> Unit)? = null,
-    view: PlayerView = PlayerView.Cover, setView: (PlayerView) -> Unit = {},
+    view: PlayerView = PlayerView.Cover, setView: (PlayerView) -> Unit = {}, viewBack: Boolean = false,
     lyricsBody: @Composable () -> Unit = {}, queueBody: @Composable () -> Unit = {}, lyrics: () -> Unit) {
     // The song's panel from a ⋮ at the bar's end, as every song row has (the Refined mockup).
     val menu: (@Composable RowScope.() -> Unit)? = if (more != null) ({
@@ -119,21 +135,8 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
                             menu?.invoke(this)
                         }) { away() }
                         PlayerTitles(p)
-                        PlayerControls(p, position, player, narrow)
+                        PlayerControls(p, position, player, narrow, gap = 8.dp)
                     }
-                }
-            }
-        } else if (view != PlayerView.Cover) {
-            val narrow = maxWidth < 360.dp
-            // The body runs edge to edge so the queue's rows keep their own insets; the rest keeps the player's.
-            Column(Modifier.fillMaxSize().padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Box(Modifier.padding(horizontal = 16.dp)) { PlayerBar(dismiss, dragHeight, collapse, actions = menu) { away() } }
-                SongRow(p, Modifier.padding(horizontal = 16.dp))
-                Box(Modifier.weight(1f).fillMaxWidth().softEdges()) {
-                    if (view == PlayerView.Lyrics) lyricsBody() else queueBody()
-                }
-                Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    PlayerControls(p, position, player, narrow, volume = false) { ViewCapsule(view, setView, lyricsAvailable) }
                 }
             }
         } else {
@@ -141,23 +144,95 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
             // Keep the compact portrait design, but allow every control to remain reachable in
             // split screen, large text, or when an error needs additional space.
             val scrollable = maxHeight < 600.dp * fontScale || narrow || p.error != null
-            val scroll = rememberScrollState()
-            Column(Modifier.fillMaxSize()
-                .then(if (scrollable) Modifier.verticalScroll(scroll) else Modifier)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                PlayerBar(dismiss, dragHeight, collapse, actions = menu) { away() }
-                Box((if (scrollable) Modifier.height(160.dp) else Modifier.weight(1f)).fillMaxWidth(),
-                    contentAlignment = Alignment.Center) {
-                    // The cover the mini player's flies to while the player grows (PlayerMorph).
-                    SwipeableArtwork(p, player, revision, Modifier.widthIn(max = 400.dp).aspectRatio(1f)
-                        .then(morph?.coverModifier() ?: Modifier))
+            // Seekable, so a held Back gesture from a view scrubs the way back to the cover.
+            val layouts = remember { SeekableTransitionState(view) }
+            LaunchedEffect(view) { layouts.animateTo(view) }
+            val settle = rememberCoroutineScope()
+            PredictiveBackHandler(viewBack && view != PlayerView.Cover) { events ->
+                val from = view
+                try {
+                    events.collect { layouts.seekTo(PredictiveBackEasing.transform(it.progress), PlayerView.Cover) }
+                    setView(PlayerView.Cover)
+                } catch (cancelled: CancellationException) {
+                    settle.launch {
+                        val back = Animatable(layouts.fraction)
+                        val follow = launch { snapshotFlow { back.value }.collect { layouts.seekTo(it, PlayerView.Cover) } }
+                        back.animateTo(0f, motionSpatialFull())
+                        follow.cancel()
+                        layouts.snapTo(from)
+                    }
+                    throw cancelled
                 }
-                PlayerTitles(p)
-                PlayerControls(p, position, player, narrow) { ViewCapsule(view, setView, lyricsAvailable) }
+            }
+            SharedTransitionLayout(Modifier.fillMaxSize()) {
+                val scope = this
+                rememberTransition(layouts, label = "player view").AnimatedContent(Modifier.fillMaxSize(),
+                    contentKey = { it == PlayerView.Cover },
+                    transitionSpec = { fadeIn(motionMedium()) togetherWith fadeOut(motionShort()) using null },
+                ) { shown ->
+                    val shared = PlayerShared(scope, this)
+                    if (shown == PlayerView.Cover) {
+                        val scroll = rememberScrollState()
+                        Column(Modifier.fillMaxSize()
+                            .then(if (scrollable) Modifier.verticalScroll(scroll) else Modifier)
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            PlayerBar(dismiss, dragHeight, collapse, actions = menu, modifier = sharedPart("bar", shared)) { away() }
+                            Box((if (scrollable) Modifier.height(160.dp) else Modifier.weight(1f)).fillMaxWidth(),
+                                contentAlignment = Alignment.Center) {
+                                // The cover the mini player's flies to while the player grows (PlayerMorph).
+                                SwipeableArtwork(p, player, revision, sharedPart("cover", shared)
+                                    .widthIn(max = 400.dp).aspectRatio(1f).then(morph?.coverModifier() ?: Modifier))
+                            }
+                            PlayerTitles(p, shared)
+                            PlayerControls(p, position, player, narrow, shared = shared) { ViewCapsule(view, setView, lyricsAvailable, shared) }
+                        }
+                    } else {
+                        // The body runs edge to edge so the queue's rows keep their own insets; the rest keeps the player's.
+                        Column(Modifier.fillMaxSize().padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Box(Modifier.padding(horizontal = 16.dp)) {
+                                PlayerBar(dismiss, dragHeight, collapse, actions = menu, modifier = sharedPart("bar", shared)) { away() }
+                            }
+                            SongRow(p, Modifier.padding(horizontal = 16.dp), shared)
+                            Box(Modifier.weight(1f).fillMaxWidth().softEdges()) {
+                                AnimatedContent(shown, transitionSpec = { fadeIn(motionMedium()) togetherWith fadeOut(motionShort()) using null },
+                                    label = "player view body") { body -> if (body == PlayerView.Lyrics) lyricsBody() else queueBody() }
+                            }
+                            Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                PlayerControls(p, position, player, narrow, volume = false, shared = shared) {
+                                    ViewCapsule(view, setView, lyricsAvailable, shared)
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
+    }
+}
+
+/** The cover and a view share the song, the bar, the controls and the capsule while one replaces the other (#822). */
+private class PlayerShared(val scope: SharedTransitionScope, val visibility: AnimatedVisibilityScope)
+
+private val PlayerBounds = BoundsTransform { _, _ -> motionSpatial() }
+
+@Composable
+private fun sharedPart(key: String, shared: PlayerShared?): Modifier {
+    if (shared == null) return Modifier
+    return with(shared.scope) {
+        Modifier.sharedElement(rememberSharedContentState(key), shared.visibility, boundsTransform = PlayerBounds)
+    }
+}
+
+/** Text that scales between the cover's size and the song row's, crossfading where the two differ. */
+@Composable
+private fun sharedText(key: String, shared: PlayerShared?): Modifier {
+    if (shared == null) return Modifier
+    return with(shared.scope) {
+        Modifier.sharedBounds(rememberSharedContentState(key), shared.visibility,
+            enter = fadeIn(motionMedium()), exit = fadeOut(motionShort()), boundsTransform = PlayerBounds,
+            resizeMode = SharedTransitionScope.ResizeMode.scaleToBounds())
     }
 }
 
@@ -168,8 +243,8 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
  */
 @Composable
 private fun PlayerBar(dismiss: PlayerSheet?, dragHeight: Float, collapse: () -> Unit,
-    actions: (@Composable RowScope.() -> Unit)? = null, away: () -> Unit) {
-    Box(Modifier.fillMaxWidth().dismissDrag(dismiss, dragHeight) { away() },
+    actions: (@Composable RowScope.() -> Unit)? = null, modifier: Modifier = Modifier, away: () -> Unit) {
+    Box(modifier.fillMaxWidth().dismissDrag(dismiss, dragHeight) { away() },
         contentAlignment = Alignment.Center) {
         // A decorative grabber marks the existing draggable bar without adding another
         // control or shrinking its touch area. Center it on the player, not the space
@@ -188,15 +263,16 @@ private fun PlayerBar(dismiss: PlayerSheet?, dragHeight: Float, collapse: () -> 
 }
 
 @Composable
-private fun PlayerTitles(p: PlaybackUi) {
+private fun PlayerTitles(p: PlaybackUi, shared: PlayerShared? = null) {
     val item = p.item ?: return
     Column(Modifier.fillMaxWidth()) {
         // Medium, as the app's other titles are (#16 QA).
-        Text(item.mediaMetadata.title?.toString().orEmpty(), style = MaterialTheme.typography.headlineSmall,
+        Text(item.mediaMetadata.title?.toString().orEmpty(), sharedText("title", shared),
+            style = MaterialTheme.typography.headlineSmall,
             fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
             maxLines = 2, overflow = TextOverflow.Ellipsis)
-        Text(item.mediaMetadata.artist?.toString().orEmpty(), color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(item.mediaMetadata.artist?.toString().orEmpty(), sharedText("artist", shared),
+            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         // Left out for singles, whose album is usually the title again.
         albumLine(item.mediaMetadata.title?.toString(), item.mediaMetadata.albumTitle?.toString())?.let {
             Text(it, style = MaterialTheme.typography.bodySmall,
@@ -205,19 +281,21 @@ private fun PlayerTitles(p: PlaybackUi) {
     }
 }
 
-/** Everything under the titles: seek, transport, volume unless [volume] is false, then [bottom]. */
+/** Everything under the titles, [gap] apart: seek, transport, volume unless [volume] is false, then [bottom]. */
 @Composable
 private fun ColumnScope.PlayerControls(p: PlaybackUi, position: () -> Long, player: MediaController?,
-    narrow: Boolean, volume: Boolean = true, bottom: @Composable () -> Unit = {}) {
+    narrow: Boolean, volume: Boolean = true, gap: Dp = 12.dp, shared: PlayerShared? = null, bottom: @Composable () -> Unit = {}) {
     val item = p.item ?: return
     if (p.error != null) ErrorCard(p.error, "Retry stream", modifier = Modifier) { player?.prepare(); player?.play() }
-    // Buffering shows in the seek bar's own place (SeekControls), not as a bar above it: inserting one
-    // pushed everything up and shrank the cover each time a track buffered.
-    SeekControls(item.mediaId, position, p.duration, p.seekable, p.buffering, player, p.playing)
-    ExpressiveTransport(p, player, toggles = !narrow)
-    if (narrow) Row(Modifier.align(Alignment.CenterHorizontally), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-        ShuffleControl(p, player)
-        RepeatControl(p, player)
+    Column(sharedPart("controls", shared).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(gap)) {
+        // Buffering shows in the seek bar's own place (SeekControls), not as a bar above it: inserting one
+        // pushed everything up and shrank the cover each time a track buffered.
+        SeekControls(item.mediaId, position, p.duration, p.seekable, p.buffering, player, p.playing)
+        ExpressiveTransport(p, player, toggles = !narrow)
+        if (narrow) Row(Modifier.align(Alignment.CenterHorizontally), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+            ShuffleControl(p, player)
+            RepeatControl(p, player)
+        }
     }
     if (volume) VolumeRow()
     bottom()
@@ -225,14 +303,14 @@ private fun ColumnScope.PlayerControls(p: PlaybackUi, position: () -> Long, play
 
 /** The song in one line under the bar, while a view has the cover's place. */
 @Composable
-private fun SongRow(p: PlaybackUi, modifier: Modifier) {
+private fun SongRow(p: PlaybackUi, modifier: Modifier, shared: PlayerShared?) {
     val item = p.item ?: return
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Artwork(item.mediaMetadata.artworkUri?.toString(), Modifier.size(52.dp).clip(RoundedCornerShape(12.dp)))
+        Artwork(item.mediaMetadata.artworkUri?.toString(), sharedPart("cover", shared).size(52.dp).clip(RoundedCornerShape(12.dp)))
         Column(Modifier.weight(1f).padding(start = 14.dp)) {
-            Text(item.mediaMetadata.title?.toString().orEmpty(), style = MaterialTheme.typography.titleMedium,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(item.mediaMetadata.artist?.toString().orEmpty(), style = MaterialTheme.typography.bodyMedium,
+            Text(item.mediaMetadata.title?.toString().orEmpty(), sharedText("title", shared),
+                style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(item.mediaMetadata.artist?.toString().orEmpty(), sharedText("artist", shared), style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
@@ -244,10 +322,23 @@ private fun SongRow(p: PlaybackUi, modifier: Modifier) {
  * (issue #661).
  */
 @Composable
-private fun ViewCapsule(view: PlayerView, setView: (PlayerView) -> Unit, lyricsAvailable: Boolean) {
+private fun ViewCapsule(view: PlayerView, setView: (PlayerView) -> Unit, lyricsAvailable: Boolean, shared: PlayerShared?) {
     val colors = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().clip(CircleShape).background(colors.surfaceContainerHigh.copy(alpha = 0.7f))
-        .padding(5.dp).selectableGroup()) {
+    val pill by animateFloatAsState(if (view == PlayerView.Cover) 0f else 1f, motionMedium(), label = "view pill")
+    // The pill slides between Lyrics and Up next, but appears in place when a view opens from the cover.
+    val at = remember { Animatable(if (view == PlayerView.Queue) 1f else 0f) }
+    LaunchedEffect(view) {
+        val slot = when (view) { PlayerView.Lyrics -> 0f; PlayerView.Queue -> 1f; PlayerView.Cover -> return@LaunchedEffect }
+        if (pill < 0.5f) at.snapTo(slot) else at.animateTo(slot, motionSpatial())
+    }
+    Row(sharedPart("capsule", shared).fillMaxWidth().clip(CircleShape).background(colors.surfaceContainerHigh.copy(alpha = 0.7f))
+        .padding(5.dp)
+        .drawBehind {
+            val width = size.width / 2
+            drawRoundRect(colors.secondaryContainer.copy(alpha = pill), topLeft = Offset(width * at.value, 0f),
+                size = Size(width, size.height), cornerRadius = CornerRadius(size.height / 2))
+        }
+        .selectableGroup()) {
         ViewButton("lyrics", "Lyrics", view == PlayerView.Lyrics, if (lyricsAvailable) "Lyrics available" else null) {
             setView(if (view == PlayerView.Lyrics) PlayerView.Cover else PlayerView.Lyrics)
         }
@@ -260,14 +351,14 @@ private fun ViewCapsule(view: PlayerView, setView: (PlayerView) -> Unit, lyricsA
 @Composable
 private fun RowScope.ViewButton(icon: String, label: String, chosen: Boolean, state: String?, choose: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    val ground by animateColorAsState(if (chosen) colors.secondaryContainer else Color.Transparent, motionMedium(), label = "view")
-    Row(Modifier.weight(1f).heightIn(min = 44.dp).clip(CircleShape).background(ground)
+    val ink by animateColorAsState(if (chosen) colors.onSecondaryContainer else colors.onSurface, motionMedium(), label = "view")
+    Row(Modifier.weight(1f).heightIn(min = 44.dp).clip(CircleShape)
         .selectable(selected = chosen, role = Role.Tab, onClick = choose)
         .semantics { if (state != null) stateDescription = state },
         horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
         MuonIcon(icon, Modifier.size(18.dp))
         Spacer(Modifier.width(8.dp))
-        Text(label, style = MaterialTheme.typography.labelLarge, color = if (chosen) colors.onSecondaryContainer else colors.onSurface)
+        Text(label, style = MaterialTheme.typography.labelLarge, color = ink)
     }
 }
 

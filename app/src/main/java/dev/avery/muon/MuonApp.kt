@@ -1138,7 +1138,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                     // the player has gone, cannot put away whatever took its place.
                     collapse = { if (playerShown) playerOpen = false },
                     queue = { queueOpen = true }, morph = morph,
-                    view = playerView, setView = { playerView = it },
+                    view = playerView, setView = { playerView = it }, viewBack = target == BackTarget.PlayerView,
                     lyricsBody = { LyricsScreen(ui.item, embedded = true, position = position, seek = { player?.seekTo(it) }) { playerView = PlayerView.Cover } },
                     queueBody = { QueueScreen(player, revision, ui.playing, embedded = true) { playerView = PlayerView.Cover } }) { lyricsOpen = true }
             }
