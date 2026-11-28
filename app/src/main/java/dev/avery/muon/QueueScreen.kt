@@ -244,7 +244,7 @@ internal fun QueueScreen(player: MediaController?, revision: () -> Int, sounding
                 }
                 if (editable && snapshot.shuffle && snapshot.upNext.size > 1) Text("Turn off shuffle to reorder",
                     style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 24.dp))
+                    modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 8.dp))
             }
             if (snapshot.upNext.isEmpty()) item(key = "empty", contentType = "empty") {
                 Text(if (snapshot.repeatAll) "Repeat is on, so the queue starts over after this song."

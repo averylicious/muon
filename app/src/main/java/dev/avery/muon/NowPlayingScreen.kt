@@ -37,6 +37,7 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
@@ -134,7 +135,8 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
                             }
                             menu?.invoke(this)
                         }) { away() }
-                        PlayerTitles(p)
+                        // One line, scrolling when it is long: a second line pushed the volume row off the pane.
+                        PlayerTitles(p, oneLine = true)
                         PlayerControls(p, position, player, narrow, gap = 8.dp)
                     }
                 }
@@ -263,14 +265,15 @@ private fun PlayerBar(dismiss: PlayerSheet?, dragHeight: Float, collapse: () -> 
 }
 
 @Composable
-private fun PlayerTitles(p: PlaybackUi, shared: PlayerShared? = null) {
+private fun PlayerTitles(p: PlaybackUi, shared: PlayerShared? = null, oneLine: Boolean = false) {
     val item = p.item ?: return
     Column(Modifier.fillMaxWidth()) {
         // Medium, as the app's other titles are (#16 QA).
-        Text(item.mediaMetadata.title?.toString().orEmpty(), sharedText("title", shared),
+        Text(item.mediaMetadata.title?.toString().orEmpty(),
+            sharedText("title", shared).then(if (oneLine) Modifier.basicMarquee() else Modifier),
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
-            maxLines = 2, overflow = TextOverflow.Ellipsis)
+            maxLines = if (oneLine) 1 else 2, overflow = if (oneLine) TextOverflow.Clip else TextOverflow.Ellipsis)
         Text(item.mediaMetadata.artist?.toString().orEmpty(), sharedText("artist", shared),
             color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         // Left out for singles, whose album is usually the title again.
