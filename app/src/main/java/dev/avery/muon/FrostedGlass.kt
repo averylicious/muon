@@ -8,6 +8,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TileMode
@@ -20,7 +22,9 @@ import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import kotlin.math.ceil
 
 /**
  * The Canary experiment's frosted glass: the mini player and the navigation bar show the tab under
@@ -133,15 +137,31 @@ private fun DrawScope.drawFrosted(frost: Frost, spot: FrostSpot, backdrop: Color
     if (here == null || !source.isAttached || !here.isAttached) return
     val at = source.localPositionOf(here, Offset.Zero)
     val px = radius.toPx()
+    val reads = frostReads(at, size, source.size, FROST_REACH * px)
     layer.renderEffect = BlurEffect(px, px, TileMode.Clamp)
     // A blurred layer's output spreads past its bounds unless clipped: on the Pixel (.327, .328) it
     // reached about 110 px above the mini player and ended in a hard edge across the list.
     layer.clip = true
-    layer.record {
+    layer.record(IntSize(ceil(reads.width).toInt(), ceil(reads.height).toInt())) {
         drawRect(backdrop)
-        translate(-at.x, -at.y) { drawLayer(frost.content) }
+        translate(-at.x - reads.left, -at.y - reads.top) { drawLayer(frost.content) }
     }
-    clipRect { drawLayer(layer) }
+    clipRect { translate(reads.left, reads.top) { drawLayer(layer) } }
 }
+
+/** How far past a surface its blur reads, in blur radii: Android's blur kernel reaches about 1.7. */
+internal const val FROST_REACH = 2f
+
+/**
+ * The part of the page a surface of [size] at [at] blurs, in the surface's coordinates: [reach] past
+ * each edge, stopping at the [page]'s edges. Blurring only the strip under the surface clamps its edge
+ * rows, so each line of text crossing an edge flickers the whole edge (#825).
+ */
+internal fun frostReads(at: Offset, size: Size, page: IntSize, reach: Float): Rect = Rect(
+    left = -reach.coerceAtMost(at.x).coerceAtLeast(0f),
+    top = -reach.coerceAtMost(at.y).coerceAtLeast(0f),
+    right = size.width + reach.coerceAtMost(page.width - at.x - size.width).coerceAtLeast(0f),
+    bottom = size.height + reach.coerceAtMost(page.height - at.y - size.height).coerceAtLeast(0f),
+)
 
 internal val NAV_BAR_TOP_ROOM: Dp = 6.dp

@@ -1,5 +1,9 @@
 package dev.avery.muon
 
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.unit.IntSize
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -30,5 +34,15 @@ class FrostedGlassTest {
         assertEquals(GLASS_TINT, barTint(BarSurface.Frosted), 0f)
         assertTrue(barTint(BarSurface.Tinted) > barTint(BarSurface.Frosted))
         assertEquals(1f, barTint(BarSurface.Solid), 0f)
+    }
+
+    @Test fun aFloatingCapsuleBlursThePageAroundIt() {
+        val reads = frostReads(Offset(40f, 1800f), Size(1000f, 150f), IntSize(1080, 2400), reach = 100f)
+        assertEquals(Rect(-40f, -100f, 1040f, 250f), reads)
+    }
+
+    @Test fun anEdgeToEdgeBarStopsAtThePagesEdges() {
+        val reads = frostReads(Offset(0f, 2200f), Size(1080f, 200f), IntSize(1080, 2400), reach = 100f)
+        assertEquals(Rect(0f, -100f, 1080f, 200f), reads)
     }
 }
