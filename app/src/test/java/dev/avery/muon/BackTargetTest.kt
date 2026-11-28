@@ -8,37 +8,29 @@ import org.junit.Test
 class BackTargetTest {
     @Test fun screensTakeBackInTheOrderTheyAreStackedIn() {
         // Everything open at once, peeled off one press at a time.
-        assertEquals(BackTarget.Lyrics, backTarget(connected = true, lyricsShown = true,
-            overlayOpen = true, onLibraryTab = false, playlistOpen = true))
-        assertEquals(BackTarget.Player, backTarget(connected = true, lyricsShown = false,
-            overlayOpen = true, onLibraryTab = false, playlistOpen = true))
-        assertEquals(BackTarget.Tab, backTarget(connected = true, lyricsShown = false,
-            overlayOpen = false, onLibraryTab = false, playlistOpen = true))
-        assertEquals(BackTarget.Playlist, backTarget(connected = true, lyricsShown = false,
-            overlayOpen = false, onLibraryTab = true, playlistOpen = true))
-    }
-
-    @Test fun theQueueClosesBeforeThePlayerItCoversAndAHeldGestureStillActs() {
-        assertEquals(BackTarget.Queue, backTarget(connected = true, lyricsShown = false,
-            overlayOpen = true, onLibraryTab = false, playlistOpen = true, queueShown = true))
-        assertEquals(BackTarget.Player, backTarget(connected = true, lyricsShown = false,
-            overlayOpen = true, onLibraryTab = true, playlistOpen = false, queueShown = false))
-        assertTrue(playerGestureCommits(BackTarget.Queue))
+        assertEquals(BackTarget.PlayerView, backTarget(connected = true, overlayOpen = true,
+            onLibraryTab = false, playlistOpen = true, playerViewShown = true))
+        assertEquals(BackTarget.Player, backTarget(connected = true, overlayOpen = true,
+            onLibraryTab = false, playlistOpen = true))
+        assertEquals(BackTarget.Tab, backTarget(connected = true, overlayOpen = false,
+            onLibraryTab = false, playlistOpen = true))
+        assertEquals(BackTarget.Playlist, backTarget(connected = true, overlayOpen = false,
+            onLibraryTab = true, playlistOpen = true))
     }
 
     @Test fun theLibraryItselfLeavesBackToTheSystem() {
-        assertEquals(BackTarget.None, backTarget(connected = true, lyricsShown = false,
-            overlayOpen = false, onLibraryTab = true, playlistOpen = false))
+        assertEquals(BackTarget.None, backTarget(connected = true, overlayOpen = false,
+            onLibraryTab = true, playlistOpen = false))
         // Nothing is on screen to go back through until a server is connected.
-        assertEquals(BackTarget.None, backTarget(connected = false, lyricsShown = true,
-            overlayOpen = true, onLibraryTab = false, playlistOpen = true))
+        assertEquals(BackTarget.None, backTarget(connected = false, overlayOpen = true,
+            onLibraryTab = false, playlistOpen = true, playerViewShown = true))
     }
 
     @Test fun aHeldGestureActsWhileThePlayerIsStillUnderIt() {
         assertTrue(playerGestureCommits(BackTarget.Player))
-        // Lyrics opened over the player while the finger was down: still the player's own stack,
-        // so letting go closes Lyrics rather than the player it was drawn over.
-        assertTrue(playerGestureCommits(BackTarget.Lyrics))
+        // A view opened in the player while the finger was down: still the player's own stack,
+        // so letting go returns to the cover rather than closing the player.
+        assertTrue(playerGestureCommits(BackTarget.PlayerView))
     }
 
     @Test fun aHeldGestureWhosePlayerWentAwayNavigatesNothing() {
@@ -49,16 +41,8 @@ class BackTargetTest {
         assertFalse(playerGestureCommits(BackTarget.None))
     }
 
-    @Test fun backOnAPlayerViewReturnsToTheCoverBeforeClosingThePlayer() {
-        assertEquals(BackTarget.PlayerView, backTarget(connected = true, lyricsShown = false, overlayOpen = true,
-            onLibraryTab = true, playlistOpen = false, playerViewShown = true))
-        assertEquals(BackTarget.Player, backTarget(connected = true, lyricsShown = false, overlayOpen = true,
-            onLibraryTab = true, playlistOpen = false, playerViewShown = false))
-        assertTrue(playerGestureCommits(BackTarget.PlayerView))
-    }
-
     @Test fun aViewLeftSetUnderAClosedPlayerTakesNoBack() {
-        assertEquals(BackTarget.Tab, backTarget(connected = true, lyricsShown = false, overlayOpen = false,
+        assertEquals(BackTarget.Tab, backTarget(connected = true, overlayOpen = false,
             onLibraryTab = false, playlistOpen = false, playerViewShown = true))
     }
 }
