@@ -47,7 +47,7 @@ internal fun PlayerPanel(p: PlaybackUi, position: () -> Long, revision: () -> In
                 Spacer(Modifier.weight(1f))
                 Column {
                     Control("lyrics", "Lyrics", action = lyrics)
-                    Control("queue", "Queue", action = queue)
+                    Control("queue", "Up next", action = queue)
                 }
             }
             Text(item.mediaMetadata.title?.toString().orEmpty(), style = MaterialTheme.typography.titleMedium,
