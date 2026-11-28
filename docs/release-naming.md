@@ -25,7 +25,7 @@ Track delivery by issue and slice ("#43 — player presentation host"). Identify
 
 Keep package IDs, signing identities, version-code ordering and channels as in [CI](ci.md) and [Obtainium](obtainium.md).
 
-- **Canary:** `0.1.0-canary.<run number>`. "Canary .114" names a build, not a milestone. Branch builds are Actions artifacts; successful APK-producing `main` builds publish the Canary feed. The leading version is independent of the latest Stable tag.
+- **Canary:** `<next release>-canary.<run number>`, for example `0.3.1-canary.1840`. The leading version is the release the build leads up to: the open release-please PR's version, or the next patch after the last Stable when there is none (`tools/next_version.py`, #829). "Canary .114" names a build by its run number, not a milestone. Branch builds are Actions artifacts; successful APK-producing `main` builds publish the Canary feed.
 - **Stable:** an explicitly approved `vMAJOR.MINOR.PATCH` tag. PATCH for compatible fixes and measured optimizations, MINOR for compatible features, MAJOR for intentional breaking changes to user-facing behaviour, data or integration contracts. A redesign does not by itself bump MAJOR.
 - **Version code:** the workflow run number; never reset it.
 - **Release candidate:** a specified commit/build with a defined QA checklist, distributed through Canary. No RC tags or extra package identities.

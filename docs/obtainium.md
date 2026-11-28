@@ -70,7 +70,7 @@ Disable source-code ID inference for both: this Gradle project derives the stabl
 
 ## How releases happen
 
-- Successful builds on `main` (including manual runs on `main`) publish unique Canary prereleases, such as `0.1.0-canary.7` (matching the APK version).
+- Successful builds on `main` (including manual runs on `main`) publish unique Canary prereleases, such as `0.3.1-canary.1840` (matching the APK version; the leading version is the next release, see [CI](ci.md)).
 - Other branch builds produce test artifacts only.
 - A pushed tag **`vMAJOR.MINOR.PATCH`**, such as `v0.1.0`, deliberately publishes a stable release and marks it Latest after checks pass. Keep stable tags on reviewed commits from `main`. Do not move or reuse published tags.
 - Both use the existing Android workflow's increasing run number for versionCode. Preserve the workflow identity/run sequence when changing CI; never reset the counter below installed builds. A rerun of the same run is the same version, not a new update.

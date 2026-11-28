@@ -1,6 +1,7 @@
 """Timing-only Canary is explicit, non-debuggable, labelled and unable to publish."""
 import importlib.util
 import os
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -104,10 +105,16 @@ class StorageTimingModeTest(unittest.TestCase):
                 ('tag', 'v1.2.3', 'false', 'stable'), ('branch', 'codex/timing', 'true', 'none')]:
             with self.subTest(ref=ref_name, timing=timing), tempfile.TemporaryDirectory() as folder:
                 output, environment = Path(folder, 'output'), Path(folder, 'env')
+                # Outside any repository, with the tagged release's version.txt: the script's
+                # release-please lookups find nothing and the tag matches (#829).
+                Path(folder, 'version.txt').write_text('1.2.3\n')
+                Path(folder, 'tools').mkdir()
+                shutil.copy(Path(__file__).with_name('next_version.py'), Path(folder, 'tools'))
                 values = {**os.environ, 'REF_TYPE': ref_type, 'REF_NAME': ref_name,
                           'DIAGNOSTIC': 'false', 'STORAGE_TIMINGS': timing,
-                          'GITHUB_ENV': str(environment), 'GITHUB_OUTPUT': str(output)}
-                subprocess.run(['bash', '-euo', 'pipefail', '-c', script], env=values,
+                          'GITHUB_ENV': str(environment), 'GITHUB_OUTPUT': str(output),
+                          'GIT_CEILING_DIRECTORIES': folder}
+                subprocess.run(['bash', '-euo', 'pipefail', '-c', script], env=values, cwd=folder,
                                capture_output=True, text=True, check=True)
                 self.assertIn('channel='+expected+'\n', output.read_text())
         self.assertIn("needs.build.outputs.storage_timings == 'false'", PUBLISH)
