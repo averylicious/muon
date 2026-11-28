@@ -74,15 +74,25 @@ jobs:
           STORAGE_TIMINGS: ${{ steps.diagnostic.outputs.storage_timings }}
         run: |
           set -euo pipefail
-          version=0.1.0
           channel=none
           if [[ "$REF_TYPE" == tag ]]; then
             [[ "$REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || { echo 'Stable tags must be vMAJOR.MINOR.PATCH'; exit 1; }
-            version="${REF_NAME#v}"
             channel=stable
           elif [[ "$REF_NAME" == main ]]; then
             channel=canary
           fi
+          # Named after the release it leads up to (tools/next_version.py, #829). The open release PR,
+          # if any, says what that is; the repository is public, so the read needs no credentials.
+          released=$(cat version.txt)
+          released_tagged=false
+          git rev-parse -q --verify "refs/tags/v${released}" >/dev/null && released_tagged=true
+          pending=""
+          if [[ "$REF_TYPE" != tag ]] && git fetch -q --depth=1 --no-tags origin refs/heads/release-please--branches--main 2>/dev/null; then
+            pending=$(git show FETCH_HEAD:version.txt 2>/dev/null || true)
+          fi
+          version=$(python3 tools/next_version.py --ref-type "$REF_TYPE" --ref-name "$REF_NAME" \
+            --released "$released" --released-tagged "$released_tagged" --pending "$pending")
+          echo "Building as $version (version.txt $released, tagged $released_tagged, release PR ${pending:-none})"
           # A diagnostic build never publishes, whatever the ref.
           [[ "$DIAGNOSTIC" == false ]] || channel=none
           [[ "$STORAGE_TIMINGS" == false ]] || channel=none
