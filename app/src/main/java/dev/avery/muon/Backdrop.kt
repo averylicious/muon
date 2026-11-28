@@ -5,6 +5,7 @@ import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.RenderEffect
 import android.graphics.RenderNode
+import android.graphics.Shader
 import android.os.Build
 import androidx.annotation.ChecksSdkIntAtLeast
 import androidx.annotation.RequiresApi
@@ -22,6 +23,19 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.SnackbarData
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.composed
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
@@ -33,6 +47,7 @@ import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.blur.BlurRadiusSpec
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -78,6 +93,45 @@ internal fun Modifier.backdropBlur(blur: BlurRadiusSpec, shape: Shape, enabled: 
         onDrawBehind { backdrop.draw(this, outline, edge) }
     }
 
+/**
+ * Several shapes behind one backdrop node (#825): the window is copied and blurred once per frame for
+ * all of them, where a node each copies it once each. Members report where they are ([backdropMember]);
+ * the host ([backdropGroup]), drawn before them, blurs their union and clips it to their shapes.
+ */
+@Stable
+internal class BackdropGroup {
+    internal val members = mutableStateMapOf<String, Rect>()
+    internal var origin by mutableStateOf(Offset.Zero)
+}
+
+/** Reports this element's bounds to [group] while it is composed; a null group leaves it out. */
+internal fun Modifier.backdropMember(group: BackdropGroup?, key: String): Modifier =
+    if (group == null) this else composed {
+        DisposableEffect(group, key) { onDispose { group.members.remove(key) } }
+        onGloballyPositioned { group.members[key] = Rect(it.positionInRoot(), it.size.toSize()) }
+    }
+
+/** Draws [group]'s shared backdrop, blurred uniformly by [blur], each member clipped to [shape]. */
+internal fun Modifier.backdropGroup(group: BackdropGroup?, blur: Dp, shape: Shape): Modifier =
+    if (group == null || !backdropOnThisPhone) this else onGloballyPositioned { group.origin = it.positionInRoot() }
+        .drawWithCache {
+            val px = blur.toPx()
+            val backdrop = Backdrop(RenderEffect.createBlurEffect(px, px, Shader.TileMode.CLAMP), 1f)
+            val edge = Path()
+            onDrawBehind {
+                val shapes = group.members.values.map { it.translate(-group.origin) }
+                if (shapes.isEmpty()) return@onDrawBehind
+                val union = shapes.reduce { a, b ->
+                    Rect(minOf(a.left, b.left), minOf(a.top, b.top), maxOf(a.right, b.right), maxOf(a.bottom, b.bottom))
+                }
+                edge.reset()
+                shapes.forEach { r ->
+                    edge.addPath(Path().apply { addOutline(shape.createOutline(r.size, layoutDirection, this@onDrawBehind)) }, r.topLeft)
+                }
+                backdrop.drawAt(this, union, edge)
+            }
+        }
+
 // The backdrop effect is 37.2, a minor release lint can't tell from 36; only backdropBlur builds this,
 // behind backdropOnThisPhone's SDK_INT_FULL check.
 @SuppressLint("NewApi")
@@ -106,6 +160,19 @@ private class Backdrop(blur: RenderEffect, saturation: Float) {
         // The node's own outline clip did not hold the blurred backdrop on the Pixel (.1802): it spread in
         // a full-width band around a notice. Clipping where it is drawn keeps it to the shape.
         scope.clipPath(edge) { drawContext.canvas.nativeCanvas.drawRenderNode(node) }
+    }
+
+    /** The node over [bounds] only, clipped to [edge]; for a group, whose shapes need not fill the rect. */
+    fun drawAt(scope: DrawScope, bounds: Rect, edge: Path) {
+        val width = bounds.width.toInt()
+        val height = bounds.height.toInt()
+        if (width <= 0 || height <= 0) return
+        node.setPosition(0, 0, width, height)
+        clip.setRect(0, 0, width, height)
+        node.setOutline(clip)
+        node.beginRecording().drawColor(android.graphics.Color.TRANSPARENT)
+        node.endRecording()
+        scope.clipPath(edge) { translate(bounds.left, bounds.top) { drawContext.canvas.nativeCanvas.drawRenderNode(node) } }
     }
 }
 

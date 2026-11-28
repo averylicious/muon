@@ -120,6 +120,12 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
     /** Slice 11's experiment ([backdropOnThisPhone] only): Frosted bars blurred by the system's backdrop, not Frost. */
     var backdropBars by mutableStateOf(prefs.getBoolean(KEY_BACKDROP_BARS, false))
         private set
+    /** #825 trace experiment: the floating capsules share one backdrop node instead of one each. */
+    var backdropMerged by mutableStateOf(prefs.getBoolean(KEY_BACKDROP_MERGED, false))
+        private set
+    /** #825 trace experiment: how Search's glass is built on 37.2. */
+    var searchGlass by mutableStateOf(SearchGlass.entries.firstOrNull { it.name == prefs.getString(KEY_SEARCH_GLASS, null) } ?: SearchGlass.Today)
+        private set
     var floatWidth by mutableStateOf(floatWidthFrom(prefs.getFloat(KEY_FLOAT_WIDTH, 1f)))
         private set
     var floatTabHeight by mutableStateOf(floatTabHeightFrom(prefs.getInt(KEY_FLOAT_TAB_HEIGHT, FLOAT_TAB_HEIGHT_DEFAULT)))
@@ -156,6 +162,18 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
         prefs.edit().putBoolean(KEY_BACKDROP_BARS, enabled).apply()
     }
 
+    fun chooseBackdropMerged(enabled: Boolean) {
+        if (enabled == backdropMerged) return
+        backdropMerged = enabled
+        prefs.edit().putBoolean(KEY_BACKDROP_MERGED, enabled).apply()
+    }
+
+    fun chooseSearchGlass(choice: SearchGlass) {
+        if (choice == searchGlass) return
+        searchGlass = choice
+        prefs.edit().putString(KEY_SEARCH_GLASS, choice.name).apply()
+    }
+
     fun chooseBarSurface(choice: BarSurface) {
         if (choice == barSurface) return
         barSurface = choice
@@ -187,6 +205,8 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
         const val KEY_NAV_BAR = "nav_bar"
         const val KEY_TUCK_IN = "tuck_in"
         const val KEY_BACKDROP_BARS = "backdrop_bars"
+        const val KEY_BACKDROP_MERGED = "backdrop_merged"
+        const val KEY_SEARCH_GLASS = "search_glass"
         const val KEY_FLOAT_WIDTH = "float_width"
         const val KEY_FLOAT_TAB_HEIGHT = "float_tab_height"
     }
@@ -199,3 +219,9 @@ fun rememberAppearanceSettings(): AppearanceSettings {
         AppearanceSettings(context.getSharedPreferences("appearance", Context.MODE_PRIVATE))
     }
 }
+
+/**
+ * #825 trace experiment for Search's glass on 37.2: today's gradient band with its own blurred pill,
+ * the band alone with the pill only tinted over it, or a uniform band (Skia downsamples it) with the pill tinted.
+ */
+enum class SearchGlass { Today, OneLayer, Uniform }

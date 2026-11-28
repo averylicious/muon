@@ -553,7 +553,7 @@ private fun AppearanceGroup(appearance: AppearanceSettings) {
     val floating = appearance.navBar == NavBarStyle.Floating
     // Slice 11's experiment, offered only where it does something: Frosted bars on Android 17 QPR2.
     val systemBlurOffered = backdropOnThisPhone && effectiveBarSurface(appearance.barSurface, Expressive.blur, sdk) == BarSurface.Frosted
-    val rows = PaletteChoice.entries.size + (if (floating) 7 else 4) + (if (systemBlurOffered) 1 else 0)
+    val rows = PaletteChoice.entries.size + (if (floating) 7 else 4) + (if (systemBlurOffered) 3 else 0)
     SettingsGroup {
         PaletteChoice.entries.forEachIndexed { index, choice ->
             val enabled = choice != PaletteChoice.MaterialYou || dynamicAvailable
@@ -613,6 +613,14 @@ private fun AppearanceGroup(appearance: AppearanceSettings) {
             supporting = "Experimental: the system blurs what's behind the bars, instead of Muon's own copy of the page. The player's panel loses its glass while it grows",
             trailing = { Switch(checked = appearance.backdropBars, onCheckedChange = null) },
             toggled = appearance.backdropBars, onToggle = { appearance.chooseBackdropBars(it) })
+        // Temporary, for #825's traces; removed once they settle which build of the glass ships.
+        if (systemBlurOffered) SettingsRow(index = below + 3, count = rows, headline = "Test: one backdrop for floating bars",
+            leading = rowIcon("blur"), supporting = "#825 trace. With the backdrop on, both capsules share one blur",
+            trailing = { Switch(checked = appearance.backdropMerged, onCheckedChange = null) },
+            toggled = appearance.backdropMerged, onToggle = { appearance.chooseBackdropMerged(it) })
+        if (systemBlurOffered) ChoiceRow(index = below + 4, count = rows, headline = "Test: Search glass",
+            supporting = "#825 trace. Today, the band only, or a uniform band",
+            options = SearchGlass.entries, chosen = appearance.searchGlass, label = { it.name }) { appearance.chooseSearchGlass(it) }
     }
     if (!dynamicAvailable) Text("Material You needs Android 12 or newer, so this device uses the Muon palette.",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,

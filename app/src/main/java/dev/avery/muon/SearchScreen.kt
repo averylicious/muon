@@ -51,7 +51,7 @@ internal fun SearchScreen(query: String, onQuery: (String) -> Unit, expanded: Bo
     searching: Boolean, topArtists: List<LibraryArtist>, newAlbums: List<LibraryAlbum>, endpoint: ServerEndpoint?,
     openArtist: (LibraryArtist) -> Unit, openAlbum: (LibraryAlbum) -> Unit,
     recent: List<String> = emptyList(), submit: (String) -> Unit = {}, clearRecent: () -> Unit = {},
-    results: @Composable () -> Unit) {
+    glass: SearchGlass = SearchGlass.Today, results: @Composable () -> Unit) {
     val keyboard = LocalSoftwareKeyboardController.current
     // Leaving for a page puts the keyboard away first, so it is not waiting over the page.
     val toArtist = { a: LibraryArtist -> keyboard?.hide(); openArtist(a) }
@@ -71,7 +71,8 @@ internal fun SearchScreen(query: String, onQuery: (String) -> Unit, expanded: Bo
         // Behind the collapsed pill: on 37.2 a blur that fades out downwards, so rows dissolve into the
         // top instead of meeting an edge; when Tinted, a band of the page's own colour.
         if (under && !expanded) Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(SEARCH_BAR_ROOM + SEARCH_EDGE_FADE)
-            .backdropBlur(BlurRadiusSpec.verticalGradient(SEARCH_EDGE_BLUR, 0.dp), RectangleShape, enabled = look == GlassLook.Glass)
+            .backdropBlur(if (glass == SearchGlass.Uniform) BlurRadiusSpec.uniform(SEARCH_EDGE_BLUR)
+                else BlurRadiusSpec.verticalGradient(SEARCH_EDGE_BLUR, 0.dp), RectangleShape, enabled = look == GlassLook.Glass)
             .background(if (look == GlassLook.Glass) Brush.verticalGradient(0f to colors.background.copy(alpha = 0.8f),
                 0.6f to colors.background.copy(alpha = 0.6f), 1f to Color.Transparent)
                 else Brush.verticalGradient(0f to colors.background.copy(alpha = TINTED_TINT),
@@ -104,7 +105,7 @@ internal fun SearchScreen(query: String, onQuery: (String) -> Unit, expanded: Bo
             windowInsets = WindowInsets(0),
             modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(horizontal = inset)
                 .backdropBlur(BlurRadiusSpec.uniform(SEARCH_PILL_BLUR), SearchBarDefaults.inputFieldShape,
-                    enabled = look == GlassLook.Glass && !expanded),
+                    enabled = look == GlassLook.Glass && !expanded && glass == SearchGlass.Today),
         ) {
             // Reserved either way, so starting a search does not shift the results under the finger.
             Box(Modifier.fillMaxWidth().height(2.dp)) {

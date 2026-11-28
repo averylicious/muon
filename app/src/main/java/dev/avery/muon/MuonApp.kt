@@ -590,6 +590,9 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
             // under them, and around them, whatever their surface.
             val floating = connected && !rail && appearance.navBar == NavBarStyle.Floating
             val underBars = seeThrough || floating
+            // #825 trace experiment: both floating capsules behind one backdrop node.
+            val mergedGlass = floating && systemBlur && appearance.backdropMerged
+            val glassGroup = remember { BackdropGroup() }
             val barsDrop = remember { BarsDrop() }
             SideEffect { if (!floating) barsDrop.px = 0 }
             SideEffect { morph.floating = floating }
@@ -667,7 +670,8 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                     previous = { player?.seekToPreviousMediaItem() }, morph = morph,
                                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = barTint), floating = floating,
                                     modifier = if (floating) Modifier.clip(CAPSULE).frostedBehind(frost, frost?.bars, colors.background)
-                                        .backdropBlur(BlurRadiusSpec.uniform(GLASS_BLUR), CAPSULE, enabled = systemBlur) else Modifier)
+                                        .backdropBlur(BlurRadiusSpec.uniform(GLASS_BLUR), CAPSULE, enabled = systemBlur && !mergedGlass)
+                                        .backdropMember(glassGroup.takeIf { mergedGlass }, "mini") else Modifier)
                             }
                         }
                     }
@@ -685,7 +689,8 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                 select = { tab = Tab.entries[it]; fromSearch = false }, height = appearance.floatTabHeight.dp,
                                 tuck = tuck, only = if (appearance.tuckIn) tuck else 0f, expand = { tucked = false },
                                 modifier = Modifier.clip(CAPSULE).frostedBehind(frost, frost?.tabs, colors.background)
-                                    .backdropBlur(BlurRadiusSpec.uniform(GLASS_BLUR), CAPSULE, enabled = systemBlur)) { TabIcon(Tab.entries[it]) }
+                                    .backdropBlur(BlurRadiusSpec.uniform(GLASS_BLUR), CAPSULE, enabled = systemBlur && !mergedGlass)
+                                    .backdropMember(glassGroup.takeIf { mergedGlass }, "tabs")) { TabIcon(Tab.entries[it]) }
                             else ShortNavigationBar(containerColor = colors.background.copy(alpha = barTint),
                                 windowInsets = ShortNavigationBarDefaults.windowInsets.add(WindowInsets(top = NAV_BAR_TOP_ROOM))) {
                                 Tab.entries.forEach { destination ->
@@ -697,7 +702,8 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                         }
                     }
                     if (floating) FloatingStack({ tuck }, appearance.tuckIn, sides.windowInsetsPadding(WindowInsets.navigationBars)
-                        .padding(start = FLOAT_MARGIN, end = FLOAT_MARGIN, bottom = FLOAT_MARGIN),
+                        .padding(start = FLOAT_MARGIN, end = FLOAT_MARGIN, bottom = FLOAT_MARGIN)
+                        .backdropGroup(glassGroup.takeIf { mergedGlass }, GLASS_BLUR, CAPSULE),
                         appearance.floatWidth, appearance.floatTabHeight.dp, barsDrop, miniBar, navBar)
                     else Column(sides.frostedBehind(frost, frost?.bars, colors.background)
                         .backdropBlur(BlurRadiusSpec.uniform(GLASS_BLUR), RectangleShape, enabled = systemBlur)) { miniBar(); navBar() }
@@ -1016,7 +1022,8 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                     }
                                     SearchScreen(query, { query = it }, searchOpen, { searchOpen = it }, search.searching,
                                         browseArtists, browseAlbums, model.endpoint, openArtistPage, openAlbumPage,
-                                        recent = recentSearches.items, submit = { recentSearches.remember(it) }, clearRecent = { recentSearches.clear() }) {
+                                        recent = recentSearches.items, submit = { recentSearches.remember(it) }, clearRecent = { recentSearches.clear() },
+                                        glass = appearance.searchGlass) {
                                         TrackList(search.tracks, model.endpoint, searchActiveIndex, player != null && songs != null, ui.playing, actions = { actionTrack = it; actionList = songs.orEmpty(); actionSourceKey = songsSource },
                                             emptyText = searchEmptyText(query, search.searching, search.completed), state = searchList,
                                             header = { searchCollection(foundArtists, foundAlbums, model.endpoint, openArtistPage, openAlbumPage) }) { track, _ ->
