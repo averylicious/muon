@@ -4,9 +4,6 @@ One maintained snapshot per **open** issue, edited in place. GitHub is authorita
 
 | Issue | Workstream | Snapshot |
 | --- | --- | --- |
-| [#646](https://github.com/averylicious/muon/issues/646) | Saved-copy Delete refusal and reset compatibility (open by user decision) | [646.md](646.md) |
-| [#401](https://github.com/averylicious/muon/issues/401) | Saved-card startup and Move latency (deferred) | [401.md](401.md) |
-| [#671](https://github.com/averylicious/muon/issues/671) | Intermittent stream buffering (not recurred, non-blocking) | [671.md](671.md) |
 | [#83](https://github.com/averylicious/muon/issues/83) | Measured Baseline Profile benefit (draft #683) | [83.md](83.md) |
 
 Closed issue snapshots and the old audit index: [docs/archive/audits/issues/](../archive/audits/issues/README.md). Pending device checks: [phone QA queue](../phone-qa-queue.md).

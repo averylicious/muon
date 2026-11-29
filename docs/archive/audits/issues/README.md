@@ -1,6 +1,6 @@
 # Audit issue state (archived)
 
-> **Archived.** Closed-issue snapshots from the main-track audit. Open issues (#401, #646, #671, #83) and the current reporting contract moved to [docs/issues/](../../../issues/README.md); the table below is the index as it stood at archival.
+> **Archived.** Closed-issue snapshots from the main-track audit. Open issue #83 and the current reporting contract live in [docs/issues/](../../../issues/README.md); the table below is the index as it stood at archival (#401, #646, and #671 were closed during spring clean on 2026-11-30 and moved back here).
 
 | Workstream | Current state | GitHub owner record |
 | --- | --- | --- |
@@ -14,9 +14,9 @@
 | Queue feedback backlog — post-RC engineering | [#744](744.md) | [Issue #744](https://github.com/averylicious/muon/issues/744) |
 | Unused strict tracklist JSON graphs — post-RC implementation | [#740](740.md) | [Issue #740](https://github.com/averylicious/muon/issues/740) |
 | Aggregate memory and partition storage — implemented/accepted/released | [#253](253.md) | [Issue #253](https://github.com/averylicious/muon/issues/253) |
-| Saved-card startup and Move latency — explicitly deferred post-release | [#401](../../../issues/401.md) | [Issue #401](https://github.com/averylicious/muon/issues/401) |
+| Saved-card startup and Move latency — closed 2026-11-30 (spring clean) | [#401](401.md) | [Issue #401](https://github.com/averylicious/muon/issues/401) |
 | User removal preparation — post-RC implementation | [#706](706.md) | [Issue #706](https://github.com/averylicious/muon/issues/706) |
-| Saved-copy Delete refusal and reset compatibility | [#646](../../../issues/646.md) | [Issue #646](https://github.com/averylicious/muon/issues/646) |
+| Saved-copy Delete refusal and reset compatibility — closed 2026-11-30 (spring clean) | [#646](646.md) | [Issue #646](https://github.com/averylicious/muon/issues/646) |
 | First-song normalization and missing-tags reminder — implemented/accepted/released | [#645](645.md) | [Issue #645](https://github.com/averylicious/muon/issues/645) |
 | CI signing / Benchmark boundary — completed | [#640 / #685](685.md) | [Issue #640](https://github.com/averylicious/muon/issues/640) |
 | Vorbis/Ogg/FLAC admission — post-RC candidate | [#714](714.md) | [Issue #714](https://github.com/averylicious/muon/issues/714) |
@@ -42,7 +42,7 @@
 | Measured Baseline Profile benefit — post-RC assessment / engineering next | [#83](../../../issues/83.md) | [Issue #83](https://github.com/averylicious/muon/issues/83) |
 | Refined M3E candidate / finite next-RC delta audit | [#661](661.md) | [Issue #661](https://github.com/averylicious/muon/issues/661) |
 | M3E predictive Back lifecycle | [#658](658.md) | [Issue #658](https://github.com/averylicious/muon/issues/658) |
-| Intermittent M3E stream buffering | [#671](../../../issues/671.md) | [Issue #671](https://github.com/averylicious/muon/issues/671) |
+| Intermittent M3E stream buffering — closed 2026-11-30 (spring clean) | [#671](671.md) | [Issue #671](https://github.com/averylicious/muon/issues/671) |
 | Overall release sequence and acceptance gates | [Release plan](../../../release-plan.md) | [Audit #181](https://github.com/averylicious/muon/issues/181) |
 
 GitHub remains authoritative for current heads/checks/merge state. A snapshot must identify its date, inspected head and verification limits; it does not grant device access or override user decisions. Latest execution state belongs in the concise [current state](../../../STATE.md), with history linked rather than repeated. Files on an open documentation PR are proposals/working state until merged; verify the linked branch/PR before using a main-branch copy.

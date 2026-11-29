@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.3.1](https://github.com/averylicious/muon/compare/v0.3.0...v0.3.1) (2026-11-30)
+
+
+### ⚠ BREAKING CHANGES
+
+* **Opted-in `PartitionV1` storage users:** The experimental opt-in `PartitionV1` backend (*Saved-song storage* setup) has been retired in favor of standard Media3 `SimpleCache` ([#836](https://github.com/averylicious/muon/issues/836), [#839](https://github.com/averylicious/muon/pull/839)). **If you previously opted into `PartitionV1`, clear app data for Muon in Android App info** after updating (standard default installs are unaffected and do not need to clear data).
+
+
+### Changes
+
+* retire `PartitionV1` storage backend, Settings *Saved-song storage* setup card, *Update storage format* action, and the `Review saved storage` launcher shortcut ([#836](https://github.com/averylicious/muon/issues/836), [#839](https://github.com/averylicious/muon/pull/839)) ([d832657](https://github.com/averylicious/muon/commit/d8326577a8cd76506edafef520eda8f2cd3cd8c6))
+* name CI builds after the release they lead up to ([#829](https://github.com/averylicious/muon/issues/829), [#834](https://github.com/averylicious/muon/pull/834)) ([09c8feb](https://github.com/averylicious/muon/commit/09c8feb85252528f2d2ab241eced10a11898e0a8))
+
+
 ## [0.3.0](https://github.com/averylicious/muon/compare/v0.2.0...v0.3.0) (2026-11-28)
 
 

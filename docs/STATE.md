@@ -1,23 +1,20 @@
 # Muon current state
 
-Updated 2026-11-28. Coordinator and resume entry point. GitHub is authoritative for heads, checks and merge state; verify live before acting. [Issue state](issues/README.md) · [Release plan](release-plan.md) · [Parallel tracks](parallel-tracks.md).
+Updated 2026-11-30. Coordinator and resume entry point. GitHub is authoritative for heads, checks and merge state; verify live before acting. [Issue state](issues/README.md) · [Release plan](release-plan.md) · [Parallel tracks](parallel-tracks.md).
 
 ## Where things are
 
-- **Stable [v0.3.0](https://github.com/averylicious/muon/releases/tag/v0.3.0)** is Latest: tag `89b933a7` (#801), Gen 3 M3 Expressive with stable Material 3 `1.5.0`. Its release-please changelog and `0.3.0` version files landed in #779.
-- **`main`** is at `1572e7b7` (#812, docs-only, so no new Canary). The latest published Canary is [.1774](https://github.com/averylicious/muon/releases/tag/0.1.0-canary.1774), from `9e9c58d7` (#803).
-- **`gen-4-progressive-blur`** (Gen 4 - Progressive Blur, owned by the user and their Claude session) was cut from `v0.3.0` and moved to Compose BOM `2026.11.01` / Compose `1.13.0` and Android SDK `37.2` (#802). Plan: #796; Lyrics in Focus: #797; open PR #811.
+- **Stable `v0.3.1`** (in release preparation on `main`): retires the opt-in `PartitionV1` storage backend and *Saved-song storage* setup UI (#836, #839), returning Muon to standard Media3 `SimpleCache`. Previous Stable: [v0.3.0](https://github.com/averylicious/muon/releases/tag/v0.3.0) (`89b933a7`, #801).
+- **`main`** is preparing `0.3.1` on top of `d8326577` (#839; published Canary [0.3.1-canary.1850](https://github.com/averylicious/muon/releases/tag/0.3.1-canary.1850)).
+- **`gen-4-progressive-blur`** (Gen 4 - Progressive Blur) sits on Compose BOM `2026.11.01` / Compose `1.13.0` and Android SDK `37.2`, synced through #839 (#840) with `#826` UI microcopy cleanup (#837, #838) landed. Plan: #796; Lyrics in Focus: #797; #823, #825, #827 open.
 - `claude/m3-expressive-alpha` is retired and deleted; its frozen-RC policy (#679) and post-RC staging draft (#701) are closed.
-- **Branch protection:** on 2026-11-28 the API reported no protection or rulesets on `main`. Until it is restored, the [preflight and merge gates](parallel-tracks.md#preflight-and-merge-gates) are contributor-enforced.
+- **Branch protection:** `main` requires `Build, test and sign` and `Branch direction` (strict mode, `0` required approvals).
 
 ## Open work
 
-- **#646** Saved-copy Delete refusal after reset: stays open and unresolved by user decision; current-copy deletion passing is not a fix.
-- **#401** Saved SD-copy playback start and Move latency: deferred.
-- **#671** Intermittent stream buffering (POCO): not recurred; open, non-blocking.
 - **#83** / draft PR **#683** Baseline Profile benefit measurement.
-- **#796**, **#797** Gen 4 work on the experiment track.
-- **#806** Docs streamlining: slices 1 (#810) and 2 (#812) landed; slice 3 archives the old audit and handoff trees under [docs/archive/](archive/README.md) and live issue state to [docs/issues/](issues/README.md), and closes #806.
+- **#796**, **#797**, **#823**, **#825**, **#827** Gen 4 and maintenance work.
+- Historical `#401`, `#646`, and `#671` were closed during spring clean on 2026-11-30; their snapshots are archived under [docs/archive/audits/issues/](archive/audits/issues/README.md). `#806`, `#826`, and `#836` are closed.
 - Pending device checks and build prerequisites: [phone QA queue](phone-qa-queue.md).
 
 ## Standing permissions
