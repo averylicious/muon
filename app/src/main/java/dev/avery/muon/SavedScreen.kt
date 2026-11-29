@@ -8,10 +8,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -60,7 +58,6 @@ internal fun SavedCopies(entries: List<SavedEntry>, current: String?, ready: Boo
     val scroll = rememberLazyListState()
     LaunchedEffect(offset) { scroll.scrollToItem(0) }
     var confirm by remember { mutableStateOf<SavedEntry?>(null) }
-    var migration by remember { mutableStateOf<SavedEntry?>(null) }
     var details by remember { mutableStateOf<SavedEntry?>(null) }
     var explain by remember { mutableStateOf(false) }
     var listeningChosen by rememberSaveable { mutableStateOf(false) }
@@ -73,7 +70,6 @@ internal fun SavedCopies(entries: List<SavedEntry>, current: String?, ready: Boo
     val listeningForced = savedListeningShown(false, sections, current)
     val listeningShown = savedListeningShown(listeningChosen, sections, current)
     val end = minOf(count, offset + SAVED_PAGE_SIZE)
-    fun storageFor(entry: SavedEntry) = if (entry.ref.shelf == SavedShelf.Card) store?.card?.partition else store?.phone?.partition
     // Rows join into one group per section, with motion as they come, go and move: a deleted copy folds
     // away while the rest close up, and Show brings the kept rows in.
     @Composable
@@ -141,21 +137,9 @@ internal fun SavedCopies(entries: List<SavedEntry>, current: String?, ready: Boo
     }
     if (explain) ExplainSheet { explain = false }
     details?.let { entry ->
-        val source = storageFor(entry)
-        val check = remember(source) { source?.let { owner -> { key: String -> owner.freshMigrationAvailable(key) } } }
-        val updateAllowed = playable && DownloadMarks.moving == null && source != null
-        val cardMissing = store?.missingPartitionCardVolume != null
-        // Offered only once the fresh check for exactly this copy says yes; closing the panel cancels it.
-        var updateConfirmed by remember(entry.ref.handle) { mutableStateOf(false) }
-        LaunchedEffect(entry.ref.handle, entry.complete, updateAllowed, cardMissing, check) {
-            updateConfirmed = false
-            if (updateAllowed) updateConfirmed = storageUpdateConfirmed(entry, cardMissing, check)
-        }
         SavedDetailsSheet(entry, current == entry.ref.handle, canPlay = playable && entry.complete, canDelete = deletable,
-            dismiss = { details = null }, play = { play(entry) }, delete = { if (!busy && error == null) confirm = entry },
-            update = if (updateConfirmed) ({ if (playable && DownloadMarks.moving == null) migration = entry }) else null)
+            dismiss = { details = null }, play = { play(entry) }, delete = { if (!busy && error == null) confirm = entry })
     }
-    migration?.let { entry -> SavedMigrationDialog(entry) { migration = null } }
     confirm?.let { entry ->
         val played = entry.ref.source == SavedSource.Played
         val where = if (entry.ref.shelf == SavedShelf.Card) "SD card" else "phone"
@@ -447,7 +431,7 @@ private fun ExplainSheet(dismiss: () -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SavedDetailsSheet(entry: SavedEntry, current: Boolean, canPlay: Boolean, canDelete: Boolean,
-    dismiss: () -> Unit, play: () -> Unit, delete: () -> Unit, update: (() -> Unit)?) {
+    dismiss: () -> Unit, play: () -> Unit, delete: () -> Unit) {
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     val colors = MaterialTheme.colorScheme
@@ -479,14 +463,6 @@ private fun SavedDetailsSheet(entry: SavedEntry, current: Boolean, canPlay: Bool
                 }
                 OutlinedButton(enabled = canDelete, onClick = { choose(delete) }) {
                     MuonIcon("delete", Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Delete")
-                }
-            }
-            // Only after the fresh check for this exact copy confirmed it, as the row menu offered it before.
-            AnimatedVisibility(update != null, enter = fadeIn(motionMedium()) + expandVertically(motionSpatial()),
-                exit = fadeOut(motionShort()) + shrinkVertically(motionSpatial())) {
-                FilledTonalButton(onClick = { update?.let { choose(it) } },
-                    modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 24.dp).fillMaxWidth()) {
-                    MuonIcon("storage-update", Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Update storage format")
                 }
             }
         }

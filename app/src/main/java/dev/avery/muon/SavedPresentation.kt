@@ -3,10 +3,6 @@
 package dev.avery.muon
 
 import androidx.media3.exoplayer.offline.Download
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import kotlin.coroutines.CoroutineContext
 
 /**
  * One displayed page of the On this device screen (saved copies), split by where each copy came from.
@@ -30,20 +26,6 @@ internal fun savedPaged(count: Long, offset: Long): Boolean = offset > 0 || coun
  */
 internal fun savedListeningShown(chosen: Boolean, sections: SavedPageSections, current: String?): Boolean =
     chosen || sections.downloads.isEmpty() || (current != null && sections.listening.any { it.ref.handle == current })
-
-/**
- * Whether Update storage format may be offered for exactly [entry]: only a confirmed true from the
- * existing fresh check, run off the main thread. Anything else (a missing card, no owned storage, an
- * incomplete or listening copy, or a failed check) is false, never optimistic. Cancellation propagates.
- * The update dialog checks again before anything starts.
- */
-internal suspend fun storageUpdateConfirmed(entry: SavedEntry, cardMissing: Boolean, check: ((String) -> Boolean)?,
-    io: CoroutineContext = Dispatchers.IO): Boolean {
-    if (cardMissing || check == null || !entry.complete || !entry.ref.migrationLocator()) return false
-    return try { withContext(io) { check(entry.ref.key) } }
-    catch (cancelled: CancellationException) { throw cancelled }
-    catch (_: Exception) { false }
-}
 
 /** The artist line for a row: the copy's own stored credits, or a plain fallback. */
 internal fun SavedEntry.artistLine(): String = when {

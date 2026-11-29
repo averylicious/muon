@@ -7,6 +7,9 @@ import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.cache.Cache
 import androidx.media3.datasource.cache.ContentMetadata
 
+/** Maximum UTF-16 byte length for saved download/cover/played keys. */
+internal const val MIGRATION_KEY_BYTES = 16 * 1024
+
 /** An exact disposition journal suppresses THIS key. Inventory may omit it while recovery
  * remains explicit; generic storage/read failures must still abort an atomic refresh. */
 internal class SavedCopyRetired(val key: String) : java.io.IOException("Saved copy has a removal disposition")
