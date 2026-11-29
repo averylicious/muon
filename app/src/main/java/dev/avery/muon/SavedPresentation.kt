@@ -53,7 +53,7 @@ internal fun SavedEntry.artistLine(): String = when {
 
 /** A row's one status, in words (an icon goes with it), or null when the row needs none. */
 internal fun SavedEntry.statusText(current: Boolean): String? = when {
-    stoppedAfterRestart -> if (complete) "Kept after restart" else "Incomplete · save it again from the live song"
+    stoppedAfterRestart -> if (complete) "Kept after restart" else "Incomplete · save again from Tauon"
     state == Download.STATE_QUEUED || state == Download.STATE_RESTARTING -> "Waiting to save"
     state == Download.STATE_DOWNLOADING -> "Saving…"
     state == Download.STATE_FAILED -> "Saving failed · can't play"

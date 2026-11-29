@@ -39,8 +39,8 @@ internal fun paletteLabel(choice: PaletteChoice): String = when (choice) {
 }
 
 internal fun paletteDescription(choice: PaletteChoice): String = when (choice) {
-    PaletteChoice.MaterialYou -> "Accents follow your wallpaper."
-    PaletteChoice.Muon -> "The app's own green palette."
+    PaletteChoice.MaterialYou -> "Matches your wallpaper"
+    PaletteChoice.Muon -> "Muon green palette"
 }
 
 /** Edge to edge is Material's bar along the bottom; Floating puts the mini player and the tabs in capsules over the list. */

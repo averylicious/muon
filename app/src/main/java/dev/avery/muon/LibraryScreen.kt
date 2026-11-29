@@ -292,7 +292,7 @@ internal fun PlaylistRows(playlists: List<TauonPlaylist>, loading: Boolean, stat
             // Full height so the list can still be pulled down to refresh.
             Box(Modifier.fillParentMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
                 Text(if (loading) "Loading playlists…"
-                    else "No playlists with music yet. Make one in Tauon, then refresh.",
+                    else "No playlists yet. Add one in Tauon, then refresh.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -339,7 +339,7 @@ internal fun ArtistRows(artists: List<LibraryArtist>?, loading: Boolean, state: 
             // Full height so the list can still be pulled down to refresh.
             Box(Modifier.fillParentMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
                 Text(if (loading || artists == null) "Loading artists…"
-                    else "No artists yet. Add local music in Tauon, then refresh.",
+                    else "No artists yet. Add music in Tauon, then refresh.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }

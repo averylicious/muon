@@ -115,12 +115,12 @@ internal fun ConnectScreen(model: LibraryModel, allowLocalNetwork: () -> Unit) {
     Column(Modifier.fillMaxSize().background(colors.surfaceContainer).verticalScroll(rememberScrollState())
         .padding(horizontal = 16.dp).padding(bottom = 24.dp + LocalUnderBars.current)) {
         if(storage!=StorageAvailability.Ready) Text(
-            if(storage==StorageAvailability.Failed) "Saved copies couldn't open. Your files were kept. Fully restart Muon before trying again."
+            if(storage==StorageAvailability.Failed) "Couldn't open saved copies. Files are safe; restart Muon to retry."
             else "Opening saved copies…",style=MaterialTheme.typography.bodyMedium,
             modifier=Modifier.padding(top=12.dp))
         Text("Bring your\nlibrary along.", style = MaterialTheme.typography.screenTitle, fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 40.dp))
-        Text("Play your Tauon library on this phone, over your own network.",
+        Text("Stream Tauon on your local network.",
             style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant,
             modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 12.dp, bottom = 24.dp))
         Surface(shape = RoundedCornerShape(28.dp), color = colors.surfaceContainerLowest, modifier = Modifier.fillMaxWidth()) {
@@ -153,9 +153,8 @@ internal fun ConnectScreen(model: LibraryModel, allowLocalNetwork: () -> Unit) {
             // Android 17 asks before apps reach devices on the local network; say why before it does.
             Surface(shape = RoundedCornerShape(24.dp), color = colors.secondaryContainer, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Allow Muon on your network", style = MaterialTheme.typography.titleMedium, color = colors.onSecondaryContainer)
-                    Text("Android asks before an app reaches devices on your Wi-Fi. Muon only talks to Tauon, " +
-                        "to find it, load your library and play your music.",
+                    Text("Allow local network access", style = MaterialTheme.typography.titleMedium, color = colors.onSecondaryContainer)
+                    Text("Needed to find Tauon and stream your music on Wi-Fi.",
                         style = MaterialTheme.typography.bodyMedium, color = colors.onSecondaryContainer)
                     FilledTonalButton(onClick = allowLocalNetwork, modifier = Modifier.align(Alignment.End)) {
                         Text(if (LocalNetworkState.denied) "Open settings" else "Allow")
@@ -194,9 +193,9 @@ internal fun ConnectScreen(model: LibraryModel, allowLocalNetwork: () -> Unit) {
             } else Column {
                 Text(if (allowed) "Scan again" else "Network access needed",
                     style = MaterialTheme.typography.titleMedium, color = colors.primary)
-                if (!allowed) Text("Allow local network access above to look for Tauon.",
+                if (!allowed) Text("Allow local network access above.",
                     style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-                else if (found.isEmpty()) Text("Nothing found. Check that Tauon's remote control is on, or type its address.",
+                else if (found.isEmpty()) Text("No server found. Check Tauon's remote control or enter its address.",
                     style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
             }
         }
@@ -207,7 +206,7 @@ internal fun ConnectScreen(model: LibraryModel, allowLocalNetwork: () -> Unit) {
             GroupRow(groupShape(0, 1), onClick = { model.listenOffline() }, enabled = !model.busy, label = "Open saved copies") {
                 Column(Modifier.weight(1f)) {
                     Text("Saved copies", style = MaterialTheme.typography.titleMedium)
-                    Text("$downloaded ${if (downloaded == 1L) "copy plays" else "copies play"} without Tauon · $UNVERIFIED",
+                    Text("$downloaded ${if (downloaded == 1L) "copy" else "copies"} · offline only",
                         style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
                 }
                 Text("Open", style = MaterialTheme.typography.labelLarge, color = colors.primary)

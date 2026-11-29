@@ -395,8 +395,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
         liveQueueChoice?.let { choice ->
             AlertDialog(onDismissRequest = { liveQueueChoice = null },
                 title = { Text("Selection too large to queue") },
-                text = { Text("This selection has too many songs or too much metadata to play at once. " +
-                    "You can play only “${choice.track.title}” instead, or choose a smaller collection. All songs stay available.") },
+                text = { Text("Too many songs or metadata to queue at once. Play “${choice.track.title}” alone, or choose a smaller list.") },
                 confirmButton = { TextButton(onClick = {
                     liveQueueChoice = null
                     val original = player
@@ -443,8 +442,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
         savedQueueTooLarge?.let { entry ->
             AlertDialog(onDismissRequest = { savedQueueTooLarge = null; savedQueueStamp = null },
                 title = { Text("Saved library too large to queue") },
-                text = { Text("The full saved library has too many copies or too much metadata to play at once. " +
-                    "You can play only “${entry.title()}” instead. All saved copies stay available.") },
+                text = { Text("Too many saved copies or metadata to queue at once. Play “${entry.title()}” alone instead.") },
                 confirmButton = { TextButton(enabled = player != null, onClick = {
                     val original = player; val stamp = savedQueueStamp
                     savedQueueTooLarge = null; savedQueueStamp = null
@@ -505,7 +503,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
             val prefs = context.getSharedPreferences("storage", android.content.Context.MODE_PRIVATE)
             if (prefs.getLong("fullNoticed", 0L) == limit) return@LaunchedEffect
             prefs.edit().putLong("fullNoticed", limit).apply()
-            val result = snackbar.showSnackbar("The played-song cache is full (${formatBytes(limit)}). The oldest songs now make room.",
+            val result = snackbar.showSnackbar("Played-song cache full (${formatBytes(limit)}). Oldest songs will be removed.",
                 actionLabel = "Settings", duration = SnackbarDuration.Long)
             if (result == SnackbarResult.ActionPerformed) tab = Tab.Settings
         }
@@ -1134,7 +1132,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
             }
             if (loudnessDetails) AlertDialog(onDismissRequest = { loudnessDetails = false },
                 title = { Text("Loudness tags missing") },
-                text = { Text("Add ReplayGain tags to this song on your computer. Muon uses an estimate from other songs when available; otherwise its volume stays unchanged.") },
+                text = { Text("Add ReplayGain tags on your computer. Muon estimates volume when possible; otherwise it stays unchanged.") },
                 confirmButton = { TextButton(onClick = { loudnessDetails = false }) { Text("Got it") } })
         }
     }
