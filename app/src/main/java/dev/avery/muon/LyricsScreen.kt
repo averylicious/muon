@@ -86,9 +86,9 @@ private fun Lyrics(item: MediaItem?, embedded: Boolean, position: () -> Long, se
     val context = LocalContext.current
     LaunchedEffect(attempt, prefs.online) {
         failure = false; found = false; synced = null; loaded = false
-        if (item == null) { lyrics = "Choose a track to see its lyrics."; return@LaunchedEffect }
+        if (item == null) { lyrics = "Play a song to view lyrics"; return@LaunchedEffect }
         // A saved copy is not asked of Tauon by any track number: that number may now be another song (#213).
-        if (isSavedHandle(item.mediaId)) { lyrics = "Lyrics aren't shown for saved copies."; return@LaunchedEffect }
+        if (isSavedHandle(item.mediaId)) { lyrics = "Lyrics unavailable for saved copies"; return@LaunchedEffect }
         lyrics = "Loading lyrics…"
         // Online first when it is on (#797), Tauon's text when LRCLIB has nothing; a failed lookup is
         // not the user's problem while Tauon may still have words, so it falls through quietly.
@@ -99,7 +99,7 @@ private fun Lyrics(item: MediaItem?, embedded: Boolean, position: () -> Long, se
             val endpoint = ServerEndpoint.parse(item.mediaId.substringBeforeLast('/'))
             val text = TauonApi(endpoint).lyrics(id)
             found = text.isNotBlank()
-            lyrics = text.ifBlank { "No lyrics stored for this track in Tauon." }
+            lyrics = text.ifBlank { "No lyrics in Tauon" }
             loaded = true
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) { lyrics = friendlyError(e); failure = true }
@@ -157,7 +157,7 @@ private fun Lyrics(item: MediaItem?, embedded: Boolean, position: () -> Long, se
                         lineHeight = MaterialTheme.typography.headlineMedium.lineHeight)
                 }
                 // Only about lyrics that are there.
-                if (found) Text("Stored lyrics from Tauon · Not time-synchronised",
+                if (found) Text("Plain lyrics from Tauon",
                     style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
             }
         }
@@ -229,8 +229,8 @@ private fun SyncedLyricsHint(turnOn: () -> Unit, close: () -> Unit) {
     Surface(shape = RoundedCornerShape(20.dp), color = colors.secondaryContainer.copy(alpha = 0.9f), modifier = Modifier.fillMaxWidth()) {
         Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("These lyrics aren't synced", style = MaterialTheme.typography.titleSmall, color = colors.onSecondaryContainer)
-                Text("Find synced lyrics online, from LRCLIB", style = MaterialTheme.typography.bodySmall, color = colors.onSecondaryContainer)
+                Text("Lyrics aren't synced", style = MaterialTheme.typography.titleSmall, color = colors.onSecondaryContainer)
+                Text("Find timed lyrics via LRCLIB", style = MaterialTheme.typography.bodySmall, color = colors.onSecondaryContainer)
             }
             Button(onClick = turnOn) { Text("Turn on") }
             IconButton(onClick = close, modifier = Modifier.semantics { contentDescription = "Close" }) { MuonIcon("close") }

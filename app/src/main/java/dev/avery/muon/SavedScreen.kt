@@ -102,7 +102,7 @@ internal fun SavedCopies(entries: List<SavedEntry>, current: String?, ready: Boo
                     onCard = store?.card != null))
             }
             if (cardUnavailable) item(key = "card") {
-                Notice("sd-card", "SD card not found", "Copies on it are hidden and stay on the card.")
+                Notice("sd-card", "SD card unavailable", "Copies on it are hidden until reconnected.")
             }
             if (error != null) item(key = "error") {
                 Text(error, color = colors.error, style = MaterialTheme.typography.bodyMedium,
@@ -160,9 +160,9 @@ internal fun SavedCopies(entries: List<SavedEntry>, current: String?, ready: Boo
         val played = entry.ref.source == SavedSource.Played
         val where = if (entry.ref.shelf == SavedShelf.Card) "SD card" else "phone"
         AlertDialog(onDismissRequest = { confirm = null },
-            title = { Text(if (played) "Delete from this device?" else "Delete this download?") },
+            title = { Text(if (played) "Delete saved copy?" else "Delete download?") },
             text = {
-                Text("“${entry.title()}” will be deleted from this $where. Other copies here and your Tauon library aren't changed.")
+                Text("Deletes “${entry.title()}” from this $where. Your Tauon library isn't changed.")
             },
             confirmButton = { TextButton(onClick = { confirm = null; remove(entry) }) { Text("Delete") } },
             dismissButton = { TextButton(onClick = { confirm = null }) { Text("Cancel") } })
@@ -326,10 +326,10 @@ private fun StorageCard(why: () -> Unit) {
             // Counts and sizes in the card's titles where they are known (the Refined mockup).
             val downloads = DownloadMarks.done.takeIf { DownloadMarks.countsKnown }
             CardLine("download", downloads?.let { "Downloads · $it" } ?: "Downloads",
-                if (DownloadMarks.bytesKnown && DownloadMarks.bytes > 0) "Stay until you delete them. ${formatBytes(DownloadMarks.bytes)}."
-                else "Stay until you delete them.")
+                if (DownloadMarks.bytesKnown && DownloadMarks.bytes > 0) "${formatBytes(DownloadMarks.bytes)} · kept until deleted"
+                else "Kept until deleted")
             CardLine("history", "Kept from listening",
-                "${formatBytes(used)} of ${formatBytes(limit)}. When it's full, the oldest make room.") {
+                "${formatBytes(used)} of ${formatBytes(limit)} · oldest removed when full") {
                 // Still: the wave shows the fill, and nothing on this page moves on its own.
                 LinearWavyProgressIndicator(progress = { share }, waveSpeed = 0.dp,
                     modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
@@ -338,7 +338,7 @@ private fun StorageCard(why: () -> Unit) {
                 .heightIn(min = 40.dp).padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 MuonIcon("info", Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text("These play only from this phone. Why?", style = MaterialTheme.typography.labelLarge, color = colors.primary)
+                Text("Offline only · Why?", style = MaterialTheme.typography.labelLarge, color = colors.primary)
             }
         }
     }
@@ -406,7 +406,7 @@ private fun ListeningHeading(size: Int, shown: Boolean, toggle: (() -> Unit)?) {
 private fun SavedPageBar(offset: Long, end: Long, count: Long, busy: Boolean, page: (Long) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         TextButton(enabled = !busy && offset > 0, onClick = { page(maxOf(0, offset - SAVED_PAGE_SIZE)) }) { Text("Previous") }
-        Text("On this page: ${offset + 1}–$end of $count", style = MaterialTheme.typography.bodySmall,
+        Text("${offset + 1}–$end of $count", style = MaterialTheme.typography.bodySmall,
             textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
         TextButton(enabled = !busy && offset + SAVED_PAGE_SIZE < count, onClick = { page(offset + SAVED_PAGE_SIZE) }) { Text("Next") }
     }
@@ -417,12 +417,12 @@ private fun SavedEmpty(busy: Boolean, failed: Boolean) {
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         if (busy) { Text("Loading…", style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant); return@Column }
-        if (failed) { Text("This list couldn't be loaded.", style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant); return@Column }
+        if (failed) { Text("Couldn't load saved copies.", style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant); return@Column }
         CoverPlaceholder(Modifier.size(96.dp).clip(RoundedCornerShape(28.dp)))
         Spacer(Modifier.height(20.dp))
         Text("Nothing on this device yet", style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
         Spacer(Modifier.height(8.dp))
-        Text("Long-press a song and choose Save a copy to keep it here.", style = MaterialTheme.typography.bodyMedium,
+        Text("Long-press any song to save a copy.", style = MaterialTheme.typography.bodyMedium,
             color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
     }
 }
@@ -434,12 +434,9 @@ private fun ExplainSheet(dismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
     ModalBottomSheet(onDismissRequest = dismiss, sheetState = sheet) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 24.dp)) {
-            Text("Why these play from here", style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
+            Text("Why these play offline only", style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
             Spacer(Modifier.height(12.dp))
-            Text("Tauon can give a song's number to a different song after its library changes. Muon can't confirm that a copy here still matches what Tauon has now.",
-                style = MaterialTheme.typography.bodyMedium)
-            Spacer(Modifier.height(8.dp))
-            Text("So these play only from this device, and your Tauon library never uses them in its place. You can still play or delete any of them.",
+            Text("Tauon can reuse track numbers when its library changes, so Muon can't confirm a saved copy still matches the live song. Saved copies play only from this device and can be deleted anytime.",
                 style = MaterialTheme.typography.bodyMedium)
             Spacer(Modifier.height(16.dp))
             FilledTonalButton(onClick = { scope.launch { sheet.hide(); dismiss() } }) { Text("Got it") }
@@ -470,10 +467,10 @@ private fun SavedDetailsSheet(entry: SavedEntry, current: Boolean, canPlay: Bool
             HorizontalDivider(Modifier.padding(horizontal = 24.dp))
             Column(Modifier.padding(horizontal = 24.dp, vertical = 8.dp)) {
                 Fact(if (played) "history" else "download", "Kept as", if (played) "Kept from listening" else "Download",
-                    if (played) "Saved automatically. It can make room for newer songs." else "You chose to keep this.")
+                    if (played) "Removed when cache is full" else null)
                 Fact(if (entry.ref.shelf == SavedShelf.Card) "sd-card" else "download", "Stored on",
                     (if (entry.ref.shelf == SavedShelf.Card) "SD card" else "Phone") + " · " + formatBytes(entry.bytes), null)
-                Fact("info", "Plays from", "This device only", "Muon can't confirm it still matches the song in Tauon.")
+                Fact("info", "Plays from", "This device only", "Not matched to Tauon's live library")
                 entry.statusText(current)?.let { Fact(statusIcon(entry, current), "Status", it, null) }
             }
             Row(Modifier.padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 24.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

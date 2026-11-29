@@ -51,6 +51,6 @@ internal fun DownloadAll(tracks: List<TauonTrack>, endpoint: ServerEndpoint?) {
     if (playable.isEmpty()) return
     val colors = MaterialTheme.colorScheme
     val estimate = "${playable.size} ${if (playable.size == 1) "song" else "songs"}, about ${formatBytes(downloadEstimate(playable))}"
-    Text("Save copies keeps $estimate on this phone.", style = MaterialTheme.typography.bodySmall,
+    Text("Saves $estimate on this device.", style = MaterialTheme.typography.bodySmall,
         color = colors.onSurfaceVariant, modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 12.dp))
 }

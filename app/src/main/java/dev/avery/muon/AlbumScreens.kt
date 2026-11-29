@@ -49,7 +49,7 @@ internal fun AlbumGrid(albums: List<LibraryAlbum>?, loading: Boolean, endpoint: 
             // Full height so the grid can still be pulled down to refresh.
             Box(Modifier.fillParentMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
                 Text(if (loading || albums == null) "Loading albums…"
-                    else "No albums yet. Add local music in Tauon, then refresh.",
+                    else "No albums yet. Add music in Tauon, then refresh.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }

@@ -85,7 +85,7 @@ internal fun SettingsScreen(model: LibraryModel, appearance: AppearanceSettings,
                 SettingsRow(index = 1, count = 3, headline = "Refresh library",
                     supporting = if (model.busy) model.progress.ifBlank { "Refreshing…" }
                         else if (model.offline) model.progress
-                        else "$trackCount ${if (trackCount == 1) "track" else "tracks"} loaded",
+                        else "$trackCount ${if (trackCount == 1) "song" else "songs"}",
                     enabled = !model.busy, leading = rowIcon("refresh"),
                     onClick = { model.connect() })
                 SettingsRow(index = 2, count = 3, headline = "Disconnect",
@@ -111,7 +111,7 @@ internal fun SettingsScreen(model: LibraryModel, appearance: AppearanceSettings,
     }
     if (confirmClear) AlertDialog(onDismissRequest = { confirmClear = false },
         title = { Text("Remove all saved copies?") },
-        text = { Text("Every saved copy on the phone, and on the SD card if it's in, is removed. Songs in Tauon still stream.") },
+        text = { Text("Deletes all saved copies on this phone and SD card. Tauon songs still stream.") },
         confirmButton = { TextButton(onClick = { confirmClear = false; OfflineStore.removeAll(context) }) { Text("Remove") } },
         dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } })
     if (confirmDisconnect) DisconnectDialog(model.address, dismiss = { confirmDisconnect = false }) {
@@ -132,7 +132,7 @@ private fun StorageGroup(openSaved: () -> Unit, clear: () -> Unit) {
     if(availability!=StorageAvailability.Ready || OfflineStore.current()==null) {
         SettingsGroup { SettingsRow(index = 0, count = 1,headline="Saved storage",
             supporting=if(availability==StorageAvailability.Failed)
-                "Couldn't open saved copies. Existing files were kept; fully restart Muon before retrying."
+                "Couldn't open saved copies. Files are safe; restart Muon to retry."
             else "Opening saved copies…") }
         return
     }
@@ -168,10 +168,10 @@ private fun StorageGroup(openSaved: () -> Unit, clear: () -> Unit) {
     SettingsGroup {
         // Opens Saved copies (#213), where each copy is listed, played and removed on its own.
         SettingsRow(index = 0, count = rows, headline = "On this device",
-            supporting = if (moving != null) "Updating saved copies ${moving.first} of ${moving.second}…"
-                else if (DownloadMarks.summary == DownloadSummaryStatus.Loading) "Loading saved copy totals…"
-                else if (DownloadMarks.summary == DownloadSummaryStatus.Unavailable || !DownloadMarks.countsKnown) "Saved totals unavailable. Open to see your copies."
-                else if (songs == 0L) "No copies yet. Long-press a song to save it."
+            supporting = if (moving != null) "Updating ${moving.first} of ${moving.second}…"
+                else if (DownloadMarks.summary == DownloadSummaryStatus.Loading) "Loading totals…"
+                else if (DownloadMarks.summary == DownloadSummaryStatus.Unavailable || !DownloadMarks.countsKnown) "Totals unavailable"
+                else if (songs == 0L) "No downloads yet"
                 else "$songs ${if (songs == 1L) "copy" else "copies"} · ${if (DownloadMarks.bytesKnown) formatBytes(DownloadMarks.bytes) else "Size unavailable"}",
             leading = rowIcon("phone"),
             // The chevron says the row opens a page (the Refined mockup).
@@ -185,15 +185,15 @@ private fun StorageGroup(openSaved: () -> Unit, clear: () -> Unit) {
         // Full is not a fault: the oldest songs make room. It is said plainly, next to the way to keep more.
         SettingsRow(index = 1, count = rows, headline = "Played-song cache", leading = rowIcon("history"),
             supporting = (if (used == 0L) "Empty" else "${formatBytes(used)} of ${formatBytes(limit)}") +
-                if (full) { if(store.phone.partition==null) " · full, oldest songs make room" else " · full, existing copies kept" } else "",
+                if (full) { if(store.phone.partition==null) " · full, oldest removed" else " · full" } else "",
             trailing = { if (used > 0) TextButton(onClick = { OfflineStore.clearPlayed(context) }) { Text("Clear") } },
             // The same still wavy meter as On this device's storage card.
             below = { CacheMeter(used, limit) })
         // The limit is chosen right here, from four sizes side by side, rather than in a dialog.
-        ChoiceRow(index = 2, count = rows, headline = "Cache limit", supporting = "How much recent listening to keep",
+        ChoiceRow(index = 2, count = rows, headline = "Cache limit",
             headlineColor = if (full) colors.primary else colors.onSurface,
             options = CACHE_LIMITS, chosen = limit, label = ::formatBytes) { OfflineStore.setCacheLimit(context, it) }
-        SettingsRow(index = 3, count = rows, headline = "Download quality", supporting = "Opus, 84 kbps · set by Tauon for now",
+        SettingsRow(index = 3, count = rows, headline = "Download quality", supporting = "Opus · 84 kbps",
             leading = rowIcon("download"))
         if (card != null) {
             val cardName = remember(card) { cardDescription(context, card) }
@@ -219,17 +219,17 @@ private fun StorageGroup(openSaved: () -> Unit, clear: () -> Unit) {
                             countNotice = when (left) {
                                 is OfflineStore.MoveOfferCount.Counted -> null
                                 OfflineStore.MoveOfferCount.Busy ->
-                                    "Saved storage is busy. Your choice was saved."
+                                    "Storage busy; choice saved."
                                 OfflineStore.MoveOfferCount.Unavailable ->
-                                    "Couldn't check existing copies. Your choice was saved."
+                                    "Couldn't check existing copies; choice saved."
                             }
                         } finally { counting = false }
                     }
                 })
         } else if (cardUnavailable) {
             SettingsRow(index = 4, count = rows, headline = "Store on SD card", leading = rowIcon("sd-card"),
-                supporting = if (moving != null) "Saved storage work in progress. Card status will be checked when it finishes."
-                    else "SD card not available · its downloads aren't shown or changed",
+                supporting = if (moving != null) "Storage busy; will recheck when done"
+                    else "Card unavailable · its downloads are hidden",
                 enabled = moving == null,
                 trailing = { Switch(checked = onCard, onCheckedChange = null, enabled = moving == null) },
                 toggled = onCard, onToggle = {
@@ -243,26 +243,24 @@ private fun StorageGroup(openSaved: () -> Unit, clear: () -> Unit) {
     offerMove?.let { (toCard, count) ->
         val what = "$count ${if (count == 1) "download" else "downloads"}"
         AlertDialog(onDismissRequest = { offerMove = null },
-            title = { Text(if (toCard) "Move $what to the SD card?" else "Move $what back to the phone?") },
-            text = { Text(if (toCard) "New downloads go to the card now. Moving the ones already on the phone frees its space. It's done on the phone, without Tauon."
-                else "New downloads stay on the phone now. Moving the ones on the card keeps them playable when the card is out. It's done on the phone, without Tauon.") },
+            title = { Text(if (toCard) "Move $what to the SD card?" else "Move $what to this phone?") },
+            text = { Text(if (toCard) "Moves existing downloads to the SD card on this device to free phone space."
+                else "Moves existing downloads to this phone so they play without the SD card.") },
             confirmButton = { TextButton(onClick = { offerMove = null; OfflineStore.move(context, toCard) }) { Text("Move") } },
             dismissButton = { TextButton(onClick = { offerMove = null }) { Text("Not now") } })
     }
-    if (moving != null && (card != null || cardUnavailable)) Text("Wait for saved storage work to finish before changing where new copies are saved.",
+    if (moving != null && (card != null || cardUnavailable)) Text("Wait for storage work to finish before changing locations.",
         style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
         modifier = Modifier.padding(horizontal = 16.dp))
-    else if (card != null) Text(if (onCard) "New downloads go to the card. While it's out, its downloads aren't shown or used."
-        else "New downloads go to the phone. Songs already on the card stay there unless you move them.",
+    else if (card != null) Text(if (onCard) "New downloads go to the SD card."
+        else "New downloads go to this phone.",
         style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
         modifier = Modifier.padding(horizontal = 16.dp))
-    else if (cardUnavailable) Text(if (onCard) "Downloads to the card can't start right now and aren't saved for later. " +
-                "Try again when it's back, or turn off Store on SD card to download to the phone."
-            else "New downloads go to the phone. Songs on the card aren't shown while it's unavailable.",
+    else if (cardUnavailable) Text(if (onCard) "Insert the SD card or turn this off to download to this phone."
+            else "New downloads go to this phone; SD card copies are hidden.",
         style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
         modifier = Modifier.padding(horizontal = 16.dp))
-    Text("The cache keeps Opus copies of songs you play, so they also play without Tauon. " +
-        "Downloaded songs stay until you remove them. Lossless streams play from memory and never touch storage.",
+    Text("Played songs cache as Opus for offline playback. Downloads stay until deleted.",
         style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
         modifier = Modifier.padding(horizontal = 16.dp))
 }
@@ -333,8 +331,7 @@ private fun StorageTimingBuildBanner() {
         modifier=Modifier.fillMaxWidth().semantics(mergeDescendants=true) {}) {
         Column(Modifier.padding(horizontal=20.dp,vertical=14.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
             Text("Storage timing test build",style=MaterialTheme.typography.titleMedium)
-            Text("Temporary, non-debuggable build for storage timing tests. Extra timing logs contain only " +
-                "counters and durations. Use ordinary Canary or Stable for normal listening.",style=MaterialTheme.typography.bodyMedium)
+            Text("Temporary, non-debuggable build with extra storage timing logs. Use Canary or Stable for everyday listening.",style=MaterialTheme.typography.bodyMedium)
         }
     }
 }
@@ -348,8 +345,7 @@ private fun DiagnosticBuildBanner() {
         modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) {
         Column(Modifier.padding(horizontal = 20.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("Diagnostic build — debugging enabled", style = MaterialTheme.typography.titleMedium)
-            Text("A temporary test build. Performance with debugging enabled is not representative. " +
-                "Use ordinary Canary or Stable for normal listening.", style = MaterialTheme.typography.bodyMedium)
+            Text("Temporary debug build; performance isn't representative. Use Canary or Stable for everyday listening.", style = MaterialTheme.typography.bodyMedium)
         }
     }
 }
@@ -446,7 +442,7 @@ private fun ExpressiveSettingsRow(index: Int, count: Int, enabled: Boolean,
  * Expressive's connected button group, whose chosen button rounds fully.
  */
 @Composable
-private fun <T> ChoiceRow(index: Int, count: Int, headline: String, supporting: String, options: List<T>, chosen: T,
+private fun <T> ChoiceRow(index: Int, count: Int, headline: String, supporting: String? = null, options: List<T>, chosen: T,
     label: (T) -> String, headlineColor: Color = MaterialTheme.colorScheme.onSurface,
     enabled: (T) -> Boolean = { true }, choose: (T) -> Unit) {
     val colors = MaterialTheme.colorScheme
@@ -454,7 +450,7 @@ private fun <T> ChoiceRow(index: Int, count: Int, headline: String, supporting: 
         color = colors.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp)) {
             Text(headline, style = MaterialTheme.typography.bodyLarge, color = headlineColor)
-            Text(supporting, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+            supporting?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant) }
             Row(Modifier.fillMaxWidth().padding(top = 12.dp).selectableGroup(),
                 horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
                 options.forEachIndexed { i, option ->
@@ -515,7 +511,7 @@ private fun LyricsGroup() {
     val prefs = rememberLyricsPreferences()
     SettingsGroup {
         SettingsRow(index = 0, count = 1, headline = "Find synced lyrics online", leading = rowIcon("lyrics"),
-            supporting = "Sends each song's title, artist, album and length to LRCLIB (lrclib.net) for timed lyrics. Tauon's lyrics show when it has none",
+            supporting = "Sends title, artist, album, and length to LRCLIB (lrclib.net)",
             trailing = { Switch(checked = prefs.online, onCheckedChange = null) },
             toggled = prefs.online, onToggle = { prefs.chooseOnline(it) })
     }
@@ -528,10 +524,10 @@ private fun PlaybackGroup() {
     // An already-on preference can always be switched off, even before any tags are available.
     val canToggle = loudness.enabled || data.usable
     val explanation = when (data.source) {
-        LoudnessSource.Checking -> if (data.mediaId == null) "Play a song to check its loudness data." else "Checking this song's loudness data…"
-        LoudnessSource.Missing -> "No loudness data yet. Play a song with ReplayGain tags."
-        LoudnessSource.Estimated -> "No ReplayGain tags for this song. Uses an estimate from other songs."
-        LoudnessSource.Tagged -> "Uses this song's ReplayGain loudness data."
+        LoudnessSource.Checking -> if (data.mediaId == null) "Play a song to check loudness" else "Checking loudness…"
+        LoudnessSource.Missing -> "No ReplayGain tags"
+        LoudnessSource.Estimated -> "Estimated from other songs"
+        LoudnessSource.Tagged -> "Using ReplayGain tags"
     }
     SettingsGroup {
         SettingsRow(index = 0, count = 1, headline = "Even out volume",
@@ -568,18 +564,17 @@ private fun AppearanceGroup(appearance: AppearanceSettings) {
         // Blur and Bar surface move down while Floating's own rows show under Navigation bar.
         val below = after + if (floating) 5 else 2
         SettingsRow(index = after, count = rows,
-            headline = "Pure black", supporting = "Black backgrounds in dark mode", leading = rowIcon("contrast"),
+            headline = "Pure black", supporting = "True black in dark mode", leading = rowIcon("contrast"),
             trailing = { Switch(checked = appearance.amoled, onCheckedChange = null) },
             toggled = appearance.amoled, onToggle = {
                 appearance.chooseAmoled(it)
             })
         ChoiceRow(index = after + 1, count = rows, headline = "Navigation bar",
-            supporting = "Edge to edge is the default; floating sits over the list",
             options = NavBarStyle.entries, chosen = appearance.navBar, label = ::navBarStyleLabel) { appearance.chooseNavBar(it) }
         if (floating) {
             val widthSteps = ((1f - FLOAT_WIDTH_MIN) / FLOAT_WIDTH_STEP).roundToInt() - 1
             SliderRow(index = after + 2, count = rows, headline = "Bar width",
-                supporting = "${(appearance.floatWidth * 100).roundToInt()}% of the screen's width",
+                supporting = "${(appearance.floatWidth * 100).roundToInt()}%",
                 value = appearance.floatWidth, range = FLOAT_WIDTH_MIN..1f, steps = widthSteps,
                 change = { appearance.previewFloatWidth(it) }, done = { appearance.saveFloatSize() })
             val heightSteps = (FLOAT_TAB_HEIGHT_MAX - FLOAT_TAB_HEIGHT_MIN) / FLOAT_TAB_HEIGHT_STEP - 1
@@ -590,12 +585,12 @@ private fun AppearanceGroup(appearance: AppearanceSettings) {
                 change = { appearance.previewFloatTabHeight(it.roundToInt()) }, done = { appearance.saveFloatSize() })
         }
         if (floating) SettingsRow(index = after + 4, count = rows, headline = "Tuck in while scrolling", leading = rowIcon("motion"),
-            supporting = "The mini player slides down beside the current tab as you scroll",
+            supporting = "Folds mini player beside the active tab",
             trailing = { Switch(checked = appearance.tuckIn, onCheckedChange = null) },
             toggled = appearance.tuckIn, onToggle = { appearance.chooseTuckIn(it) })
         SettingsRow(index = below, count = rows, headline = "Blur", leading = rowIcon("blur"),
-            supporting = if (blurAvailable) "Frosted bars, Now Playing on a blurred cover, and the library blurred behind the player. Turn off if scrolling or opening the player stutters"
-                else "Now Playing on a blurred cover. Frosted bars and blurring the library need Android 12 or newer",
+            supporting = if (blurAvailable) "Frosted bars and blurred backgrounds; turn off if scrolling stutters"
+                else "Blurred cover only (frosted bars need Android 12+)",
             trailing = { Switch(checked = Expressive.blur, onCheckedChange = null) },
             toggled = Expressive.blur, onToggle = {
                 appearance.chooseExpressiveBlur(it)
@@ -603,18 +598,18 @@ private fun AppearanceGroup(appearance: AppearanceSettings) {
         // Right under Blur, so Frosted greying out when Blur goes off is seen happening.
         ChoiceRow(index = below + 1, count = rows, headline = "Bar surface",
             supporting = when {
-                frosted -> "Frosted blurs what's behind and uses the most power. Tinted and Solid don't blur at all."
-                !blurAvailable -> "Frosted needs Android 12 or newer. Tinted and Solid don't blur at all."
-                else -> "Frosted needs Blur on. Tinted and Solid don't blur at all."
+                frosted -> "Frosted uses more battery"
+                !blurAvailable -> "Frosted needs Android 12+"
+                else -> "Frosted needs Blur"
             },
             options = BarSurface.entries, chosen = effectiveBarSurface(appearance.barSurface, Expressive.blur, sdk),
             label = ::barSurfaceLabel, enabled = { it != BarSurface.Frosted || frosted }) { appearance.chooseBarSurface(it) }
         if (systemBlurOffered) SettingsRow(index = below + 2, count = rows, headline = "Android 17 backdrop blur", leading = rowIcon("blur"),
-            supporting = "Experimental: the system blurs what's behind the bars, instead of Muon's own copy of the page. The player's panel loses its glass while it grows",
+            supporting = "Experimental system blur for bars; player stays solid while opening",
             trailing = { Switch(checked = appearance.backdropBars, onCheckedChange = null) },
             toggled = appearance.backdropBars, onToggle = { appearance.chooseBackdropBars(it) })
     }
-    if (!dynamicAvailable) Text("Material You needs Android 12 or newer, so this device uses the Muon palette.",
+    if (!dynamicAvailable) Text("Material You needs Android 12+.",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(horizontal = 16.dp))
 }
@@ -625,7 +620,7 @@ private fun DisconnectDialog(address: String, dismiss: () -> Unit, confirm: () -
     AlertDialog(
         onDismissRequest = dismiss,
         title = { Text("Disconnect from Tauon?") },
-        text = { Text("Playback stops, and Muon forgets $address. You'll need the address or a scan to reconnect.") },
+        text = { Text("Stops playback and forgets ${address.removePrefix("http://")}.") },
         confirmButton = {
             TextButton(onClick = confirm) { Text("Disconnect", color = MaterialTheme.colorScheme.error) }
         },
@@ -646,9 +641,9 @@ internal fun SettingsCard(title: String, content: @Composable ColumnScope.() -> 
 @Composable
 internal fun PrivacyNote() {
     HorizontalDivider()
-    Text("A private connection", style = MaterialTheme.typography.titleMedium)
-    Text("Tauon's remote API is for trusted LANs. It has no login or encryption over HTTP. Never expose port 7814 to the Internet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-    Text("Streams the original audio · Downloads keep Opus copies\nAndroid playback · Desktop playback stays independent", style = MaterialTheme.typography.bodySmall)
+    Text("Trusted networks only", style = MaterialTheme.typography.titleMedium)
+    Text("Tauon's HTTP API has no login or encryption. Never expose port 7814 to the Internet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text("Streams original audio · Downloads save Opus\nPlayback stays independent from desktop", style = MaterialTheme.typography.bodySmall)
 }
 
 /** The installed build, as the launcher's About screen would show it. */

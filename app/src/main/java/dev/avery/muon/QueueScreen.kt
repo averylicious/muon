@@ -247,8 +247,8 @@ internal fun QueueScreen(player: MediaController?, revision: () -> Int, sounding
                     modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 8.dp))
             }
             if (snapshot.upNext.isEmpty()) item(key = "empty", contentType = "empty") {
-                Text(if (snapshot.repeatAll) "Repeat is on, so the queue starts over after this song."
-                    else "Nothing after this song.", color = colors.onSurfaceVariant,
+                Text(if (snapshot.repeatAll) "Repeats after this song"
+                    else "End of queue", color = colors.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 24.dp, vertical = 16.dp))
             }
             items(rows, key = { "next:${it.key}" }, contentType = { "next" }) { entry ->
@@ -319,7 +319,7 @@ internal fun QueueScreen(player: MediaController?, revision: () -> Int, sounding
                 }
             }
             if (snapshot.repeatAll && snapshot.upNext.isNotEmpty()) item(key = "repeat", contentType = "repeat") {
-                Text("Repeat is on, so the queue starts over after the last song.",
+                Text("Repeats after the last song",
                     style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp))
             }

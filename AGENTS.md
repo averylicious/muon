@@ -10,6 +10,7 @@ For every coding agent in this repository. The user's explicit instructions for 
 - Preserve package IDs, signing identities and the Stable/Canary update paths unless explicitly asked ([CI](docs/ci.md), [Obtainium](docs/obtainium.md)).
 - Use the **1Password MCP server** for 1Password developer Environments; if it is unavailable, say so rather than switching methods. Never print or commit secrets or upload signing material.
 - Design generations are named `Gen N` / `Gen N - <descriptor>`. `docs/design/current/` holds only real device screenshots; proposals go in `docs/design/gen-N*/`. Rules and the canonical table: [release naming](docs/release-naming.md).
+- Keep user-facing UI text concise and consistent by following [UI microcopy](docs/microcopy.md).
 
 ## Git and GitHub access
 
