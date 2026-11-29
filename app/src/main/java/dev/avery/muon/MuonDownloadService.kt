@@ -21,7 +21,7 @@ private const val DOWNLOAD_NOTIFICATION = 2
 class MuonDownloadService : InitializedDownloadService(DOWNLOAD_NOTIFICATION) {
     private val notifications by lazy { DownloadNotificationHelper(this, DOWNLOAD_CHANNEL) }
 
-    override fun getDownloadManager(): DownloadManager = OfflineStore.get(this).phone.managerForService()
+    override fun getDownloadManager(): DownloadManager = OfflineStore.get(this).phone.manager
 
     // #230: a command that could change downloads is refused while a move is in flight, before Media3 sees it.
     override fun handleReadyCommand(intent: Intent?, flags: Int, startId: Int): Int =
@@ -54,7 +54,7 @@ class MuonCardDownloadService : InitializedDownloadService(CARD_NOTIFICATION) {
     // Media3 asks only when it makes this class's helper, then builds the helper with this manager and
     // reuses it for every later instance without asking again (DownloadService 596-611, Media3 1.11.0).
     override fun getDownloadManager(): DownloadManager =
-        OfflineStore.get(this).let { (it.card ?: it.phone).managerForService() }.also { helperManager = it }
+        OfflineStore.get(this).let { (it.card ?: it.phone).manager }.also { helperManager = it }
 
     override fun onStorageAttached() {
         // Per instance: a live instance keeps its helper even if a later instance is given a new one.
