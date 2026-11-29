@@ -40,32 +40,20 @@ private const val BULK_REMOVAL_UNREADABLE = "Couldn't check all saved copies. Ch
  * new decisions (#179 S1, [ShelfState]); whether its downloads survive removal is not established.
  */
 @androidx.annotation.OptIn(UnstableApi::class)
-internal class Shelf private constructor(private val legacyCache:SimpleCache?, val manager: DownloadManager,
-    val service: Class<out DownloadService>, val audio: SavedAudio, private val present: () -> Boolean,
-    internal val partition:OwnedPartitionShelf?) : ShelfState {
-    constructor(cache:SimpleCache,manager:DownloadManager,service:Class<out DownloadService>,
-        audio:SavedAudio,present:()->Boolean={true}):this(cache,manager,service,audio,present,null)
-    /** Legacy-only operations must refuse, never open the full index or mutate a migration source. */
-    val cache:SimpleCache get()=legacyCache ?: throw java.io.IOException("This shelf uses owned partition storage")
+internal class Shelf(val cache: SimpleCache, val manager: DownloadManager,
+    val service: Class<out DownloadService>, val audio: SavedAudio, private val present: () -> Boolean = { true }) : ShelfState {
     private var admission:SavedStorageBarrier?=null // Bound once by the construction factory, before exposure.
     internal val storagePaused:Boolean get()=admission?.allowsShared==false
     internal val storageAdmission:SavedStorageBarrier? get()=admission
-    fun managerForService():DownloadManager=partition?.managerForService() ?: manager
     companion object {
         fun ownedLegacy(cache:SimpleCache,manager:DownloadManager,service:Class<out DownloadService>,
             barrier:SavedStorageBarrier,present:()->Boolean={true},files:DataSource.Factory?=null)=
             Shelf(cache,manager,service,BarrierSavedAudio(LegacySavedAudio(cache,files),barrier),present).also { it.admission=barrier }
-        /** The root must be prepared off main BEFORE making this main-thread manager binding.
-         * OfflineStore selection remains explicit and is not enabled by this factory. */
-        fun partitioned(owner:OwnedPartitionShelf,service:Class<out DownloadService>,present:()->Boolean={true})=
-            Shelf(null,owner.initializeManager(),service,owner.audio,{owner.isAvailable && present()},owner).also { it.admission=owner.storageBarrier }
     }
     constructor(cache: SimpleCache, manager: DownloadManager, service: Class<out DownloadService>,
         present: () -> Boolean = { true }) : this(cache, manager, service, LegacySavedAudio(cache), present)
     /** Current-process service command/request retention; main-thread use only (#253). */
     internal var commands = DownloadCommandBudget()
-    /** Main-only scalar callback; fixed one per shelf, never a retained Download payload. */
-    internal var partitionRemoved:(String)->Unit = {}
 
     /**
      * Streams a live song straight from Tauon (#213): no cache is read or written at all, so no kept copy,
@@ -90,10 +78,10 @@ internal class Shelf private constructor(private val legacyCache:SimpleCache?, v
     override fun available(): Boolean = !storagePaused && locationAvailable()
 
     override fun completed(id: String): Boolean =
-        runCatching { partition?.containsId(id,completedOnly=true) ?: (manager.downloadIndex.getDownload(id)?.state == Download.STATE_COMPLETED) }.getOrDefault(false)
+        runCatching { manager.downloadIndex.getDownload(id)?.state == Download.STATE_COMPLETED }.getOrDefault(false)
 
     override fun holds(id: String): Boolean =
-        runCatching { partition?.containsId(id) ?: (manager.downloadIndex.getDownload(id) != null) }.getOrDefault(false)
+        runCatching { manager.downloadIndex.getDownload(id) != null }.getOrDefault(false)
 }
 
 /**
@@ -132,14 +120,8 @@ internal object OfflineStore {
         val playedClaims: PlayedClaims = PlayedClaims.none(),
         val moves: DownloadMoveReceipts = DownloadMoveReceipts(),
         val marks: DownloadMarkLedger? = null,
-        /** Same process gate for phone/card saved readers and eventual partition startup/writers. */
-        val storageBarrier:SavedStorageBarrier=SavedStorageBarrier(),
-        /** Scalar completed-partition removal publication; no request payload is retained. */
-        val removedScalar:(String)->Unit = {},
-        val missingPartitionCardVolume:String?=null) {
-        @Volatile internal var partitionOptInOwner:PartitionOptInOwner?=null
-        @Volatile internal var migrationAttempt:PartitionMigrationAttempt?=null
-        @Volatile internal var migrationStatus:PartitionMigrationStatus?=null
+        /** Same process gate for phone/card saved readers and writers. */
+        val storageBarrier:SavedStorageBarrier=SavedStorageBarrier()) {
         /** At most two final byte comparisons; uncertain actual readers remain owned until teardown. */
         val moveComparisons=MoveByteComparison(barrier=storageBarrier)
         /** The serial copy retains exact raw participants if any actual close remains unknown. */
@@ -186,27 +168,11 @@ internal object OfflineStore {
     private val initialization = StorageInitialization(
         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob()+kotlinx.coroutines.Dispatchers.Main.immediate),
         kotlinx.coroutines.Dispatchers.Main.immediate,kotlinx.coroutines.Dispatchers.IO,
-        prepare={ preparation.open { prepareSelectedStorage(requireNotNull(startupContext),it) } },
+        prepare={ preparation.open { prepareLegacy(requireNotNull(startupContext),it) } },
         bind={ ready:PreparedStorage -> startup.open { bindStorage(ready,it) }.also { store=it } })
     @Volatile private var startupContext:Context?=null
     val availability:kotlinx.coroutines.flow.StateFlow<StorageAvailability> get()=initialization.availability
-    private val startupAdmission=StorageStartupAdmission()
-    private val startupReview=PartitionStartupReviewOwner(startupAdmission)
-    internal val startupReviewPhase:PartitionOptInPhase get()=startupReview.phase
-    internal val isStartupReviewSelected:Boolean get()=startupAdmission.reviewing
-    internal fun claimStartupReview():Boolean=PARTITION_OPT_IN_AVAILABLE && startupAdmission.review()
-    internal fun beginStartupReviewOptIn(context:Context,explicitConsent:Boolean):Boolean {
-        check(Looper.myLooper()==Looper.getMainLooper()) {"Startup review admission requires main"}
-        if(!explicitConsent || !startupAdmission.reviewing || startupReview.phase!=PartitionOptInPhase.New || !moveExclusion.tryAcquire()) return false
-        val app=context.applicationContext
-        try {mover.execute {
-            try {startupReview.request(app,true)} catch(_:Exception) {startupReview.refusePreflight()}
-            finally {Handler(Looper.getMainLooper()).post {moveExclusion.release();DownloadMarks.revision++}}
-        }} catch(_:java.util.concurrent.RejectedExecutionException) {moveExclusion.release();return false}
-        return true
-    }
     suspend fun await(context:Context):Store {
-        startupAdmission.normal()
         current()?.let { return it }
         return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
             if(startupContext==null) startupContext=context.applicationContext
@@ -217,140 +183,36 @@ internal object OfflineStore {
     @Suppress("UNUSED_PARAMETER")
     fun get(context:Context):Store=store ?: throw initialization.unavailable()
 
-    internal class PreparedShelf(val cache:SimpleCache?,val evictor:androidx.media3.datasource.cache.CacheEvictor?,
-        val index:String,val service:Class<out DownloadService>,val present:()->Boolean,
-        val partition:OwnedPartitionShelf?=null)
+    internal class PreparedShelf(val cache:SimpleCache,val evictor:androidx.media3.datasource.cache.CacheEvictor,
+        val index:String,val service:Class<out DownloadService>,val present:()->Boolean)
     internal class PreparedStorage(val context:Context,val prefs:android.content.SharedPreferences,
         val barrier:SavedStorageBarrier,val database:StandaloneDatabaseProvider,val limit:Long,
         val claims:PlayedClaims,val played:PlayedSongEvictor,val phone:PreparedShelf,val card:PreparedShelf?,
         val cardFolder:File?,val art:DownloadArt,val artwork:DownloadArtworkWork,val sizes:DownloadByteTotals,
-        val marks:DownloadMarkLedger,val missingPartitionCardVolume:String?=null)
-
-    /** Freeze selected backend before allocating providers/native caches. A selected partition
-     * never falls through to legacy, including unsupported builds or malformed startup receipts. */
-    internal fun prepareSelectedStorage(context:Context,owner:StorageStartup<PreparedStorage>.Opening,
-        partitionEnabled:Boolean=PARTITION_OPT_IN_AVAILABLE,
-        resolve:((PartitionStartupChoice)->PartitionStorePlan)?=null):PreparedStorage {
-        check(Looper.myLooper()!=Looper.getMainLooper()) {"Storage selection requires a worker"}
-        return StorageBackendSelection.read(context.getSharedPreferences("storage",Context.MODE_PRIVATE)).open(
-            legacy={prepareLegacy(context,owner)},partition={
-                if(!partitionEnabled) throw IOException("Partition startup remains disabled in this build; no legacy fallback")
-                if(resolve==null) preparePlatformPartition(context,owner) else prepareChosenPartition(context,owner,resolve)
-            })
-    }
+        val marks:DownloadMarkLedger)
 
     internal fun prepareLegacy(context:Context,owner:StorageStartup<PreparedStorage>.Opening):PreparedStorage {
         check(Looper.myLooper()!=Looper.getMainLooper()) { "Native storage preparation requires a worker" }
         val prefs=context.getSharedPreferences("storage",Context.MODE_PRIVATE)
-        // Freeze authority BEFORE any provider/cache. Staged partition choice refuses without
-        // constructing legacy owners; production partition routing/opt-in remains a separate gate.
-        return StorageBackendSelection.read(prefs).open(legacy={
-            val barrier=owner.own { SavedStorageBarrier() }
-            val database=owner.own { PreservingMediaDatabase(context) }
-            PartitionCompletionIndex(database,"").requireSupportedOrAbsent()
-            PartitionCompletionIndex(database,"card").requireSupportedOrAbsent()
-            val limit=prefs.getLong("cacheLimit",DEFAULT_CACHE_LIMIT)
-            val main=Handler(Looper.getMainLooper())
-            val claims=owner.own { PlayedClaims(context) }
-            val order=owner.own { DiskPlayedSpanOrder(File(context.noBackupFilesDir,"played-span-order-v1.db")) }
-            val played=owner.own { PlayedSongEvictor(limit,claims::removable,order) { used -> main.post { PlayedCacheState.used=used } } }
-            fun native(folder:File,evictor:androidx.media3.datasource.cache.CacheEvictor,index:String,
-                service:Class<out DownloadService>,present:()->Boolean={true}):PreparedShelf {
-                val cache=owner.own { SimpleCache(folder,evictor,database) }
-                cache.checkInitialization() // Includes the real cache initializer; never wait on main.
-                return PreparedShelf(cache,evictor,index,service,present)
-            }
-            val phone=native(File(context.filesDir,"downloads"),played,"",MuonDownloadService::class.java)
-            val folder=cardFolder(context)
-            // A partial card allocation is not 'no card': keep the failed startup and all actual
-            // owners. Retrying with only a phone manager would hide uncertainty over the provider.
-            val card=folder?.let { native(File(it,"downloads"),NoOpCacheEvictor(),"card",MuonCardDownloadService::class.java) { cardPresent(it) } }
-            val art=owner.own { DownloadArt(File(context.filesDir.canonicalFile,"downloads-art"),barrier=barrier) }
-            val workers=owner.own { Executors.newSingleThreadExecutor() }
-            val artwork=owner.own { DownloadArtworkWork(workers,art::fetchEntry,art::removeEntry,
-                barrier=barrier,knownRejectionBeforeSubmission=true) }
-            val sizes=owner.own { DownloadByteTotals(context) }
-            val marks=owner.own { DownloadMarkLedger(File(context.noBackupFilesDir,"download-marks-v1.db")) {
-                main.post { DownloadMarks.countsKnown=false }
-            } }
-            PreparedStorage(context,prefs,barrier,database,limit,claims,played,phone,card,folder,art,artwork,sizes,marks)
-        })
-    }
-
-    /** Persisted startup boundary, still not called by the default selector/UI. Settings owner is
-     * retained before the first write; Preparing is durable before any native participant. A failed
-     * preparation/Ready write stays sticky in StorageStartup, never retries or opens legacy. */
-    internal fun preparePersistedPartition(context:Context,owner:StorageStartup<PreparedStorage>.Opening,
-        plan:PartitionStorePlan):PreparedStorage {
-        check(Looper.myLooper()!=Looper.getMainLooper()) {"Persisted partition preparation requires a worker"}
-        return prepareChosenPartition(context,owner) {plan}
-    }
-    /** Production-shaped resolver/preparer, still not used by the default initializer. The exact
-     * persisted receipt selects trusted Android roots; resolution cannot infer Fresh or drop a card. */
-    internal fun preparePlatformPartition(context:Context,owner:StorageStartup<PreparedStorage>.Opening):PreparedStorage =
-        prepareChosenPartition(context,owner) {choice ->
-            owner.own {PartitionPlatformRoots.from(context)}.resume(choice)
-        }
-    private fun prepareChosenPartition(context:Context,owner:StorageStartup<PreparedStorage>.Opening,
-        resolve:(PartitionStartupChoice)->PartitionStorePlan):PreparedStorage {
-        check(Looper.myLooper()!=Looper.getMainLooper()) {"Partition root resolution requires a worker"}
-        val settings=owner.own {PartitionStartupSettings(context.getSharedPreferences("storage",Context.MODE_PRIVATE))}
-        val choice=settings.read();val plan=resolve(choice)
-        val attempt=settings.begin(choice,plan)
-        val ready=preparePartition(context,owner,plan)
-        settings.prepared(attempt)
-        return ready
-    }
-
-    /** Actual app preparation for a reviewed, explicit partition plan. Production choice still
-     * does not call this: unsupported destructive/migration opt-in paths must be finished first.
-     * Register each real owner before prepare; a partial card/root failure is sticky and retained,
-     * never retried with a legacy cache or silently demoted to a phone-only store.
-     */
-    internal fun preparePartition(context:Context,owner:StorageStartup<PreparedStorage>.Opening,
-        plan:PartitionStorePlan):PreparedStorage {
-        check(Looper.myLooper()!=Looper.getMainLooper()) { "Partition preparation requires a worker" }
-        plan.validate() // Before any provider, derived database, cache or worker allocation.
         val barrier=owner.own { SavedStorageBarrier() }
         val database=owner.own { PreservingMediaDatabase(context) }
-        PartitionCompletionIndex(database,"").requireSupportedOrAbsent()
-        PartitionCompletionIndex(database,"card").requireSupportedOrAbsent()
-        val prefs=context.getSharedPreferences("storage",Context.MODE_PRIVATE)
         val limit=prefs.getLong("cacheLimit",DEFAULT_CACHE_LIMIT)
         val main=Handler(Looper.getMainLooper())
         val claims=owner.own { PlayedClaims(context) }
-        // Legacy evictor remains a Store compatibility field; no partition target uses it or opens
-        // its order. Partition accounting/admission/Clear use the session's actual mixed route.
         val order=owner.own { DiskPlayedSpanOrder(File(context.noBackupFilesDir,"played-span-order-v1.db")) }
         val played=owner.own { PlayedSongEvictor(limit,claims::removable,order) { used -> main.post { PlayedCacheState.used=used } } }
-        val art=owner.own { DownloadArt(File(context.filesDir.canonicalFile,"downloads-art"),barrier=barrier) }
-        val legacyDatabase=platformMediaDatabaseFile(File(database.readableDatabase.path))
-        var phoneOwner:OwnedPartitionShelf?=null; var cardOwner:OwnedPartitionShelf?=null
-        var claimsReady=false
-        var extraClaims:((String)->Boolean)?=null
-        fun prepare(root:PartitionRootPlan,index:String,service:Class<out DownloadService>):PreparedShelf {
-            val partition=owner.own { OwnedPartitionShelf(context.applicationContext,root.directory,root.legacyDirectory,
-                legacyDatabase,database,index,root.volume,root.currentVolume,root.start,barrier,
-                { name ->
-                    if(!claimsReady) throw java.io.IOException("Partition app-wide claims are not ready")
-                    val other=if(index.isEmpty()) cardOwner else phoneOwner
-                    !art.hasEntry(name) && requireNotNull(extraClaims)(name) && (other?.claimsName(name)!=true)
-                },OkHttpDataSource.Factory(Transport.client),mutationsAllowed={plan.missingCardVolume==null},legacyCurrentVolume=root.legacyCurrentVolume,
-                    ownedCurrentVolume=root.ownedCurrentVolume) }
-            if(index.isEmpty()) phoneOwner=partition else cardOwner=partition
-            partition.prepare()
-            return PreparedShelf(null,null,index,service,{ root.currentVolume()==root.volume },partition)
+        fun native(folder:File,evictor:androidx.media3.datasource.cache.CacheEvictor,index:String,
+            service:Class<out DownloadService>,present:()->Boolean={true}):PreparedShelf {
+            val cache=owner.own { SimpleCache(folder,evictor,database) }
+            cache.checkInitialization() // Includes the real cache initializer; never wait on main.
+            return PreparedShelf(cache,evictor,index,service,present)
         }
-        val phone=prepare(plan.phone,"",MuonDownloadService::class.java)
-        val card=plan.card?.let { prepare(it,"card",MuonCardDownloadService::class.java) }
-        // Even an absent card's retained manager names protect new allocations. This scalar probe
-        // works without constructing either manager or hydrating any request data.
-        val phoneIndex=PartitionCompletionIndex(database,""); val cardIndex=PartitionCompletionIndex(database,"card")
-        val appClaims:(String)->Boolean={ name -> plan.missingCardVolume==null && !phoneIndex.holdsNameIfPresent(name) && !cardIndex.holdsNameIfPresent(name) }
-        // Each shelf's injected predicate is augmented below through this one frozen callback.
-        // Retained startup names must be checked on every allocation, not just at plan creation.
-        extraClaims=appClaims
-        claimsReady=true
+        val phone=native(File(context.filesDir,"downloads"),played,"",MuonDownloadService::class.java)
+        val folder=cardFolder(context)
+        // A partial card allocation is not 'no card': keep the failed startup and all actual
+        // owners. Retrying with only a phone manager would hide uncertainty over the provider.
+        val card=folder?.let { native(File(it,"downloads"),NoOpCacheEvictor(),"card",MuonCardDownloadService::class.java) { cardPresent(it) } }
+        val art=owner.own { DownloadArt(File(context.filesDir.canonicalFile,"downloads-art"),barrier=barrier) }
         val workers=owner.own { Executors.newSingleThreadExecutor() }
         val artwork=owner.own { DownloadArtworkWork(workers,art::fetchEntry,art::removeEntry,
             barrier=barrier,knownRejectionBeforeSubmission=true) }
@@ -358,8 +220,7 @@ internal object OfflineStore {
         val marks=owner.own { DownloadMarkLedger(File(context.noBackupFilesDir,"download-marks-v1.db")) {
             main.post { DownloadMarks.countsKnown=false }
         } }
-        return PreparedStorage(context,prefs,barrier,database,limit,claims,played,phone,card,
-            plan.card?.legacyDirectory?.parentFile,art,artwork,sizes,marks,plan.missingCardVolume)
+        return PreparedStorage(context,prefs,barrier,database,limit,claims,played,phone,card,folder,art,artwork,sizes,marks)
     }
 
     internal fun bindStorage(ready:PreparedStorage,owner:StorageStartup<Store>.Opening):Store {
@@ -370,8 +231,7 @@ internal object OfflineStore {
         val artwork=ready.artwork; val sizes=ready.sizes; val marks=ready.marks; val main=Handler(Looper.getMainLooper())
         PlayedCacheState.limit=limit
         fun shelf(prepared:PreparedShelf):Shelf {
-            prepared.partition?.let { return Shelf.partitioned(it,prepared.service,prepared.present) }
-            val index=prepared.index; val evictor=requireNotNull(prepared.evictor); val cache=requireNotNull(prepared.cache)
+            val index=prepared.index; val evictor=prepared.evictor; val cache=prepared.cache
             val manager=owner.own { DownloadManager(context,ManagerStartupIndex(RetainedDownloadIndex(
                 StorageDownloadIndex(DefaultDownloadIndex(database,index),barrier,
                     onUncertain={ (evictor as? PlayedSongEvictor)?.quarantine() }),
@@ -403,7 +263,8 @@ internal object OfflineStore {
             DownloadMarks.bytes = sizes.total
             DownloadMarks.bytesKnown = sizes.known
         }
-        fun removedId(id:String) {
+        fun removed(download: Download) {
+            val id = download.request.id
             DownloadMarks.revision++
             // Moved rather than removed: the song is still kept, on the other shelf.
             if (listOfNotNull(phone, store?.card).any { it.completed(id) }) return
@@ -419,21 +280,13 @@ internal object OfflineStore {
             DownloadMarks.bytes = sizes.total
             DownloadMarks.bytesKnown = sizes.known
         }
-        fun removed(download:Download)=removedId(download.request.id)
-        val made = Store(phone, art, played, prefs, database, ::record, ::removed, artwork, claims, marks = marks, storageBarrier=barrier,removedScalar=::removedId,missingPartitionCardVolume=ready.missingPartitionCardVolume)
+        val made = Store(phone, art, played, prefs, database, ::record, ::removed, artwork, claims, marks = marks, storageBarrier = barrier)
         ready.card?.let { made.card=shelf(it); made.cardFolder=ready.cardFolder }
         watch(context,phone,made,main)
         made.card?.let { watch(context,it,made,main) }
         saver.execute {
             claims.read(phone.manager.downloadIndex)
-            if(claims.known) {
-                val partition=phone.partition
-                if(partition==null) playedWork.resize(barrier) { played.resize(limit) }
-                else playedWork.resize {
-                    val result=runCatching { partition.resizePlayed(limit,claims::removable) }.getOrNull()
-                    main.post { result?.remainingBytes?.let { PlayedCacheState.used=it }; DownloadMarks.revision++ }
-                }
-            }
+            if (claims.known) playedWork.resize(barrier) { played.resize(limit) }
         }
         return made
     }
@@ -449,12 +302,6 @@ internal object OfflineStore {
         store.bootstrapPending++
         DownloadMarks.summary = DownloadSummaryStatus.Loading
         var changed: DownloadBootstrapSnapshot? = snapshot
-        shelf.partitionRemoved={ id ->
-            check(Looper.myLooper()==Looper.getMainLooper())
-            changed?.changed(id)
-            store.moves.invalidate(id)
-            store.removedScalar(id)
-        }
         shelf.manager.addListener(object : DownloadManager.Listener {
             override fun onDownloadChanged(m: DownloadManager, download: Download, finalException: Exception?) {
                 val id = download.request.id
@@ -608,16 +455,6 @@ internal object OfflineStore {
                         return made
                     }
                 })
-                store.phone.partition?.let { partition ->
-                    partition.copyPlayed(DataSpec.Builder().setUri(Uri.parse(url)).setKey(key).build(),song,id,upstream,
-                        writerCreated={ copy -> writer.set(copy); if(owner.isCancelled) copy.cancel() },
-                        checkpoint={ if(owner.isCancelled) throw java.io.InterruptedIOException("Played copy cancelled") }) {
-                        store.prefs.getLong("cacheLimit",DEFAULT_CACHE_LIMIT)
-                    }
-                    val used=partition.playedBytes { if(owner.isCancelled) throw java.io.InterruptedIOException("Played copy cancelled") }
-                    Handler(Looper.getMainLooper()).post { PlayedCacheState.used=used }
-                    return@runCatching
-                }
                 store.cache.applyContentMetadataMutations(key, ContentMetadataMutations()
                     .set(SONG_METADATA, song).set(SAVED_FROM_METADATA, id))
                 val source = CacheDataSource.Factory().setCache(store.cache)
@@ -654,29 +491,14 @@ internal object OfflineStore {
                 state.metadata.get(SONG_METADATA, null as ByteArray?)?.contentEquals(song) == true &&
                 state.coverage==SavedCoverage.Full
         }
-        if(store.phone.partition!=null) {
-            var found=false
-            store.phone.audio.forEachKey { key -> found=matches(key); !found }
-            found
-        } else if (store.played.hasDiskOrder) store.played.anyKey(::matches) else store.cache.keys.any(::matches)
+        if (store.played.hasDiskOrder) store.played.anyKey(::matches) else store.cache.keys.any(::matches)
     }.getOrDefault(false)
 
-    /** A persistent limit. Legacy evicts now; partition admission preserves protected existing copies. */
+    /** A persistent limit; evicts oldest played copies now if over budget. */
     fun setCacheLimit(context: Context, limit: Long) {
         val store = commandStore(context) ?: return
         store.prefs.edit().putLong("cacheLimit", limit).apply()
         PlayedCacheState.limit = limit
-        store.phone.partition?.let { partition ->
-            playedWork.resize {
-                val result=runCatching { partition.resizePlayed(limit,store.playedClaims::removable) }.getOrNull()
-                Handler(Looper.getMainLooper()).post {
-                    result?.remainingBytes?.let { PlayedCacheState.used=it }; DownloadMarks.revision++
-                }
-                if(result?.complete!=true) notice(context,
-                    "The cache limit was saved. Protected, busy or unavailable copies were kept; try again after playback or storage work finishes.")
-            }
-            return
-        }
         playedWork.resize(store.storageBarrier) { store.played.resize(limit) }
     }
 
@@ -686,20 +508,6 @@ internal object OfflineStore {
      */
     fun clearPlayed(context: Context) {
         val store = commandStore(context) ?: return
-        store.phone.partition?.let { partition ->
-            // The work actor cancels/drains its source first. The session itself owns actual
-            // exclusive mutation leases, so do not nest this under a shared maintenance lease.
-            playedWork.clear {
-                val result=partition.clearPlayed(store.playedClaims::removable)
-                Handler(Looper.getMainLooper()).post {
-                    result.remainingBytes?.let { PlayedCacheState.used=it }
-                    DownloadMarks.revision++
-                }
-                if(!result.complete) notice(context,"Cleared ${result.removed} played copies. " +
-                    "Protected, busy or unavailable copies were kept; try again after playback or storage work finishes.")
-            }
-            return
-        }
         val cache = store.cache
         playedWork.clear(store.storageBarrier) {
             runCatching {
@@ -808,10 +616,9 @@ internal object OfflineStore {
         try {
             for (shelf in store.shelves) {
                 forEachIndexRow(shelf.manager.downloadIndex) { taken.add(it.id); taken.add(it.key) }
-                // Media3 still copies its native key set here. Insert one name at a time rather than
+                // Media3 copies its native key set here. Insert one name at a time rather than
                 // unioning that snapshot with every other shelf's names in a second Java HashSet.
-                if(shelf.partition==null) for(key in shelf.cache.keys) taken.add(key)
-                else shelf.audio.forEachKey { taken.add(it); true }
+                for (key in shelf.cache.keys) taken.add(key)
             }
             return taken
         } catch (failure: Throwable) {
@@ -865,7 +672,7 @@ internal object OfflineStore {
                 forEachSavedEntry(name, shelf.manager.downloadIndex, shelf.audio,
                     if (name == SavedShelf.Phone) store.playedClaims else null,
                     { store.art.hasEntry(it) }, include, checkpoint, ownership = owners::soleOwner,
-                    playedKeys = if (name == SavedShelf.Phone && shelf.partition==null && store.played.hasDiskOrder) store.played::forEachKey else null,
+                    playedKeys = if (name == SavedShelf.Phone && store.played.hasDiskOrder) store.played::forEachKey else null,
                     emit = { entry -> emit(if (entry.ref.source == SavedSource.Download)
                         entry.copy(mark = store.marks?.get(entry.ref.requestId)) else entry) })
             }
@@ -882,7 +689,7 @@ internal object OfflineStore {
             // Match savedEntries: a failed shelf contributes nothing, never its partial scan.
             runCatching { countCompleteSavedCopies(name, shelf.manager.downloadIndex, shelf.audio,
                 includePlayed = name == SavedShelf.Phone,
-                playedKeys = if (name == SavedShelf.Phone && shelf.partition==null && store.played.hasDiskOrder) store.played::forEachKey else null) }.getOrDefault(0L)
+                playedKeys = if (name == SavedShelf.Phone && store.played.hasDiskOrder) store.played::forEachKey else null) }.getOrDefault(0L)
         }
     }
 
@@ -1014,12 +821,7 @@ internal object OfflineStore {
         if (store.moves.removalInFlight) return SavedRemoval.Busy
         store.moves.invalidate(ref.requestId)
         if (ref.source == SavedSource.Played) {
-            // Manager indexes admit their own shared cursor. Rebuild BEFORE partition removal
-            // takes exclusive access; the final callback still refuses any unavailable lookup.
             store.playedClaims.prepareRemoval(store.phone.manager.downloadIndex)
-            store.phone.partition?.let { partition ->
-                return partition.removePlayed(ref.key,store.playedClaims::removableForRemoval)
-            }
             return removePlayedCopy(ref.key,store.cache,store.storageBarrier,store.playedClaims::removableForRemoval) {
                 store.played.quarantine()
             }
@@ -1033,26 +835,6 @@ internal object OfflineStore {
         }
         val shelf = (if (ref.shelf == SavedShelf.Card) store.card else store.phone)
             ?.takeIf { it.available() } ?: return SavedRemoval.Unavailable
-        shelf.partition?.let { partition ->
-            if(ref.requestId!=ref.key) return SavedRemoval.NotOwned
-            val unclaimedElsewhere:(String)->Boolean={key ->
-                // Actual exclusive admission: scalar raw-index census, no nested shared lease.
-                val otherIndex=if(ref.shelf==SavedShelf.Card) "" else "card"
-                !PartitionCompletionIndex(store.database,otherIndex).holdsNameIfPresent(key)
-            }
-            val other=(if(ref.shelf==SavedShelf.Card) store.phone else store.card)?.partition
-            var outcome=partition.removeSavedCompleted(ref.key,true,store.art,store.artwork,unclaimedElsewhere,other)
-            if(outcome==SavedRemoval.NotOwned) outcome=partition.removeOriginalCompleted(ref.key,true,unclaimedElsewhere,
-                {key,permit ->
-                    store.artwork.cancelForConfirmedRemoval(key,permit)
-                    val cover=store.art.savedDeleteCover(key,permit)
-                    store.art.removeSavedDeleteCoverConfirmed(key,cover,permit)
-                },other=other)
-            if(outcome==SavedRemoval.Sent) Handler(Looper.getMainLooper()).post {
-                if(current()===store) shelf.partitionRemoved(ref.requestId)
-            }
-            return outcome
-        }
         legacyRemovalRefusal(shelf.manager.downloadIndex, ref)?.let { return it }
         if (store.removalDelivery.busy) return SavedRemoval.Waiting
         // Its own move, if one is under way, loses its hand-over too (#234).
@@ -1160,7 +942,6 @@ internal object OfflineStore {
      * Unknown/expired/replayed or wrong-shelf requests never touch command budgets or move ownership.
      */
     internal fun deliverCommand(context: Context, intent: Intent?, shelf: Shelf?, start: (Intent?) -> Int): Int {
-        if(shelf?.partition!=null) return deliverPartitionCommand(context,intent,shelf,start)
         if (intent?.hasExtra(REMOVAL_DELIVERY_TOKEN) == true) return deliverRemoval(context, intent, shelf, start)
         if (intent?.hasExtra(SAVE_DELIVERY_TOKEN) != true)
             return start(admitCommand(context, intent, shelf))
@@ -1186,40 +967,6 @@ internal object OfflineStore {
             // A service can throw after manager.addDownload: do not claim its audio was refused.
             current.saveDelivery.complete(token, accepted, unconfirmed = forwarding && !accepted)
         }
-    }
-
-    /** Prepared partition path through the SAME concrete services. Unsupported/raw/move/removal
-     * intents refuse BEFORE Media3; exact current save delivery alone can forward Add. No old full
-     * record is loaded for admission and the partition session holds its gate through the real call.
-     * Default startup still selects legacy until all opt-in/recovery/mutation routing is complete. */
-    // Pinned DownloadService.java 70-72/623-635/1124: this private protocol action changes no
-    // downloads but IMPLICITLY requests foreground startup. Preserve it verbatim; converting to
-    // INIT would discard that foreground obligation. Recheck with the pinned source on upgrades.
-    private const val PARTITION_SERVICE_RESTART_ACTION="androidx.media3.exoplayer.downloadService.action.RESTART"
-    private fun deliverPartitionCommand(context:Context,intent:Intent?,shelf:Shelf,start:(Intent?)->Int):Int {
-        check(Looper.myLooper()==Looper.getMainLooper()) { "Partition command admission requires main" }
-        if(intent==null || intent.action==null || intent.action==DownloadService.ACTION_INIT || intent.action==PARTITION_SERVICE_RESTART_ACTION)
-            return start(intent)
-        val store=current()
-        val token=intent.getStringExtra(SAVE_DELIVERY_TOKEN)
-        val request=if(intent.action==DownloadService.ACTION_ADD_DOWNLOAD)
-            intent.getParcelableExtra<DownloadRequest>(DownloadService.KEY_DOWNLOAD_REQUEST) else null
-        fun refused():Int=start(Intent(intent).setAction(DownloadService.ACTION_INIT))
-        if(store==null || token==null || request==null || intent.hasExtra(MOVE_COMMAND_TOKEN) ||
-            intent.hasExtra(REMOVAL_DELIVERY_TOKEN) ||
-            intent.getIntExtra(DownloadService.KEY_STOP_REASON,Download.STOP_REASON_NONE)!=Download.STOP_REASON_NONE ||
-            !store.saveDelivery.claim(token,shelf,request)) return refused()
-        var accepted=false
-        var forwarded=false
-        try {
-            if(!shelf.available() || moveExclusion.held || store.moves.removalInFlight || shelf.hasUncertainMoveReader) return refused()
-            var result:Int?=null
-            accepted=requireNotNull(shelf.partition).deliverPrepared(request) { actual ->
-                check(actual===shelf.manager) { "Partition service helper differs" }
-                forwarded=true; result=start(intent)
-            }
-            return result ?: refused()
-        } finally { store.saveDelivery.complete(token,accepted,unconfirmed=forwarded && !accepted) }
     }
 
     /**
@@ -1281,9 +1028,6 @@ internal object OfflineStore {
         check(Looper.myLooper() == Looper.getMainLooper()) { "Download command admission requires main" }
         val action = intent?.action ?: return intent
         val store = current()
-        // Prepared partition delivery has its own exact owned-save route in deliverCommand. A raw
-        // admission call cannot fall through to legacy row hydration or mutation policy.
-        if(shelf?.partition!=null) return Intent(intent).setAction(DownloadService.ACTION_INIT)
         fun refused(message: String): Intent {
             notice(context, message)
             return Intent(intent).setAction(DownloadService.ACTION_INIT)
@@ -1476,281 +1220,12 @@ internal object OfflineStore {
         }
         val main = Handler(Looper.getMainLooper())
         val batch = moveOwnership.begin()
-        try { mover.execute {
-            if(from.partition!=null || to.partition!=null) movePartitionBatch(context,store,from,to,batch,main)
-            else moveBatch(context, store, from, to, batch, main)
-        } }
+        try { mover.execute { moveBatch(context, store, from, to, batch, main) } }
         catch (failure: RuntimeException) {
             moveOwnership.finish(batch)
             moveExclusion.release()
             throw failure
         }
-    }
-
-    /** Supported completed originals AND new partition saves use fresh destination IDs and exact
-     * durable target-aware cleanup, never legacy cache getters/manager hand-over. Selection holds
-     * bounded names; its census/cursor closes BEFORE exclusive publication/retirement. Actual save
-     * journals choose the source path; Pending requires separate explicit recovery controls.
-     * Production selection remains disabled until opt-in/recovery/lifecycle work is complete. */
-    private fun movePartitionBatch(context:Context,store:Store,from:Shelf,to:Shelf,
-        batch:DownloadMoveOwnership.Batch,main:Handler) {
-        val timing=if(BuildConfig.DEBUG) MoveOperationTiming.begin(true) else null
-        val timedBoundary:(PartitionOriginalMoveStage)->Unit=if(timing==null) { _ -> } else timing::boundary
-        var total=0; var handled=0; var kept=0; var later=0; var needsRecovery=false; var complete=false
-        try {
-            val source=from.partition; val target=to.partition
-            if(source==null || target==null || source.storageBarrier!==store.storageBarrier || target.storageBarrier!==store.storageBarrier) {
-                notice(context,"Those storage backends can't be moved together. Nothing was changed."); return
-            }
-            val selection=RemovalSelection()
-            readCensus(context,from).use {census ->
-                total=census.countCompleted()
-                census.forEachRow(completedOnly=true) {row ->
-                    if(!census.soleOwner(row.id)) kept++
-                    else if(!selection.take(from,row.id)) later++
-                    true
-                }
-            }
-            main.post {DownloadMarks.moving=0 to total}
-            for(entry in selection.targets) {
-                timing?.phase(MoveOperationTiming.Phase.ADMISSION)
-                fun checked() {
-                    if(!from.locationAvailable() || !to.locationAvailable() || !moveOwnership.permits(batch,entry.id))
-                        throw java.io.InterruptedIOException("Move cancelled or storage unavailable")
-                }
-                checked()
-                if(target.claimsName(entry.id)) {kept++; continue}
-                val key=newSaveId {source.claimsName(it) || target.claimsName(it) || store.art.hasEntry(it)}
-                timing?.phase(MoveOperationTiming.Phase.COPY)
-                val result=source.moveCompletedTo(target,entry.id,key,true,store.art,store.artwork,{name ->
-                    if(name==entry.id) true else !store.art.hasEntry(name)
-                },::checked,boundary=timedBoundary)
-                timing?.phase(MoveOperationTiming.Phase.SUBMISSION)
-                if(result.stage in setOf(PartitionOriginalMoveStage.Published,PartitionOriginalMoveStage.Pending,PartitionOriginalMoveStage.Complete)) {
-                    val status=DownloadStatus(key,Download.STATE_COMPLETED,result.bytes)
-                    val removed=result.outcome==SavedRemoval.Sent
-                    main.post {
-                        store.record(status)
-                        if(removed) from.partitionRemoved(entry.id)
-                        else DownloadMarks.revision++ // Explicit recovery must inspect the durable Pending.
-                    }
-                }
-                handled++
-                val done=handled; main.post {DownloadMarks.moving=done to total}
-                if(result.outcome!=SavedRemoval.Sent) {
-                    if(result.stage==PartitionOriginalMoveStage.Waiting && result.outcome==SavedRemoval.Failed) {kept++; continue}
-                    needsRecovery=result.stage==PartitionOriginalMoveStage.Pending || result.outcome==SavedRemoval.Unavailable
-                    later+=selection.targets.size-handled; break
-                }
-            }
-            if(kept>0) notice(context,"$kept saved copies weren't moved: their current ownership or storage format isn't supported by this Move path.")
-            if(later>0) notice(context,"$later more saved copies remain for a later Move.")
-            if(needsRecovery) notice(context,"Move stopped with recovery work pending. Existing destination copies remain recorded; review storage recovery before retrying.")
-            complete=total>0 && handled==total && kept==0 && later==0 && !needsRecovery
-        } catch(_:Exception) {
-            notice(context,"Move stopped before it could finish. Check saved storage and recovery before retrying.")
-        } finally {
-            timing?.finish(complete)
-            main.post {try {moveExclusion.release()} finally {moveOwnership.finish(batch); DownloadMarks.moving=null}}
-        }
-    }
-
-    /** Explicit key/token recovery on the existing serial Move worker. A failed/inactive store
-     * cannot be swapped, replayed or repaired here. Future recovery UI supplies renewed consent. */
-    internal fun recoverMove(context:Context,sourceCard:Boolean,key:String,token:String,explicitConsent:Boolean):Boolean {
-        check(Looper.myLooper()==Looper.getMainLooper()) {"Move recovery admission requires main"}
-        if(!explicitConsent || key.length.toLong()*2>MIGRATION_KEY_BYTES || token.length!=36) return false
-        val store=commandStore(context) ?: return false
-        val from=(if(sourceCard) store.card else store.phone) ?: return false
-        val to=(if(sourceCard) store.phone else store.card) ?: return false
-        val source=from.partition ?: return false; val target=to.partition ?: return false
-        if(!canMove(from,to) || source.storageBarrier!==store.storageBarrier || target.storageBarrier!==store.storageBarrier ||
-            store.moves.hasPending || store.removalDelivery.busy || !quiet(from.manager) || !quiet(to.manager) ||
-            !moveExclusion.tryAcquire()) return false
-        val main=Handler(Looper.getMainLooper()); val batch=moveOwnership.begin()
-        DownloadMarks.moving=0 to 1
-        try {mover.execute {
-            try {
-                fun checked() {
-                    if(!from.locationAvailable() || !to.locationAvailable() || !moveOwnership.permits(batch,key))
-                        throw java.io.InterruptedIOException("Move recovery cancelled or storage unavailable")
-                }
-                val result=source.recoverCompletedMoveTo(target,key,token,true,store.art,store.artwork,{name ->
-                    if(name==key) true else !store.art.hasEntry(name)
-                },::checked)
-                if(result.outcome==SavedRemoval.Sent && result.destination!=null) {
-                    val status=DownloadStatus(result.destination,Download.STATE_COMPLETED,result.bytes)
-                    main.post {store.record(status);from.partitionRemoved(key)}
-                } else {
-                    main.post {DownloadMarks.revision++}
-                    notice(context,"Move recovery did not complete. Existing copies remain protected; check storage and the selected recovery entry.")
-                }
-            } catch(_:Exception) {
-                notice(context,"Move recovery stopped. Check storage and the selected recovery entry before trying again.")
-            } finally {main.post {try {moveExclusion.release()} finally {moveOwnership.finish(batch);DownloadMarks.moving=null;DownloadMarks.revision++}}}
-        }} catch(failure:RuntimeException) {
-            moveOwnership.finish(batch);moveExclusion.release();DownloadMarks.moving=null;DownloadMarks.revision++;throw failure
-        }
-        return true // Submission only; scalar callbacks/journal determine completion.
-    }
-
-    /** Saved-screen admission uses its exact locator, never a live Tauon ID or a display tag. */
-    internal fun beginSavedMigration(context:Context,ref:SavedRef,explicitConsent:Boolean):Boolean {
-        if(!ref.migrationLocator()) return false
-        return beginPartitionMigration(context,ref.shelf==SavedShelf.Card,ref.key,explicitConsent)
-    }
-
-    private val partitionSetupReview=PartitionSetupResumeOwner()
-    internal val partitionSetupReviewPhase:PartitionSetupReviewPhase get()=partitionSetupReview.phase
-    /** Preferences only on the serial worker. Current failed native owners are never reopened,
-     * released or replaced; explicitly reviewed Resume takes effect after full process restart. */
-    internal fun beginPartitionSetupResume(context:Context,explicitConsent:Boolean):Boolean {
-        check(Looper.myLooper()==Looper.getMainLooper()) {"Setup review admission requires main"}
-        if(!explicitConsent || current()!=null || (availability.value!=StorageAvailability.Failed && !startupAdmission.reviewing) ||
-            partitionSetupReview.phase!=PartitionSetupReviewPhase.New || !moveExclusion.tryAcquire()) return false
-        val prefs=context.applicationContext.getSharedPreferences("storage",Context.MODE_PRIVATE)
-        try {mover.execute {
-            try {partitionSetupReview.request(true) {PartitionStartupSettings(prefs)}} catch(_:Exception) {}
-            finally {Handler(Looper.getMainLooper()).post {moveExclusion.release();DownloadMarks.revision++}}
-        }} catch(_:java.util.concurrent.RejectedExecutionException) {moveExclusion.release();return false}
-        return true
-    }
-
-    /** Prepared opt-in command, not yet exposed by default UI/selector. A healthy legacy store
-     * supplies current native bootstrap/identity evidence; actual exclusive admission is acquired
-     * on the serial worker before the checked durable choice. Never replace live managers. */
-    internal fun beginPartitionOptIn(context:Context,explicitConsent:Boolean):Boolean {
-        check(Looper.myLooper()==Looper.getMainLooper()) {"Partition opt-in admission requires main"}
-        if(!explicitConsent) return false
-        val store=commandStore(context) ?: return false
-        if(store.phone.partition!=null || store.partitionOptInOwner?.phase in setOf(PartitionOptInPhase.New,
-                PartitionOptInPhase.Checking,PartitionOptInPhase.RestartRequired,PartitionOptInPhase.Uncertain) ||
-            store.bootstrapPending!=0 || store.bootstrapFailed || store.savePreparation.get() ||
-            store.saveDelivery.busy || store.removalDelivery.busy || store.moves.hasPending ||
-            store.shelves.any {!quiet(it.manager) || it.storagePaused || !it.locationAvailable()} || !moveExclusion.tryAcquire()) return false
-        val attempt=PartitionOptInOwner(store.storageBarrier,PartitionStartupSettings(store.prefs),PartitionCompletionIndex(store.database,"card"))
-        store.partitionOptInOwner=attempt
-        val main=Handler(Looper.getMainLooper());val app=context.applicationContext
-        try {mover.execute {
-            try {
-                val plan=PartitionPlatformRoots.from(app).fresh(store.cardFolder)
-                attempt.request(plan,true) {
-                    if(current()!==store || store.partitionOptInOwner!==attempt || store.cardFolder!=plan.card?.legacyDirectory?.parentFile)
-                        throw IOException("Current saved storage changed during opt-in")
-                    for((root,shelf) in listOf(plan.phone to store.phone)+listOfNotNull(plan.card?.let {it to requireNotNull(store.card)})) {
-                        if(shelf.partition!=null || !shelf.locationAvailable()) throw IOException("Original storage is unavailable")
-                        val marker=File(root.legacyDirectory,java.lang.Long.toHexString(shelf.cache.uid)+".uid")
-                        if(!marker.isFile || marker.length()!=0L || marker!=marker.canonicalFile ||
-                            java.nio.file.Files.isSymbolicLink(marker.toPath())) throw IOException("Original native bootstrap identity changed")
-                    }
-                }
-            } catch(_:Exception) {attempt.refusePreflight() /* Actual request already records its owned failure. */ }
-            finally {main.post {moveExclusion.release();DownloadMarks.revision++}}
-        }} catch(_:java.util.concurrent.RejectedExecutionException) {
-            store.partitionOptInOwner=null;moveExclusion.release();return false
-        }
-        return true // Submission only; observe the owned fixed phase, never assume a saved choice.
-    }
-
-    /** Explicit single-resource optimization on the existing serial storage worker. The admission
-     * deadline includes its pending slot; cancellation never releases exclusion before worker exit.
-     * Originals/records/covers remain, and equal byte counters do not imply durable Ready. */
-    internal fun beginPartitionMigration(context:Context,sourceCard:Boolean,key:String,explicitConsent:Boolean,
-        expected:MigrationRecord?=null,timeoutMillis:Long=5L*60*1000):Boolean {
-        check(Looper.myLooper()==Looper.getMainLooper()) {"Migration admission requires main"}
-        if(!explicitConsent || key.isEmpty() || key.startsWith(PLAYED_PREFIX) || key.length.toLong()*2>MIGRATION_KEY_BYTES ||
-            timeoutMillis !in 1L..24L*60*60*1000 || expected!=null &&
-            (expected.ticket.allocation.key!=key || expected.phase==MigrationPhase.Ready)) return false
-        val store=commandStore(context) ?: return false
-        if(store.missingPartitionCardVolume!=null) return false
-        val shelf=(if(sourceCard) store.card else store.phone) ?: return false
-        val source=shelf.partition ?: return false
-        if(source.storageBarrier!==store.storageBarrier || !shelf.locationAvailable() || store.migrationAttempt!=null ||
-            store.moves.hasPending || store.removalDelivery.busy || store.shelves.any {!quiet(it.manager) || it.storagePaused}) return false
-        val control=CacheMigrationControl(timeoutMillis,acceptedNanos=System.nanoTime(),
-            expectation=expected?.let {MigrationExpectation.Retry(it)} ?: MigrationExpectation.Fresh)
-        if(!moveExclusion.tryAcquire()) return false
-        val attempt=PartitionMigrationAttempt(key,sourceCard,control);store.migrationAttempt=attempt;store.migrationStatus=null
-        val main=Handler(Looper.getMainLooper());val batch=moveOwnership.begin();DownloadMarks.moving=0 to 1
-        try {mover.execute {
-            var terminal:MigrationWorkProgress?=null
-            try {
-                fun checked() {
-                    if(current()!==store || !shelf.locationAvailable() || !moveOwnership.permits(batch,key))
-                        throw java.io.InterruptedIOException("Migration cancelled or storage unavailable")
-                }
-                checked()
-                if(source.migrationBusy) throw IOException("Another shelf migration is active")
-                source.migrateWithSpace(control,key,::checked)
-                terminal=control.progress
-            } catch(failure:Throwable) {
-                val observed=control.progress
-                terminal=when {
-                    failure is MigrationIoUncertain || failure is PartitionOwnershipUncertain -> observed.copy(phase=MigrationWorkPhase.Uncertain)
-                    observed.phase in setOf(MigrationWorkPhase.Ready,MigrationWorkPhase.Cancelled,MigrationWorkPhase.Expired,
-                        MigrationWorkPhase.Failed,MigrationWorkPhase.Uncertain) -> observed
-                    else -> observed.copy(phase=MigrationWorkPhase.Failed)
-                }
-            } finally {
-                val finished=terminal ?: control.progress.copy(phase=MigrationWorkPhase.Uncertain)
-                main.post {
-                    try {
-                        if(current()===store && store.migrationAttempt===attempt) {
-                            store.migrationStatus=PartitionMigrationStatus(key,sourceCard,finished);store.migrationAttempt=null
-                        }
-                    } finally {
-                        try {moveExclusion.release()} finally {moveOwnership.finish(batch);DownloadMarks.moving=null;DownloadMarks.revision++}
-                    }
-                }
-            }
-        }} catch(_:java.util.concurrent.RejectedExecutionException) {
-            // mover is our fixed single-thread ThreadPoolExecutor: rejection precedes delivery.
-            store.migrationAttempt=null;store.migrationStatus=PartitionMigrationStatus(key,sourceCard,MigrationWorkProgress(MigrationWorkPhase.Failed))
-            moveOwnership.finish(batch);moveExclusion.release();DownloadMarks.moving=null;DownloadMarks.revision++
-            return false
-        }
-        return true // Submission, never by itself publication or deletion authority.
-    }
-    internal fun cancelPartitionMigration(expected:PartitionMigrationAttempt?=null):Boolean {
-        check(Looper.myLooper()==Looper.getMainLooper()) {"Migration cancellation requires main"}
-        val attempt=current()?.migrationAttempt ?: return false
-        if(expected!=null && attempt!==expected) return false
-        attempt.control.cancel();return true
-    }
-
-    /** Exact renewed-consent Delete recovery, using the existing serial worker/exclusion. No
-     * destination is required, but another prepared shelf's claims are checked under the same gate. */
-    internal fun recoverDelete(context:Context,sourceCard:Boolean,key:String,token:String,explicitConsent:Boolean):Boolean {
-        check(Looper.myLooper()==Looper.getMainLooper()) {"Delete recovery admission requires main"}
-        if(!explicitConsent || key.length.toLong()*2>MIGRATION_KEY_BYTES || token.length!=36) return false
-        val store=commandStore(context) ?: return false
-        val from=(if(sourceCard) store.card else store.phone) ?: return false
-        val source=from.partition ?: return false
-        val other=(if(sourceCard) store.phone else store.card)?.partition
-        if(!from.locationAvailable() || store.moves.hasPending || store.removalDelivery.busy ||
-            !quiet(from.manager) || !moveExclusion.tryAcquire()) return false
-        val main=Handler(Looper.getMainLooper());val batch=moveOwnership.begin();DownloadMarks.moving=0 to 1
-        try {mover.execute {
-            try {
-                fun checked() {
-                    if(!from.locationAvailable() || !moveOwnership.permits(batch,key))
-                        throw java.io.InterruptedIOException("Delete recovery cancelled or storage unavailable")
-                }
-                checked()
-                val otherIndex=if(sourceCard) "" else "card"
-                val result=source.recoverCompletedDelete(key,token,true,store.art,store.artwork,{name ->
-                    !PartitionCompletionIndex(store.database,otherIndex).holdsNameIfPresent(name)
-                },other,::checked)
-                if(result==SavedRemoval.Sent) main.post {if(current()===store) from.partitionRemoved(key)}
-                else notice(context,"Delete recovery did not complete. Check storage and review the selected recovery entry.")
-            } catch(_:Exception) {notice(context,"Delete recovery stopped. Check storage before trying again.")}
-            finally {main.post {try {moveExclusion.release()} finally {
-                moveOwnership.finish(batch);DownloadMarks.moving=null;DownloadMarks.revision++
-            }}}
-        }} catch(failure:RuntimeException) {
-            moveOwnership.finish(batch);moveExclusion.release();DownloadMarks.moving=null;DownloadMarks.revision++;throw failure
-        }
-        return true // Submission only, never a successful-deletion receipt.
     }
 
     /** One admitted move, on the mover: copies first, then one main-thread step that releases and hands over. */
@@ -1992,8 +1467,6 @@ internal object OfflineStore {
                 notice(app, "The SD card isn't available, so its saved copies weren't removed.")
             if (plan.kept > 0) notice(app, "${plan.kept} saved ${if (plan.kept == 1) "copy was" else "copies were"} kept: " +
                 "Muon can't safely remove them in their current state.")
-            if(plan.removed>0) notice(app,"${plan.removed} saved ${if(plan.removed==1) "copy was" else "copies were"} removed.")
-            if(plan.unconfirmed>0) notice(app,"Muon couldn't confirm a saved-copy removal. Restart Muon before retrying; remaining copies were not sent for removal.")
             if (plan.later > 0 && plan.sent == 0) notice(app, "${plan.later} saved " +
                 "${if (plan.later == 1) "copy wasn't" else "copies weren't"} removed and " +
                 "${if (plan.later == 1) "is" else "are"} unchanged. Try again later.")
@@ -2004,13 +1477,11 @@ internal object OfflineStore {
     /**
      * What [removeAllNow] did. [sent]: checked removals handed to one acknowledged delivery batch, not yet
      * removed; [kept]: rows not the sole owner of their bytes; [later]: sole owners beyond the batch's bounds,
-     * unchanged and left for another Remove all; [busy]: storage/another removal was busy. [removed]:
-     * partition copies whose actual bytes and row were already removed; [unconfirmed]: attempted partition
-     * removals with unknown outcome. [unreadableShelves] counts failed whole censuses, not guessed
-     * copy counts: those shelves sent no removals. An unknown mutation is never reported as unchanged.
+     * unchanged and left for another Remove all; [busy]: storage/another removal was busy. [unreadableShelves]
+     * counts failed whole censuses, not guessed copy counts: those shelves sent no removals.
      */
     internal data class RemoveAllPlan(val sent: Int, val kept: Int, val later: Int = 0, val busy: Boolean = false,
-        val removed:Int=0,val unconfirmed:Int=0,val unreadableShelves:Int=0)
+        val unreadableShelves: Int = 0)
 
     /**
      * [removeAll]'s commands, on the calling thread: every row on each available shelf that a census finds
@@ -2019,7 +1490,7 @@ internal object OfflineStore {
      * own Remove all would also delete bytes a kept played copy or an unknown row shares (#213).
      */
     internal fun removeAllNow(context: Context): RemoveAllPlan {
-        val store = current() ?: return RemoveAllPlan(0,0,busy=true)
+        val store = current() ?: return RemoveAllPlan(0, 0, busy = true)
         if (store.removalDelivery.busy) return RemoveAllPlan(0, 0, busy = true)
         val selection = RemovalSelection()
         var kept = 0
@@ -2046,36 +1517,17 @@ internal object OfflineStore {
             later += localLater
             for (target in local.targets) if (!selection.take(target.shelf, target.id)) later++
         }
-        // The complete census/selection is closed before actual partition exclusion. A manager
-        // Remove task must NEVER see a partition target: even a refusing downloader can lose its
-        // index row. Reuse exact single-copy admission, including other-shelf aliases and callbacks.
-        val legacy=ArrayList<RemovalTarget>()
-        var removed=0; var unconfirmed=0; var busy=false; var stopped=false
-        for(target in selection.targets) {
-            if(stopped) {later++; continue}
-            if(target.shelf.partition==null) {legacy+=target; continue}
-            val name=if(target.shelf===store.phone) SavedShelf.Phone else SavedShelf.Card
-            val ref=SavedRef.download(name,target.id,target.id)
-            val outcome=if(ref==null) SavedRemoval.NotOwned else removeSavedNow(context,ref)
-            when(outcome) {
-                SavedRemoval.Sent -> removed++
-                SavedRemoval.NotOwned -> kept++
-                SavedRemoval.Busy,SavedRemoval.Waiting -> {later++; busy=true}
-                SavedRemoval.Unavailable -> later++
-                SavedRemoval.Failed -> {unconfirmed++; stopped=true}
-            }
-        }
-        if(stopped) {later+=legacy.size; return RemoveAllPlan(0,kept,later,busy,removed,unconfirmed,unreadable)}
-        if(legacy.isEmpty()) return RemoveAllPlan(0,kept,later,busy,removed,unconfirmed,unreadable)
+        val targets = selection.targets
+        if (targets.isEmpty()) return RemoveAllPlan(0, kept, later, false, unreadable)
         val app = context.applicationContext
-        val count = legacy.size
-        val begun = store.removalDelivery.begin(legacy, sendRemoval(context)) { result ->
+        val count = targets.size
+        val begun = store.removalDelivery.begin(targets, sendRemoval(context)) { result ->
             removalDeliveryMessage(result, single = false, later = later)?.let {
                 notice(app, it + if (unreadable > 0) " $BULK_REMOVAL_UNREADABLE" else "")
             }
         }
-        return if (begun) RemoveAllPlan(count,kept,later,busy,removed,unconfirmed,unreadable)
-            else RemoveAllPlan(0,kept,later+count,true,removed,unconfirmed,unreadable)
+        return if (begun) RemoveAllPlan(count, kept, later, false, unreadable)
+            else RemoveAllPlan(0, kept, later + count, true, unreadable)
     }
 }
 

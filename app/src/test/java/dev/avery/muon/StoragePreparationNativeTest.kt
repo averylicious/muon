@@ -1,7 +1,6 @@
 @file:androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 package dev.avery.muon
 
-import android.content.Context
 import android.os.Looper
 import androidx.media3.datasource.cache.SimpleCache
 import java.io.Closeable
@@ -45,19 +44,5 @@ class StoragePreparationNativeTest {
             assertFalse(phone.javaClass.declaredFields.any { it.type==androidx.media3.exoplayer.offline.DownloadManager::class.java })
             assertNull(OfflineStore.current())
         } finally { cleanup(owner); executor.shutdownNow() }
-    }
-    @Test fun stagedPartitionSelectionRefusesBeforeAnyLegacyProviderCacheOrDirectoryCreation() {
-        val prefs=app.getSharedPreferences("storage",Context.MODE_PRIVATE)
-        prefs.edit().putString(StorageBackendSelection.KEY,"partition-v1").commit()
-        val owner=StorageStartup<OfflineStore.PreparedStorage>(); val executor=Executors.newSingleThreadExecutor()
-        val directory=File(app.filesDir,"downloads")
-        try {
-            val error=assertThrows(java.util.concurrent.ExecutionException::class.java) {
-                executor.submit<Any> { open(owner) }.get(10,TimeUnit.SECONDS)
-            }
-            assertTrue(error.cause is java.io.IOException)
-            assertEquals(0,owner.retained); assertFalse(directory.exists())
-            assertFalse(SimpleCache.isCacheFolderLocked(directory)); assertNull(OfflineStore.current())
-        } finally { prefs.edit().clear().commit(); executor.shutdownNow() }
     }
 }

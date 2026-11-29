@@ -141,16 +141,10 @@ The same workflow's manual `runtime_inventory` flag (default false) runs both un
 
 ## Diagnostic timing observers
 
-Storage timing and debuggable builds may add capped, fixed-label numeric observations. Ordinary and Stable builds construct none of these observers and make no extra clock/log calls. Each family is capped at 32 events or operation tokens per process (`MIXED_ROUTE` shares the root/volume cap), logs no identifiers, paths, song/server/error text or history, and cannot change routing, admission, cleanup or ownership when its clock or sink fails. They are diagnostic measurements, not an uninstrumented benchmark; the debug-only startup logger stays debug-only.
+Storage timing and debuggable builds may add capped, fixed-label numeric observations. Ordinary and Stable builds construct none of these observers and make no extra clock/log calls. Each observer is capped at 32 events per process, logs no identifiers, paths, song/server/error text or history, and cannot change routing, admission, cleanup or ownership when its clock or sink fails. They are diagnostic measurements, not an uninstrumented benchmark; the debug-only startup logger stays debug-only.
 
 | Observer | Enabled in | Notes |
 | --- | --- | --- |
-| Root/volume (`PHONE_ROOT`, `CARD_ROOT`, `PHONE_VOLUME`, `CARD_VOLUME`, `LEGACY_CARD_VOLUME`, `OWNED_CARD_VOLUME`) | Timing, diagnostic | Root totals overlap their volume totals; do not add them. The legacy and owned-partition volume labels are separate fresh lookups inside their owners' full checks. |
-| `MuonRootTiming` `MIXED_ROUTE` | Timing, diagnostic | One process-wide observer for the mixed saved-copy decision across both shelves; includes navigation/listing work and overlaps nested totals. Compare the latest counter per phase; it caches no route and grants no authority. |
-| `MuonReaderTiming` | Timing | Open, power-of-two read progress and final close/failure per process-local reader counter. Use only each reader's latest cumulative event; total includes idle time. Force-stop may leave no close event. |
 | `MuonSavedTiming` | Timing | Preparation/admission/route/open/first-read/ready stages, which may overlap; not host Playing latency. |
-| `MuonDigestTiming` | Timing, debuggable | One result per read after close and final binding check. Stages are disjoint at the wrapper; READ includes nested cache guards. |
-| Move verification phases | Debuggable only | Admission/open/metadata/audio/after/close/final totals; nested root/projection costs overlap. |
-| `MuonMoveBatch` | Debuggable only | Whole partition Move batch phases; result submission does not measure main-thread delivery. See [scope and acceptance boundaries](archive/audits/2026-10-19-move-batch-timing.md). |
 
-Buffer bounds that these observations touch: Move verification uses two fixed 256 KiB comparison buffers per comparison, at most two comparisons (1 MiB total), and compares every byte, so cancellation can wait through one bounded refill. Full saved-audio digests use one fixed 1 MiB buffer per active digest under the exclusive storage gate, with a fresh checkpoint, length/EOF and binding checks on every read; cancellation can wait through up to 1 MiB of one read. Ordinary playback read-ahead is unchanged. Record device results before claiming a speedup.
+Move verification uses two fixed 256 KiB comparison buffers per comparison, at most two comparisons (1 MiB total), and compares every byte, so cancellation can wait through one bounded refill. Ordinary playback read-ahead is unchanged. Record device results before claiming a speedup.

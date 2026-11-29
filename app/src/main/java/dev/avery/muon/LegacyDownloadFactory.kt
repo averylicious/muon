@@ -6,7 +6,9 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.util.Util
 import androidx.media3.datasource.DataSink
 import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.FileDataSource
+import androidx.media3.datasource.TransferListener
 import androidx.media3.datasource.cache.Cache
 import androidx.media3.datasource.cache.CacheDataSink
 import androidx.media3.datasource.cache.CacheDataSource
@@ -100,6 +102,67 @@ internal class LegacyDownloadFactory(private val cache:Cache,private val upstrea
                 } finally { synchronized(lock) { running=false; started=false; native=null } }
             }
             failure?.let { throw it }
+        }
+    }
+}
+
+/** Exactly three components per native progressive downloader: upstream, file reader and cache sink.
+ * Clean close after failed open is required too. A close failure is latched; a later retry cannot
+ * turn it into evidence of closure. Controls never accumulate per hole/read/retry. */
+internal class ClosureTracker(private val checkpoint:()->Unit={}) {
+    private class Control { var active=false; var uncertain=false; var closing=false; var owner:Any?=null }
+    private val controls=arrayOfNulls<Control>(3)
+    @Synchronized private fun register():Control {
+        val slot=controls.indexOfFirst { it==null }
+        if(slot<0) throw IOException("Saved download source/sink component budget is full")
+        return Control().also { controls[slot]=it }
+    }
+    @Synchronized fun clean()=controls.all { it==null || (!it.active && !it.uncertain && !it.closing) }
+    @Synchronized private fun opening(c:Control) {
+        if(c.active || c.uncertain || c.closing) throw IOException("Saved download component is already open or uncertain")
+        c.active=true
+    }
+    @Synchronized private fun live(c:Control) {
+        if(!c.active || c.uncertain || c.closing) throw IOException("Saved download component is not open")
+    }
+    private fun close(c:Control,action:()->Unit) {
+        synchronized(this) {
+            if(c.uncertain || c.closing) { c.uncertain=true; throw IOException("Native component close remains uncertain") }
+            if(!c.active) return
+            c.closing=true
+        }
+        try {
+            action()
+            synchronized(this) {
+                c.closing=false
+                if(c.uncertain) throw IOException("Native component close was reentered")
+                c.active=false
+            }
+        }
+        catch(failure:Throwable) { synchronized(this) { c.uncertain=true; c.closing=false }; throw failure }
+    }
+    private fun <T:Any> create(c:Control,factory:Any,make:()->T):T {
+        synchronized(this) { c.owner=factory; c.active=true }
+        return try { make().also { made -> synchronized(this) { c.owner=made; c.active=false } } }
+        catch(failure:Throwable) { synchronized(this) { c.uncertain=true }; throw failure }
+    }
+    fun source(factory:DataSource.Factory):DataSource {
+        val c=register(); val source=create(c,factory) { factory.createDataSource() }
+        return object:DataSource {
+            override fun addTransferListener(listener:TransferListener)=source.addTransferListener(listener)
+            override fun open(spec:DataSpec):Long { checkpoint(); opening(c); return source.open(spec).also { checkpoint() } }
+            override fun read(buffer:ByteArray,offset:Int,length:Int):Int { checkpoint(); live(c); return source.read(buffer,offset,length).also { checkpoint() } }
+            override fun getUri()=source.uri
+            override fun getResponseHeaders()=source.responseHeaders
+            override fun close()=close(c) { source.close() }
+        }
+    }
+    fun sink(factory:DataSink.Factory):DataSink {
+        val c=register(); val sink=create(c,factory) { factory.createDataSink() }
+        return object:DataSink {
+            override fun open(spec:DataSpec) { checkpoint(); opening(c); sink.open(spec); checkpoint() }
+            override fun write(buffer:ByteArray,offset:Int,length:Int) { checkpoint(); live(c); sink.write(buffer,offset,length); checkpoint() }
+            override fun close()=close(c) { sink.close() }
         }
     }
 }

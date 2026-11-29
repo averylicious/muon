@@ -54,10 +54,9 @@ Most Gen 3 behaviour sits behind Settings → **Material 3 Expressive experiment
 
 Saved copies (#112, #213): downloads, the played-song cache and SD card shelves.
 
-- **Entry points:** `OfflineStore.kt` (shelves per volume, each with its own cache, download index and service), `OfflineDataSource.kt` / `OfflineRoute.kt` (play a request from the shelf it names, or stream), `MuonDownloadService.kt`, `PlayedCache.kt` / `PlayedCopy*.kt`, `CardAvailability.kt` and `OfflineUi.kt`.
-- **Saved copies:** `Saved*.kt` — catalog and paging for On this device, presentation, saved queue order, cover I/O, digests, the storage barrier and migration dialog (*Update storage format*).
-- **Legacy Media3 storage:** `Legacy*.kt`, `CacheMigration*.kt`, `Barrier*.kt`, `Download*.kt` — the default backend, its read-only projection, retirement journals and bounded byte/mark ledgers.
-- **Partition storage:** `Partition*.kt`, `OwnedPartitionShelf.kt`, `StorageBackendSelection.kt`, `StorageStartup*.kt` — an explicit opt-in backend (`PARTITION_OPT_IN_AVAILABLE`), chosen once at process start before any cache opens. No live swap, fallback or automatic opt-in.
+- **Entry points:** `OfflineStore.kt` (shelves per volume, each with its own `SimpleCache`, download index and service), `OfflineDataSource.kt` / `OfflineRoute.kt` (play a request from the shelf it names, or stream), `MuonDownloadService.kt`, `PlayedCache.kt` / `PlayedCopy*.kt`, `CardAvailability.kt` and `OfflineUi.kt`.
+- **Saved copies:** `Saved*.kt` — catalog and paging for On this device, presentation, saved queue order, cover I/O and the storage barrier.
+- **Media3 storage helpers:** `LegacyDownloadFactory.kt`, `BarrierSavedAudio.kt`, `Download*.kt`, `StorageStartup.kt`, `StorageInitialization.kt`, `StorageDownloadIndex.kt` — single-`SimpleCache`-per-shelf ownership, startup initialization and bounded byte/mark ledgers. (The opt-in `PartitionV1` backend from `#253` was retired in `#836`.)
 
 These files carry ownership, journal and cancellation contracts in their doc comments; read them before editing, and see the [issue-state index](issues/README.md) for open storage work (#646, #401).
 
