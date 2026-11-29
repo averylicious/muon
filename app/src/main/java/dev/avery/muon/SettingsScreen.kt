@@ -54,7 +54,6 @@ internal fun SettingsScreen(model: LibraryModel, appearance: AppearanceSettings,
     // The expanded title is 36sp, so its bar has to grow with the user's font scale or it clips.
     val fontScale = LocalDensity.current.fontScale.coerceIn(1f, 2f)
     val colors = MaterialTheme.colorScheme
-    val storageAvailability by OfflineStore.availability.collectAsState()
     // The installed APK's own flag, not a build setting, so the banner cannot disagree with the app.
     val debuggable = remember(context) { (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0 }
     Column(Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection)) {
@@ -84,9 +83,6 @@ internal fun SettingsScreen(model: LibraryModel, appearance: AppearanceSettings,
             model.error?.let { ErrorCard(it, "Retry", quiet = model.offline, modifier = Modifier) { model.connect() } }
             if (debuggable) DiagnosticBuildBanner()
             else if (BuildConfig.STORAGE_TIMINGS) StorageTimingBuildBanner()
-            if(storageAvailability==StorageAvailability.Ready) {
-                OfflineStore.current()?.takeIf {it.phone.partition!=null}?.let {PartitionStorageControls(it)}
-            }
 
             GroupLabel("Connection")
             SettingsGroup {
@@ -138,7 +134,6 @@ internal fun SettingsScreen(model: LibraryModel, appearance: AppearanceSettings,
 private fun StorageGroup(openSaved: () -> Unit, clear: () -> Unit) {
     val context = LocalContext.current
     val availability by OfflineStore.availability.collectAsState()
-    if(PartitionSetupControls(OfflineStore.current(),availability)) return
     if(availability!=StorageAvailability.Ready || OfflineStore.current()==null) {
         SettingsGroup { SettingsRow(index = 0, count = 1,headline="Saved storage",
             supporting=if(availability==StorageAvailability.Failed)
@@ -195,7 +190,7 @@ private fun StorageGroup(openSaved: () -> Unit, clear: () -> Unit) {
         // Full is not a fault: the oldest songs make room. It is said plainly, next to the way to keep more.
         SettingsRow(index = 1, count = rows, headline = "Played-song cache", leading = rowIcon("history"),
             supporting = (if (used == 0L) "Empty" else "${formatBytes(used)} of ${formatBytes(limit)}") +
-                if (full) { if(store.phone.partition==null) " · full, oldest songs make room" else " · full, existing copies kept" } else "",
+                if (full) " · full, oldest songs make room" else "",
             trailing = { if (used > 0) TextButton(onClick = { OfflineStore.clearPlayed(context) }) { Text("Clear") } },
             // With Expressive motion, the same still wavy meter as On this device's storage card.
             below = if (Expressive.motion) ({ CacheMeter(used, limit) }) else null)
