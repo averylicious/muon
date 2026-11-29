@@ -585,11 +585,11 @@ private fun AppearanceGroup(appearance: AppearanceSettings) {
                 change = { appearance.previewFloatTabHeight(it.roundToInt()) }, done = { appearance.saveFloatSize() })
         }
         if (floating) SettingsRow(index = after + 4, count = rows, headline = "Tuck in while scrolling", leading = rowIcon("motion"),
-            supporting = "Folds mini player beside the active tab",
+            supporting = "Folds mini player beside the tab",
             trailing = { Switch(checked = appearance.tuckIn, onCheckedChange = null) },
             toggled = appearance.tuckIn, onToggle = { appearance.chooseTuckIn(it) })
         SettingsRow(index = below, count = rows, headline = "Blur", leading = rowIcon("blur"),
-            supporting = if (blurAvailable) "Frosted bars and blurred backgrounds; turn off if scrolling stutters"
+            supporting = if (blurAvailable) "Frosted bars and cover blur; turn off if it stutters"
                 else "Blurred cover only (frosted bars need Android 12+)",
             trailing = { Switch(checked = Expressive.blur, onCheckedChange = null) },
             toggled = Expressive.blur, onToggle = {
