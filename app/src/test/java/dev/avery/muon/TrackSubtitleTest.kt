@@ -13,13 +13,12 @@ class TrackSubtitleTest {
         assertEquals("Nova", trackSubtitle("", "Nova", playable = true))
     }
 
-    /** The case from #78: an untagged file showed a solitary dot. */
+    /** Never a solitary separator dot. */
     @Test fun anUntaggedTrackHasNoSecondLineAtAll() {
         assertEquals("", trackSubtitle("", "", playable = true))
         assertEquals("", trackSubtitle("   ", "\n\t", playable = true))
     }
 
-    /** Whitespace is not a tag; it is also not worth a separator. */
     @Test fun whitespaceCountsAsMissing() {
         assertEquals("Ahrix", trackSubtitle("  Ahrix  ", "   ", playable = true))
     }

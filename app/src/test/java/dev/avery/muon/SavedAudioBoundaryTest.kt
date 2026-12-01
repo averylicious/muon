@@ -33,7 +33,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.SQLiteMode
 
 /** Native legacy controls plus a cache-free read backend: production consumers need no aggregate Cache.
- * No partition switch, migration, network, phone or physical memory measurement is exercised here. */
+ * No migration, network, phone or physical memory measurement is exercised here. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], manifest = Config.NONE)
 @SQLiteMode(SQLiteMode.Mode.NATIVE)

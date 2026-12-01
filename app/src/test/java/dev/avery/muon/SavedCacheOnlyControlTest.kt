@@ -19,7 +19,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.SQLiteMode
 import java.io.IOException
 
-/** #213 library mechanism control only; no production saved route or identity contract. */
+/** Library mechanism control only; no production saved route or identity contract. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], manifest = Config.NONE)
 @SQLiteMode(SQLiteMode.Mode.NATIVE)

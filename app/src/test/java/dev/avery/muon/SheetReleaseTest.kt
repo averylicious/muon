@@ -36,13 +36,11 @@ class SheetReleaseTest {
     }
 
     @Test fun aStrayJabIsNotAFlick() {
-        // Fast, but the finger barely moved: nothing opens or closes by accident.
         assertFalse(miniDragOpens(drag = -20f, threshold = distance, velocity = -4000f, flick = flick))
         assertFalse(playerDismissCloses(drag = 20f, threshold = distance, velocity = 4000f, flick = flick))
     }
 
     @Test fun aDeliberateReversalReturnsHoweverFarItHadCome() {
-        // Pulled well past the distance, then flicked back the other way.
         assertFalse(miniDragOpens(drag = -900f, threshold = distance, velocity = 2500f, flick = flick))
         assertFalse(playerDismissCloses(drag = 900f, threshold = distance, velocity = -2500f, flick = flick))
     }
@@ -63,7 +61,6 @@ class SheetReleaseTest {
     }
 
     @Test fun withoutAFlickItIsDistanceAlone() {
-        // The earlier distance-only behaviour, which the existing tests still describe.
         assertTrue(sheetReleaseCommits(travel = 720f, velocity = 0f, distance = 720f, flick = SheetFlick.None))
         assertFalse(sheetReleaseCommits(travel = 719f, velocity = 99999f, distance = 720f, flick = SheetFlick.None))
     }

@@ -248,7 +248,7 @@ class CardServiceCharacterizationTest {
         assertNull(startedService())
     }
 
-    // #179 command admission: changing commands reach only the card manager this instance's helper was built
+    // Changing commands reach only the card manager this instance's helper was built
     // with, and only while that is the store's card. Delivery is still the real onStartCommand called directly.
 
     @Test fun noChangingCardCommandAltersAFallbackPhoneManager() {
@@ -358,7 +358,7 @@ class CardServiceCharacterizationTest {
         assertTrue(command.getBooleanExtra(DownloadService.KEY_FOREGROUND, false))
     }
 
-    // #179 S1 at delivery: the bound card's availability is probed per command. The probe is a stand-in
+    // The bound card's availability is probed per command. The probe is a stand-in
     // lambda; no volume is mounted or removed, and no card generation is adopted on recovery.
 
     @Test fun everyChangingCommandIsRefusedWhileTheBoundCardIsUnavailable() {
@@ -501,7 +501,7 @@ class CardServiceCharacterizationTest {
     }
 
     private companion object {
-        /** DownloadService.ACTION_RESTART is private; the pinned 1.11.0 value (DownloadService.java 71-72). */
+        /** DownloadService.ACTION_RESTART is private; this is the pinned Media3 value. */
         const val RESTART = "androidx.media3.exoplayer.downloadService.action.RESTART"
         /** MuonCardDownloadService's notification ID (private in MuonDownloadService.kt). */
         const val CARD_NOTIFICATION_ID = 3

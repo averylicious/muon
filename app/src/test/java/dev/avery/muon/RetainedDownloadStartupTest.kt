@@ -268,7 +268,7 @@ class RetainedDownloadStartupTest {
         }
     }
 
-    // ---- #253: the startup scan keeps only IDs; each row is read again alone just before its write ----
+    // ---- The startup scan keeps only IDs; each row is read again alone just before its write ----
 
     private val largeTags = ByteArray(256 * 1024) { (it % 251).toByte() }
 
@@ -518,7 +518,7 @@ class RetainedDownloadStartupTest {
         override fun setDownloadingStatesToQueued() { queued = true; events += "queued"; actual.setDownloadingStatesToQueued() }
     }
 
-    // ---- #253: the manager's startup view (ManagerStartupIndex over RetainedDownloadIndex, as in production) ----
+    // ---- The manager's startup view (ManagerStartupIndex over RetainedDownloadIndex, as in production) ----
 
     private val startupStates = intArrayOf(Download.STATE_QUEUED, Download.STATE_STOPPED, Download.STATE_DOWNLOADING,
         Download.STATE_REMOVING, Download.STATE_RESTARTING)
@@ -670,10 +670,10 @@ class RetainedDownloadStartupTest {
     }
 
     /**
-     * Pinned Media3 1.11.0 hazards of the two bulk commands for a row the manager never loaded. Called here
-     * directly on the manager only: production refuses both before Media3 (OfflineStore.admitCommand).
+     * Pinned Media3 hazards of the two bulk commands for a row the manager never loaded. Called here directly on
+     * the manager only: production refuses both before Media3 (OfflineStore.admitCommand).
      */
-    @Test fun directBulkCommandsWouldTreatAnOmittedRowDifferentlyWhichIsWhyTheyAreRefused() {
+    @Test fun directSetStopReasonIgnoresAnOmittedRowAndRemoveAllOnlyMarksItRemoving() {
         val old = retained("old", byteArrayOf(4, 4))
         seed("old")
         val creations = AtomicInteger()

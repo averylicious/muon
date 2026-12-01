@@ -119,7 +119,6 @@ class PageBackPeekTest {
         assertEquals(0.1f, peek.progress.value, 0f)
     }
 
-    /** A logical navigation during a held gesture puts the card away, and the rest of that gesture leaves it away. */
     @Test fun aCardPutAwayUnderAGestureStaysAway() = runTest {
         val peek = BackPeek()
         peek.begin()

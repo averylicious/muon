@@ -39,13 +39,11 @@ import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 
 /**
- * #179 characterization, not a production gate: actual routeOfflineRequest and OfflineDataSource over two
- * disposable shelves (phone, card) with real caches, native-SQLite DefaultDownloadIndexes and FileDataSource
- * reads. Since #213 a saved copy is routed by its own handle and routing reads no index; the test-local
- * leases still cover both generations, conservatively. The admission bundle below is TEST-LOCAL and
- * deliberately conservative; it is not a production design. Each index is wrapped only to record which
- * generation leases were held at every getDownload; upstreams fail if ever reached, so nothing touches a
- * network. Injected faults are synthetic.
+ * Actual routeOfflineRequest and OfflineDataSource over two disposable shelves (phone, card) with real
+ * caches, native-SQLite DefaultDownloadIndexes and FileDataSource reads. A saved copy is routed by its own
+ * handle and routing reads no index; the test-local leases still cover both generations, conservatively.
+ * The admission bundle below is TEST-LOCAL and not a production design. Upstreams fail if ever reached, so
+ * nothing touches a network. Injected faults are synthetic.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], manifest = Config.NONE)
@@ -80,8 +78,7 @@ class ReaderRouteCompositionTest {
     @Before fun setUp() {
         database = StandaloneDatabaseProvider(RuntimeEnvironment.getApplication())
         phone = shelf("phone", "phone_index", phoneGate)
-        // The card's completed record goes into its real index table before its manager exists; the phone
-        // index has no record of this song, so routing must ask both.
+        // The card's completed record goes into its real index table before its manager exists.
         seedCardIndex()
         card = shelf("card", "card_index", cardGate)
         seedCardCache()
@@ -121,7 +118,7 @@ class ReaderRouteCompositionTest {
         val source = admitted()
         source.open(stream())
         assertArrayEquals(payload, readAll(source))
-        // A saved copy's handle names its shelf and key (#213): routing reads no index at all.
+        // A saved copy's handle names its shelf and key: routing reads no index at all.
         assertTrue(queries.isEmpty())
         assertEquals("The bytes came from the card's cache", "card", wrappers.single().shelf)
         assertEquals(1, phoneGate.active())
@@ -349,7 +346,7 @@ class ReaderRouteCompositionTest {
             audio = LegacySavedAudio(cache, DataSource.Factory { Wrapper(folder, FileDataSource()).also { wrappers.add(it) } })).also { shelf ->
             // The only seams: the cache-read source (a real FileDataSource, wrapped) and an upstream
             // that fails if ever reached, replacing the OkHttp one before any source is created.
-            // Saved copies read through savedSource, which has no upstream at all (#213).
+            // Saved copies read through savedSource, which has no upstream at all.
             shelf.stream = DataSource.Factory { FailingUpstream() }
         }
     }
@@ -373,7 +370,7 @@ class ReaderRouteCompositionTest {
             payload.size.toLong(), Download.STOP_REASON_NONE, Download.FAILURE_REASON_NONE))
     }
 
-    /** The card copy's saved handle (#213): the only way a request reaches its bytes. */
+    /** The card copy's saved handle: the only way a request reaches its bytes. */
     private fun stream(): DataSpec = DataSpec.Builder()
         .setUri(Uri.parse(requireNotNull(SavedRef.download(SavedShelf.Card, id, id)).handle)).build()
 

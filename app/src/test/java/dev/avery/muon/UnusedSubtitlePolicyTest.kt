@@ -84,7 +84,7 @@ class UnusedSubtitlePolicyTest {
         val raw = output.track(1, C.TRACK_TYPE_TEXT)
         raw.format(Format.Builder().setSampleMimeType(MimeTypes.APPLICATION_PGS).build())
         output.endTracks()
-        // If native PGS parsing ran, this tiny declaration reserves a derived32KiB buffer.
+        // If native PGS parsing ran, this tiny declaration reserves a derived 32 KiB buffer.
         val bytes = byteArrayOf(0x15, 0, 11, 0, 0, 0, 0x80.toByte(), 0, 0x80.toByte(), 4, 0, 1, 0, 1)
         raw.sampleData(ParsableByteArray(bytes), bytes.size)
         raw.sampleMetadata(123, C.BUFFER_FLAG_KEY_FRAME, bytes.size, 0, null)

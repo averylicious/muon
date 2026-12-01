@@ -25,10 +25,10 @@ import java.io.DataOutputStream
 import java.io.File
 
 /**
- * #179 S3 feasibility, same approach as RemovableCacheCharacterizationTest: real pinned SimpleCache,
- * native SQLite, disposable folders. A healthy snapshot of public span fields and full content metadata
- * goes through a TEST-ONLY sidecar format in an actual AtomicFile, then into a fresh cache. Not a shipped
- * schema, migration, durability proof or crash-safety claim. The old cache directory is never reopened.
+ * Real pinned SimpleCache, native SQLite, disposable folders. A healthy snapshot of public span fields and
+ * full content metadata goes through a TEST-ONLY sidecar format in an actual AtomicFile, then into a fresh
+ * cache. Not a shipped schema, migration, durability proof or crash-safety claim. The old cache directory
+ * is never reopened.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], manifest = Config.NONE)
@@ -72,7 +72,7 @@ class CacheSnapshotSidecarTest {
 
         val sidecar = File(folders.newFolder("phone-files"), "card-snapshot")
         write(AtomicFile(sidecar), captured)
-        original.release() // Mounted and healthy: the release the existing fixture shows is preserving.
+        original.release() // Mounted and healthy, so release preserves the files (RemovableCacheCharacterizationTest).
         caches -= original
         val reloaded = decode(AtomicFile(sidecar).openRead().use { it.readBytes() })
         assertCatalogEquals(captured, reloaded)
@@ -94,7 +94,6 @@ class CacheSnapshotSidecarTest {
         assertArrayEquals(raw, metadata.get("custom_raw", null as ByteArray?))
         assertMetadataEquals(captured.metadata, entries(metadata))
 
-        // Originals are retained, at the captured paths, byte for byte.
         assertEquals(listOf(first.path, second.path), captured.spans.map { it.path })
         assertArrayEquals(payload.copyOfRange(0, split), first.readBytes())
         assertArrayEquals(payload.copyOfRange(split, payload.size), second.readBytes())
@@ -123,7 +122,6 @@ class CacheSnapshotSidecarTest {
         assertCatalogEquals(committed, decode(AtomicFile(sidecar).readFully()))
     }
 
-    /** One key's public span fields and full metadata, copied out of the cache; test memory only. */
     private class Catalog(val key: String, val spans: List<SpanRecord>, val metadata: Map<String, ByteArray>)
     private data class SpanRecord(val position: Long, val length: Long, val path: String)
 
@@ -132,9 +130,9 @@ class CacheSnapshotSidecarTest {
         entries(cache.getContentMetadata(key)))
 
     /**
-     * Full enumeration needs the concrete class: in pinned Media3 1.11.0 SimpleCache returns
-     * DefaultContentMetadata, whose entrySet exposes its internal arrays, so each is copied. The
-     * ContentMetadata interface itself promises no enumeration.
+     * Full enumeration needs the concrete class: the pinned SimpleCache returns DefaultContentMetadata, whose
+     * entrySet exposes its internal arrays, so each is copied. The ContentMetadata interface itself promises no
+     * enumeration.
      */
     private fun entries(metadata: ContentMetadata): Map<String, ByteArray> =
         (metadata as DefaultContentMetadata).entrySet().associate { it.key to it.value.copyOf() }

@@ -4,7 +4,7 @@ import org.junit.Assert.*
 import org.junit.Test
 import java.nio.file.Files
 
-/** Covers a new save owns (#213): named by its own request ID, never by a track number. */
+/** Covers a new save owns: named by its own request ID, never by a track number. */
 class DownloadArtTest {
     @Test fun anEntrysCoverIsFoundOnlyByItsOwnIdAndRemovedWithIt() {
         val dir = Files.createTempDirectory("art").toFile()
@@ -32,7 +32,7 @@ class DownloadArtTest {
         try {
             val art = DownloadArt(dir)
             val live = "http://192.168.1.10:7814/42"
-            // How the previous app kept a cover: by the track number's ID alone, shared by every copy of it.
+            // A legacy cover: named by the track number's ID alone, shared by every copy of it.
             val legacy = java.io.File(dir, java.security.MessageDigest.getInstance("SHA-256").digest(live.toByteArray())
                 .joinToString("") { "%02x".format(it) }).apply { writeBytes(byteArrayOf(7, 7)) }
             assertFalse(art.hasEntry(live))

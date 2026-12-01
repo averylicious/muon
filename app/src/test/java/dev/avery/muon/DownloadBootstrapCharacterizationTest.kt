@@ -105,8 +105,8 @@ class DownloadBootstrapCharacterizationTest {
         assertEquals(Download.STATE_COMPLETED, index.getDownload(victim)?.state)
         assertTrue(cache.isCached(victim, 0, payload.size.toLong()))
         assertTrue(cache.isCached(control, 0, payload.size.toLong()))
-        // #253: the bootstrap publishes each row's exact recorded byte count, and reading the index
-        // through it leaves every stored song record exactly as it was.
+        // The bootstrap publishes each row's exact recorded byte count, and reading the index through it
+        // leaves every stored song record exactly as it was.
         assertEquals(listOf(DownloadStatus(victim, Download.STATE_COMPLETED, payload.size.toLong()),
             DownloadStatus(control, Download.STATE_COMPLETED, payload.size.toLong())), statuses)
         for (id in listOf(victim, control)) {

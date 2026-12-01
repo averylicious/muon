@@ -38,11 +38,9 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.TimeUnit
 
 /**
- * #230: actual OfflineStore.move/remove calls, real cache copy/indexes, captured service intents.
- * Removal cases reject stale publication (#234); missing-span cases still characterize an unfixed risk;
- * the target-prefix cases assert the copy's byte check (#281). Not Android service delivery.
- * Reflection only installs disposable shelves and waits for the existing mover's FIFO boundary;
- * it does not replace the worker, copy implementation, command sender or main-thread handler.
+ * Actual OfflineStore.move/remove calls, real cache copy/indexes, captured service intents; not Android
+ * service delivery. Reflection only installs disposable shelves and waits for the existing mover's FIFO
+ * boundary; it does not replace the worker, copy implementation, command sender or main-thread handler.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], manifest = Config.NONE)
@@ -87,10 +85,10 @@ class DownloadMoveCharacterizationTest {
         fixture.card = card
         previousStore = storeField.get(null)
         storeField.set(null, fixture)
-        // A move is admitted only with both managers initialized and idle (#230): wait for that here.
+        // A move is admitted only with both managers initialized and idle.
         awaitSettled(phone.manager)
         awaitSettled(card.manager)
-        startedCommands() // Ignore unrelated setup work; no service is instantiated by this fixture.
+        startedCommands() // Drains unrelated setup starts.
     }
 
     /** Bounded: pumps the main looper until the manager has loaded its index and processed every command. */
@@ -121,10 +119,7 @@ class DownloadMoveCharacterizationTest {
         }
     }
 
-    /**
-     * #230: the production move writes its destination through the strict sink, around the real file output
-     * (counted here, not replaced): every file it opened was flushed, synced and closed before the Add.
-     */
+    /** The real file output is counted, not replaced: each file must be flushed, synced and closed before the Add. */
     @Test fun aHealthyMoveWritesItsFileThroughTheStrictSinkBeforeHandingOver() {
         var flushes = 0; var syncs = 0; var closes = 0; var opens = 0
         OfflineStore.moveOutputs = MoveFileOutputs { file ->
@@ -147,7 +142,6 @@ class DownloadMoveCharacterizationTest {
         assertEquals(request, addRequest(startedCommands().single { it.action == DownloadService.ACTION_ADD_DOWNLOAD }))
     }
 
-    /** A known sync failure closes and discards only its own uncommitted file; a retry remains safe. */
     @Test fun aDestinationSyncFailureKeepsTheSourceAndKnownCleanupAllowsRetry() {
         OfflineStore.moveOutputs = MoveFileOutputs { file ->
             val real = MoveFileOutputs.Real.open(file)
@@ -221,16 +215,16 @@ class DownloadMoveCharacterizationTest {
         completeSource(bytes)
         OfflineStore.move(app, toCard = true)
         awaitMover()
-        // The move holds its command exclusion until its main-thread hand-over runs (#230): the removal is
-        // refused before any command is sent, and the song's hand-over is revoked (#234).
+        // The move holds its command exclusion until its main-thread hand-over runs: the removal is refused
+        // before any command is sent, but the song's hand-over is still revoked.
         assertEquals(OfflineStore.SavedRemoval.Busy, OfflineStore.removeSavedNow(app,
             requireNotNull(SavedRef.download(SavedShelf.Phone, id, id))))
         assertTrue(startedCommands().isEmpty())
         shadowOf(Looper.getMainLooper()).idle()
         assertTrue(startedCommands().none { it.action == DownloadService.ACTION_ADD_DOWNLOAD })
-        // Do not blindly remove target spans: ownership-aware partial cleanup is still separate.
+        // Target spans are not blindly removed: partial cleanup must be ownership-aware.
         assertArrayEquals(bytes, targetBytes())
-        // Once the move has finished, the same removal is sent exactly as before.
+        // The move has finished, so the same removal is no longer refused.
         assertEquals(OfflineStore.SavedRemoval.Sent, OfflineStore.removeSavedNow(app,
             requireNotNull(SavedRef.download(SavedShelf.Phone, id, id))))
         val removals = startedCommands()
@@ -243,7 +237,7 @@ class DownloadMoveCharacterizationTest {
         completeSource(bytes)
         OfflineStore.move(app, toCard = true)
         awaitMover()
-        // Refused while the move holds its exclusion (#230), but its hand-overs are revoked at once (#234).
+        // Refused while the move holds its exclusion, but its hand-overs are revoked at once.
         OfflineStore.removeAll(app)
         awaitSaver()
         assertTrue(startedCommands().isEmpty())
@@ -251,7 +245,6 @@ class DownloadMoveCharacterizationTest {
         assertTrue(startedCommands().none { it.action == DownloadService.ACTION_ADD_DOWNLOAD })
         assertEquals("A move is under way, so nothing was removed, and nothing more will be moved. " +
             "Remove all again when the move finishes.", ShadowToast.getTextOfLatestToast())
-        // Once the move has finished, Remove all sends the same per-row removal as before.
         OfflineStore.removeAll(app)
         awaitSaver()
         val removals = startedCommands()
@@ -277,8 +270,7 @@ class DownloadMoveCharacterizationTest {
         assertTrue("Failed copy retains unindexed target spans", card.cache.getCachedSpans(id).isNotEmpty())
         assertFalse(card.cache.isCached(id, 0, 2L * chunk.size))
         assertArrayEquals(chunk, requireNotNull(phone.cache.getCachedSpans(id).first().file).readBytes())
-        // A failed copy still releases the move's command exclusion (#230): the next removal is judged as
-        // usual, not refused as busy.
+        // A failed copy still releases the move's command exclusion, so the next removal is not refused as busy.
         assertNotEquals(OfflineStore.SavedRemoval.Busy, OfflineStore.removeSavedNow(app,
             requireNotNull(SavedRef.download(SavedShelf.Phone, id, id))))
     }
@@ -348,7 +340,7 @@ class DownloadMoveCharacterizationTest {
         completeSource(bytes)
         OfflineStore.move(app, toCard = true)
         awaitMover(); shadowOf(Looper.getMainLooper()).idle()
-        startedCommands() // The target Add is captured, not delivered in this fixture.
+        startedCommands() // Drains the captured target Add.
         val completed = Download(request, Download.STATE_COMPLETED, 0L, 0L, bytes.size.toLong(),
             Download.STOP_REASON_NONE, Download.FAILURE_REASON_NONE)
         targetIndex.putDownload(completed)
@@ -525,8 +517,7 @@ class DownloadMoveCharacterizationTest {
         assertArrayEquals(bytes, requireNotNull(phone.cache.getCachedSpans(id).first().file).readBytes())
     }
 
-    // Refuse known conflicting spans before any destination write. The original prefix is kept;
-    // no source suffix is appended to a different copy and no add is sent.
+    // Nothing is rewritten, but the Add is still sent.
     @Test fun anAlreadyCompleteIdenticalRecordedTargetNeedsNoCacheOrRecordRewrite() {
         completeSource(bytes)
         seed(card.cache, 0, bytes)
@@ -600,7 +591,6 @@ class DownloadMoveCharacterizationTest {
         assertNotNull(sourceIndex.getDownload(id))
     }
 
-    // A legitimate resume: a target prefix that matches the source is kept and the move is published.
     @Test fun identicalUnindexedTargetPrefixIsReusedAndAdded() {
         seed(card.cache, 0, bytes.copyOfRange(0, 200))
         completeSource(bytes)
@@ -653,7 +643,7 @@ class DownloadMoveCharacterizationTest {
         val later = seed(phone.cache, chunk.size.toLong(), chunk)
         setLength(phone.cache, 2L * chunk.size)
         putCompleted(2L * chunk.size)
-        assertTrue(later.delete()) // Only a disposable fixture file, before the actual worker reads it.
+        assertTrue(later.delete())
         OfflineStore.move(app, toCard = true)
         awaitMover()
         shadowOf(Looper.getMainLooper()).idle()
@@ -732,7 +722,7 @@ class DownloadMoveCharacterizationTest {
         val later = seed(phone.cache, chunk.size.toLong(), chunk)
         setLength(phone.cache, 2L * chunk.size)
         putCompleted(2L * chunk.size)
-        assertTrue(later.delete()) // Disposable source fixture only, not a device eject.
+        assertTrue(later.delete())
         OfflineStore.move(app, toCard = true)
         awaitMover(); shadowOf(Looper.getMainLooper()).idle()
         assertTrue(startedCommands().isEmpty())
@@ -760,10 +750,9 @@ class DownloadMoveCharacterizationTest {
     }
 
     /**
-     * #230: the song is removed while its copy is being written. The removal is made from the card's
-     * availability check, counted: before the copy, move() and the batch loop each check once and the copy
-     * once more, so the sixth check falls after the writer has cached at least one 128 KiB block of this
-     * multi-block payload. Asserted from bytes, not from the count: some but not all were written.
+     * The removal is made from the card's availability check, counted: before the copy, move() and the batch
+     * loop each check once and the copy once more, so the sixth check falls after the writer has cached at
+     * least one 128 KiB block of this multi-block payload.
      */
     @Test fun removalDuringTheCopyStopsWritingKeepsWrittenBytesAndARetryResumesThem() {
         val payload = ByteArray(8 * 128 * 1024 + 17) { (it * 7 % 251).toByte() }
@@ -780,13 +769,10 @@ class DownloadMoveCharacterizationTest {
         val written = targetBytes()
         assertTrue("Writing stopped before the end: ${written.size} of ${payload.size}", written.size < payload.size)
         assertTrue("Some bytes were written before the removal", written.isNotEmpty())
-        // Kept exactly as written: a prefix of the source, neither removed, truncated nor relabelled.
         assertArrayEquals(payload.copyOf(written.size), written)
         assertArrayEquals(payload, requireNotNull(phone.cache.getCachedSpans(id).single().file).readBytes())
         assertNotNull(sourceIndex.getDownload(id))
 
-        // A later, separate move owns the song again: it checks the kept prefix against the source and
-        // fills only the rest, then hands the exact copy over once.
         OfflineStore.move(app, toCard = true)
         awaitMover()
         shadowOf(Looper.getMainLooper()).idle()
@@ -795,7 +781,7 @@ class DownloadMoveCharacterizationTest {
         assertArrayEquals(payload, requireNotNull(phone.cache.getCachedSpans(id).single().file).readBytes())
     }
 
-    // ---- #253: the production censuses read names and states only; each acted-on record is read again ----
+    // ---- The production censuses read names and states only; each acted-on record is read again ----
 
     private val large = ByteArray(512 * 1024) { (it % 253).toByte() }
     private val keptNotice = "1 copy was kept where it was: Muon can't tell their bytes belong to them alone."
@@ -827,7 +813,7 @@ class DownloadMoveCharacterizationTest {
         completeSource(bytes, largeRequest())
         assertEquals(OfflineStore.SavedRemoval.Sent, OfflineStore.removeSavedNow(app,
             requireNotNull(SavedRef.download(SavedShelf.Phone, id, id))))
-        // The single removal awaits its service acknowledgement (#253): Remove all waits rather than doubling up.
+        // The single removal awaits its service acknowledgement: Remove all waits rather than doubling up.
         assertEquals(OfflineStore.RemoveAllPlan(0, 0, busy = true), OfflineStore.removeAllNow(app))
         // Captured, never delivered: once its deadline passes it is reported unconfirmed, not unchanged.
         shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(61))
@@ -839,7 +825,6 @@ class DownloadMoveCharacterizationTest {
         assertTrue(removals.all { it.action == DownloadService.ACTION_REMOVE_DOWNLOAD &&
             it.getStringExtra(DownloadService.KEY_CONTENT_ID) == id &&
             it.component?.className == MuonDownloadService::class.java.name })
-        // Captured, not delivered: the record is still the one stored.
         assertArrayEquals(large, sourceIndex.getDownload(id)?.request?.data)
     }
 
@@ -863,7 +848,6 @@ class DownloadMoveCharacterizationTest {
             Download.STOP_REASON_NONE, Download.FAILURE_REASON_NONE))
         assertFalse(OfflineStore.completeMovedCopyNow(app, store, card, completed))
         assertTrue(startedCommands().isEmpty())
-        // The exact request completes and asks once for the original's removal.
         assertTrue(store.moves.remember(phone, card, moved))
         admitCopiedAdd()
         targetIndex.putDownload(completed)
@@ -897,7 +881,7 @@ class DownloadMoveCharacterizationTest {
         sourceIndex.putDownload(Download(other, Download.STATE_COMPLETED, 1, 1, 0,
             Download.STOP_REASON_NONE, Download.FAILURE_REASON_NONE))
         phoneIndex.failAtRow = 2 // Every whole read of the phone's index now fails at its second row.
-        // A failed read is unavailable storage, not evidence of shared ownership (#646).
+        // A failed read is unavailable storage, not evidence of shared ownership.
         assertEquals(OfflineStore.SavedRemoval.Unavailable, OfflineStore.removeSavedNow(app,
             requireNotNull(SavedRef.download(SavedShelf.Phone, id, id))))
         assertEquals("The card's census still runs; the phone's sends nothing", OfflineStore.RemoveAllPlan(0, 0, unreadableShelves = 1),
@@ -957,14 +941,13 @@ class DownloadMoveCharacterizationTest {
         assertEquals("Couldn't check all saved copies. Check storage and retry.", ShadowToast.getTextOfLatestToast())
         assertEquals(request, sourceIndex.getDownload(id)?.request)
         assertArrayEquals(bytes, keyedBytes(phone.cache, id))
-        // Delivery is captured, not run by a service: the selected card copy also remains unchanged.
         assertEquals(request, targetIndex.getDownload(id)?.request)
         assertArrayEquals(bytes, targetBytes())
         assertEquals(1, phoneIndex.failing.size)
         assertTrue(phoneIndex.failing.single().isClosed)
     }
 
-    // ---- #253: a batch copies no more than its free move receipts can hand over ----
+    // ---- A batch copies no more than its free move receipts can hand over ----
 
     private val deferredNotice = Regex("(1 more copy stays where it is|[0-9]+ more copies stay where they are)\\. " +
         "Move again once this move finishes\\.")
@@ -992,8 +975,6 @@ class DownloadMoveCharacterizationTest {
         assertNull(store.moves.find(card, left))
         assertTrue(added.all { store.moves.find(card, it.id)?.request == it })
 
-        // Those two finish (their target rows recorded, originals gone); their receipts end. A new move
-        // then takes the one left behind, with nothing deferred.
         for (request in added) {
             targetIndex.putDownload(Download(request, Download.STATE_COMPLETED, 0, 0, bytes.size.toLong(),
                 Download.STOP_REASON_NONE, Download.FAILURE_REASON_NONE))
@@ -1028,7 +1009,6 @@ class DownloadMoveCharacterizationTest {
         OfflineStore.move(app, toCard = true)
         awaitMover(); shadowOf(Looper.getMainLooper()).idle()
         val added = startedCommands().filter { it.action == DownloadService.ACTION_ADD_DOWNLOAD }.map { addRequest(it).id }
-        // Whatever the scan order, only successful copies count: two of the three valid ones, never more.
         assertEquals(2, added.size)
         assertTrue(valid.containsAll(added))
         val written = (valid + listOf("saved/shared", "saved/empty")).filter { card.cache.getCachedSpans(it).isNotEmpty() }
@@ -1045,7 +1025,7 @@ class DownloadMoveCharacterizationTest {
         awaitMover()
         val copied = listOf("saved/a", "saved/b", "saved/c").filter { card.cache.getCachedSpans(it).isNotEmpty() }
         assertEquals(2, copied.size)
-        // Removed while the move still holds its exclusion: refused, and its hand-over revoked (#234).
+        // Removed while the move still holds its exclusion: refused, and its hand-over revoked.
         assertEquals(OfflineStore.SavedRemoval.Busy, OfflineStore.removeSavedNow(app,
             requireNotNull(SavedRef.download(SavedShelf.Phone, copied[0], copied[0]))))
         shadowOf(Looper.getMainLooper()).idle()
@@ -1304,7 +1284,7 @@ class DownloadMoveCharacterizationTest {
         assertEquals(1, first.size)
         assertArrayEquals(encodeSong(track), first.single().data)
         assertTrue(OfflineStore.get(app).savePreparation.get())
-        // Captured-command fixture: no Android service delivered these. Timeout retires the receipt.
+        // Never delivered, so the timeout retires the receipt.
         shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(SAVE_DELIVERY_TIMEOUT_MS))
         assertFalse(OfflineStore.get(app).savePreparation.get())
         OfflineStore.add(app, endpoint, listOf(track.copy(id = 43)))
@@ -1331,7 +1311,6 @@ class DownloadMoveCharacterizationTest {
         assertFalse(store.removalPreparation.get())
         val command = startedCommands().single { it.action == DownloadService.ACTION_REMOVE_DOWNLOAD }
         assertEquals(request.id, command.getStringExtra(DownloadService.KEY_CONTENT_ID))
-        // This fixture captures delivery only; no service has removed the bytes.
         assertEquals(request, sourceIndex.getDownload(request.id)?.request)
         assertArrayEquals(payload, keyedBytes(phone.cache, ref.key))
     }

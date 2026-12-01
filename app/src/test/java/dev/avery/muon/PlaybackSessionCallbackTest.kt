@@ -191,7 +191,7 @@ class PlaybackSessionCallbackTest {
         }
         assertTrue(size(ownState) > 256 * 1024)
         assertTrue(size(filtered) < 64 * 1024)
-        // Only the raw-track route is removed. Oversized optional metadata text remains #738.
+        // Only the raw tracks are filtered; metadata text is not bounded here.
     }
 
     @Test fun trustedForeignUidWithAppLabelStillCannotSupplyQueueItems() {

@@ -27,9 +27,9 @@ import java.io.IOException
 import java.security.MessageDigest
 
 /**
- * #213 preparation only (docs/archive/audits/2026-10-05-saved-production-boundary.md, "Next bounded task"):
- * a prospective key/cover/alias ownership rule, exercised against real disposable Media3 index and
- * cache records and real DownloadArt files. Test-local; not an app API, schema, migration or #213 fix.
+ * A prospective key/cover/alias ownership rule (docs/archive/audits/2026-10-05-saved-production-boundary.md,
+ * "Next bounded task"), exercised against real disposable Media3 index and cache records and cover files.
+ * Test-local; not an app API, schema or migration.
  * An opaque key or a matching tag is never identity, authentication or proof of the right artwork.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -97,7 +97,6 @@ class SavedOwnershipControlTest {
     }
 
     @Test fun unconditionalRemovalOfOneAliasDeletesBytesAnotherCompletedRecordStillClaims() {
-        // The real downloader removal, then the index row: the steps DownloadManager takes to remove.
         save(phone, "entry-A", "shared-key", legacyBytes, encodeSong(song))
         save(phone, "entry-B", "shared-key", null, encodeSong(song))
         removeUnconditionally(phone, "entry-A")
@@ -166,18 +165,16 @@ class SavedOwnershipControlTest {
     }
 
     @Test fun todaysCoverIsOneFilePerLiveIdSharedByEveryShelfsRecord() {
-        // Characterization of DownloadArt as it is: the name hashes only origin/ID, so phone and card
-        // records of one live ID share a single cover, and remove(id) takes it from both.
+        // A legacy cover's name hashes only origin/ID, so phone and card records of one live ID share it.
         val art = DownloadArt(folders.newFolder("downloads-art"))
         save(phone, live, live, legacyBytes, encodeSong(song))
         save(card, live, live, freshBytes, encodeSong(song))
         val legacy = legacyCover(art, live, byteArrayOf(7, 7))
         assertEquals(1, legacy.parentFile!!.listFiles()!!.size)
-        // Muon no longer reads, serves or deletes this per-track file (#213): no entry operation names it.
+        // No entry operation names this per-track file, so none reads, serves or deletes it.
         assertNull(art.forEntry(live))
         art.removeEntry(live)
         assertArrayEquals(byteArrayOf(7, 7), legacy.readBytes())
-        // Both records remain, now without the cover either of them was shown with.
         assertEquals(1, records(phone).size)
         assertEquals(1, records(card).size)
     }
@@ -201,7 +198,6 @@ class SavedOwnershipControlTest {
         assertTrue(covers.listFiles()!!.isEmpty())
         // The legacy cover's owner set is unknown (any shelf's row for the live ID); it is left alone.
         assertArrayEquals(byteArrayOf(7, 7), legacy.readBytes())
-        // Production no longer serves it for the live address or any entry (#213).
         assertNull(art.forEntry(live))
         assertEquals(setOf(live, "saved-entry-2"), records(phone).map { it.request.id }.toSet())
         assertArrayEquals(legacyBytes, bytes(phone, live))
@@ -291,7 +287,7 @@ class SavedOwnershipControlTest {
         removeUnconditionally(shelf, plan.requestId)
     }
 
-    /** What removal does today, whoever else claims the key: the real downloader's remove, then the row. */
+    /** DownloadManager's removal steps, whoever else claims the key: the real downloader's remove, then the row. */
     private fun removeUnconditionally(shelf: TestShelf, requestId: String) {
         val request = requireNotNull(shelf.index.getDownload(requestId)).request
         DefaultDownloaderFactory(CacheDataSource.Factory().setCache(shelf.cache), Runnable::run)
@@ -302,7 +298,7 @@ class SavedOwnershipControlTest {
     /** A per-entry cover name: shelf and request ID, never the live ID. The location is a label, not authenticated identity. */
     private fun entryCover(dir: File, shelf: TestShelf, requestId: String) = File(dir, sha256("${shelf.location}\u0000$requestId"))
 
-    /** Stored as DownloadArt.fetch stores it, without the network (as DownloadArtTest does). */
+    /** Stored under the legacy per-track name, which DownloadArt itself never writes. */
     private fun legacyCover(art: DownloadArt, id: String, cover: ByteArray): File {
         val dir = folders.root.resolve("downloads-art")
         return File(dir, sha256(id)).also { it.writeBytes(cover); assertFalse(art.hasEntry(id)) }

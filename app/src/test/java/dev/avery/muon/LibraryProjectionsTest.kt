@@ -22,7 +22,7 @@ import org.junit.Assert.assertThrows
 import org.junit.Test
 import java.util.Locale
 
-/** #639: worker projections publish only for what they were made from, and stop when superseded. */
+/** Worker projections publish only for what they were made from, and stop when superseded. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class LibraryProjectionsTest {
     private fun track(id: Long, title: String = "Song $id", artist: String = "Artist") =

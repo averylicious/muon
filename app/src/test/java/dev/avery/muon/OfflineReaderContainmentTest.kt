@@ -30,7 +30,7 @@ import java.io.File
 import java.io.IOException
 
 /**
- * #179 containment in the production OfflineDataSource (docs/archive/audits/2026-10-06-card-reader-containment.md):
+ * Containment in the production OfflineDataSource (docs/archive/audits/2026-10-06-card-reader-containment.md):
  * the actual route, Shelf, CacheDataSource and FileDataSource over disposable cached bytes and native
  * SQLite, for a phone and a card shelf. The card's availability is a switch flipped by the test. That
  * shows what the reader does once [Shelf.available] answers false; it does not establish what a real
@@ -91,7 +91,6 @@ class OfflineReaderContainmentTest {
         cardUp = false
         assertThrows(IOException::class.java) { source.read(buffer, 0, 4) }
         assertEquals("No read reached the card's file after it was found unavailable", reads, file.reads)
-        // The card's bytes and index record are untouched: containment closes nothing and deletes nothing.
         assertTrue(card.completed(id(onCard)))
         assertTrue(card.cache.isCached(id(onCard), 0, cardBytes.size.toLong()))
 
@@ -127,7 +126,7 @@ class OfflineReaderContainmentTest {
         source.close()
 
         // Still gone: the copy's handle names the card, so the fresh open fails; nothing is streamed in its
-        // place under its track number (#213), and the card's file is not opened again.
+        // place under its track number, and the card's file is not opened again.
         assertThrows(IOException::class.java) { source.open(stream(onCard)) }
         assertEquals(1, opened(files).size)
         assertTrue(opened(upstreams).isEmpty())
@@ -242,10 +241,7 @@ class OfflineReaderContainmentTest {
     private fun opened(made: List<CountingFile>) = made.filter { it.opens > 0 }
     @JvmName("openedUpstreams") private fun opened(made: List<Upstream>) = made.filter { it.opens > 0 }
 
-    /**
-     * A kept song's saved handle on the shelf that holds it (#213), the only way to its bytes; any other
-     * song is a live stream.
-     */
+    /** A kept song's saved handle on the shelf that holds it, the only way to its bytes; any other is a live stream. */
     private fun stream(track: TauonTrack): DataSpec {
         val shelf = when (track) { onCard -> SavedShelf.Card; onPhone -> SavedShelf.Phone; else -> null }
         val uri = shelf?.let { requireNotNull(SavedRef.download(it, id(track), id(track))).handle }
@@ -278,7 +274,7 @@ class OfflineReaderContainmentTest {
             MuonDownloadService::class.java,
             audio = LegacySavedAudio(cache, DataSource.Factory { CountingFile().also(files::add) }), present = present).also { shelf ->
             // The only seams: the real FileDataSource, counted, and an in-memory upstream instead of OkHttp.
-            // Saved copies read through savedSource, which has no upstream at all (#213); live songs stream.
+            // Saved copies read through savedSource, which has no upstream at all; live songs stream.
             shelf.stream = DataSource.Factory { Upstream().also(upstreams::add) }
             shelves += shelf
         }
