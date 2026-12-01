@@ -9,10 +9,10 @@ import java.io.File
 
 /**
  * Exact operation-scoped name reservations for a new save, on private disk instead of a full Java
- * HashSet (#253). IDs/keys from all states/shelves must be added before any request can be sent.
+ * HashSet. IDs/keys from all states/shelves must be added before any request can be sent.
  * UTF-16 BLOBs preserve NUL/unpaired surrogates and match String equality; never clipped/normalized.
  * Close rolls the census/reservations back, so no stale generation becomes naming authority.
- * The requested256KiB SQLite page cache is not a total native/process heap bound. One original
+ * The requested 256 KiB SQLite page cache is not a total native/process heap bound. One original
  * name/encoding and Media3's getKeys snapshot still exist; the native cache lifetime is separate.
  */
 internal class SavedNameRegistry private constructor(private val database: SQLiteDatabase,

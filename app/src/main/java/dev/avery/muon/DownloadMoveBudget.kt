@@ -11,9 +11,9 @@ internal const val MOVE_COMMAND_BYTES = 768L * 1024
 private const val MOVE_COMMAND_ENVELOPE_BYTES = 4L * 1024
 
 /**
- * Refuse huge raw requests before allocating a Parcel, then measure the preserved request's actual
- * parcelled size with room for Muon's fixed service/receipt envelope. Android's shared Binder buffer
- * can still be busy: this is conservative admission, not guaranteed service delivery.
+ * Refuse huge raw requests before allocating a Parcel; the envelope is room for Muon's fixed
+ * service/receipt extras. Android's shared Binder buffer can still be busy: this is conservative
+ * admission, not guaranteed service delivery.
  */
 internal fun moveCommandFits(request: DownloadRequest, maximum: Long = MOVE_COMMAND_BYTES): Boolean {
     require(maximum >= 0)

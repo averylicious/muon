@@ -40,23 +40,24 @@ internal fun interface MoveFileOutputs {
 }
 
 /**
- * The cache write sink for a move's copy only (#230), in place of Media3's CacheDataSink. CacheDataSink
- * closes its file quietly before committing it (pinned media3-datasource 1.11.0, `closeCurrentOutputStream`:
- * flush, `Util.closeQuietly`, then `commitFile`), and CacheWriter closes quietly after a failure, so neither
+ * The cache write sink for a move's copy only, in place of Media3's CacheDataSink. CacheDataSink
+ * closes its file quietly before committing it (`closeCurrentOutputStream`: flush,
+ * `Util.closeQuietly`, then `commitFile`), and CacheWriter closes quietly after a failure, so neither
  * can show that a destination file was written out. This sink commits a file only after its own flush,
  * descriptor sync and close each returned normally, and keeps the first failure it saw in [failure] even
  * when its caller closes it quietly.
  *
  * One file is open at a time, written through one bounded buffer; each open is one span file, unfragmented.
- * A file that failed before being committed is deleted only when the caller proves its closure: it was reserved by this sink and never entered the
- * cache. A file whose commit itself failed is left alone, since the cache may already partly know it.
- * Nothing else is ever deleted. A sync asks for storage, as the platform allows; it is not a transaction,
- * crash recovery or proof the bytes will survive a removed card or a crash (#179).
+ * A file that failed before being committed is deleted only when the caller proves its closure: it was
+ * reserved by this sink and never entered the cache. A file whose commit itself failed is left alone,
+ * since the cache may already partly know it. Nothing else is ever deleted. A sync asks for storage, as
+ * the platform allows; it is not a transaction, crash recovery or proof the bytes will survive a removed
+ * card or a crash.
  */
 @androidx.annotation.OptIn(UnstableApi::class)
 internal class StrictMoveSink(private val cache: Cache, private val outputs: MoveFileOutputs = MoveFileOutputs.Real) : DataSink {
-    // A move/migration tracker can withhold cleanup when the output's actual closure is unknown.
-    // Callers without a tracker keep their established behavior; no new deletion is authorized.
+    // A move tracker withholds cleanup when the output's actual closure is unknown. Without a tracker,
+    // a failed file this sink reserved and never committed is deleted.
     private var discardUncommitted: () -> Boolean = { true }
     constructor(cache: Cache, outputs: MoveFileOutputs, discardUncommitted: () -> Boolean) : this(cache, outputs) {
         this.discardUncommitted = discardUncommitted

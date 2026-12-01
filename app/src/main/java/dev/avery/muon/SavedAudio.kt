@@ -10,14 +10,14 @@ import androidx.media3.datasource.cache.ContentMetadata
 /** Maximum UTF-16 byte length for saved download/cover/played keys. */
 internal const val MIGRATION_KEY_BYTES = 16 * 1024
 
-/** An exact disposition journal suppresses THIS key. Inventory may omit it while recovery
- * remains explicit; generic storage/read failures must still abort an atomic refresh. */
+/** Suppresses THIS key only: inventory may omit it. Generic storage/read failures must still abort
+ * an atomic refresh. */
 internal class SavedCopyRetired(val key: String) : java.io.IOException("Saved copy has a removal disposition")
 
 /** Read boundary for one shelf. Callers receive one resource's state, never its native Cache/owner.
- * A future partition implementation must hold its reader lease for inspection and keep a source's
- * lease until actual close. It must enumerate published keys from disk, not open every partition.
- * This interface grants no write, completion, removal, migration or remote-identity authority.
+ * A leased implementation ([BarrierSavedAudio]) must hold its lease for inspection and keep a source's
+ * lease until actual close. This interface grants no write, completion, removal or remote-identity
+ * authority.
  */
 internal interface SavedAudio {
     val source: DataSource.Factory
@@ -29,7 +29,7 @@ internal interface SavedAudio {
 internal data class SavedAudioState(val coverage: SavedCoverage, val bytes: Long,
     val metadata: ContentMetadata, val displayMetadataLimited: Boolean = false)
 
-/** Explicit legacy implementation. Its already-open native index and keys remain unbounded (#253).
+/** Reads an already-open native cache, whose index and keys remain unbounded.
  * CacheDataSource is read-only: missing bytes cannot reach Tauon or create replacement cache files.
  * The optional file factory is for real-source close/containment controls, not another upstream.
  */
@@ -39,7 +39,7 @@ internal class LegacySavedAudio(private val cache: Cache, files: DataSource.Fact
     override fun inspect(key: String): SavedAudioState = savedAudioState(cache, key)
     override fun contains(key: String): Boolean = key in cache.keys
     override fun forEachKey(visit: (String) -> Boolean) {
-        // Keep legacy inventory ordering; production played inventory already supplies its disk order.
+        // Stable inventory ordering; production played inventory supplies its disk order instead.
         for (key in cache.keys.sorted()) if (!visit(key)) break
     }
 }

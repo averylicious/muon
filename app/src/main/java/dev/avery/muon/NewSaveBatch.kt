@@ -1,9 +1,9 @@
 package dev.avery.muon
 
 /**
- * Before keeping a worker batch or encoding tags: at most128 playable tracks and4MiB logical
+ * Before keeping a worker batch or encoding tags: at most 128 playable tracks and 4 MiB logical
  * preparation payload. Six bytes per UTF-16 unit conservatively covers held text plus UTF-8/Base64
- * record expansion;2KiB per entry covers numeric fields, URI/UUID and request overhead. The actual
+ * record expansion; 2 KiB per entry covers numeric fields, URI/UUID and request overhead. The actual
  * preserved requests are independently checked against the request/Parcel budget before any send.
  * Oversized selections fail as a whole, never silently save a prefix or trim metadata.
  */

@@ -20,14 +20,13 @@ import java.security.MessageDigest
 import okhttp3.Request
 
 /**
- * The covers of saved copies, kept beside them (#112) so they show without Tauon. The artwork cache
- * cannot be relied on for this: it is trimmed to a size and an age, and Disconnect clears it.
+ * Saved copies keep their own covers because the artwork cache is trimmed by size and age, and
+ * Disconnect clears it.
  *
- * Each new save owns its cover (#213), named from that entry's own request ID, fetched once when the
- * save is asked for and removed with it. Older downloads kept one cover per track number, shared by
- * every copy of that number and possibly fetched after the number had moved to another song; those
- * files are left as they are, neither shown for a saved copy, served for a live song, adopted by a new
- * save nor deleted.
+ * Each new save owns its cover, named from that entry's own request ID, fetched once when the save is
+ * asked for and removed with it. Older downloads kept one cover per track number, shared by every copy
+ * of that number and possibly fetched after the number had moved to another song; those files are
+ * neither shown for a saved copy, served for a live song, adopted by a new save nor deleted.
  */
 internal class DownloadArt(private val dir: File,
     private val calls:Call.Factory?=null,
@@ -44,12 +43,12 @@ internal class DownloadArt(private val dir: File,
         return File(dir, "entry-" + digest.joinToString("") { "%02x".format(it) })
     }
 
-    /** Whether the entry with this request ID has its own cover. */
     fun hasEntry(requestId: String): Boolean = try {
         if(retained!=null) false else entryFile(requestId).let { file -> checkCoverPath(file); file.isFile }
     } catch(_:IOException) { false }
 
-    /** The entry's own cover, if it has one and is within the cover size cap; never an older per-track cover. */
+    /** Null when absent, over the cover size cap, unreadable or while ownership is uncertain. Never an
+     * older per-track cover. */
     fun forEntry(requestId: String): ByteArray? {
         if(retained!=null) return null
         val permit=try { barrier?.shared() } catch(_:IOException) { return null }
@@ -74,10 +73,8 @@ internal class DownloadArt(private val dir: File,
         finally { if(!unknown) permit?.close() }
     }
 
-    /**
-     * Fetches and keeps the entry's own cover from [url]. Blocking; call it off the main thread. Uses the
-     * finite metadata client, whose whole-call deadline also bounds a slow-drip response, and the cap.
-     */
+    /** Blocking; call it off the main thread. The finite metadata client's whole-call deadline also
+     * bounds a slow-drip response. */
     fun fetchEntry(requestId: String, url: String) {
         retained?.let { throw SavedCoverCloseUncertain(it,null) }
         if (hasEntry(requestId)) return
@@ -122,7 +119,7 @@ internal class DownloadArt(private val dir: File,
         catch(_:Exception) { /* Optional cover failure; known-closed audio/index remain unaffected. */ }
     }
 
-    /** Removes the entry's own cover; any other file, including an older per-track cover, stays. */
+    /** Any other file, including an older per-track cover, stays. */
     fun removeEntry(requestId: String) {
         if(retained!=null) throw IOException("Saved-cover ownership uncertain; removal refused")
         val file=entryFile(requestId)
@@ -225,13 +222,13 @@ internal class DownloadArt(private val dir: File,
         requireCoverPermit(permit)
         return coverIdentity(sourceEntry(key),permit).also {requireCoverPermit(permit)}
     }
-    /** Exact persisted own-cover observation, allowing absence from a previous Delete attempt.
-     * Directory sync and actual absence precede the final durable Delete tombstone. */
+    /** [expected] is an earlier own-cover observation; absence from a previous Delete attempt is allowed.
+     * Returns only after directory sync and observed absence. */
     internal fun removeSavedDeleteCoverConfirmed(key:String,expected:SavedMoveCoverIdentity,permit:SavedStorageBarrier.Lease) {
         verifyMovedSource(key,expected,permit)
         removeEntryConfirmed(key,permit);syncCoverDirectory(permit);verifyEntryAbsent(key,permit)
     }
-    /** Reobserve both own covers before a Move retirement. No source deletion authority. */
+    /** Reobserves both own covers. Grants no source deletion authority. */
     internal fun verifyCopiedEntry(sourceId:String,targetId:String,expected:SavedMoveCoverIdentity,
         permit:SavedStorageBarrier.Lease) {
         requireCoverPermit(permit); expected.validate()
@@ -239,7 +236,7 @@ internal class DownloadArt(private val dir: File,
             coverIdentity(sourceEntry(targetId),permit)!=expected) throw IOException("Moved cover identity changed")
     }
     /** The destination is rechecked even when a previous explicit attempt already removed source.
-     * The persisted receipt is required; absence after an interrupted Move never invents proof. */
+     * An earlier receipt is required; absence after an interrupted Move never invents proof. */
     internal fun verifyMovedTarget(targetId:String,expected:SavedMoveCoverIdentity,permit:SavedStorageBarrier.Lease) {
         requireCoverPermit(permit); expected.validate()
         if(!targetId.startsWith(NEW_SAVE_PREFIX) || targetId==NEW_SAVE_PREFIX ||

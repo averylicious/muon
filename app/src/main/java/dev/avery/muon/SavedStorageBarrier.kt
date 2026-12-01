@@ -2,9 +2,9 @@ package dev.avery.muon
 
 import java.io.IOException
 
-/** Prepared process-local exclusion, not an OS mount lock. All production participants must share
- * this instance before partition mode can be enabled. No waiting queue, forced close or recovery
- * reset: stopped admission lets known operations drain; invalidation also fails their checkpoints.
+/** Process-local exclusion, not an OS mount lock. All production participants must share this
+ * instance. No waiting queue, forced close or recovery reset: stopped admission lets known operations
+ * drain; invalidation also fails their checkpoints.
  * Unknown I/O keeps one bounded permit and its exact owner reachable until process teardown.
  */
 internal class SavedStorageBarrier(private val budget:Int=16) {
