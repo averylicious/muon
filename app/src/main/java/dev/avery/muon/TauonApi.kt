@@ -13,7 +13,7 @@ import java.util.concurrent.TimeUnit
 object Transport {
     val client = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
         .connectTimeout(5, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS).build()
-    // Whole-response bound for finite metadata and covers. Audio/download streams use client above.
+    // Whole-response bound for finite metadata and covers; audio and download streams use [client].
     internal val metadataClient = client.newBuilder().callTimeout(30, TimeUnit.SECONDS).build()
 }
 data class TauonPlaylist(val id: String, val name: String, val count: Int)

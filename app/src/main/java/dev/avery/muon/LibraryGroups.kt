@@ -2,7 +2,7 @@ package dev.avery.muon
 
 import java.util.Locale
 
-/** Blank labels stay blank here; the UI supplies its localized unknown-album/artist label. */
+/** Blank labels stay blank here; [albumLabel] and [artistLabel] word them. */
 internal data class LibraryAlbum(
     val key: String, val title: String, val artist: String, val tracks: List<TauonTrack>,
 )
@@ -15,14 +15,14 @@ internal fun albumKey(track: TauonTrack): String {
     val title = canonicalTag(track.album)
     val artist = canonicalTag(albumArtistTag(track.albumArtist, track.artist))
     // Length-prefix both fields: a tag containing our separator cannot collide with another pair.
-    // A String also works as a saveable Compose lazy-list key without Parcelable machinery.
+    // A String, so it is also a saveable Compose lazy-list key.
     return "album:${title.length}:$title:${artist.length}:$artist"
 }
 
 /**
- * Group one server's library by album title + album artist, case-insensitively.
- * First appearance determines group order, display spelling and track order. Do not sort by
- * track number: disc metadata is absent and tags such as B2 have no agreed numeric interpretation.
+ * [tracks] must come from one server. First appearance determines group order, display spelling and
+ * track order. Do not sort by track number: disc metadata is absent and tags such as B2 have no agreed
+ * numeric interpretation.
  */
 internal fun groupAlbums(tracks: List<TauonTrack>, checkpoint: () -> Unit = {}): List<LibraryAlbum> =
     tracks.asSequence().onEach { checkpoint() }.distinctBy { it.id }.groupBy(::albumKey).map { (key, members) ->
@@ -53,7 +53,7 @@ internal fun groupArtists(tracks: List<TauonTrack>, checkpoint: () -> Unit = {})
     }
 }
 
-/** The keys of the album a track is grouped into and of each artist it is credited to, as grouped above. */
 internal fun trackAlbumKey(track: TauonTrack): String = albumKey(track)
+/** Must match the keys [groupArtists] makes. */
 internal fun trackArtistKeys(track: TauonTrack): List<String> =
     artistCredits(track.artist).map { "artist:${canonicalTag(it)}" }.toList()

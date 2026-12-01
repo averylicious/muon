@@ -8,13 +8,14 @@ enum class DiscoveryStatus { IDLE, SEARCHING, COMPLETE, UNAVAILABLE }
 data class DiscoverySnapshot(
     val status: DiscoveryStatus,
     val servers: List<DiscoveredServer> = emptyList(),
-    // Includes failed/in-flight resolutions and an overflow marker. A partial result is not unique.
+    // Failed and in-flight resolutions, plus one if the scan overflowed. Unless 0, a lone server may
+    // not be the only one.
     val unresolvedCount: Int = 0,
 )
 
 internal data class DiscoveryRequest<T>(val generation: Long, val id: Long, val key: String, val value: T)
 
-/** Main-thread scan bookkeeping, isolated from NSD so delayed/lost callbacks can be tested. */
+/** Main-thread only. Isolated from NSD so delayed/lost callbacks can be tested. */
 internal class DiscoveryScan<T>(private val limit: Int = 64) {
     private data class Entry<T>(val request: DiscoveryRequest<T>, var started: Boolean = false,
         var server: DiscoveredServer? = null, var finished: Boolean = false)
@@ -62,11 +63,7 @@ internal class DiscoveryScan<T>(private val limit: Int = 64) {
 internal fun normalizedDiscoveryType(value: String): String =
     value.trim().trim('.').lowercase(Locale.ROOT).removeSuffix(".local")
 
-/**
- * The server to connect to without asking (#39), or null to leave it to the user: only a finished scan
- * that found exactly one server and left nothing unresolved, only once per visit to the Connect
- * screen, and never once the user has started typing an address of their own.
- */
+/** Null leaves the choice to the user. [alreadyTried] is per visit to the Connect screen. */
 internal fun autoConnectTarget(snapshot: DiscoverySnapshot, alreadyTried: Boolean, userTyped: Boolean): DiscoveredServer? =
     snapshot.servers.singleOrNull()?.takeIf {
         !alreadyTried && !userTyped && snapshot.status == DiscoveryStatus.COMPLETE && snapshot.unresolvedCount == 0

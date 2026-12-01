@@ -7,10 +7,9 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 /**
- * Reads and closes a finite response, with cancellation attached until its body is consumed.
- * Blocking: callers must already be on IO, as the API, artwork and discovery callers are.
- * Returning an open Response first would lose cancellation while the caller blocks reading it.
- * Keep synchronous execution so callers on limited IO lanes retain their concurrency bound.
+ * Blocking: callers must already be on IO. Keep synchronous execution so callers on limited IO lanes
+ * retain their concurrency bound. Returning an open Response instead would lose cancellation while the
+ * caller blocks reading it.
  */
 internal suspend fun <T> Call.readCancellable(read: (Response) -> T): T =
     suspendCancellableCoroutine { continuation ->

@@ -48,11 +48,11 @@ private val artworkLoads = Semaphore(2)
 internal const val ARTWORK_MEMORY_BYTES = 12 * 1024 * 1024
 private const val ARTWORK_MEMORY_ENTRY_FLOOR = 32 * 1024
 
-/** A bitmap-byte LRU alone can retain millions of tiny images' URL/identity keys. Charge
- * their UTF-16 payload plus a conservative per-entry allowance, and at least32KiB per entry:
- * at most384 keys in the production12MiB weighted cache. This is logical cache accounting,
- * not an exact ART/native retained-byte measurement. Never recycle a bitmap on eviction: a
- * visible/crossfading component may still hold it, including a value shared by several keys. */
+/**
+ * A bitmap-byte LRU alone can retain millions of tiny images' URL/identity keys, so their UTF-16 payload,
+ * a conservative allowance and a per-entry floor are charged too. Never recycle a bitmap on eviction: a
+ * visible/crossfading component may still hold it, including a value shared by several keys.
+ */
 internal fun artworkMemoryCache(maxBytes: Int = ARTWORK_MEMORY_BYTES): LruCache<ArtworkMemoryKey, Bitmap> {
     require(maxBytes in 1..ARTWORK_MEMORY_BYTES)
     return object : LruCache<ArtworkMemoryKey, Bitmap>(maxBytes) {
@@ -69,24 +69,25 @@ internal fun artworkMemoryCache(maxBytes: Int = ARTWORK_MEMORY_BYTES): LruCache<
 private val artCache = artworkMemoryCache()
 
 /**
- * The sizes a picture is decoded at, in pixels along its shorter side. A picture is decoded for the
- * smallest of these that covers the space it is drawn in, so a list row keeps a couple of hundred
- * pixels rather than the server's thousand, and a few steps keep the memory cache from holding a copy
- * for every pixel a layout might measure. The largest is the server's own medium picture.
+ * Pixels along the shorter side. A few steps keep the memory cache from holding a copy for every pixel a
+ * layout might measure. The largest is the server's own medium picture.
  */
 internal val ARTWORK_SIZES = intArrayOf(64, 128, 192, 256, 384, 512, 768, 1024)
 
-/** At or above this size the server's own bytes are kept on disk; below it, the smaller decode. */
+/**
+ * At or above this size the server's own bytes are kept on disk; below it, the smaller decode, so a list's
+ * pictures do not each cost the full cover.
+ */
 internal const val ARTWORK_ORIGINAL_SIZE = 1024
 
-/** The size to decode for a picture drawn [px] pixels along its shorter side; 0 until it is measured. */
+/** [px] is the drawn shorter side; 0 until it is measured. */
 internal fun artworkSize(px: Int): Int =
     if (px <= 0) 0 else ARTWORK_SIZES.firstOrNull { it >= px } ?: ARTWORK_SIZES.last()
 
 /**
- * The power-of-two subsampling that still leaves the shorter side at least [target] pixels, so the
- * final scale down to size is at most a halving and stays sharp. A picture far longer than it is wide
- * is subsampled further, so its long side never reaches a bitmap much beyond [ARTWORK_MAX_SIDE].
+ * A power of two that leaves the shorter side at least [target] pixels, so the final scale down is at most
+ * a halving and stays sharp. A picture far longer than it is wide is subsampled further, to bound its long
+ * side by [ARTWORK_MAX_SIDE].
  */
 internal fun artworkSampleSize(width: Int, height: Int, target: Int): Int {
     val shorter = minOf(width, height)
@@ -106,7 +107,7 @@ private fun decodeArtwork(bytes: ByteArray, target: Int): Bitmap? {
     options.inJustDecodeBounds = false
     options.inSampleSize = artworkSampleSize(options.outWidth, options.outHeight, target)
     val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return null
-    // Subsampling gets within a halving; filtering the rest keeps edges clean where a list row draws it.
+    // Filtered, to keep edges clean where a list row draws it.
     val shorter = minOf(decoded.width, decoded.height)
     if (shorter <= target) return decoded
     val scale = target.toFloat() / shorter
@@ -116,24 +117,18 @@ private fun decodeArtwork(bytes: ByteArray, target: Int): Bitmap? {
     return scaled
 }
 
-/** A small decode is kept on disk as itself, so a list's pictures do not each cost the full cover. */
 private fun encodeArtwork(art: Bitmap): ByteArray = ByteArrayOutputStream().use { out ->
     art.compress(if (art.hasAlpha()) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, 90, out)
     out.toByteArray()
 }
 
-/**
- * A small decode of [request] for reading colours from (Now Playing's theme): the mini player's size, so
- * it is usually already in memory. Null if it cannot be had.
- */
+/** The mini player's size, so it is usually already in memory. */
 internal suspend fun artworkBitmap(context: android.content.Context, request: ArtworkRequest): Bitmap? =
     ArtworkIdentities.ifCurrent(request) { artCache.get(request.memoryKey(128)) }
         ?: fetchArtwork(request, 128, ArtworkStore.disk(context))
 
-/** A picture decoded for one of [ARTWORK_SIZES]. */
 private class LoadedArtwork(val bitmap: Bitmap, val size: Int)
 
-/** The largest decode of [request] already in memory, whatever size it was made for. */
 private fun cachedArtwork(request: ArtworkRequest): LoadedArtwork? {
     for (i in ARTWORK_SIZES.indices.reversed()) {
         val size = ARTWORK_SIZES[i]
@@ -143,22 +138,17 @@ private fun cachedArtwork(request: ArtworkRequest): LoadedArtwork? {
 }
 
 /**
- * Memory first (checked by the caller), then disk, then the server. Only a picture that decodes is
- * stored, so a broken response is never kept to be served again; a stored file that no longer decodes
- * is fetched afresh and replaced. Disk is used only when the address belongs to a known song.
- *
- * Each [size] is its own entry in memory and on disk: a list row keeps its small decode, the player
- * keeps the server's picture as it came.
+ * The caller checks memory first. Only a picture that decodes is stored, so a broken response is never
+ * kept to be served again; a stored file that no longer decodes is fetched afresh and replaced.
  */
 private suspend fun fetchArtwork(request: ArtworkRequest, size: Int, disk: ArtworkDiskCache): Bitmap? = artworkLoads.withPermit {
     withContext(Dispatchers.IO) {
         val url = request.url
         val key = request.memoryKey(size)
         val identity = request.identity
-        // Keep the requested decode size in the disk address as well as the memory key.
         val diskKey = if (size >= ARTWORK_ORIGINAL_SIZE) url else "$url#$size"
         fun keep(art: Bitmap): Bitmap? = ArtworkIdentities.ifCurrent(request) { artCache.put(key, art); art }
-        // A saved copy's own cover is read from that entry's file and nowhere else, never fetched (#213).
+        // A saved copy's own cover is read from that entry's file and nowhere else, never fetched.
         // A live song's picture never comes from a saved copy: one kept under its number may be another song's.
         savedArtRequest(url)?.let { requestId ->
             return@withContext OfflineStore.current()?.art?.forEntry(requestId)?.let { decodeArtwork(it, size) }?.let(::keep)
@@ -187,20 +177,12 @@ private suspend fun fetchArtwork(request: ArtworkRequest, size: Int, disk: Artwo
     }
 }
 
-/**
- * Forgets all artwork, in memory and on disk, as when leaving a server: nothing from it is shown again
- * or kept. The disk part touches files, so call it off the main thread.
- */
+/** Touches files: call it off the main thread. */
 internal fun forgetArtwork(disk: ArtworkDiskCache) {
     artCache.evictAll()
     disk.clear()
 }
 
-/**
- * A picture decoded for the size it is drawn at. Until it is measured nothing is fetched; a decode
- * already in memory at any size is drawn at once, and replaced by a sharper one only if it is smaller
- * than the space it now fills.
- */
 @Composable
 fun Artwork(url: String?, modifier: Modifier = Modifier) {
     // Seeded from the cache during composition so art already decoded draws in the same frame
@@ -216,8 +198,8 @@ fun Artwork(url: String?, modifier: Modifier = Modifier) {
     LaunchedEffect(request, size) {
         val shown = loaded
         if (request == null || size == 0 || (shown != null && shown.size >= size)) return@LaunchedEffect
-        // Something is already drawn, and a picture growing into a page passes through every size
-        // on the way: only the size it settles at is worth decoding.
+        // A picture growing into a page passes through every size on the way: only the size it
+        // settles at is worth decoding.
         if (shown != null) delay(ARTWORK_SETTLE_MS)
         fetchArtwork(request, size, disk)?.let { loaded = LoadedArtwork(it, size) }
     }
@@ -233,12 +215,6 @@ fun Artwork(url: String?, modifier: Modifier = Modifier) {
 
 private const val ARTWORK_SETTLE_MS = 150L
 
-/**
- * What a cover shows when there is no picture: the nine-sided cookie of the paused play button,
- * holding a drawn note, in the theme's own colours (the wallpaper's, with Material You), so a missing
- * cover looks intended rather than broken. It replaces the text ♪ (mini player, Now Playing, lists)
- * and the grooved record (On this device). Decorative: it says nothing to TalkBack.
- */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun CoverPlaceholder(modifier: Modifier = Modifier) {
@@ -252,19 +228,18 @@ internal fun CoverPlaceholder(modifier: Modifier = Modifier) {
     }
 }
 
-/** How much of the tile the cookie fills, and the note. */
 private const val PLACEHOLDER_COOKIE = 0.66f
 private const val PLACEHOLDER_NOTE = 0.36f
 
 /**
- * The note's stroke on its 24-unit grid: the icon set's 2 units while the note is about icon-sized,
- * thinner on a large cover, so Now Playing doesn't show a blown-up icon.
+ * In [drawNote]'s grid units: the icon set's 2 while the note is about icon-sized, thinner on a large
+ * cover, so Now Playing doesn't show a blown-up icon.
  */
 internal fun placeholderNoteStroke(noteDp: Float): Float = if (noteDp > 40f) 1.5f else 2f
 
 /**
- * An eighth note on a 24-unit grid, in the icon set's round style: a round head with the stem's outer
- * edge flush with it, so they join without a bump, and a curved flag. [stroke] is in grid units.
+ * An eighth note on a 24-unit grid; [stroke] is in grid units. At 2 the stem's outer edge is flush with the
+ * head's, so they join without a bump.
  */
 private fun DrawScope.drawNote(color: Color, stroke: Float) {
     val u = size.minDimension / 24f

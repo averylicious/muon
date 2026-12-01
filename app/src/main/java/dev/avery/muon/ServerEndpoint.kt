@@ -3,7 +3,7 @@ package dev.avery.muon
 import java.net.InetAddress
 import java.net.URI
 
-/** Numeric trusted-LAN origins only. DNS/VPN trust policy can be added at this boundary. */
+/** Numeric trusted-LAN origins only, since Tauon's API is unauthenticated. */
 class ServerEndpoint private constructor(val origin: String) {
     fun url(path: String): String {
         require(path.startsWith("/api1/") && !path.contains('?') && !path.contains('#'))

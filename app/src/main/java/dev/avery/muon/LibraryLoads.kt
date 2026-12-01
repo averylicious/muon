@@ -8,7 +8,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
-/** Main-thread load ownership shared by online refresh and opening downloads. */
+/** Main-thread only. One load at a time, shared by online refresh and opening downloads. */
 internal class LibraryLoads(private val scope: CoroutineScope, private val loading: (Boolean) -> Unit) {
     private var current: Load? = null
 
