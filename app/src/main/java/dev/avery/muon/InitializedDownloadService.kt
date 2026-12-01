@@ -18,7 +18,7 @@ import kotlinx.coroutines.launch
  * immediately with a preparation notification, then only a harmless INIT reaches Media3. An old
  * service intent never gains fresh save/removal authority after process death.
  *
- * Pinned Media3 1.11.0 DownloadService.onCreate attaches/resumes its cached manager synchronously;
+ * Media3's DownloadService.onCreate attaches/resumes its cached manager synchronously;
  * onDestroy requires that helper. Call those methods only for this instance's completed attachment.
  */
 abstract class InitializedDownloadService(private val notificationId:Int):DownloadService(notificationId,

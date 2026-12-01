@@ -33,8 +33,8 @@ internal fun savedPageOffset(requested: Long, count: Long): Long {
     return minOf((requested / SAVED_PAGE_SIZE) * SAVED_PAGE_SIZE, last)
 }
 
-/** Worker-confined repository. Catalog connections have operation-scoped lifetimes; no UI IO.
- * Full raw rows/owner and cache-name snapshots still have their existing separate #253 costs.
+/** Worker-confined: catalog connections have operation-scoped lifetimes. Full raw row/owner and
+ * cache-name snapshots still cost memory of their own.
  */
 internal class SavedPaging(private val context: Context,
     private val project: ((SavedRef) -> Boolean, () -> Unit, (SavedEntry) -> Unit) -> Unit = { include, check, emit ->

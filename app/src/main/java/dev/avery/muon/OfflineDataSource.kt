@@ -9,13 +9,13 @@ import java.io.IOException
 
 /**
  * With [live] supplied, non-saved requests stream without consulting or starting saved storage.
- * Otherwise plays each request from the shelf [route] names, once per open (#112, #213): a live song streams
+ * Otherwise plays each request from the shelf [route] names, once per open: a live song streams
  * through the phone's shelf, and a saved copy (a download on the phone or the SD card, or a played
  * copy) is read from its own shelf with no upstream at all, so a missing or partial byte fails rather
- * than reaching Tauon. A card found unavailable is not read (#179 S1). Only the card found when the
- * store was made is known: one inserted later is not used until Muon restarts.
+ * than reaching Tauon. A card found unavailable is not read. Only the card found when the store was
+ * made is known: one inserted later is not used until Muon restarts.
  *
- * The chosen shelf is checked again before its source is made, and before every read (#179 containment;
+ * The chosen shelf is checked again before its source is made, and before every read (see
  * docs/archive/audits/2026-10-06-card-reader-containment.md). Once it is found unavailable, this open fails
  * every later read, even if the shelf seems to come back: the caller closes and opens again, and that
  * open routes afresh. Each check is a snapshot, not a lock: storage can still go between a check and

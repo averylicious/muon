@@ -6,7 +6,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteException
 import androidx.media3.database.StandaloneDatabaseProvider
 
-/** Pinned Media3's default onDowngrade drops every feature table before our per-feature guards
+/** Media3's default onDowngrade drops every feature table before our per-feature guards
  * run. Refuse that destructive hook while retaining the supported helper's normal creation and
  * opening behavior. SQLite already supplies exact versions here; no separate full-index load,
  * inferred schema repair, silent fallback or mutable copy of the helper implementation is needed.
@@ -22,8 +22,7 @@ internal class PreservingMediaDatabase(context:Context):StandaloneDatabaseProvid
 }
 
 /** Android may report the same private database below /data/user/0 while filesDir resolves
- * below /data/data. Normalize only the trusted framework-provided PARENT before transferring
- * this path to strict legacy ownership. Keep the final file unresolved so a database symlink
- * still refuses; no arbitrary path/alias is accepted by LegacyTransitionOwner itself. */
+ * below /data/data. Normalizes only the trusted framework-provided PARENT; the final file stays
+ * unresolved so a caller can still refuse a database symlink. */
 internal fun platformMediaDatabaseFile(file:java.io.File):java.io.File =
     java.io.File(requireNotNull(file.absoluteFile.parentFile).canonicalFile,file.name)

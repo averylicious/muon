@@ -13,8 +13,8 @@ private const val DOWNLOAD_CHANNEL = "downloads"
 private const val DOWNLOAD_NOTIFICATION = 2
 
 /**
- * Runs downloads for offline listening (#112) in the foreground while any are in progress, with a
- * progress notification, so leaving the app does not stop them. No scheduler. After process restart, unfinished saves and pending removals are kept stopped;
+ * Foreground while any download is in progress, so leaving the app does not stop them. No scheduler.
+ * After process restart, unfinished saves and pending removals are kept stopped ([RetainedDownloadIndex]);
  * new saves use fresh entries instead of resuming unverified retained bytes.
  */
 @androidx.annotation.OptIn(UnstableApi::class)
@@ -23,7 +23,7 @@ class MuonDownloadService : InitializedDownloadService(DOWNLOAD_NOTIFICATION) {
 
     override fun getDownloadManager(): DownloadManager = OfflineStore.get(this).phone.manager
 
-    // #230: a command that could change downloads is refused while a move is in flight, before Media3 sees it.
+    // A command that could change downloads is refused while a move is in flight, before Media3 sees it.
     override fun handleReadyCommand(intent: Intent?, flags: Int, startId: Int): Int =
         OfflineStore.deliverCommand(this, intent, OfflineStore.get(this).phone) { admitted ->
             startAdmitted(admitted, flags, startId)
@@ -38,11 +38,10 @@ class MuonDownloadService : InitializedDownloadService(DOWNLOAD_NOTIFICATION) {
 private const val CARD_NOTIFICATION = 3
 
 /**
- * Downloads to the SD card (#112): the same as [MuonDownloadService], for the card's own manager. Only
- * started while a card is in; created with none, it is given the phone's manager for the rest of the
- * process, and then refuses card commands rather than carry them out on the phone's downloads (#179). It
- * also refuses them while its card is unavailable.
- * That fallback is still resumed when the service is created, and Media3's own restarts still run.
+ * [MuonDownloadService] for the card's own manager. Only started while a card is in; created with none,
+ * it is given the phone's manager for the rest of the process, and then refuses card commands rather than
+ * carry them out on the phone's downloads. That fallback is still resumed when the service is created,
+ * and Media3's own restarts still run.
  */
 @androidx.annotation.OptIn(UnstableApi::class)
 class MuonCardDownloadService : InitializedDownloadService(CARD_NOTIFICATION) {
@@ -52,7 +51,7 @@ class MuonCardDownloadService : InitializedDownloadService(CARD_NOTIFICATION) {
     private var bound: DownloadManager? = null
 
     // Media3 asks only when it makes this class's helper, then builds the helper with this manager and
-    // reuses it for every later instance without asking again (DownloadService 596-611, Media3 1.11.0).
+    // reuses it for every later instance without asking again.
     override fun getDownloadManager(): DownloadManager =
         OfflineStore.get(this).let { (it.card ?: it.phone).manager }.also { helperManager = it }
 
@@ -63,7 +62,7 @@ class MuonCardDownloadService : InitializedDownloadService(CARD_NOTIFICATION) {
 
     override fun handleReadyCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val action = intent?.action
-        // A command this binding may carry out still passes the move's admission (#230), as the phone's does.
+        // A command this binding may carry out still passes the move's admission, as the phone's does.
         if (intent == null || action == null || action !in CHANGING_ACTIONS || isCardManager(bound))
             return OfflineStore.deliverCommand(this, intent, OfflineStore.current()?.card) { admitted ->
                 startAdmitted(admitted, flags, startId)
@@ -79,8 +78,8 @@ class MuonCardDownloadService : InitializedDownloadService(CARD_NOTIFICATION) {
     private fun isCardManager(manager: DownloadManager?): Boolean {
         val store = OfflineStore.current() ?: return false
         val card = store.card ?: return false
-        // Also refused while the card is unavailable (#179 S1), as the senders already do. A snapshot: the
-        // card can go right after this check.
+        // Also refused while the card is unavailable, as the senders already do. A snapshot: the card can
+        // go right after this check.
         return manager != null && manager === card.manager && manager !== store.phone.manager && card.available()
     }
 

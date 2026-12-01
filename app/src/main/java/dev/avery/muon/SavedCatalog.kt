@@ -14,10 +14,10 @@ internal data class SavedCatalogSnapshot(val generation: Long, val count: Long)
 internal class SavedCatalogStale : IOException("Saved copies changed; refresh this page")
 
 /**
- * Derived ordering/locator catalog for #253 paging; original Media3 rows/audio are never changed.
+ * Derived ordering/locator catalog for paging; original Media3 rows/audio are never changed.
  * Stored in app-private no-backup storage, not Media3's schema. Streams one entry at a time into an
  * atomic replacement, then reads at most one bounded locator page. It stores neither SavedEntry nor
- * raw tags in memory across calls. UI/model hydration and invalidation are a separate integration.
+ * raw tags in memory across calls; [SavedPaging] hydrates pages.
  */
 internal class SavedCatalog private constructor(private val database: SQLiteDatabase) : Closeable {
     private var rebuilding = false // Also rejects same-thread reentrant readers of a partial generation.
@@ -41,7 +41,7 @@ internal class SavedCatalog private constructor(private val database: SQLiteData
                         database.execSQL("INSERT INTO catalog_state VALUES(1,0,0)")
                         database.version = 2
                     } else if (database.version == 1) {
-                        // Private derived schema only. Existing order/pages survive migration; origin
+                        // Private derived schema only. Existing order/pages survive the upgrade; origin
                         // is populated by the next complete atomic rebuild, never inferred from IDs.
                         database.execSQL("ALTER TABLE copies ADD COLUMN origin BLOB")
                         database.version = 2
