@@ -36,23 +36,12 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-/**
- * Where the volume track's centre sits inside this control.
- *
- * The slider reserves space above itself for the floating percentage, so the middle of the whole
- * control is not the middle of the track. Anything that should line up with the track — the speaker
- * icons beside it — aligns to this line instead, which keeps them right at any font scale and
- * whether or not the bubble is reserved.
- */
 internal val VolumeTrackCenter = HorizontalAlignmentLine(::min)
 
 /**
- * How far the floating percentage reaches beyond each end of the track.
- *
- * At either extreme the bubble is centred on a thumb sitting at the very end of the track, so half
- * of it hangs past that end. Whoever lays the slider out has to leave that much room somewhere —
- * but it need not be between the track and what sits beside it, because the bubble floats above
- * the track line rather than beside it.
+ * How far the floating percentage reaches beyond each end of the track: at either extreme it is centred
+ * on a thumb at the very end. Whoever lays the slider out leaves that much room somewhere, but not
+ * necessarily between the track and what sits beside it, because the bubble floats above the track line.
  */
 @Composable
 internal fun volumeBubbleMargin(): Dp {
@@ -60,7 +49,6 @@ internal fun volumeBubbleMargin(): Dp {
     return (with(LocalDensity.current) { label.width.toDp() } + BubblePadding * 2) / 2
 }
 
-/** The bubble's own horizontal padding, on each side of its text. */
 private val BubblePadding = 10.dp
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -71,15 +59,14 @@ internal fun MediaVolumeSlider(state: MediaVolumeState, setVolume: (Int) -> Unit
     val labelStyle = MaterialTheme.typography.labelLarge
     val labelWidth = volumeBubbleMargin() * 2
     val enabled = !state.fixed && state.maximum > state.minimum
-    // The percentage is feedback for a finger on the slider, not a permanent label (#117).
+    // Feedback for a finger on the slider, not a permanent label.
     val dragged by interaction.collectIsDraggedAsState()
     val pressed by interaction.collectIsPressedAsState()
     val showBubble = !state.fixed && (dragged || pressed)
 
-    // material3 1.5 keeps custom thumbs and tracks only on the SliderState overload. The state is the
-    // system volume's mirror, set on every composition, as the plain-value overload itself does.
-    // No steps: a tick per device volume step drew a dotted ruler along the track (#117). The
-    // value still lands on whole steps, because it is rounded before it is set.
+    // Material takes custom thumbs and tracks only on the SliderState overload. The state mirrors the
+    // system volume, set on every composition, as the plain-value overload itself does.
+    // No steps: a tick per device volume step would draw a dotted ruler along the track.
     val range = state.minimum.toFloat()..maxOf(state.maximum, state.minimum + 1).toFloat()
     val slider = remember(range) { SliderState(state.current.toFloat(), trackRange = range) }
     slider.value = state.current.toFloat()
@@ -89,8 +76,7 @@ internal fun MediaVolumeSlider(state: MediaVolumeState, setVolume: (Int) -> Unit
         enabled = enabled,
         interactionSource = interaction,
         modifier = modifier.fillMaxWidth()
-            // The bubble floats above the track only while dragging, so no room is held for it; the
-            // caller still leaves its horizontal overhang around the row. The line marks the track.
+            // The bubble floats above the track only while dragging, so no room is held for it here.
             .layout { measurable, constraints ->
                 val slider = measurable.measure(constraints)
                 layout(slider.width, slider.height, mapOf(VolumeTrackCenter to slider.height / 2)) {
@@ -104,7 +90,6 @@ internal fun MediaVolumeSlider(state: MediaVolumeState, setVolume: (Int) -> Unit
             },
         thumb = {
             Layout(content = {
-                // Slimmer than the seek bar's, so volume reads as the secondary control it is.
                 SliderDefaults.Thumb(interactionSource = interaction, enabled = enabled,
                     thumbSize = DpSize(4.dp, VolumeThumbHeight))
                 if (showBubble) Surface(
@@ -120,7 +105,7 @@ internal fun MediaVolumeSlider(state: MediaVolumeState, setVolume: (Int) -> Unit
                 val loose = constraints.copy(minWidth = 0, minHeight = 0)
                 val thumb = measurables[0].measure(loose)
                 val bubble = measurables.getOrNull(1)?.measure(loose)
-                // Only the real thumb determines track geometry. Its label is an overlay.
+                // Only the thumb determines track geometry; the bubble is an overlay.
                 layout(thumb.width, thumb.height) {
                     thumb.placeRelative(0, 0)
                     bubble?.placeRelative((thumb.width - bubble.width) / 2,
@@ -134,6 +119,6 @@ internal fun MediaVolumeSlider(state: MediaVolumeState, setVolume: (Int) -> Unit
     )
 }
 
-/** The volume track and thumb, smaller than the seek bar's 16 dp track and 44 dp thumb (#117). */
+/** Below Material's defaults, so volume reads as secondary to the seek bar. */
 private val VolumeTrackHeight = 10.dp
 private val VolumeThumbHeight = 28.dp

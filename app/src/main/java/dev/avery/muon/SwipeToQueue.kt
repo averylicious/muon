@@ -42,35 +42,28 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-/** Queues a song: next after the playing one, or at the end. Provided by the app, null where there is no player. */
+/** Null without a connected player. */
 internal val LocalQueueSong = compositionLocalOf<((TauonTrack, next: Boolean) -> Unit)?> { null }
 
-/** How far across the row a swipe must go, as a fraction of its width, before letting go queues the song. */
+/** Of the row's width. */
 internal const val SWIPE_QUEUE_AT = 0.28f
 
-/** How far the row can be pulled at most, so it never leaves the screen. */
+/** Of the row's width, so the row never leaves the screen. */
 internal const val SWIPE_QUEUE_MAX = 0.45f
 
-/** What letting go at [offset] of a row [width] wide does: null for nothing, true for Play next, false for Add to queue. */
+/** Null for nothing, true for Play next, false for Add to queue. */
 internal fun swipeQueueAction(offset: Float, width: Float): Boolean? = when {
     width <= 0f || abs(offset) < width * SWIPE_QUEUE_AT -> null
     else -> offset > 0f
 }
 
-/** The row follows the finger, harder to pull past the point where letting go acts. */
 internal fun swipeQueueOffset(offset: Float, delta: Float, width: Float): Float {
     val at = width * SWIPE_QUEUE_AT
     val resisted = if (abs(offset) >= at && (offset > 0f) == (delta > 0f)) delta * 0.35f else delta
     return (offset + resisted).coerceIn(-width * SWIPE_QUEUE_MAX, width * SWIPE_QUEUE_MAX)
 }
 
-/**
- * The Canary experiment's swipe on a song row: towards the end for Play next, towards the start for
- * Add to queue. The row slides over its action, which lights up with a tick as the swipe passes
- * [SWIPE_QUEUE_AT]; letting go past it queues the song (with the usual Undo) and the row springs back.
- * TalkBack reaches both through the row's long-press song actions, as before. Nothing changes when
- * the song cannot be played or there is no player.
- */
+/** TalkBack reaches both actions through the row's long-press song actions. */
 @Composable
 internal fun SwipeToQueue(track: TauonTrack, enabled: Boolean, modifier: Modifier = Modifier,
     shape: Shape = RoundedCornerShape(16.dp), inset: Dp = 12.dp, content: @Composable () -> Unit) {
@@ -89,11 +82,10 @@ internal fun SwipeToQueue(track: TauonTrack, enabled: Boolean, modifier: Modifie
     var returning by remember { mutableStateOf<Job?>(null) }
     val currentQueue by rememberUpdatedState(queue)
     val currentTrack by rememberUpdatedState(track)
-    // Read in the Initial pass, before the row sees the touch: on the Pixel (Canary .348) a `draggable`
-    // row moved with the finger but its release never queued the song, and a quick swipe reached the
-    // row's own tap instead and played it. Once the finger has gone past the touch slop sideways,
-    // every event is consumed here, so the row's tap is cancelled and the list does not scroll; a
-    // finger that goes vertical first is left to the list.
+    // Read in the Initial pass, before the row sees the touch: in the Main pass a quick swipe reaches the
+    // row's own tap and plays the song. Once the finger has gone past the touch slop sideways, consuming
+    // every event cancels that tap and keeps the list from scrolling; a finger that goes vertical first
+    // is left to the list.
     Box(modifier.onSizeChanged { width = it.width.toFloat() }
         .pointerInput(Unit) {
             awaitEachGesture {
@@ -106,7 +98,6 @@ internal fun SwipeToQueue(track: TauonTrack, enabled: Boolean, modifier: Modifie
                     val change = awaitPointerEvent(PointerEventPass.Initial).changes
                         .firstOrNull { it.id == down.id } ?: break
                     if (!change.pressed) {
-                        // Let go: past the threshold, the song is queued.
                         if (swiping) {
                             change.consume()
                             swipeQueueAction(offset, width)?.let { currentQueue?.invoke(currentTrack, it) }
@@ -119,8 +110,8 @@ internal fun SwipeToQueue(track: TauonTrack, enabled: Boolean, modifier: Modifie
                         dy += moved.y
                         if (abs(dy) > slop && abs(dy) >= abs(dx)) break
                         if (abs(dx) <= slop) continue
-                        // A new horizontal drag owns the row now. The prior return spring must
-                        // not keep writing offsets underneath this finger (animate is a separate job).
+                        // The return spring is a separate job, and would keep writing offsets
+                        // underneath this finger.
                         returning?.cancel()
                         returning = null
                         swiping = true
@@ -130,17 +121,16 @@ internal fun SwipeToQueue(track: TauonTrack, enabled: Boolean, modifier: Modifie
                     change.consume()
                     val was = swipeQueueAction(offset, width) != null
                     offset = swipeQueueOffset(offset, moved.x, width)
-                    // Compose has no deactivate feedback, so only arming ticks; backing off is silent.
+                    // Compose has no deactivate feedback, so backing off is silent.
                     if (swipeQueueAction(offset, width) != null && !was)
                         haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
                 }
-                // However the swipe ended, lifted or interrupted, the row springs back.
+                // Also when the pointer was lost rather than lifted.
                 if (swiping) returning = scope.launch {
                     animate(offset, 0f, animationSpec = motionSpatial()) { value, _ -> offset = value }
                 }
             }
         }) {
-        // Shown only while the row is moved, behind it, on the side it uncovers.
         if (offset != 0f) Row(Modifier.matchParentSize().padding(horizontal = inset).clip(shape)
             .background(ground).padding(horizontal = 20.dp),
             horizontalArrangement = if (next) Arrangement.Start else Arrangement.End,
