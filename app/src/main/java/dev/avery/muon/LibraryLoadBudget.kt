@@ -2,7 +2,7 @@ package dev.avery.muon
 
 import java.io.IOException
 
-/** Retained record limits, not a byte-exact heap/DOM or Binder guarantee (#253). */
+/** Retained record limits, not a byte-exact heap/DOM or Binder guarantee. */
 internal data class LibraryLoadLimits(
     val playlists: Int = 2_048,
     val entries: Int = 50_000,
@@ -10,7 +10,7 @@ internal data class LibraryLoadLimits(
     val artistMemberships: Int = 100_000,
 )
 
-/** Per-label display bound in addition to whole-response/library budgets; includes the numeric ID. */
+/** Per-label display bound, in addition to the whole-library budget; includes the ID. */
 internal const val PLAYLIST_LABEL_BYTES = 16 * 1024
 internal fun requirePlaylistLabelBudget(id:String,name:String) {
     fun tooLarge():Nothing=throw LibraryResourceLimit(
@@ -34,8 +34,8 @@ internal fun requireLibraryEntryCount(count: Int, limits: LibraryLoadLimits = LI
 }
 
 /**
- * Used serially on IO during one load. Count occurrences, not distinct IDs: playlists hold separately
- * projected records even when their songs coincide. A refused batch never changes the counters.
+ * Not thread-safe: used serially during one load. Counts occurrences, not distinct IDs: playlists hold
+ * separately projected records even when their songs coincide. A refused batch never changes the counters.
  */
 internal class LibraryLoadBudget(lists: List<TauonPlaylist>, private val limits: LibraryLoadLimits = LIBRARY_LOAD_LIMITS,
     checkpoint: () -> Unit = {}) {
@@ -71,8 +71,8 @@ internal class LibraryLoadBudget(lists: List<TauonPlaylist>, private val limits:
             if (bytes > left) throw LibraryResourceLimit()
             left -= bytes
             // Splitting credits can amplify one accepted record into many retained group members.
-            // Use the exact grouping parser (case-insensitive per-track dedup, blank fallback), and
-            // charge every playlist occurrence: an upper bound without a global retained ID map.
+            // Use the exact grouping parser, and charge every playlist occurrence: an upper bound
+            // without a global retained ID map.
             artistCredits(song.artist, checkpoint).forEach {
                 if (artistsLeft == 0) throw LibraryResourceLimit()
                 artistsLeft--
@@ -85,10 +85,11 @@ internal class LibraryLoadBudget(lists: List<TauonPlaylist>, private val limits:
     }
 }
 
-/** One IO-confined load owns the fresh lists it admits. Keep those admissions through final
- * assembly instead of encoding every fresh record a second time. API-projected track lists are
- * read-only for this load; callers must not mutate them after add(). Retained fallback occurrences
- * are still charged before a result escapes. A failed finish publishes nothing and is not reusable. */
+/**
+ * Not thread-safe. Callers must not mutate a list after [add]: [finish] charges only the retained
+ * fallbacks, instead of encoding every fresh record a second time. A failed [finish] publishes nothing
+ * and is not reusable.
+ */
 internal class BudgetedLibraryLoad(private val lists:List<TauonPlaylist>,
     limits:LibraryLoadLimits=LIBRARY_LOAD_LIMITS,checkpoint:()->Unit={}) {
     private val budget=LibraryLoadBudget(lists,limits,checkpoint)
@@ -97,7 +98,7 @@ internal class BudgetedLibraryLoad(private val lists:List<TauonPlaylist>,
     fun add(id:String,songs:List<TauonTrack>,checkpoint:()->Unit={}) {
         check(!finished) {"Library load is already finished"}
         require(lists.any {it.id==id} && !loaded.containsKey(id)) {"Library batch is unknown or already admitted"}
-        budget.add(songs,checkpoint) // Refused batches commit neither budget counters nor the loaded map.
+        budget.add(songs,checkpoint) // First, so a refused batch never reaches the map.
         loaded[id]=songs
     }
     fun finish(previous:Map<String,List<TauonTrack>>?,checkpoint:()->Unit={}):LibraryLoad {
@@ -110,8 +111,7 @@ internal class BudgetedLibraryLoad(private val lists:List<TauonPlaylist>,
     }
 }
 
-/** Full convenience path for callers without a pre-admitted load. Ignore unlisted map entries,
- * as combineLoad does; every retained fresh or fallback occurrence is still charged once. */
+/** Ignores unlisted [loaded] entries, as [combineLoad] does; [BudgetedLibraryLoad.add] would reject them. */
 internal fun combineBudgetedLoad(lists: List<TauonPlaylist>, loaded: Map<String, List<TauonTrack>>,
     previous: Map<String, List<TauonTrack>>?, limits: LibraryLoadLimits = LIBRARY_LOAD_LIMITS): LibraryLoad {
     val load=BudgetedLibraryLoad(lists,limits)
