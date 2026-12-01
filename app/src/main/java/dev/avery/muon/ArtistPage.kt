@@ -23,11 +23,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 /**
- * One artist (mockup 06): initials in a large circle, since Tauon has no artist pictures, beside the
- * name and "N albums, M songs"; Play, filled, and Shuffle, tonal; a row of the albums they appear on;
- * then their songs. [artist] is null while this library's artists are still being grouped, when the
- * page waits with its [name] and Back still works. [state] is the caller's, so the page keeps its
- * place while one of its albums is open.
+ * [artist] is null while this library's artists are still being grouped, when the page waits with its
+ * [name] and Back still works. [state] is the caller's, so the page keeps its place while one of its
+ * albums is open.
  */
 @Composable
 internal fun ArtistPage(artist: LibraryArtist?, name: String, albums: List<LibraryAlbum>, endpoint: ServerEndpoint?,
@@ -97,10 +95,8 @@ internal fun SectionHeading(text: String) {
 }
 
 /**
- * A sideways row of albums, on an artist's page and in search results. Each cover slides a little slower than the row inside its rounded frame as it nears either edge
- * (Material's `carouselParallaxScrollEffect`, the multi-aspect carousel's look on an ordinary row),
- * so the row reads as a carousel. Only the cover moves: the title under it stays put and readable.
- * [subtitle] replaces the song count under each title when given.
+ * Only the covers move with the parallax: the titles under them stay put and readable. [subtitle]
+ * replaces the song count under each title when given.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -119,10 +115,7 @@ internal fun AlbumRow(albums: List<LibraryAlbum>, endpoint: ServerEndpoint?,
 
 private val COVER_SHAPE = RoundedCornerShape(16.dp)
 
-/**
- * One album in a row of them: its cover, title and a line under it, opening the whole album. [cover]
- * goes on the cover only, outside its shared-element hand-off, for [AlbumRow]'s parallax.
- */
+/** [cover] goes on the cover only, outside its shared-element hand-off, for [AlbumRow]'s parallax. */
 @Composable
 internal fun AlbumTile(album: LibraryAlbum, endpoint: ServerEndpoint?,
     subtitle: String = "${album.tracks.size} ${if (album.tracks.size == 1) "song" else "songs"}",

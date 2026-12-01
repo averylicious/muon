@@ -5,10 +5,10 @@ package dev.avery.muon
 import androidx.media3.exoplayer.offline.Download
 
 /**
- * One displayed page of the On this device screen (saved copies), split by where each copy came from.
- * Only this page: the catalog still pages all copies together in its own order, so on a multi-page
- * catalog the sections and their counts describe the page shown, never the whole catalog. Each row
- * is still exactly one listed copy; nothing is merged, sorted across pages or dropped.
+ * One displayed page of saved copies, split by where each came from. Only this page: the catalog still
+ * pages all copies together in its own order, so on a multi-page catalog the sections and their counts
+ * describe the page shown, never the whole catalog. Each row is still exactly one listed copy; nothing
+ * is merged, sorted across pages or dropped.
  */
 internal class SavedPageSections(val downloads: List<SavedEntry>, val listening: List<SavedEntry>)
 
@@ -17,7 +17,7 @@ internal fun savedPageSections(entries: List<SavedEntry>): SavedPageSections =
         SavedPageSections(downloads, listening)
     }
 
-/** Whether more than one page exists, so sections and counts must be labelled as this page's. */
+/** When true, sections and counts describe one page of several. */
 internal fun savedPaged(count: Long, offset: Long): Boolean = offset > 0 || count > SAVED_PAGE_SIZE
 
 /**
@@ -27,13 +27,12 @@ internal fun savedPaged(count: Long, offset: Long): Boolean = offset > 0 || coun
 internal fun savedListeningShown(chosen: Boolean, sections: SavedPageSections, current: String?): Boolean =
     chosen || sections.downloads.isEmpty() || (current != null && sections.listening.any { it.ref.handle == current })
 
-/** The artist line for a row: the copy's own stored credits, or a plain fallback. */
 internal fun SavedEntry.artistLine(): String = when {
     metadataTooLarge -> "Details too large to show"
     else -> displaySong?.artist?.takeIf { it.isNotBlank() }?.let(::displayCredits) ?: "Unknown artist"
 }
 
-/** A row's one status, in words (an icon goes with it), or null when the row needs none. */
+/** Null when the row needs no status. */
 internal fun SavedEntry.statusText(current: Boolean): String? = when {
     stoppedAfterRestart -> if (complete) "Kept after restart" else "Incomplete · save again from Tauon"
     state == Download.STATE_QUEUED || state == Download.STATE_RESTARTING -> "Waiting to save"

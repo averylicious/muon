@@ -20,7 +20,7 @@ import java.io.File
 import java.security.MessageDigest
 import kotlin.math.abs
 
-/** One timed line of synced lyrics: when it starts, in milliseconds from the song's start, and its words. */
+/** [atMs] is from the song's start. */
 data class LyricLine(val atMs: Long, val text: String)
 
 private val STAMP = Regex("""^\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?]""")
@@ -52,7 +52,7 @@ internal fun parseLrc(text: String): List<LyricLine>? {
     return lines.takeIf { it.isNotEmpty() }?.sortedBy { it.atMs }
 }
 
-/** The line being sung at [positionMs]: the last one that has started, or -1 before the first. */
+/** The last line that has started by [positionMs], or -1 before the first. */
 internal fun currentLine(lines: List<LyricLine>, positionMs: Long): Int {
     var low = 0
     var high = lines.size - 1
@@ -77,8 +77,8 @@ internal fun pickSearchResult(results: List<Pair<Double, String?>>, durationS: I
     }?.second
 
 /**
- * Synced lyrics from LRCLIB (lrclib.net), the one online source for now (#797). Only ever asked when
- * the user has turned it on: it is sent the song's title, artist, album and length.
+ * Only ever asked when the user has turned it on: LRCLIB (lrclib.net) is sent the song's title, artist,
+ * album and length.
  */
 internal object Lrclib {
     private val BASE = "https://lrclib.net".toHttpUrl()
@@ -115,12 +115,12 @@ internal object Lrclib {
     }
 }
 
-/** A song's name for the synced-lyrics cache: what LRCLIB matched it by, so a re-tagged song looks again. */
+/** What LRCLIB matched the song by, so a re-tagged song looks again. */
 internal fun syncedLyricsKey(title: String, artist: String, durationS: Int): String =
     MessageDigest.getInstance("SHA-256").digest("${title.lowercase()}\n${artist.lowercase()}\n$durationS".toByteArray())
         .joinToString("") { "%02x".format(it) }
 
-/** Synced lyrics already found, kept in the app's cache, which Android may clear when space runs short. */
+/** In the app's cache, which Android may clear when space runs short. */
 internal class SyncedLyricsCache(context: Context) {
     private val dir = File(context.cacheDir, "synced-lyrics")
     fun read(key: String): String? = File(dir, "$key.lrc").takeIf { it.isFile }?.readText()
@@ -130,12 +130,12 @@ internal class SyncedLyricsCache(context: Context) {
     }
 }
 
-/** Off by default (#797): nothing is sent to LRCLIB until the user turns it on. */
+/** Off by default: nothing is sent to LRCLIB until the user turns it on. */
 @Stable
 class LyricsPreferences(private val prefs: SharedPreferences) {
     var online by mutableStateOf(prefs.getBoolean(KEY_ONLINE, false))
         private set
-    /** The Lyrics view's "Find synced lyrics online" hint, once closed, stays closed. */
+    /** Once closed, the Lyrics view's hint stays closed. */
     var hintDismissed by mutableStateOf(prefs.getBoolean(KEY_HINT_DISMISSED, false))
         private set
 

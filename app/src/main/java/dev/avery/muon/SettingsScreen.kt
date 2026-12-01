@@ -34,7 +34,6 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
-/** Rows in a group share a shape family: the group's outer corners are large, the seams are small. */
 private val GroupOuterCorner = 20.dp
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -54,8 +53,6 @@ internal fun SettingsScreen(model: LibraryModel, appearance: AppearanceSettings,
     // The installed APK's own flag, not a build setting, so the banner cannot disagree with the app.
     val debuggable = remember(context) { (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0 }
     Column(Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection)) {
-        // Material 3 Expressive's flexible bar, which carries a subtitle, closer to Android 17's own
-        // Settings. The subtitle names the build, which is handy while testing.
         LargeFlexibleTopAppBar(
             title = { CollapsingTitle("Settings") },
             subtitle = { Text(appVersion(context), maxLines = 1, overflow = TextOverflow.Ellipsis) },
@@ -116,10 +113,7 @@ internal fun SettingsScreen(model: LibraryModel, appearance: AppearanceSettings,
     }
 }
 
-/**
- * Storage (#112, mockup 01): what the downloads hold, with Clear, and the quality they are kept at.
- * Downloads are kept across disconnecting, since offline is exactly when they are wanted.
- */
+/** Downloads are kept across disconnecting, since offline is exactly when they are wanted. */
 @Composable
 private fun StorageGroup(openSaved: () -> Unit, clear: () -> Unit) {
     val context = LocalContext.current
@@ -136,32 +130,31 @@ private fun StorageGroup(openSaved: () -> Unit, clear: () -> Unit) {
     val used = PlayedCacheState.used
     val limit = PlayedCacheState.limit
     val full = cacheFull(used, limit)
-    // Free space where the downloads live, read once per visit; it changes slowly.
+    // Read once per visit; it changes slowly.
     val free = remember { runCatching { android.os.StatFs(context.filesDir.path).availableBytes }.getOrDefault(0L) }
     // Offered only while the card found when the store opened is still there; with no card at all, the
-    // row is simply not there (the user's decision). Refresh again at each storage-work boundary.
+    // row is simply not there. Refresh again at each storage-work boundary.
     val store = remember { OfflineStore.get(context) }
     val moving = DownloadMarks.moving
     // An exclusive operation also refuses ordinary availability. Do not remember that busy
     // observation forever or describe it as physical card loss; recheck when work drains.
     val card = remember(store, moving != null) { store.cardFolder?.takeIf { OfflineStore.cardAvailable(context) } }
     var onCard by remember { mutableStateOf(OfflineStore.storeOnCard(context)) }
-    // That card gone, or the card chosen with none found: unavailable, not empty (#179 S1). The row
-    // stays so the choice can be turned off, and nothing is offered to move.
+    // That card gone, or the card chosen with none found: unavailable, not empty. The row stays so the
+    // choice can be turned off, and nothing is offered to move.
     val cardUnavailable = card == null && (store.card != null || onCard)
     // Where to move, and how many: offered when the switch leaves downloads on the other side.
     var offerMove by remember { mutableStateOf<Pair<Boolean, Int>?>(null) }
-    // The count behind that offer is read off main (#401). Leaving the screen cancels only its delivery
-    // here; the store's gate refuses a second count until the first read has actually returned.
+    // The count behind that offer is read off main. Leaving the screen cancels only its delivery here;
+    // the store's gate refuses a second count until the first read has actually returned.
     val countScope = rememberCoroutineScope()
     var counting by remember { mutableStateOf(false) }
     var countNotice by remember { mutableStateOf<String?>(null) }
     val rows = if (card != null || cardUnavailable) 5 else 4
-    // Free space where new downloads go: the card's when they go there (#16 QA).
+    // Free space where new downloads go: the card's when they go there.
     val cardFreeSpace = remember(card) { card?.let { runCatching { android.os.StatFs(it.path).availableBytes }.getOrNull() } }
     StorageBar(if (DownloadMarks.bytesKnown && DownloadMarks.countsKnown && DownloadMarks.summary == DownloadSummaryStatus.Ready) DownloadMarks.bytes else 0L, used, if (onCard && cardFreeSpace != null) cardFreeSpace else free)
     SettingsGroup {
-        // Opens Saved copies (#213), where each copy is listed, played and removed on its own.
         SettingsRow(index = 0, count = rows, headline = "On this device",
             supporting = if (moving != null) "Updating ${moving.first} of ${moving.second}…"
                 else if (DownloadMarks.summary == DownloadSummaryStatus.Loading) "Loading totals…"
@@ -169,7 +162,6 @@ private fun StorageGroup(openSaved: () -> Unit, clear: () -> Unit) {
                 else if (songs == 0L) "No downloads yet"
                 else "$songs ${if (songs == 1L) "copy" else "copies"} · ${if (DownloadMarks.bytesKnown) formatBytes(DownloadMarks.bytes) else "Size unavailable"}",
             leading = rowIcon("phone"),
-            // The chevron says the row opens a page (the Refined mockup).
             trailing = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (DownloadMarks.countsKnown && songs > 0) TextButton(onClick = clear) { Text("Clear") }
@@ -177,14 +169,12 @@ private fun StorageGroup(openSaved: () -> Unit, clear: () -> Unit) {
                 }
             },
             onClick = openSaved)
-        // Full is not a fault: the oldest songs make room. It is said plainly, next to the way to keep more.
+        // Full is not a fault: the oldest songs make room.
         SettingsRow(index = 1, count = rows, headline = "Played-song cache", leading = rowIcon("history"),
             supporting = (if (used == 0L) "Empty" else "${formatBytes(used)} of ${formatBytes(limit)}") +
                 if (full) " · full, oldest removed" else "",
             trailing = { if (used > 0) TextButton(onClick = { OfflineStore.clearPlayed(context) }) { Text("Clear") } },
-            // The same still wavy meter as On this device's storage card.
             below = { CacheMeter(used, limit) })
-        // The limit is chosen right here, from four sizes side by side, rather than in a dialog.
         ChoiceRow(index = 2, count = rows, headline = "Cache limit",
             headlineColor = if (full) colors.primary else colors.onSurface,
             options = CACHE_LIMITS, chosen = limit, label = ::formatBytes) { OfflineStore.setCacheLimit(context, it) }
@@ -260,10 +250,8 @@ private fun StorageGroup(openSaved: () -> Unit, clear: () -> Unit) {
         modifier = Modifier.padding(horizontal = 16.dp))
 }
 
-/** A row's leading icon, which the Refined mockup gives every Settings row. */
 private fun rowIcon(kind: String): @Composable () -> Unit = { MuonIcon(kind) }
 
-/** The played-song cache's fill as a still wavy meter, as on On this device (the Refined mockup). */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun CacheMeter(used: Long, limit: Long) {
@@ -273,10 +261,6 @@ private fun CacheMeter(used: Long, limit: Long) {
         modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp).clearAndSetSemantics {})
 }
 
-/**
- * What Muon keeps on the phone (mockup 01): one bar split into downloads, the played-song cache and
- * the free space left, with a legend.
- */
 @Composable
 private fun StorageBar(downloads: Long, cache: Long, free: Long) {
     val colors = MaterialTheme.colorScheme
@@ -290,8 +274,8 @@ private fun StorageBar(downloads: Long, cache: Long, free: Long) {
             }
             Row(Modifier.padding(vertical = 12.dp).fillMaxWidth().height(10.dp).clip(RoundedCornerShape(5.dp))
                 .background(colors.surfaceVariant)) {
-                // Anything stored shows at least as a sliver (1.5% of the bar): a few megabytes of a
-                // phone's gigabytes would otherwise draw nothing, and the bar would read as empty (#16 QA).
+                // Anything stored shows at least as a sliver: a few megabytes of a phone's gigabytes would
+                // otherwise draw nothing, and the bar would read as empty.
                 val downloadShare = storageShare(downloads, total)
                 val cacheShare = storageShare(cache, total)
                 if (downloadShare > 0f) Box(Modifier.fillMaxHeight().weight(downloadShare).background(colors.primary))
@@ -346,9 +330,8 @@ private fun DiagnosticBuildBanner() {
 }
 
 /**
- * The bar gives its expanded slot `headlineMedium` and its collapsed slot `titleLarge`, and 2.0
- * wants 36sp expanded. This reads the style it was handed rather than the scroll position, so it
- * does not recompose as the bar collapses.
+ * The bar hands its collapsed slot `titleLarge` and its expanded slot a larger style. Reading the style
+ * it was given, rather than the scroll position, keeps this from recomposing as the bar collapses.
  */
 @Composable
 private fun CollapsingTitle(text: String) {
@@ -359,12 +342,10 @@ private fun CollapsingTitle(text: String) {
 
 @Composable
 private fun GroupLabel(text: String) {
-    // In the accent colour, as the Refined mockup's section headings are.
     Text(text, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary,
         modifier = Modifier.padding(start = 16.dp, top = 8.dp).semantics { heading() })
 }
 
-/** A hairline between rows, so the group reads as one block of related settings. */
 @Composable
 private fun SettingsGroup(content: @Composable ColumnScope.() -> Unit) =
     Column(verticalArrangement = Arrangement.spacedBy(2.dp), content = content)
@@ -372,8 +353,7 @@ private fun SettingsGroup(content: @Composable ColumnScope.() -> Unit) =
 /**
  * One row, number [index] of the [count] in its group. The whole row is the target, so any control
  * it carries is passive: [onClick] acts on the row, a row with [toggled] is a switch that calls
- * [onToggle] with its new value, and a row with [selected] is a radio choice. It is Material 3
- * Expressive's `SegmentedListItem`, whose corners morph while pressed and whose selected row is tinted.
+ * [onToggle] with its new value, and a row with [selected] is a radio choice.
  */
 @Composable
 private fun SettingsRow(index: Int, count: Int, headline: String, supporting: String? = null,
@@ -398,7 +378,6 @@ private fun SettingsRow(index: Int, count: Int, headline: String, supporting: St
         onClick, toggled, onToggle, selected)
 }
 
-/** [SettingsRow] as a segmented list item, choosing the overload that matches what the row does. */
 @Composable
 private fun ExpressiveSettingsRow(index: Int, count: Int, enabled: Boolean,
     headline: @Composable () -> Unit, supporting: (@Composable () -> Unit)?,
@@ -406,13 +385,11 @@ private fun ExpressiveSettingsRow(index: Int, count: Int, enabled: Boolean,
     onClick: (() -> Unit)?, toggled: Boolean?, onToggle: ((Boolean) -> Unit)?, selected: Boolean?) {
     val shapes = ListItemDefaults.segmentedShapes(index, count)
     val ground = MaterialTheme.colorScheme.surfaceContainerHigh
-    // A disabled row keeps its ground, or it came apart from its group (Even out volume before a
-    // song has played, POCO .1394): Material's segmented default for it is transparent.
+    // A disabled row keeps its ground, or it would come apart from its group: Material's segmented
+    // default for it is the page's surface.
     val rowColors = ListItemDefaults.segmentedColors(containerColor = ground, disabledContainerColor = ground)
     val wide = Modifier.fillMaxWidth()
-    // Centred however many lines the row has, as the Refined mockup's rows are: Material puts a
-    // three-line row's icon and trailing control at the top, so the cache row's icon sat higher than
-    // its Clear and than the icons of the rows around it.
+    // Centred however many lines the row has: Material top-aligns a tall row's icon and trailing control.
     val centred = Alignment.CenterVertically
     when {
         // A switch keeps its switch semantics: the plain click overload adds none of its own, where
@@ -432,10 +409,6 @@ private fun ExpressiveSettingsRow(index: Int, count: Int, enabled: Boolean,
     }
 }
 
-/**
- * A group row whose [options] sit side by side under its text and are chosen in place, as Material 3
- * Expressive's connected button group, whose chosen button rounds fully.
- */
 @Composable
 private fun <T> ChoiceRow(index: Int, count: Int, headline: String, supporting: String? = null, options: List<T>, chosen: T,
     label: (T) -> String, headlineColor: Color = MaterialTheme.colorScheme.onSurface,
@@ -466,8 +439,8 @@ private fun <T> ChoiceRow(index: Int, count: Int, headline: String, supporting: 
 }
 
 /**
- * A group row with a stepped slider under its text. [change] follows the finger, so what it sizes can
- * be watched changing; [done] runs once the finger lifts, which is when a value is worth storing.
+ * [change] follows the finger, so what it sizes can be watched changing; [done] runs once the finger
+ * lifts, which is when a value is worth storing.
  */
 @Composable
 private fun SliderRow(index: Int, count: Int, headline: String, supporting: String, value: Float,
@@ -486,12 +459,12 @@ private fun SliderRow(index: Int, count: Int, headline: String, supporting: Stri
 
 @Composable
 private fun ConnectedBadge(offline: Boolean = false) {
-    // Offline is not an error: the downloads still play. It is set apart by a quieter colour.
+    // Offline is not an error: the downloads still play.
     Surface(color = if (offline) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.secondaryContainer,
         contentColor = if (offline) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSecondaryContainer,
         shape = RoundedCornerShape(50)) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            // The Refined mockup's status dot, in the text's colour: a word and a mark, never colour alone.
+            // A mark as well as a word, never colour alone.
             Box(Modifier.size(7.dp).background(LocalContentColor.current, CircleShape))
             Spacer(Modifier.width(6.dp))
             Text(if (offline) "Offline" else "Connected", style = MaterialTheme.typography.labelLarge)
@@ -499,8 +472,7 @@ private fun ConnectedBadge(offline: Boolean = false) {
     }
 }
 
-/** Volume normalization (#97), off until chosen: it turns most songs down to meet the quieter ones. */
-/** Online lookups for synced lyrics (#797): off until chosen, and saying exactly what is sent and where. */
+/** Off until chosen, and saying exactly what is sent and where. */
 @Composable
 private fun LyricsGroup() {
     val prefs = rememberLyricsPreferences()
@@ -512,6 +484,7 @@ private fun LyricsGroup() {
     }
 }
 
+/** Off until chosen: it turns most songs down to meet the quieter ones. */
 @Composable
 private fun PlaybackGroup() {
     val loudness = rememberReplayGainSettings()
@@ -542,7 +515,7 @@ private fun AppearanceGroup(appearance: AppearanceSettings) {
     val blurAvailable = sdk >= Build.VERSION_CODES.S
     val frosted = frostedAvailable(Expressive.blur, sdk)
     val floating = appearance.navBar == NavBarStyle.Floating
-    // Slice 11's experiment, offered only where it does something: Frosted bars on Android 17 QPR2.
+    // Offered only where it does something: Frosted bars on Android 17 QPR2.
     val systemBlurOffered = backdropOnThisPhone && effectiveBarSurface(appearance.barSurface, Expressive.blur, sdk) == BarSurface.Frosted
     val rows = PaletteChoice.entries.size + (if (floating) 7 else 4) + (if (systemBlurOffered) 1 else 0)
     SettingsGroup {
@@ -609,7 +582,6 @@ private fun AppearanceGroup(appearance: AppearanceSettings) {
         modifier = Modifier.padding(horizontal = 16.dp))
 }
 
-/** Disconnect clears the saved server and stops playback, so it asks first and names the server. */
 @Composable
 private fun DisconnectDialog(address: String, dismiss: () -> Unit, confirm: () -> Unit) {
     AlertDialog(
@@ -641,7 +613,6 @@ internal fun PrivacyNote() {
     Text("Streams original audio · Downloads save Opus\nPlayback stays independent from desktop", style = MaterialTheme.typography.bodySmall)
 }
 
-/** The installed build, as the launcher's About screen would show it. */
 private fun appVersion(context: android.content.Context): String =
     runCatching { "Version " + context.packageManager.getPackageInfo(context.packageName, 0).versionName }
         .getOrDefault("Muon")

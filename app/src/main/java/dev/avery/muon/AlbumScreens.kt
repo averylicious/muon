@@ -30,15 +30,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
-/** An album's cover: its first track's larger picture, which the disk cache keeps (#113). */
+/** Its first track's larger picture, which the disk cache keeps. */
 internal fun albumArt(endpoint: ServerEndpoint?, album: LibraryAlbum): String? =
     album.tracks.firstOrNull()?.let { endpoint?.url("/api1/pic/medium/${it.id}") }
 
 /**
- * The albums as a grid of covers (mockup 02), as many columns as fit at about 160 dp each, so two on
- * a phone and more on a tablet. [albums] is null while the library is still being grouped. [state] is
- * owned by the caller so the position outlives an open album, as the lists' positions do (#105).
- * [recent], the albums played lately, leads the grid as Jump back in when there are enough of them.
+ * [albums] is null while the library is still being grouped or sorted. [state] is owned by the caller
+ * so the position outlives an open album. [recent] leads the grid as Jump back in when there are
+ * enough of them.
  */
 @Composable
 internal fun AlbumGrid(albums: List<LibraryAlbum>?, loading: Boolean, endpoint: ServerEndpoint?,
@@ -54,15 +53,13 @@ internal fun AlbumGrid(albums: List<LibraryAlbum>?, loading: Boolean, endpoint: 
             }
         }
     } else LazyVerticalGrid(GridCells.Adaptive(160.dp), Modifier.fillMaxSize(), state = state,
-        // Each tile carries 8 dp of its own padding, so a press lights a box with room around the
-        // title; the grid's gaps shrink to match, and the covers sit exactly where they did.
+        // Each tile carries 8 dp of its own padding, so a press lights a box with room around the title;
+        // the grid's own padding is smaller to match.
         contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 0.dp, bottom = 8.dp + LocalUnderBars.current)) {
         if (recent.size >= RECENT_ALBUMS_SHOWN_FROM) jumpBackIn(recent, endpoint, open)
-        // Under Jump back in rather than above it (the Refined mockup), scrolling with the grid.
         sortBar?.let { bar -> item(key = "sort", span = { GridItemSpan(maxLineSpan) }, contentType = "sort") { bar() } }
         items(albums, key = { it.key }, contentType = { "album" }) { album ->
             Column(springyClick("Open album", RoundedCornerShape(24.dp)) { openWhole(state, album, open) }.padding(8.dp)) {
-                // The cover that grows into the album page's (motion pass 2).
                 Artwork(albumArt(endpoint, album), sharedPicture(albumPictureKey(album.key))
                     .fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(16.dp)))
                 Text(albumLabel(album.title), style = MaterialTheme.typography.titleSmall, maxLines = 1,
@@ -76,9 +73,8 @@ internal fun AlbumGrid(albums: List<LibraryAlbum>?, loading: Boolean, endpoint: 
 }
 
 /**
- * One album (mockup 05): its cover beside the title, artist and length; Play, filled, and Shuffle,
- * tonal; then its songs, numbered, in the order Tauon lists them. [album] is null while this library's
- * albums are still being grouped, when the page waits with its [title] and Back still works.
+ * [album] is null while this library's albums are still being grouped, when the page waits with its
+ * [title] and Back still works.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -95,8 +91,6 @@ internal fun AlbumPage(album: LibraryAlbum?, title: String, endpoint: ServerEndp
                     .semantics { contentDescription = backLabel }) { MuonIcon("back") }
             }
             item(key = "header", contentType = "header") {
-                // The cover leads, large and centred, with the title and a line of artist and length
-                // under it (the Refined mockup).
                 Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 12.dp),
                     horizontalAlignment = Alignment.CenterHorizontally) {
                     Artwork(album?.let { albumArt(endpoint, it) },
@@ -116,13 +110,10 @@ internal fun AlbumPage(album: LibraryAlbum?, title: String, endpoint: ServerEndp
                 Text("Loading album…", color = colors.onSurfaceVariant, modifier = Modifier.padding(24.dp))
             } else itemsIndexed(album.tracks, key = { i, t -> "${t.id}#$i" }, contentType = { _, _ -> "track" }) { i, track ->
                 val current = i == currentIndex
-                // The tracks are one joined group, numbered (the Refined mockup).
                 val place = groupPlace(i, album.tracks.size)
                 val shape = groupShape(place, current)
                 val ground by animateColorAsState(if (current) colors.secondaryContainer else colors.surfaceContainerLow,
                     motionMedium(), label = "track ground")
-                // The playing song sits on its own tonal surface, its number replaced by the moving
-                // equalizer, so it stands out from the list rather than only changing colour.
                 Row(Modifier.fillMaxWidth()
                     .padding(start = GROUP_INSET, end = GROUP_INSET, top = if (place.startsGroup) 0.dp else GROUP_GAP)
                     .heightIn(min = 56.dp)
@@ -135,8 +126,8 @@ internal fun AlbumPage(album: LibraryAlbum?, title: String, endpoint: ServerEndp
                     verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.widthIn(min = 28.dp), contentAlignment = Alignment.CenterStart) {
                         if (current) NowPlayingBars(playing)
-                        // Counted down the page (the user's choice): an album the library holds only part of would
-                        // otherwise read 2, 12 or skip a number where its tags leave gaps.
+                        // Numbered down the page: an album the library holds only part of would otherwise
+                        // skip numbers where its tags leave gaps.
                         else Text("${i + 1}", style = MaterialTheme.typography.labelLarge,
                             color = colors.onSurfaceVariant)
                     }
@@ -166,10 +157,8 @@ internal fun AlbumPage(album: LibraryAlbum?, title: String, endpoint: ServerEndp
 
 /**
  * Opens an album from the grid, first bringing its tile fully into view when part of it is hidden
- * under the sort bar above the grid. The cover flies from the whole tile, and Back flies it home to
- * the whole tile; otherwise it flew over the bar and the view buttons to the hidden part, and snapped
- * under the bar as it landed (the user's recording on the Pixel, Canary .344). Applied at the next
- * layout, the same one the flight measures from.
+ * above the viewport: the cover flies from the whole tile, and Back flies it home to the whole tile.
+ * Applied at the next layout, the same one the flight measures from.
  */
 private fun openWhole(state: LazyGridState, album: LibraryAlbum, open: (LibraryAlbum) -> Unit) {
     val tile = state.layoutInfo.visibleItemsInfo.firstOrNull { it.key == album.key }
@@ -177,14 +166,9 @@ private fun openWhole(state: LazyGridState, album: LibraryAlbum, open: (LibraryA
     open(album)
 }
 
-/** Whether a grid tile at [offsetY] from the top of the grid's viewport starts above it, partly hidden. */
+/** [offsetY] is from the top of the grid's viewport. */
 internal fun tileHiddenAbove(offsetY: Int): Boolean = offsetY < 0
 
-/**
- * Play, filled, Shuffle, tonal, and Save copies as one connected group under an album's, an artist's
- * or a playlist's header (issue #661): round at the outer ends and tight between, each fully round
- * while pressed.
- */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun PlayAllButtons(enabled: Boolean, playAll: (shuffle: Boolean) -> Unit,
