@@ -20,7 +20,7 @@ import kotlin.coroutines.resume
 internal val REMOVE_QUEUE_ITEM = SessionCommand("dev.avery.muon.REMOVE_QUEUE_ITEM", Bundle.EMPTY)
 internal val RESTORE_QUEUE_REMOVAL = SessionCommand("dev.avery.muon.RESTORE_QUEUE_REMOVAL", Bundle.EMPTY)
 
-/** Complete shuffled order, including entries before the current song; bounded by the queue budget. */
+/** Includes entries before the current song; empty when the timeline is inconsistent or over the queue budget. */
 internal fun queueShuffledOrder(player: Player): List<Int> {
     val timeline = player.currentTimeline
     val count = player.mediaItemCount
@@ -35,7 +35,7 @@ internal fun queueShuffledOrder(player: Player): List<Int> {
     return if (order.size == count && index == C.INDEX_UNSET) order else emptyList()
 }
 
-/** Fixed-size identity of the ordered songs/occurrences, including ambiguous legacy rows. */
+/** Unlike [queueOccurrences], covers ambiguous legacy rows too. */
 internal fun queueSnapshotDigest(player: Player): ByteArray {
     val hash = MessageDigest.getInstance("SHA-256")
     fun length(n: Int) { for (shift in 24 downTo 0 step 8) hash.update((n ushr shift).toByte()) }
@@ -51,9 +51,9 @@ internal fun queueSnapshotDigest(player: Player): ByteArray {
 }
 
 /**
- * One removal's Undo, used and closed on the player's application thread. The service removes the row
- * and captures what Undo needs from its actual player in the same operation: a controller's own
- * timeline is unshuffled while its earlier edits are pending, so it cannot supply the playing order.
+ * Use and close on the player's application thread. The service must remove the row and capture what
+ * Undo needs from its actual player in the same operation: a controller's own timeline is unshuffled
+ * while its earlier edits are pending, so it cannot supply the playing order.
  */
 internal class QueueRemovalUndo private constructor(private val player: Player,
     private val ticket: QueueRemovalTicket?) : AutoCloseable {
@@ -62,7 +62,7 @@ internal class QueueRemovalUndo private constructor(private val player: Player,
     /** False when the row was removed but its ownership couldn't be proved (legacy/cloned keys). */
     val restorable: Boolean get() = ticket != null
 
-    /** The service acknowledges both insertion and shuffled placement, not just the local mask. */
+    /** Completes once the service acknowledges both insertion and shuffled placement, not just the local mask. */
     fun undo(): ListenableFuture<Boolean> {
         if (closed || attempted) return Futures.immediateFuture(false)
         attempted = true
@@ -117,7 +117,6 @@ internal class QueueRemovalUndo private constructor(private val player: Player,
     }
 }
 
-/** Same-UID removal of the row the app showed: its position, song and occurrence must still match. */
 internal class QueueRemovalRequest private constructor(private val index: Int, private val mediaId: String,
     private val key: String?, private val count: Int, private val digest: ByteArray) {
     fun toBundle() = Bundle().apply {
@@ -130,8 +129,8 @@ internal class QueueRemovalRequest private constructor(private val index: Int, p
     fun applyTo(player: Player): Bundle? {
         if (!player.isCommandAvailable(Player.COMMAND_CHANGE_MEDIA_ITEMS) ||
             index !in 0 until player.mediaItemCount || index == player.currentMediaItemIndex) return null
-        // Custom commands can overtake earlier queued/asynchronous player edits. Refuse until the
-        // actual ordered queue matches what the user saw, rather than return an already-stale Undo.
+        // Custom commands can overtake earlier queued/asynchronous player edits; removing then would
+        // return an already-stale Undo.
         if (player.mediaItemCount != count || !MessageDigest.isEqual(queueSnapshotDigest(player), digest)) return null
         val target = player.getMediaItemAt(index)
         if (target.mediaId != mediaId || queueOccurrenceKey(target) != key) return null
@@ -157,7 +156,6 @@ internal class QueueRemovalRequest private constructor(private val index: Int, p
             val digest = requireNotNull(bundle.getByteArray(DIGEST)).clone()
             require(count in 1..SavedQueueLimits().items && index in 0 until count && digest.size == 32)
             require(mediaId.isNotEmpty() && mediaId.length <= 16 * 1024)
-            // Occurrence keys are canonical UUIDs (queueOccurrenceKey); anything else names no row.
             require(key == null || java.util.UUID.fromString(key).toString() == key)
             QueueRemovalRequest(index, mediaId, key, count, digest)
         }.getOrNull()
@@ -165,14 +163,12 @@ internal class QueueRemovalRequest private constructor(private val index: Int, p
 }
 
 /**
- * Stateless Undo for one removal, held by the app and returned to the service. Its size doesn't
- * grow with the surviving songs' text: a count and digest identify them, and the original shuffled
- * positions are one int each. The service revalidates after asynchronous saved-copy admission.
+ * Held by the app and returned to the service, so survivors are a count and digest rather than text
+ * that grows with them. [apply] revalidates because saved-copy admission is asynchronous.
  */
 internal class QueueRemovalTicket private constructor(private val index: Int, val item: MediaItem,
     private val count: Int, private val digest: ByteArray, private val shuffled: IntArray) {
 
-    /** The exact surviving occurrences, still without the removed one. */
     fun matches(player: Player): Boolean {
         if (!player.isCommandAvailable(Player.COMMAND_CHANGE_MEDIA_ITEMS) || player.mediaItemCount != count) return false
         val now = queueOccurrences(player) ?: return false
@@ -184,9 +180,9 @@ internal class QueueRemovalTicket private constructor(private val index: Int, va
         if (!matches(player) || admitted.mediaId != item.mediaId ||
             queueOccurrenceKey(admitted) != queueOccurrenceKey(item)) return false
         val keptOrder = shuffled.filter { it != index }.map { if (it > index) it - 1 else it }
-        // A deliberate reshuffle since removal keeps its new order; ordinary Undo restores exactly.
+        // A deliberate reshuffle since removal keeps its new order.
         val restoreShuffle = queueShuffledOrder(player) == keptOrder
-        // Fresh identity clears only the removed row's dismissed UI state; surviving rows keep theirs.
+        // Fresh identity clears only the removed row's dismissed UI state.
         try { player.addMediaItem(index, queueOccurrence(admitted)) } catch (_: PlaybackQueueLimit) { return false }
         if (restoreShuffle) exo.setShuffleOrder(QueueShuffleOrder.restored(shuffled.toList()))
         return true
