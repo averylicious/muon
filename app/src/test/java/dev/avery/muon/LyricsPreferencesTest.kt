@@ -20,7 +20,6 @@ class LyricsPreferencesTest {
         prefs.edit().clear().commit()
     }
 
-    /** #797: nothing is sent to LRCLIB until the user turns it on. */
     @Test fun onlineLyricsAreOffUntilChosen() {
         assertEquals(false, LyricsPreferences(prefs).online)
         assertEquals(false, LyricsPreferences(prefs).hintDismissed)

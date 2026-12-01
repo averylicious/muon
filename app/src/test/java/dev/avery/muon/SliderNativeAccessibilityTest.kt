@@ -35,14 +35,13 @@ import org.robolectric.util.ReflectionHelpers.ClassParameter
 import java.time.Duration
 
 /**
- * Real production composables -> Compose's Android AccessibilityNodeProvider. A semantics-property
- * assertion alone misses labels lost while exporting merged nodes to native accessibility.
- * These fixtures do not start playback, contact Tauon or use a real AudioManager volume change.
+ * Asserts on Compose's AccessibilityNodeProvider: a semantics-property assertion alone misses labels lost
+ * while exporting merged nodes to native accessibility.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "w480dp-h1000dp-mdpi")
-// Compose's native accessibility pruning uses Region intersections. Legacy graphics leaves those
-// native operations inert, so it can export only the host even when the composables are laid out.
+// Compose's accessibility pruning uses Region intersections, which legacy graphics leaves inert, so it can
+// export only the host even when the composables are laid out.
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @LooperMode(LooperMode.Mode.PAUSED)
 class SliderNativeAccessibilityTest {
@@ -89,8 +88,8 @@ class SliderNativeAccessibilityTest {
         assertFalse(seek.info.actionList.any { it.id == SET_PROGRESS })
 
         buffering.value = true
-        // Beyond the delayed buffering indicator and fade: visual opacity must not remove the
-        // native SeekBar from accessibility. Query fresh provider nodes after recomposition.
+        // Beyond the delayed buffering indicator and fade, whose opacity must not remove the native
+        // SeekBar from accessibility.
         advanceFrames(20)
         val waiting = nativeSlider("Playback position")
         assertTrue(waiting.info.isVisibleToUser)
@@ -127,7 +126,7 @@ class SliderNativeAccessibilityTest {
     }
 
     private fun advanceFrames(count: Int) {
-        // Bounded frames, not run-to-end: Now Playing deliberately polls volume every 500 ms.
+        // Bounded frames, not run-to-end: Now Playing polls volume every 500 ms.
         repeat(count) {
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(32))
             host.measure(View.MeasureSpec.makeMeasureSpec(480, View.MeasureSpec.EXACTLY),

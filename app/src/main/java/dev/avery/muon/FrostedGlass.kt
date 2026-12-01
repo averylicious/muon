@@ -27,22 +27,19 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.ceil
 
 /**
- * The Canary experiment's frosted glass: the mini player and the navigation bar show the tab under
- * them, blurred, through their own colours at [GLASS_TINT], as Android 17's shade and bars do. The tab
- * content records itself into a layer ([frostSource]); each bar draws that layer behind itself, moved
- * to where the bar sits over it and blurred ([frostedBehind]). Both are RenderNodes, so scrolling the
- * list re-records the content and the bars show it without being recorded again.
+ * The tab content records itself into a layer ([frostSource]); each bar draws that layer behind itself,
+ * moved to where the bar sits over it and blurred ([frostedBehind]). Both are RenderNodes, so scrolling
+ * the list re-records the content and the bars show it without being recorded again.
  */
 @Stable
 internal class Frost(val content: GraphicsLayer, val bars: FrostSpot, val tabs: FrostSpot, val panel: FrostSpot) {
-    /** Where the content is, so a bar can find its own place over it. Read in the draw phase only. */
+    /** Not snapshot state: read in the draw phase only. */
     var source: LayoutCoordinates? = null
 }
 
 /**
- * One surface the glass is drawn behind: the edge-to-edge bars, the floating tabs (the floating mini
- * player uses [Frost.bars]), or the player's panel while it grows ([frostedPanel]). Each has its own
- * layer: one layer recorded twice in a frame would show the second recording in both places.
+ * One per surface the glass is drawn behind ([Frost.bars] also serves the floating mini player): a layer
+ * recorded twice in a frame would show the second recording in both places.
  */
 @Stable
 internal class FrostSpot(val layer: GraphicsLayer) {
@@ -60,39 +57,38 @@ internal fun rememberFrost(): Frost {
 }
 
 /**
- * Whether the content runs on under the bars, for an [effectiveBarSurface]. Sideways, the tabs are a
- * rail and the player a side panel, so there is nothing for content to scroll under.
+ * [surface] is an [effectiveBarSurface]. Sideways, the tabs are a rail and the player a side panel, so
+ * there is nothing for content to scroll under.
  */
 internal fun barsSeeThrough(surface: BarSurface, sideways: Boolean): Boolean = surface != BarSurface.Solid && !sideways
 
 internal fun frostedGlassOn(surface: BarSurface, sideways: Boolean): Boolean = surface == BarSurface.Frosted && !sideways
 
-/** How much of the bars' own colour lies over the content when they are see-through. */
+/** The alpha of the bars' own colour over the content. */
 internal fun barTint(surface: BarSurface): Float = when (surface) {
     BarSurface.Frosted -> GLASS_TINT
     BarSurface.Tinted -> TINTED_TINT
     BarSurface.Solid -> 1f
 }
 
-/** How much of the bars' own colour lies over the blur: enough to read them, not so much it looks solid. */
+/** Enough of the bars' colour over the blur to read them, not so much it looks solid. */
 internal const val GLASS_TINT = 0.65f
 
-/** Over sharp, unblurred rows the bars need more of their colour to stay readable (the Gen 4 mockup's 85%). */
+/** Over sharp, unblurred rows the bars need more of their colour to stay readable. */
 internal const val TINTED_TINT = 0.85f
 
-/** How strongly the content blurs under the bars. */
 internal val GLASS_BLUR: Dp = 32.dp
 
 /**
- * The room at the bottom a scrolling list leaves for the bars when they are see-through, so its last
- * row can scroll clear of them; zero with solid bars, whose space the scaffold already keeps free.
+ * The room at the bottom a list leaves for bars it scrolls on under, so its last row can scroll clear of
+ * them; zero where the scaffold keeps the bars' space free.
  */
 internal val LocalUnderBars = compositionLocalOf { 0.dp }
 
-/** The [effectiveBarSurface] in force, for surfaces drawn deep inside a page, such as [PageToolbar]. */
+/** The [effectiveBarSurface] in force, for surfaces drawn deep inside a page. */
 internal val LocalBarSurface = compositionLocalOf { BarSurface.Solid }
 
-/** Records everything this content draws, for the bars to show; the content is drawn as before. */
+/** The content still draws here as usual. */
 internal fun Modifier.frostSource(frost: Frost?): Modifier = if (frost == null) this else this
     .onGloballyPositioned { frost.source = it }
     .drawWithContent {
@@ -101,11 +97,9 @@ internal fun Modifier.frostSource(frost: Frost?): Modifier = if (frost == null) 
     }
 
 /**
- * Draws the recorded content behind this bar, where the bar sits over it, blurred by [radius], on the
- * page's [backdrop]. The recording holds only what the content draws, not the page colour under it, so
- * without the backdrop the blurred copy is transparent between rows and the sharp list beneath shows
- * straight through the bar (seen on the Pixel with Canary .327). Nothing is drawn until both have been
- * placed, so a first frame is simply the bar's own colour.
+ * [backdrop] is the page's colour. The recording holds only what the content draws, so without it the
+ * blurred copy is transparent between rows and the sharp list beneath shows straight through the bar.
+ * Nothing is drawn until both bar and content have been placed, so a first frame is the bar's own colour.
  */
 internal fun Modifier.frostedBehind(frost: Frost?, spot: FrostSpot?, backdrop: Color, radius: Dp = GLASS_BLUR): Modifier {
     if (frost == null || spot == null) return this
@@ -113,10 +107,9 @@ internal fun Modifier.frostedBehind(frost: Frost?, spot: FrostSpot?, backdrop: C
 }
 
 /**
- * The same glass behind the player's panel while it grows out of the mini player ([growing]), so a
- * drag keeps the mini player's blur rather than swapping it for a solid colour in one frame (the
- * user's recording on the Pixel, Canary .344). The panel's own colour starts as the mini player's
- * translucent tint and thickens to Now Playing's as it grows, covering the blur gradually.
+ * [frostedBehind] for the player's panel while it grows out of the mini player ([growing]), so a drag
+ * keeps the mini player's blur rather than swapping it for a solid colour in one frame. The panel's own
+ * colour, thickening from the mini player's translucent tint, covers the blur gradually.
  */
 internal fun Modifier.frostedPanel(frost: Frost?, backdrop: Color, growing: () -> Boolean): Modifier {
     if (frost == null) return this
@@ -125,11 +118,6 @@ internal fun Modifier.frostedPanel(frost: Frost?, backdrop: Color, growing: () -
     }
 }
 
-/**
- * Draws the recorded content into [spot]'s layer, moved to where the spot sits over it and blurred
- * by [radius], on the page's [backdrop], then draws that layer here. Nothing is drawn until both have
- * been placed, so a first frame is simply the caller's own colour.
- */
 private fun DrawScope.drawFrosted(frost: Frost, spot: FrostSpot, backdrop: Color, radius: Dp) {
     val source = frost.source ?: return
     val here = spot.at
@@ -139,8 +127,7 @@ private fun DrawScope.drawFrosted(frost: Frost, spot: FrostSpot, backdrop: Color
     val px = radius.toPx()
     val reads = frostReads(at, size, source.size, FROST_REACH * px)
     layer.renderEffect = BlurEffect(px, px, TileMode.Clamp)
-    // A blurred layer's output spreads past its bounds unless clipped: on the Pixel (.327, .328) it
-    // reached about 110 px above the mini player and ended in a hard edge across the list.
+    // Clip the blurred layer: its output spreads past its bounds, ending in a hard edge across the list.
     layer.clip = true
     layer.record(IntSize(ceil(reads.width).toInt(), ceil(reads.height).toInt())) {
         drawRect(backdrop)
@@ -155,7 +142,7 @@ internal const val FROST_REACH = 2f
 /**
  * The part of the page a surface of [size] at [at] blurs, in the surface's coordinates: [reach] past
  * each edge, stopping at the [page]'s edges. Blurring only the strip under the surface clamps its edge
- * rows, so each line of text crossing an edge flickers the whole edge (#825).
+ * rows, so each line of text crossing an edge flickers the whole edge.
  */
 internal fun frostReads(at: Offset, size: Size, page: IntSize, reach: Float): Rect = Rect(
     left = 0f - reach.coerceAtMost(at.x).coerceAtLeast(0f),

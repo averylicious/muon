@@ -22,7 +22,6 @@ class FrostedGlassTest {
         assertFalse(barsSeeThrough(BarSurface.Solid, sideways = false))
     }
 
-    /** Sideways the tabs are a rail and the player a side panel: nothing scrolls under a bar. */
     @Test fun nothingIsSeeThroughSideways() {
         for (surface in BarSurface.entries) {
             assertFalse(barsSeeThrough(surface, sideways = true))

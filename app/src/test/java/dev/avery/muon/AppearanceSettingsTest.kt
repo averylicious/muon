@@ -30,7 +30,6 @@ class AppearanceSettingsTest {
         assertEquals(BarSurface.Frosted, AppearanceSettings(prefs).barSurface)
     }
 
-    /** An upgrade from Blur off keeps its solid bars, and turning Blur on brings Frosted back. */
     @Test fun blurIsTheMasterSwitchForFrostedBars() {
         prefs.edit().putBoolean("expressive_blur", false).commit()
         val settings = AppearanceSettings(prefs)

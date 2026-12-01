@@ -48,37 +48,26 @@ internal val FLOAT_GAP: Dp = 8.dp
 
 internal val CAPSULE = RoundedCornerShape(50)
 
-/**
- * The capsules' hairline edge. With no edge of the screen behind them, a see-through capsule over
- * rows of the same colour had nothing to tell where it ends.
- */
+/** A see-through capsule over rows of the same colour has nothing else to tell where it ends. */
 @Composable
 internal fun capsuleEdge(): BorderStroke = BorderStroke(0.5.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f))
 
-/**
- * Inside the capsule, the mini player's progress line keeps this far from each end: at the capsule's
- * height its rounded ends would otherwise cut the line off.
- */
+/** The capsule's rounded ends would otherwise cut the progress line off. */
 internal val FLOAT_PROGRESS_INSET: Dp = 36.dp
 
 private val TABS_PADDING = 6.dp
 
-/** A tucked tab is this much shorter than the chosen height, but never shorter than the smallest choice. */
 private val TUCK_SHRINK = 8.dp
 
 private fun tuckedTabHeight(tab: Dp): Dp = maxOf(tab - TUCK_SHRINK, FLOAT_TAB_HEIGHT_MIN.dp)
 
-/** Without Tuck in, a list scrolled down narrows the tabs capsule to this share of the width as its labels go. */
+/** The tabs capsule's share of the width when tucked with Tuck in off. */
 private const val TUCKED_TABS_SHARE = 0.62f
 
-/** Below this much scrolling in one step, the bar stays as it is, so a resting finger's jitter does nothing. */
+/** Pixels in one scroll step, so a resting finger's jitter does nothing. */
 private const val TUCK_SLOP = 1f
 
-/**
- * Whether the floating bar should be tucked after a list scrolled by [consumedY]: scrolling down
- * (content moving up, negative) tucks it, scrolling up brings it back, and anything smaller than
- * [TUCK_SLOP] leaves it as [tucked].
- */
+/** [consumedY] is in pixels; negative is content moving up, so scrolling down. */
 internal fun tuckAfterScroll(tucked: Boolean, consumedY: Float): Boolean = when {
     consumedY < -TUCK_SLOP -> true
     consumedY > TUCK_SLOP -> false
@@ -86,12 +75,10 @@ internal fun tuckAfterScroll(tucked: Boolean, consumedY: Float): Boolean = when 
 }
 
 /**
- * Floating navigation (Gen 4): the tabs in one capsule, with a droplet behind the [selected] one that
- * springs across to a newly chosen tab. [modifier] carries the capsule's glass ([frostedBehind]).
  * [tuck] (0 to 1) shortens the tabs and fades their labels away; [only] (0 to 1) also folds every tab
- * but the selected one away, for Tuck in. Folded tabs keep their semantics, so TalkBack can still reach them.
- * Tapped while mostly folded, the one tab showing calls [expand] instead: it is already selected, so
- * selecting it again did nothing (the user's QA of .1785).
+ * but the selected one away. Folded tabs keep their semantics, so TalkBack can still reach them.
+ * While mostly folded, activating any tab calls [expand] instead: the one showing is already selected,
+ * so selecting it would do nothing.
  */
 @Composable
 internal fun FloatingTabs(labels: List<String>, selected: Int, color: Color, select: (Int) -> Unit,
@@ -105,7 +92,7 @@ internal fun FloatingTabs(labels: List<String>, selected: Int, color: Color, sel
         BoxWithConstraints(Modifier.padding(TABS_PADDING)) {
             val width = maxWidth / labels.size
             val at by animateDpAsState(width * selected, motionSpatial(), label = "droplet")
-            // Its cell's width only while the tabs share the capsule evenly; it fades as they fold.
+            // A cell's width only while the tabs share the capsule evenly, so it fades as they fold.
             Box(Modifier.offset(x = at).width(width).height(tabHeight).graphicsLayer { alpha = 1f - only }
                 .background(colors.primary.copy(alpha = 0.16f), CAPSULE))
             Row(Modifier.fillMaxWidth().selectableGroup()) {
@@ -131,13 +118,11 @@ internal fun FloatingTabs(labels: List<String>, selected: Int, color: Color, sel
 }
 
 /**
- * The floating capsules, placed by how far they have tucked ([tuck], 0 to 1, read while laying out):
- * without [tuckIn] the tabs narrow and lose their labels under the mini player; with it, the tabs
- * shrink to the current one and the mini player slides down beside them into one row.
- * Its height stays the untucked stack's, so the lists' end padding (LocalUnderBars) never moves while
+ * Tucked without [tuckIn], the tabs narrow under the mini player; with it, they shrink to the current
+ * one and the mini player slides down beside them into one row. [tuck] (0 to 1) is read while laying out.
+ *
+ * Its height stays the untucked stack's, so the lists' end padding ([LocalUnderBars]) never moves while
  * it tucks; the room left above a tucked row has nothing to touch, so taps there reach the list.
- * The capsules take [widthShare] of the width, centred, and the tabs are [tabHeight] tall untucked.
- * How far the capsules' top has dropped into that room goes to [drop], for what floats above them.
  */
 @Composable
 internal fun FloatingStack(tuck: () -> Float, tuckIn: Boolean, modifier: Modifier = Modifier,
@@ -152,7 +137,7 @@ internal fun FloatingStack(tuck: () -> Float, tuckIn: Boolean, modifier: Modifie
         val side = (full - width) / 2
         val t = tuck().coerceIn(0f, 1f)
         val gap = FLOAT_GAP.roundToPx()
-        // Tucked in, the tabs capsule holds only the current tab's icon.
+        // Square, as it then holds only the current tab's icon.
         val tuckedTabs = tuckedTabHeight(tabHeight) + TABS_PADDING * 2
         val narrowTabs = if (tuckIn) tuckedTabs.toPx() else width * TUCKED_TABS_SHARE
         val tabsWidth = androidx.compose.ui.util.lerp(width.toFloat(), narrowTabs, t).roundToInt()
@@ -165,7 +150,6 @@ internal fun FloatingStack(tuck: () -> Float, tuckIn: Boolean, modifier: Modifie
         layout(full, height) {
             val tabsY = height - tabsPlaced.height
             tabsPlaced.placeRelative(side + if (tuckIn) 0 else (width - tabsPlaced.width) / 2, tabsY)
-            // Stacked, just above the tabs however short they have become; tucked in, centred on their row.
             val stackY = tabsY - gap - miniPlaced.height
             val rowY = tabsY + (tabsPlaced.height - miniPlaced.height) / 2
             val miniY = if (tuckIn) androidx.compose.ui.util.lerp(stackY, rowY, t) else stackY
@@ -176,9 +160,8 @@ internal fun FloatingStack(tuck: () -> Float, tuckIn: Boolean, modifier: Modifie
 }
 
 /**
- * How far below the room the floating bars keep their visible top sits, in pixels: tucked, they drop
- * into one row and leave empty room above them. Written while the bars are placed and read while
- * placing what floats above them, so neither recomposes as the bars tuck.
+ * How far the floating bars' visible top sits below the top of the room they keep, in pixels. Read only
+ * while placing what floats above them, so tucking does not recompose it.
  */
 @Stable
 internal class BarsDrop { var px by mutableIntStateOf(0) }

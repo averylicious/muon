@@ -19,16 +19,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.media3.session.MediaController
 
-/** How wide the landscape player panel is (mockup B in `docs/design/landscape/`). */
 internal val PLAYER_PANEL_WIDTH = 272.dp
 
 /**
- * The mini player for a phone held sideways (mockup B): a panel as tall as the screen beside the
- * list, instead of a strip under it, so the list keeps the whole height.
- *
- * Tapping the panel opens Now Playing, as tapping the mini player does. The cover swipes to skip, as
- * Now Playing's does; the mini player's upward drag has no place in a panel that already reaches the
- * top, so opening is a tap here. Content scrolls rather than clipping if large text needs more height.
+ * The mini player for a phone held sideways: beside the list rather than under it, so the list keeps the
+ * whole height. The mini player's upward drag has no place in a panel that already reaches the top, so
+ * opening is a tap here. Content scrolls because large text can need more height.
  */
 @Composable
 internal fun PlayerPanel(p: PlaybackUi, position: () -> Long, revision: () -> Int, player: MediaController?,
@@ -40,8 +36,8 @@ internal fun PlayerPanel(p: PlaybackUi, position: () -> Long, revision: () -> In
             .clickable(enabled = player != null, onClickLabel = "Open Now Playing", onClick = open)) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            // Lyrics and Queue sit beside the cover, in the room it leaves, as they sit at the top
-            // of landscape Now Playing: under the controls they fell off a phone's short side.
+            // Lyrics and Queue sit beside the cover: under the controls they would fall off a phone's
+            // short side.
             Row(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
                 SwipeableArtwork(p, player, revision, Modifier.size(112.dp))
                 Spacer(Modifier.weight(1f))
@@ -71,15 +67,14 @@ internal fun PlayerPanel(p: PlaybackUi, position: () -> Long, revision: () -> In
     }
 }
 
-/** A thin bar with the times under it; only this reads the ticking position. */
+/** Only this reads the ticking position. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun PanelProgress(position: () -> Long, duration: Long, playing: Boolean) {
     val at = position()
-    // The same wave as Now Playing's seek bar: rolling while the song plays, eased flat when it pauses.
     val wave by animateFloatAsState(if (playing) 1f else 0f, motionMedium(), label = "panel wave")
     Column {
-        // The default track is the panel's own colour; a step darker keeps the bar readable.
+        // The default track is the panel's own colour.
         LinearWavyProgressIndicator(progress = { progressFraction(at, duration) },
             modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
             trackColor = MaterialTheme.colorScheme.outlineVariant, stopSize = 0.dp, amplitude = { wave })
