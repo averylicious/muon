@@ -8,7 +8,6 @@ import android.os.Handler
 import android.os.Looper
 import java.lang.ref.WeakReference
 
-/** Optional, bounded Tauon DNS-SD discovery. Manual numeric LAN entry remains available. */
 class ServerDiscovery(
     context: Context,
     private val found: (String, String) -> Unit,
@@ -20,11 +19,10 @@ class ServerDiscovery(
     private val scan = DiscoveryScan<NsdServiceInfo>()
     private var listener: NsdManager.DiscoveryListener? = null
     private var timeout: Runnable? = null
-    // Keep the legacy SDK 28-33 logical timeout path; SDK 34+ also requests native cleanup.
     // A slot survives scan restarts until completion/timeout; old results cannot enter a new scan.
     private var resolving: DiscoveryRequest<NsdServiceInfo>? = null
     private var resolutionTimeout: Runnable? = null
-    // The exact listener registered for [resolving], so API 34+ can ask the platform to stop it.
+    // API 34+ can stop [resolving] only by the exact listener registered for it.
     private var resolveListener: NsdManager.ResolveListener? = null
     private var resolutionStopRequested = false
 
@@ -33,8 +31,8 @@ class ServerDiscovery(
         val token = scan.begin()
         publish()
         message("Looking for Tauon on your LAN…")
-        // A failed platform stop can leave its listener registered. Do not let that native
-        // lifetime retain the screen's owner/callbacks; delivery still runs on main.
+        // A failed platform stop can leave its listener registered; that must not retain the
+        // screen's owner/callbacks.
         val owner = WeakReference(this)
         val delivery = handler
         val callback = object : NsdManager.DiscoveryListener {
@@ -78,8 +76,7 @@ class ServerDiscovery(
             if (resolving == request) requestResolutionStop()
             resolved(request, null)
         }.also { handler.postDelayed(it, 5_000) }
-        // Preserve #717: a native resolve may outlive a disposed screen. The listener retains
-        // only a weak owner, the owner-independent Handler and this exact request.
+        // A native resolve may outlive a disposed screen, so its listener may retain only a weak owner.
         val owner = WeakReference(this)
         val delivery = handler
         val callback = object : NsdManager.ResolveListener {
@@ -97,7 +94,7 @@ class ServerDiscovery(
                 current.resolved(request, server)
             } }
             // API 34+ only, after our own stopServiceResolution. AOSP unregisters the listener
-            // before either callback. Still match this request against late/duplicate callbacks.
+            // before either callback; still match the request against late/duplicate ones.
             override fun onResolutionStopped(service: NsdServiceInfo) { delivery.post {
                 owner.get()?.resolutionStopped(request)
             } }
@@ -111,7 +108,6 @@ class ServerDiscovery(
             manager.resolveService(request.value, callback)
         } catch (_: RuntimeException) {
             // AOSP registers the listener before its binder call, which can then throw.
-            // Request cleanup even here; a not-registered/stopping failure stays best effort.
             requestResolutionStop()
             // Post instead of recursing through a whole queue if the platform refuses resolves.
             handler.post { resolved(request, null) }
@@ -119,9 +115,9 @@ class ServerDiscovery(
     }
 
     /**
-     * Best-effort native cancellation of the live resolve, submitted at most once per request.
-     * Our SDK 28-33 path keeps only the logical timeout (API 33 extension support is not used). A throwing stop (for example
-     * a listener the platform already dropped) also leaves the slot to that timeout.
+     * Submitted at most once per request. SDK 28-33 keep only the logical timeout (API 33 extension
+     * support is not used). A throwing stop (for example a listener the platform already dropped) also
+     * leaves the slot to that timeout.
      */
     private fun requestResolutionStop() {
         val active = resolveListener ?: return

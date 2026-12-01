@@ -39,8 +39,8 @@ import kotlin.concurrent.thread
 
 /**
  * Actual pinned HTTP/1 bridge over disposable JVM loopback sockets. This is not an Android socket,
- * downloader/manager drain or card-loss fixture. The last case also uses the real CacheWriter/sink. Each source has one owner; cleanup closes the peer
- * and drains all owned threads before returning, including after a failed assertion.
+ * downloader/manager drain or card-loss fixture. Each source has one owner; cleanup closes the peer and
+ * drains all owned threads before returning, including after a failed assertion.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], manifest = Config.NONE)
@@ -54,8 +54,9 @@ class HttpSourceCancellationControlTest {
     private val readers = mutableListOf<Reader>()
 
     @After fun tearDown() {
-        // Do not infer completion from Call.cancel or source.close alone. Release the controlled
-        // peer first, then require actual owner and dispatcher termination. Only the partial-span case owns a disposable cache; its writer must terminate first.
+        // Do not infer completion from Call.cancel or source.close alone. Release the controlled peer first, then
+        // require actual owner and dispatcher termination. Only the partial-span case owns a disposable cache;
+        // its writer must terminate first.
         servers.forEach { it.stop() }
         clients.forEach { it.dispatcher.cancelAll(); it.connectionPool.evictAll() }
         readers.forEach { it.owner.interrupt(); it.owner.join(5000) }

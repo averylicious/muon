@@ -10,9 +10,9 @@ import java.io.File
 
 /** Operation-scoped disk locator/seen set, following SavedOwnerProjection's rollback-only pattern.
  * Seed catalog pages BEFORE entering a native owner projection: querying the catalog while holding
- * that owner could invert reload's catalog→owner lock order. Only one50-ref seed page and the
+ * that owner could invert reload's catalog→owner lock order. Only one 50-ref seed page and the
  * separately budgeted queue survive in Java. No metadata/audio or deletion authority is stored.
- * SQLite cache request256KiB is not a whole-process/CursorWindow/one-name heap guarantee. */
+ * The 256 KiB SQLite cache request is not a whole-process/CursorWindow/one-name heap guarantee. */
 internal class SavedPlaybackProjection private constructor(private val database:SQLiteDatabase,
     private val find:SQLiteStatement,private val mark:SQLiteStatement,private val missing:SQLiteStatement,
     private val count:Long):Closeable {

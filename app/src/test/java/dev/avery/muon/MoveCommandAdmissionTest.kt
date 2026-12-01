@@ -34,12 +34,11 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.TimeUnit
 
 /**
- * #230 command admission through production paths: the actual OfflineStore.move admission and mover, and
- * commands delivered to the actual MuonDownloadService.onStartCommand, which passes them to Media3's real
- * DownloadService and DownloadManager over native SQLite and a disposable SimpleCache. Removal is carried out
- * by a fixture downloader that deletes the row's real cached bytes, so refusal and admission can both be seen
- * in the index and the cache. No network, phone, real card or downloading. The mover is held only by queuing
- * a test task on its real executor ahead of the move's own work.
+ * The actual OfflineStore.move admission and mover, and commands delivered to the actual
+ * MuonDownloadService.onStartCommand, which passes them to Media3's real DownloadService and DownloadManager.
+ * Removal is carried out by a fixture downloader that deletes the row's real cached bytes, so refusal and
+ * admission can both be seen in the index and the cache. No network, phone, real card or downloading. The
+ * mover is held only by queuing a test task on its real executor ahead of the move's own work.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -155,7 +154,6 @@ class MoveCommandAdmissionTest {
         shadowOf(Looper.getMainLooper()).idle() // The move's last step: release, then hand over.
         assertTrue("The move itself ran once admitted", card.cache.isCached(kept, 0, payload.size.toLong()))
 
-        // Positive control: the same command delivered once the move has finished reaches the manager.
         service.get().onStartCommand(removal(), 0, 2)
         awaitSettled(phone.manager)
         assertNull(phone.manager.downloadIndex.getDownload(kept))
@@ -165,7 +163,6 @@ class MoveCommandAdmissionTest {
     @Test fun aMoveIsRefusedWhileAManagerHasACommandPendingAndAdmittedOnceItIsProcessed() {
         val service = service()
         awaitSettled(phone.manager)
-        // A harmless delivered command, still waiting on the manager's handler when the move is asked for.
         service.get().onStartCommand(DownloadService.buildPauseDownloadsIntent(app, MuonDownloadService::class.java, false), 0, 1)
         assertFalse(phone.manager.isIdle)
         OfflineStore.move(app, toCard = true)
@@ -236,7 +233,6 @@ class MoveCommandAdmissionTest {
     }
 
     @Test fun queuedWorkInAPausedManagerStillRefusesAMoveThoughTheManagerReportsIdle() {
-        // A paused manager (no service has resumed it) holding a queued download: Media3 calls it idle.
         val index = DefaultDownloadIndex(database, "queued_card")
         index.putDownload(Download(request("queued"), Download.STATE_QUEUED, 0L, 0L, payload.size.toLong(),
             Download.STOP_REASON_NONE, Download.FAILURE_REASON_NONE))
@@ -254,7 +250,7 @@ class MoveCommandAdmissionTest {
         assertEquals(Download.STATE_QUEUED, index.getDownload("queued")?.state)
     }
 
-    // ---- #253: bulk commands that would reach only the manager's in-memory rows never reach Media3 ----
+    // ---- Bulk commands that would reach only the manager's in-memory rows never reach Media3 ----
 
     private val unsupported = "Muon doesn't support that download command, so nothing was changed."
 
@@ -497,8 +493,6 @@ class MoveCommandAdmissionTest {
 
     private fun removal() = DownloadService.buildRemoveDownloadIntent(app, MuonDownloadService::class.java, kept, false)
 
-    // New-save delivery: actual producer/receipt and real service/Media3 admission. Managers are paused
-    // after service creation so accepted requests reach the real index without starting network work.
     @Test fun repeatedRemovalRequestsCannotWaitBehindTheFirstAndRunAfterItsDelivery() {
         val controller = service()
         val other = "saved/unrelated"
@@ -754,6 +748,7 @@ class MoveCommandAdmissionTest {
         assertTrue(ShadowToast.getTextOfLatestToast().orEmpty().contains("Queued one saved copy"))
     }
 
+    // Paused after creation, so accepted requests reach the real index without starting network work.
     private fun pausedSaveService(): ServiceController<MuonDownloadService> = service().also {
         awaitSettled(phone.manager)
         phone.manager.pauseDownloads()

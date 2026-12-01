@@ -14,33 +14,24 @@ import java.util.PriorityQueue
 import okio.buffer
 import okio.source
 
-/**
- * How much artwork may stay on disk: roughly a large library's list thumbnails plus some covers. List
- * pictures are kept as their own small decode, about 15–25 kB at 192 px, rather than Tauon's 75 px
- * thumbnails of a few kB, so this is twice what those needed.
- */
+/** Roughly a large library's list pictures, about 15–25 kB each, plus some covers. */
 internal const val ARTWORK_DISK_BYTES = 128L * 1024 * 1024
-// A byte cap alone permits arbitrarily many tiny files and unbounded filename arrays.
+// A byte cap alone permits arbitrarily many tiny files.
 internal const val ARTWORK_DISK_ENTRIES = 8_192
 
-/** Raw server covers are capped at4MiB. Smaller scaled PNGs can exceed their input size;
- * allow8MiB per derived entry, independently of the total LRU. Oversized entries are misses. */
+/** Above the 4 MiB cap on server covers because a smaller scaled PNG can exceed its input size.
+ * Oversized entries are misses. */
 internal const val ARTWORK_DISK_ENTRY_BYTES = 8L * 1024 * 1024
 
 /**
- * How long a stored picture is trusted. A track number reused for a different song is already a miss,
- * because pictures are stored under the song's identity as well as its address; this limit only
- * bounds how long a cover changed in Tauon for the same song keeps showing the old one. Disconnecting,
- * or clearing the app's cache, refreshes it sooner.
+ * Only bounds how long a cover changed in Tauon for the same song keeps showing the old one: a track
+ * number reused for a different song is already a miss.
  */
 internal const val ARTWORK_MAX_AGE_MS = 90L * 24 * 60 * 60 * 1000
 
 /**
- * Which song each artwork address belongs to in the library now loaded: title, artist and album.
- * Tauon numbers tracks from a running counter and renumbers them after a library rebuild, so the
- * address alone could name a different song than the one whose picture was stored. Built from the
- * exact address the app requests: Tauon's medium picture, which lists decode down to the size they
- * draw it at. Its 75 px thumbnail is no longer used; stretched over a list row it was blurry.
+ * Keyed by the exact address the app requests. Tauon renumbers tracks after a library rebuild, so the
+ * address alone could name a different song than the one whose picture was stored.
  */
 internal fun artworkIdentities(endpoint: ServerEndpoint, tracks: List<TauonTrack>): Map<String, String> {
     val identities = HashMap<String, String>(tracks.size)
@@ -67,9 +58,8 @@ internal data class ArtworkRequest(val url: String, val identity: String?) {
 internal data class ArtworkMemoryKey(val url: String, val identity: String?, val size: Int)
 
 /**
- * The identities of the library now loaded, published by the app before any artwork of it loads. An
- * address with no known identity is never read from or written to disk; it is still fetched and kept
- * in memory as before.
+ * Publish a library's identities before any artwork of it loads. An address with no known identity is
+ * never read from or written to disk; it is still fetched and kept in memory.
  */
 internal object ArtworkIdentities {
     // Observable by Artwork and ArtworkTheme; an equal library snapshot does not restart loads.
@@ -86,12 +76,10 @@ internal object ArtworkIdentities {
 }
 
 /**
- * Artwork as the server sent it, kept on disk so a restart does not fetch every thumbnail again.
- *
- * Files are named by a hash of the full URL, which includes the server's origin, so two servers never
- * share a picture, together with the song's identity, so a reused track number never matches. When the total passes [maxBytes], the oldest files go first. The running total is
- * counted once and then kept, so a first scroll through a large library does not list the directory
- * for every picture it stores. Every failure is a miss: the picture is fetched as if nothing were kept.
+ * Files are named by a hash of the full URL, whose origin keeps two servers from sharing a picture, and the
+ * song's identity, so a reused track number never matches. Past [maxBytes] or [maxEntries] the oldest files
+ * go first. The totals are counted once and then kept, so a first scroll through a large library does not
+ * list the directory for every picture it stores. Every failure is a miss.
  */
 internal class ArtworkDiskCache(private val dir: File, private val maxBytes: Long = ARTWORK_DISK_BYTES,
     private val maxAgeMs: Long = ARTWORK_MAX_AGE_MS, private val maxEntries: Int = ARTWORK_DISK_ENTRIES,
@@ -141,7 +129,7 @@ internal class ArtworkDiskCache(private val dir: File, private val maxBytes: Lon
         }
     }
 
-    /** Forgets derived entries only; stream names and never descend into a directory/link. */
+    // Never descends into a directory or link.
     fun clear() {
         synchronized(lock) {
             total = -1; entries = -1
@@ -157,9 +145,9 @@ internal class ArtworkDiskCache(private val dir: File, private val maxBytes: Lon
 
     private data class Candidate(val file: File, val bytes: Long, val modified: Long)
 
-    // Called with the lock held. Never list/sort the entire directory: retain at most the
-    // newest maxEntries+1 candidates, evicting older derived pictures as the scan proceeds.
-    // Failed observation/deletion leaves accounting unknown, so the next write retries.
+    // Called with the lock held. Streams the directory rather than listing or sorting all of it,
+    // retaining at most the newest maxEntries + 1 candidates. A failed observation or deletion leaves
+    // accounting unknown, so the next write retries.
     private fun trim() {
         total = -1; entries = -1
         val newest = PriorityQueue<Candidate>(compareBy<Candidate> { it.modified }.thenBy { it.file.name })
@@ -197,7 +185,7 @@ internal class ArtworkDiskCache(private val dir: File, private val maxBytes: Lon
     companion object {
         fun key(url: String, identity: String): String {
             val input = ByteBuffer.allocate(1 + 2 * Int.SIZE_BYTES + (url.length + identity.length) * Char.SIZE_BYTES)
-            input.put(2) // Derived cache key version. Old ambiguous names are intentionally misses.
+            input.put(2) // Key version: older names are intentionally misses.
             input.putArtworkField(url)
             input.putArtworkField(identity)
             return MessageDigest.getInstance("SHA-256").digest(input.array()).joinToString("") { "%02x".format(it) }
@@ -212,7 +200,6 @@ internal class ArtworkDiskCache(private val dir: File, private val maxBytes: Lon
     }
 }
 
-/** The one disk cache, in the app's cache directory, where Android may clear it under pressure. */
 internal object ArtworkStore {
     @Volatile private var disk: ArtworkDiskCache? = null
 

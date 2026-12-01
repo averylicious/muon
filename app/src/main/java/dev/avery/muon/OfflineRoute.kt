@@ -5,7 +5,7 @@ import androidx.media3.datasource.DataSpec
 import java.io.IOException
 
 /**
- * Which shelf serves a player request, and the request to make of it (#213). A live Tauon song always
+ * Which shelf serves a player request, and the request to make of it. A live Tauon song always
  * streams: nothing establishes that a copy saved under its number is the song Tauon has now, so a
  * download or played copy is never substituted for it, online or offline. A saved copy's handle reads
  * that copy alone, from its own shelf and key, cache-only (see [OfflineDataSource]); an unknown handle,

@@ -33,9 +33,9 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 
 /**
- * #213 with real cache, index and a loopback peer: a live song with a reused number streams its own
- * bytes, and the copy saved earlier under that number is reached only by its own handle, as a separate
- * Unverified entry. Equal tags and numbers decide nothing either way. No identity is verified here.
+ * Real cache, index and a loopback peer: a live song with a reused number streams its own bytes, and the
+ * copy saved earlier under that number is reached only by its own handle, as a separate Unverified entry.
+ * Equal tags and numbers decide nothing either way. No identity is verified here.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], manifest = Config.NONE)
@@ -78,7 +78,6 @@ class RetainedIdentityCharacterizationTest {
         assertSame(shelf, routed.first)
         assertSame("The live request is left exactly as it was: a stream", spec, routed.second)
         assertNull(routed.second.key)
-        // The copy saved under number 42 is listed separately, with its own tags, and reads its own bytes.
         val entry = savedInventory(SavedShelf.Phone, listOf(requireNotNull(index.getDownload(id))), cache,
             PlayedClaims.none()) { false }.single()
         assertEquals(old, entry.song)
@@ -101,7 +100,6 @@ class RetainedIdentityCharacterizationTest {
         }
         val other = DataSpec.Builder().setUri("http://192.168.1.11:7814/api1/file/42").build()
         assertSame(other, routeOfflineRequest(other, shelf, null).second)
-        // Both copies stay, each its own entry: the download and the older played copy.
         val entries = savedInventory(SavedShelf.Phone, listOf(requireNotNull(index.getDownload(id))), cache,
             PlayedClaims.none()) { false }
         assertEquals(setOf(SavedSource.Download, SavedSource.Played), entries.map { it.ref.source }.toSet())
@@ -215,8 +213,8 @@ class RetainedIdentityCharacterizationTest {
                     assertArrayEquals(liveBytes, requireNotNull(it.body).bytes())
                 }
                 val spec = DataSpec.Builder().setUri(requireNotNull(item.localConfiguration).uri).build()
-                // Finding 1: an older resource keyed by exactly the live address (as a key-less legacy row's
-                // fallback key would be) must not answer the live request either.
+                // An older resource keyed by exactly the live address (as a key-less legacy row's fallback key would
+                // be) must not answer the live request either.
                 seed(spec.uri.toString(), encodeSong(old))
                 val source = OfflineDataSource { request -> routeOfflineRequest(request, shelf, null) }
                 try {
@@ -232,7 +230,6 @@ class RetainedIdentityCharacterizationTest {
                     assertArrayEquals("The live song streams its own bytes", liveBytes, actual)
                     assertEquals(2, requests.get())
                 } finally { source.close() }
-                // Saved A is its own entry, read by its handle from the cache, with no request to the peer.
                 val rows = if (explicit) listOf(requireNotNull(index.getDownload(localId))) else emptyList()
                 val entry = savedInventory(SavedShelf.Phone, rows, cache, PlayedClaims.none()) { false }
                     .single { it.ref.key == savedKey }

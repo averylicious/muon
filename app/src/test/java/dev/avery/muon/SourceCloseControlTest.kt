@@ -38,11 +38,10 @@ import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 
 /**
- * #179 characterization, not a production gate: the actual OfflineDataSource -> Shelf.savedSource
- * CacheDataSource -> real FileDataSource over disposable, fully cached bytes and native SQLite, opened by
- * the saved copy's handle (#213). The only test seam is savedSource's cache-read factory, wrapped to inject
- * faults or hold close; it has no upstream, and the live source's upstream fails if ever reached, so
- * nothing touches a network. The manager stays idle with no downloads.
+ * Actual OfflineDataSource -> Shelf.savedSource CacheDataSource -> real FileDataSource over disposable,
+ * fully cached bytes and native SQLite, opened by the saved copy's handle. The only test seam is
+ * savedSource's cache-read factory, wrapped to inject faults or hold close; it has no upstream, and the live
+ * source's upstream fails if ever reached, so nothing touches a network.
  * Injected faults are synthetic: they do not show how real file, cache or network failures behave.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -82,7 +81,6 @@ class SourceCloseControlTest {
             audio = LegacySavedAudio(cache, DataSource.Factory { Wrapper(FileDataSource()).also { wrappers.add(it) } }))
         // The only seams: the cache-read source (a real FileDataSource, wrapped) and an upstream that
         // fails if ever reached, replacing the OkHttp one before any source is created.
-        // Saved copies read through savedSource, which has no upstream at all (#213).
         shelf.stream = DataSource.Factory { FailingUpstream() }
         seedCompletedDownload()
     }
@@ -179,10 +177,9 @@ class SourceCloseControlTest {
         assertEquals("A later close does not retry that source", 1, wrapper.closeCalls.get())
     }
 
-    // ---- #179 reader-admission PROTOTYPE (test-local, not production code or a production gate) ----
-    // A per-open lease around the actual OfflineDataSource, for this fixture's one fixed shelf. Teardown
-    // never relies on the prototype: it disposes the cache only from the wrappers' independently observed
-    // real FileDataSource closes.
+    // ---- Reader-admission prototype (test-local, not production code or a production gate) ----
+    // Teardown never relies on the prototype: it disposes the cache only from the wrappers' independently
+    // observed real FileDataSource closes.
 
     @Test fun closedAdmissionRefusesAPreviouslyMadeSourceBeforeAnyRouteOrCacheWork() {
         val gate = ReaderAdmission()
@@ -255,7 +252,7 @@ class SourceCloseControlTest {
         assertArrayEquals(payload, readAll(source))
         assertThrows(InjectedAfterClose::class.java) { source.close() }
         assertTrue(gate.uncertain())
-        // Uncertainty refuses new opens even before admission closes, and does no routing.
+        // Uncertainty refuses new opens even before admission closes.
         assertThrows(ReaderAdmissionClosed::class.java) { source.open(stream()) }
         assertEquals(1, routeCalls.get())
         source.close() // A no-op close must not clear the uncertainty.
@@ -361,7 +358,7 @@ class SourceCloseControlTest {
         routeOfflineRequest(request, shelf, null)
     }.also { sources.add(it) }
 
-    /** The phone copy's saved handle (#213): the only way a request reaches its bytes. */
+    /** The phone copy's saved handle: the only way a request reaches its bytes. */
     private fun stream(): DataSpec = DataSpec.Builder()
         .setUri(Uri.parse(requireNotNull(SavedRef.download(SavedShelf.Phone, id, id)).handle)).build()
 

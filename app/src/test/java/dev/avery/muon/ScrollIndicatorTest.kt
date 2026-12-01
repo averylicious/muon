@@ -22,7 +22,6 @@ class ScrollIndicatorTest {
     @Test fun theThumbIsTheVisibleShareOfTheList() {
         // A tenth of the list is on screen, so the thumb is a tenth of the track.
         assertEquals(100f, thumb(0)!!.length, 0.01f)
-        // A fifth on screen, a fifth of the track.
         assertEquals(200f, thumb(0, total = 50)!!.length, 0.01f)
     }
 
@@ -38,7 +37,6 @@ class ScrollIndicatorTest {
         // Half way through the scrollable distance (4500 of 9000 px) puts the thumb half way down.
         val middle = thumb(45)!!
         assertEquals((1000f - middle.length) / 2, middle.start, 0.01f)
-        // The offset into the first row counts.
         assertTrue(thumb(45, offset = 50)!!.start > middle.start)
     }
 

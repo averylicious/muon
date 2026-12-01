@@ -253,7 +253,7 @@ class PlayedCopyTest {
         val folder = folders.newFolder()
         val cache = open(128, folder)
         seed(cache, "explicit-download", ByteArray(64) { 7 })
-        seed(cache, key, ByteArray(256)) // Models the old protected-key oversize outcome.
+        seed(cache, key, ByteArray(256)) // Models an oversize copy already on disk.
         assertTrue(cache.isCached(key, 0, 256))
         cache.release()
         val reopened = open(128, folder)

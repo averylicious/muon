@@ -10,49 +10,36 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 
-/** Which way the library is being browsed. */
 enum class LibraryView { Songs, Albums, Artists, Playlists }
 
 internal fun libraryViewFrom(stored: String?): LibraryView =
     LibraryView.entries.firstOrNull { it.name == stored } ?: LibraryView.Songs
 
-/**
- * The playlist an identifier names, if it still names one with music in it.
- *
- * A refresh can empty a playlist or remove it entirely, so the screen asks this every time it
- * draws rather than watching for those events.
- */
+/** A refresh can empty or remove a playlist, so ask on every draw rather than keep the answer. */
 internal fun openPlaylist(id: String?, playlists: List<TauonPlaylist>): TauonPlaylist? =
     id?.let { wanted -> playlists.firstOrNull { it.id == wanted && it.count > 0 } }
 
-/** What to do with a playlist selection that outlived the composition that made it. */
+/** What to do with a selection that outlived the composition that made it. */
 internal enum class StoredSelection {
-    /** Nothing was stored. */
     None,
 
-    /** Stored, but no server is loaded to judge it against yet. Show the list meanwhile. */
+    /** Not yet judgeable: no server is loaded, or its artists or albums are still being grouped. */
     Wait,
 
-    /** Still names a playlist with music on the server it was made for. */
     Open,
 
-    /** The server changed, or the playlist was emptied or removed. Forget it. */
+    /** Forget it, rather than leave it to reappear. */
     Discard,
 }
 
 /**
- * Whether a saved selection may still be opened.
+ * A selection is bound to the server it was made on: elsewhere its identifier could name something else.
  *
- * The selection is bound to the server it was made on, because identifiers mean nothing across
- * servers and one could name something else entirely.
- *
- * [origin] is the load signal as well as the identity: `LibraryModel` publishes an endpoint only
- * after a connection and a complete playlist load succeed, and keeps it through a failed refresh.
- * So a null origin means there is nothing to judge against yet — an app reopened from scratch has
- * a saved selection and an empty model for a moment, and discarding then would throw away a
- * choice about to become valid again. A non-null origin means the answer is final, including for
- * a server that genuinely has no playlists: the selection is forgotten rather than left to
- * reappear if a later refresh brings that identifier back.
+ * [origin] is the load signal as well as the identity: `LibraryModel` publishes an endpoint only once a
+ * load has finished, whether from Tauon or, with no playlists, from the saved copies. An app reopened
+ * from scratch has a saved selection and a null origin for a moment, and discarding then would throw away
+ * a choice about to become valid again. With a non-null origin the answer is final, even with no
+ * playlists: the selection must not reappear if a later refresh brings that identifier back.
  */
 internal fun storedSelection(savedOrigin: String?, savedId: String?, origin: String?,
     playlists: List<TauonPlaylist>): StoredSelection = when {
@@ -63,10 +50,7 @@ internal fun storedSelection(savedOrigin: String?, savedId: String?, origin: Str
     else -> StoredSelection.Open
 }
 
-/**
- * How the library is browsed, kept apart from the connection preferences that `disconnect()`
- * clears: which view someone prefers outlives the server they were looking at.
- */
+/** Kept apart from the connection preferences that `disconnect()` clears: these outlive the server. */
 @Stable
 class LibrarySettings(private val prefs: SharedPreferences) {
     var view by mutableStateOf(libraryViewFrom(prefs.getString(KEY_VIEW, null)))
@@ -78,7 +62,6 @@ class LibrarySettings(private val prefs: SharedPreferences) {
         prefs.edit().putString(KEY_VIEW, choice.name).apply()
     }
 
-    /** How Songs is ordered; like the view, it outlives the server. */
     var songOrder by mutableStateOf(songOrderFrom(prefs.getString(KEY_SONG_ORDER, null)))
         private set
 
@@ -88,7 +71,6 @@ class LibrarySettings(private val prefs: SharedPreferences) {
         prefs.edit().putString(KEY_SONG_ORDER, choice.name).apply()
     }
 
-    /** How Albums is ordered. */
     var albumOrder by mutableStateOf(albumOrderFrom(prefs.getString(KEY_ALBUM_ORDER, null)))
         private set
 
@@ -98,7 +80,6 @@ class LibrarySettings(private val prefs: SharedPreferences) {
         prefs.edit().putString(KEY_ALBUM_ORDER, choice.name).apply()
     }
 
-    /** How Artists is ordered. */
     var artistOrder by mutableStateOf(artistOrderFrom(prefs.getString(KEY_ARTIST_ORDER, null)))
         private set
 
@@ -108,12 +89,10 @@ class LibrarySettings(private val prefs: SharedPreferences) {
         prefs.edit().putString(KEY_ARTIST_ORDER, choice.name).apply()
     }
 
-    /**
-     * Albums played lately, most recent first, for Jump back in, and the server they were played
-     * from: album keys mean nothing on another server, so a new one starts the list afresh.
-     */
+    /** The server [recentAlbums] were played from; another server starts the list afresh. */
     var recentOrigin by mutableStateOf(prefs.getString(KEY_RECENT_ORIGIN, null))
         private set
+    /** Album keys, most recent first. */
     var recentAlbums by mutableStateOf(prefs.getString(KEY_RECENT_ALBUMS, null)
         ?.split(RECENT_SEPARATOR)?.filter { it.isNotEmpty() }.orEmpty())
         private set
@@ -130,7 +109,7 @@ class LibrarySettings(private val prefs: SharedPreferences) {
     private companion object {
         const val KEY_RECENT_ORIGIN = "recentOrigin"
         const val KEY_RECENT_ALBUMS = "recentAlbums"
-        /** The unit separator: album keys are built from tags and never contain it. */
+        // Not escaped: a key whose tags contain it reloads as fragments that name no album.
         const val RECENT_SEPARATOR = "\u001F"
         const val KEY_VIEW = "view"
         const val KEY_SONG_ORDER = "songOrder"

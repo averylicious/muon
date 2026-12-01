@@ -2,9 +2,11 @@
 
 package dev.avery.muon
 
-/** Full selection or refusal, never a prefix; count before filtering/mapping or changing player modes.
- * [selectedIndex] names the clicked row in the original list, before unplayable entries are removed.
- * An accompanying [selected] ID must still match that row; ID-only callers retain first-match behavior.
+/**
+ * Throws [PlaybackQueueLimit] rather than returning a prefix, so call before changing player modes.
+ * [selectedIndex] names the clicked row in [tracks], before unplayable entries are removed, and
+ * [selected] must still match it; [selected] alone takes the first match. Null when that fails or
+ * nothing is playable.
  */
 internal fun prepareLiveQueue(tracks: List<TauonTrack>, endpoint: ServerEndpoint, selected: Long? = null,
     limits: SavedQueueLimits = SavedQueueLimits(), selectedIndex: Int? = null): SavedQueuePlan? {
@@ -20,8 +22,8 @@ internal fun prepareLiveQueue(tracks: List<TauonTrack>, endpoint: ServerEndpoint
     var start = if (selected == null && selectedIndex == null) 0 else -1
     for ((index, track) in tracks.withIndex()) {
         if (!track.playable) continue
-        // Song extras retain all original text, even when display credits are formatted. Refuse
-        // giant records before encodeSong/Bundles; final accounting below includes URLs and extras.
+        // Refuse giant records before encodeSong/Bundles: song extras keep all original text, even what
+        // display credits drop.
         if (listOf(track.title, track.artist, track.album, track.albumArtist, track.trackNumber)
             .sumOf { it.length.toLong() } > limits.textBytes) throw PlaybackQueueLimit()
         val item = track.mediaItem(endpoint)
@@ -34,10 +36,7 @@ internal fun prepareLiveQueue(tracks: List<TauonTrack>, endpoint: ServerEndpoint
     return if (start < 0) null else SavedQueuePlan(items, start, sourceRows)
 }
 
-/**
- * Maps each live queue occurrence UUID back to the source list row that created it (#783).
- * Retaining the source track IDs guards against stale highlights if Tauon reorders the list.
- */
+/** The source track IDs guard against stale highlights if Tauon reorders the list. */
 internal class LiveQueueOrigin(
     val sourceKey: String,
     private val trackIds: LongArray,
@@ -65,12 +64,9 @@ internal class LiveQueueOrigin(
 }
 
 /**
- * The single row index in [tracks] currently playing, or -1 if none or ambiguous (#783).
- *
- * When [activeOrigin] matches [sourceKey] and the list's track order, the playing item's unique
- * occurrence UUID pinpoints its exact row even when the same song appears multiple times.
- * Otherwise (viewing a different screen, playing an ad-hoc `Play next` insertion, or after process
- * restart), highlight only if the playing track appears uniquely once in [tracks].
+ * -1 if none or ambiguous. The same song can appear several times, so a matching [activeOrigin] picks
+ * the row by occurrence; otherwise (a different screen, an ad-hoc `Play next` insertion, a process
+ * restart) only a track that appears once is highlighted.
  */
 internal fun activeTrackIndex(
     tracks: List<TauonTrack>,

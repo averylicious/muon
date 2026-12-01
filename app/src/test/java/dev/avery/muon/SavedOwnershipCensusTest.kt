@@ -22,9 +22,9 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.SQLiteMode
 
 /**
- * #213 production ownership rules over real native-SQLite index rows and a real SimpleCache with the
- * production played-copy evictor: seeded legacy, aliased and malformed rows are never treated as sole
- * owners, and the played cache never evicts a key a row names, nor any before the index is read.
+ * Over real native-SQLite index rows and a real SimpleCache with the production played-copy evictor: seeded
+ * legacy, aliased and malformed rows are never treated as sole owners, and the played cache never evicts a
+ * key a row names, nor any before the index is read.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], manifest = Config.NONE)

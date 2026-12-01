@@ -20,7 +20,7 @@ class MainActivity : ComponentActivity() {
     private var controllerError by mutableStateOf<String?>(null)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Remove the retired pre-startup storage review shortcut from existing installs (#836).
+        // Installs from before the storage review was retired still carry this shortcut.
         runCatching { getSystemService(ShortcutManager::class.java)?.removeDynamicShortcuts(listOf("review-saved-storage")) }
         volumeControlStream = AudioManager.STREAM_MUSIC
         setContent {
@@ -40,17 +40,14 @@ class MainActivity : ComponentActivity() {
         future = f
         f.addListener({
             if (future === f) runCatching { controller = f.get(); controllerError = null }
-                // Only a failed connection leaves the app without a controller (see onStop).
                 .onFailure { controller = null; controllerError = "Playback service could not connect. Reopen Muon to retry." }
         }, ContextCompat.getMainExecutor(this))
     }
     override fun onStop() {
-        // The controller is released here, but stays published until onStart's replacement has
-        // connected. Publishing null instead reached the first frame after every return to the app,
-        // before the new controller: the mini player left and came back, an open Now Playing began to
-        // close, and every control was disabled for a frame or two (the user's report, 2026-11-10).
-        // A released controller ignores commands and answers with empty defaults, and nothing is drawn
-        // while stopped; the position ticker stops with the connection (PlaybackState).
+        // The released controller stays published until onStart's replacement connects: publishing null
+        // drops the mini player, closes Now Playing and disables every control for a frame or two.
+        // Safe meanwhile: a released controller ignores commands and answers with empty defaults, nothing
+        // is drawn while stopped, and the position ticker stops with the connection (PlaybackState).
         future?.let { MediaController.releaseFuture(it) }; future = null
         super.onStop()
     }

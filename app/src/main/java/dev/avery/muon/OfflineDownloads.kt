@@ -6,9 +6,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
 /**
- * Saved copies for offline listening (#112), as the UI sees them, keyed by each copy's request ID. What
- * is kept is Tauon's Opus transcode (`/api1/fileopus`, 84 kbps, fixed by Tauon for now); the lossless
- * originals are streamed and never stored. A live song is never matched to a copy by its number (#213).
+ * Keyed by each copy's request ID; a live song is never matched to a copy by its number. What is kept
+ * is Tauon's Opus transcode (`/api1/fileopus`, 84 kbps, fixed by Tauon for now); the lossless originals
+ * are streamed and never stored.
  */
 internal enum class DownloadMark { Queued, Downloading, Done }
 internal enum class DownloadSummaryStatus { Loading, Ready, Unavailable }
@@ -19,7 +19,7 @@ internal fun downloadId(origin: String, trackId: Long): String = "$origin/$track
 /** Tauon's Opus is 84 kbps: about 10.5 kB for every second of music. */
 internal const val OPUS_BYTES_PER_SECOND = 84_000L / 8
 
-/** Roughly how much downloading these songs will take; songs of unknown length count for nothing. */
+/** Approximate bytes; songs of unknown length count for nothing. */
 internal fun downloadEstimate(tracks: List<TauonTrack>): Long {
     var millis = 0L
     for (track in tracks) {
@@ -38,7 +38,6 @@ internal fun downloadEstimate(tracks: List<TauonTrack>): Long {
 
 /** "340 MB", "1.1 GB", "about 900 kB": a size to read at a glance, in decimal units as Android shows them. */
 internal fun formatBytes(bytes: Long): String = when {
-    // Whole gigabytes read as "2 GB", as limits are offered.
     bytes >= 1_000_000_000 && bytes % 1_000_000_000 == 0L -> "${bytes / 1_000_000_000} GB"
     bytes >= 1_000_000_000 -> String.format(java.util.Locale.ROOT, "%.1f GB", bytes / 1e9)
     bytes >= 1_000_000 -> "${(bytes + 500_000) / 1_000_000} MB"

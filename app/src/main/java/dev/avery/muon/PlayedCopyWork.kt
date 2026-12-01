@@ -32,7 +32,7 @@ internal class PlayedCopyCancellation {
 /**
  * One active optional copy and at most the latest waiting song. Maintenance is coalesced and runs
  * before another copy, after cancellation releases the current writer. Nothing mutates its cache
- * concurrently with that writer. The executor remains the store's single existing copy worker.
+ * concurrently with that writer.
  */
 internal class PlayedCopyWork(
     private val worker: Executor,

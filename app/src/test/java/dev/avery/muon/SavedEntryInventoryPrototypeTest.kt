@@ -22,7 +22,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.SQLiteMode
 
-/** #213 preparation only: private test model, not an app API, persisted schema or identity fix. */
+/** Private test model, not an app API or persisted schema. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], manifest = Config.NONE)
 @SQLiteMode(SQLiteMode.Mode.NATIVE)
@@ -74,8 +74,7 @@ class SavedEntryInventoryPrototypeTest {
     }
 
     @Test fun unknownMalformedAndPendingVersionTwoRecordsRemainAddressableAndByteExact() {
-        // #248's pending muon-song-2 form: all five textual fields are UTF-8 Base64.
-        // Main's v1 decoder cannot read it yet. Preserve it, rather than copying a new codec here.
+        // muon-song-2: all five textual fields are UTF-8 Base64, written here without production's codec.
         val v2 = escapedRecord(song.copy(title = "Saved\u0000title"))
         val raw = listOf(ByteArray(0), "future-song-record".toByteArray(),
             "muon-song-1\u0000broken".toByteArray(), v2)

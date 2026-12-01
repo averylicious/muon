@@ -22,11 +22,11 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
     var busy by mutableStateOf(false); private set
     var error by mutableStateOf<String?>(null); private set
     var progress by mutableStateOf(""); private set
-    /** Tauon could not be reached, so the library is only the saved copies (#112, #213). */
+    /** The library is only the saved copies. */
     var offline by mutableStateOf(false); private set
-    /** Source list mapping for the last live queue started from the UI (#783). Survives rotation. */
+    /** For the last live queue started from the UI; held here to survive rotation. */
     internal var activeQueueOrigin by mutableStateOf<LiveQueueOrigin?>(null)
-    /** Current bounded display page; never the whole saved inventory (#253). */
+    /** One bounded page, never the whole saved inventory. */
     internal var saved by mutableStateOf<List<SavedEntry>>(emptyList()); private set
     internal var savedSnapshot by mutableStateOf<SavedCatalogSnapshot?>(null); private set
     internal var savedOffset by mutableStateOf(0L); private set
@@ -55,7 +55,7 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Rebuild atomically, retain the last good page on error, invalidate all cached pages on success. */
+    /** Keeps the last good page on failure. */
     fun refreshSaved() {
         if (busy) return
         savedLoad?.cancel(); cancelSavedPlayback(); val revision = ++savedRevision
@@ -129,8 +129,7 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
             error = null
             try {
                 val e = ServerEndpoint.parse(address)
-                // Android 17: without local network access a connection would only time out, so it is
-                // not attempted; the app asks for access instead (LocalNetwork.kt).
+                // Without access a connection would only time out; see [ACCESS_LOCAL_NETWORK].
                 val allowed = localNetworkGranted(getApplication<Application>())
                 LocalNetworkState.granted = allowed
                 if (!allowed) throw LocalNetworkDenied()
@@ -147,7 +146,7 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
                 lists.forEachIndexed { i, list ->
                     ensureCurrent()
                     progress = "Loading playlists ${i + 1} / ${lists.size}"
-                    // One playlist failing no longer throws the rest away (#53).
+                    // A failed playlist does not discard the others.
                     val songs = try { api.tracks(list.id) }
                     catch (failure: CancellationException) { throw failure }
                     // A policy limit rejects the refresh, not a silently truncated partial library.
@@ -162,14 +161,14 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
                 ensureCurrent()
-                // Only this server's own last library can fill a gap; never another's, nor the offline one.
+                // Playlist IDs mean nothing on another server.
                 val previous = tracksByPlaylist.takeIf { endpoint?.origin == e.origin && !offline }
                 val load = withContext(Dispatchers.IO) {
                     val job = currentCoroutineContext()
                     loadBuilder.finish(previous) { job.ensureActive() }
                 }
                 ensureCurrent()
-                // Nothing at all to show: handled as a failed connection, exactly as before.
+                // Nothing to show counts as a failed connection.
                 if (lists.isNotEmpty() && load.tracks.isEmpty()) throw firstFailure ?: IllegalStateException("No playlists loaded")
                 endpoint = e; playlists = load.playlists; tracksByPlaylist = load.tracks; offline = false; OfflineStore.offline = false
                 address = e.origin; prefs.edit().putString("origin", e.origin).apply()
@@ -178,8 +177,7 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
                 ensureCurrent()
-                // With no library from this sitting, the saved copies still play, so they are shown
-                // rather than the connect screen. A library already loaded stays as it was.
+                // With no live library to keep showing, the saved copies replace the connect screen.
                 val server = if (endpoint == null || offline) runCatching { ServerEndpoint.parse(address) }.getOrNull() else null
                 val kept = server?.let {
                     try { reloadSaved() }
@@ -200,8 +198,8 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
         }
     }
     /**
-     * The saved copies in place of the library (#213). No live song is listed: none could be streamed, and
-     * a copy kept under a track number is not shown as that song. Each copy is its own Unverified entry.
+     * No live song is listed: none could be streamed, and a copy kept under a track number is not shown
+     * as that song. Each copy is its own Unverified entry.
      */
     private fun showOffline(server: ServerEndpoint?, entries: SavedReload) {
         endpoint = server; playlists = emptyList(); tracksByPlaylist = emptyMap(); offline = true
@@ -212,9 +210,8 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * Opens the downloads without a server, from the Connect screen: after Disconnect there is no saved
-     * address to fail over from, but the songs downloaded from it still play. Remembers that server, so
-     * Retry reconnects to it.
+     * For the Connect screen: after Disconnect there is no saved address to fail over from. Remembers
+     * the saved copies' server, so Retry reconnects to it.
      */
     fun listenOffline() {
         if (busy) return
@@ -225,7 +222,7 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
                 if (entries.playable == 0L) return@start
                 val origin = entries.origin
                 ensureCurrent()
-                // A copy with no known origin still opens: no server is needed to play it (#213).
+                // A copy with no known origin still opens: no server is needed to play it.
                 val server = origin?.let { runCatching { ServerEndpoint.parse(it) }.getOrNull() }
                 if (server != null) { address = server.origin; prefs.edit().putString("origin", server.origin).apply() }
                 showOffline(server, entries)
@@ -234,10 +231,10 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Cancel a pending online/offline load, retaining the last published library and address. */
+    /** Keeps the last published library and address. */
     internal fun cancelLoad() {
         if (!busy) return
-        loads.cancel() // Revoke publication before cancellation can finish an old callback inline.
+        loads.cancel()
         error = null
         progress = if (endpoint != null) "Showing last loaded library" else "Loading cancelled"
     }
@@ -251,10 +248,8 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
         prefs.edit().clear().apply(); address = ""; error = null; progress = ""
     }
 }
-/** Shown on the library while it holds only saved copies; Retry asks Tauon again. */
 internal const val OFFLINE_NOTE = "Tauon isn't reachable. Your saved copies still play."
 
-/** Connecting was not attempted: Android 17's local network access is missing. */
 internal class LocalNetworkDenied : Exception("Muon needs your permission to reach Tauon on your local network.")
 
 /** Parser diagnostics may contain the entire response; they are not UI copy. */

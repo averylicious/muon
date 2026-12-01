@@ -13,11 +13,10 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
-/** Application-thread queue feedback: replace only obsolete display waits, including native mutex
- * waiters behind unrelated app notices. Already-chosen Undo results and actual queue operations
- * remain owned by their caller. Render host data through [observeAction]: Material's public action
- * adapter records a tap BEFORE its continuation can be cancelled by a same-turn replacement.
- * No constructor job, shared-host ownership assumption or private framework API is needed.
+/**
+ * Application thread only. Replaces only obsolete display waits, including native mutex waiters behind
+ * unrelated app notices; an already-chosen Undo still reaches its caller. Render host data through
+ * [observeAction], which records a tap BEFORE a same-turn replacement can cancel its continuation.
  */
 internal class QueueNotices(private val scope: CoroutineScope, private val host: SnackbarHostState) {
     private class Visuals(override val message: String, override val actionLabel: String?,
@@ -28,7 +27,6 @@ internal class QueueNotices(private val scope: CoroutineScope, private val host:
     private class Pending(val visuals: Visuals, val display: Deferred<SnackbarResult>)
     private var pending: Pending? = null
 
-    /** Preserve the default Snackbar UI/semantics and every unrelated host caller unchanged. */
     fun observeAction(data: SnackbarData): SnackbarData {
         val visuals = data.visuals as? Visuals ?: return data
         return object : SnackbarData by data {
@@ -55,7 +53,7 @@ internal class QueueNotices(private val scope: CoroutineScope, private val host:
             return SnackbarResult.Dismissed
         } finally {
             if (pending === next) pending = null
-            next.display.cancel() // Also remove a native waiter when only its caller has closed.
+            next.display.cancel() // Removes a native waiter when only its caller has closed.
         }
     }
 }

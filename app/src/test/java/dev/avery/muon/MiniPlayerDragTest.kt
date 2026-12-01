@@ -13,13 +13,12 @@ class MiniPlayerDragTest {
     }
 
     @Test fun pullingDownDoesNothingAtAll() {
-        // A closed sheet pulled down stays closed, and it is not a way to open the player.
         assertEquals(1f, playerSheetDragged(baseline = 1f, travel = 200f, height = 2400f), 0f)
         assertFalse(miniDragOpens(400f, 132f))
     }
 
     @Test fun theWholePlayerFollowsTheFingerUp() {
-        // No resistance any more: a quarter of the screen of travel is a quarter of the way open.
+        // No resistance: a quarter of the screen of travel is a quarter of the way open.
         assertEquals(0.75f, playerSheetDragged(baseline = 1f, travel = -600f, height = 2400f), 1e-6f)
         assertEquals(0f, playerSheetDragged(baseline = 1f, travel = -9000f, height = 2400f), 0f)
     }

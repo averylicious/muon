@@ -25,7 +25,7 @@ import java.io.File
 import java.io.IOException
 
 /**
- * #230: the move's strict cache sink over a real SimpleCache and native SQLite. Failures are injected only
+ * The move's strict cache sink over a real SimpleCache and native SQLite. Failures are injected only
  * in the file output (around the real FileOutputStream) or, once, in the cache's commit; every other step is
  * real. One case runs the actual CacheDataSource + CacheWriter, where Media3 closes quietly.
  */

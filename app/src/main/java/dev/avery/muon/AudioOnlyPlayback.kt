@@ -18,9 +18,9 @@ import androidx.media3.extractor.png.PngExtractor
 import androidx.media3.extractor.ts.Ac4Extractor
 import androidx.media3.extractor.webp.WebpExtractor
 
-/** Muon displays its own song artwork, not Media3 video/image output. Keep those decoders
- * unselected while retaining audio preferences, tags and the caller's other track policy.
- * Extractors still read container/codec metadata; this is not their allocation/heap guard.
+/**
+ * Muon draws its own song artwork, so video/image output has no use. Extractors still read
+ * container/codec metadata; this is not their allocation/heap guard.
  */
 internal fun audioOnlyPlaybackParameters(current: TrackSelectionParameters): TrackSelectionParameters =
     current.buildUpon()
@@ -41,11 +41,6 @@ private val EXCLUDED_EXTRACTORS: Set<Class<out Extractor>> = setOf(
     Ac4Extractor::class.java,
 )
 
-/**
- * Excludes non-music video/image and AC-4 extractors via Media3's public
- * [ForwardingExtractorsFactory] and [Extractor.getUnderlyingImplementation] APIs while keeping all
- * remaining audio extractors in their default order.
- */
 @UnstableApi
 internal fun audioExtractorsFactory(
     delegate: ExtractorsFactory = DefaultExtractorsFactory(),

@@ -17,7 +17,7 @@ import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
-/** A scan owns its calls and pool, but never the shared Transport dispatcher or executor. */
+/** A scan owns its calls and pool, but never [base]'s shared dispatcher: closing must not shut that down. */
 internal class LanProbeRound(
     socketFactory: SocketFactory,
     private val eligible: () -> Boolean,
@@ -25,9 +25,8 @@ internal class LanProbeRound(
     base: OkHttpClient = Transport.client,
     private val hosts: List<String> = emptyList(),
 ) : Closeable {
-    // OkHttp 4.12 pool eligibility does not compare socketFactory. A new factory alone could
-    // therefore reuse an unbound Transport connection. Keep this round's pool separate and empty
-    // between requests; newBuilder still shares the dispatcher, which must not be shut down.
+    // OkHttp 4.12 pool eligibility does not compare socketFactory, so a new factory alone could reuse
+    // an unbound Transport connection. Keep this round's pool separate and empty between requests.
     internal val client = base.newBuilder().socketFactory(socketFactory)
         .connectionPool(ConnectionPool(0, 1, TimeUnit.SECONDS))
         .connectTimeout(700, TimeUnit.MILLISECONDS).readTimeout(1500, TimeUnit.MILLISECONDS)

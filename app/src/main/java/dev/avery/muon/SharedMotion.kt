@@ -18,18 +18,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 
-/**
- * Motion pass 2: the library's pages share their pictures. The album cover a tile shows grows into
- * the album page's cover, and an artist's circle into their page's, instead of one page fading over
- * the other. Provided by the Library tab around its pages; anywhere else it is absent and nothing is
- * shared.
- */
 @OptIn(ExperimentalSharedTransitionApi::class)
 internal class SharedMotion(val transition: SharedTransitionScope, val visibility: AnimatedVisibilityScope)
 
+/** Null outside the Library's pages and while Back previews one; nothing is shared then. */
 internal val LocalSharedMotion = compositionLocalOf<SharedMotion?> { null }
 
-/** Tags a picture as the one element of [key] that moves between pages; nothing outside the library. */
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 internal fun sharedPicture(key: String): Modifier {
@@ -42,10 +36,7 @@ internal fun sharedPicture(key: String): Modifier {
 internal fun albumPictureKey(albumKey: String) = "picture:$albumKey"
 internal fun artistPictureKey(artistKey: String) = "picture:$artistKey"
 
-/**
- * A tap target that gives a little under the finger and springs back when let go, with the usual
- * ripple: the tiles feel pressed rather than only lit.
- */
+/** Gives under the finger as well as rippling, so a tile feels pressed rather than only lit. */
 @Composable
 internal fun springyClick(label: String, shape: androidx.compose.ui.graphics.Shape, onClick: () -> Unit): Modifier {
     val press = remember { MutableInteractionSource() }

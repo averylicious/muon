@@ -44,7 +44,7 @@ internal class RemovalSelection(private val capacity: Int = DOWNLOAD_COMMAND_COU
 internal fun removalCost(id: String): Long = 2L * id.length + 128L
 
 /**
- * One process-owned, bounded batch of checked removals awaiting the real service's acknowledgement (#253).
+ * One process-owned, bounded batch of checked removals awaiting the real service's acknowledgement.
  * The services' command budget admits only [DOWNLOAD_REMOVAL_COUNT] removals per manager until it is idle,
  * so the batch sends at most that many at once and sends the next window only after the manager that ran
  * the last one reports idle. Each send carries a fresh single-use token bound to its exact shelf and ID.
@@ -153,7 +153,7 @@ internal class DownloadRemovalDelivery(
             finish(current)
             return
         }
-        // An unavailable card is not sent to (#179 S1); its rows are unchanged.
+        // An unavailable card is not sent to; its rows are unchanged.
         val available = shelf.available()
         val tokens = chosen.filter { available }.map { item ->
             // A fresh token per send: an earlier send's token for the same row stays retired.

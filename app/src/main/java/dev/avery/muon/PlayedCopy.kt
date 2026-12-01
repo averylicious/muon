@@ -7,8 +7,8 @@ import androidx.media3.datasource.cache.CacheWriter
 import java.io.IOException
 import java.io.InterruptedIOException
 
-/** Fixed scratch per local copy/hash reader, never a retained cache. Full guards still run at
- * every actual read. Ordinary opportunistic playback retains Media3's existing buffer size. */
+/** Scratch for a localSaved copy, never a retained cache: cancellation and budget checks still run at
+ * every actual read. Ordinary opportunistic copies keep Media3's default buffer size. */
 internal const val LOCAL_SAVED_READ_BYTES=256*1024
 
 internal class PlayedCopyTooLarge : IOException("Played song exceeds the selected cache limit")

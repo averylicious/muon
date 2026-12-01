@@ -31,7 +31,7 @@ import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
 
 /**
- * #225: actual optional copy and maintenance calls, real cache/evictor and loopback OkHttp I/O.
+ * Actual optional copy and maintenance calls, real cache/evictor and loopback OkHttp I/O.
  * A response-body gate keeps the production copier occupied without changing its executor or client.
  * These cover copy preservation and cancellation/maintenance ordering, not real-device performance.
  */
@@ -99,7 +99,7 @@ class PlayedCopyCharacterizationTest {
         assertNull("An unfinished response must not be listed as a playable copy", playedFrom(id))
         server.release()
         awaitCopier()
-        // A new, independent played copy (#213): its own fresh key, never the live ID's old played key.
+        // An independent played copy: its own fresh key, never the live ID's old played key.
         val copied = requireNotNull(playedFrom(id))
         assertTrue(copied.startsWith(playedKey(NEW_SAVE_PREFIX)))
         assertFalse(copied == playedKey(id))

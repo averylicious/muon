@@ -20,7 +20,7 @@ class MuonIconsTest {
         assertEquals(iconRes("settings"), iconRes("nonexistent"))
     }
 
-    /** The 2.0 screens are not built yet, so nothing else would notice a missing mapping. */
+    /** An unmapped kind silently draws the fallback icon, so nothing else would notice a missing mapping. */
     @Test fun kindsAddedForTwoPointZeroAreMappedRatherThanFallingBack() {
         val fallback = iconRes("nonexistent")
         listOf("back", "collapse", "close", "queue", "lyrics", "play-next", "add-queue",

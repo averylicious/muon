@@ -44,12 +44,12 @@ import org.robolectric.shadows.ShadowEnvironment
 import java.io.File
 
 /**
- * #179 S1 wiring with real disposable caches and indexes: the production route, listing, count and
- * remove decisions against a card shelf whose presence comes from [cardPresent]. Mount state comes from
- * Robolectric's ShadowEnvironment (4.16.1: getExternalStorageState(File) returns the state registered
- * for a containing path, null otherwise), not from Android's StorageManager, so what a real ROM reports
- * during removal stays a device question. "Removal" here is renaming the card's cache folder away and
- * marking it unmounted; no real card, mount event, network or downloader is involved.
+ * The production route, listing, count and remove decisions with real disposable caches and indexes, against
+ * a card shelf whose presence comes from [cardPresent]. Mount state comes from Robolectric's
+ * ShadowEnvironment (getExternalStorageState(File) returns the state registered for a containing path, null
+ * otherwise), not from Android's StorageManager, so what a real ROM reports during removal stays a device
+ * question. "Removal" here is renaming the card's cache folder away and marking it unmounted; no real card,
+ * mount event, network or downloader is involved.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], manifest = Config.NONE)
@@ -127,7 +127,7 @@ class CardAvailabilityRouteTest {
         assertSame(card, route.first)
         assertEquals(id(onCard), route.second.key)
         assertEquals(1, OfflineStore.downloadsOn(app, card = true))
-        // A live song never routes to a copy, on either shelf (#213).
+        // A live song never routes to a copy, on either shelf.
         val live = stream(onCard)
         assertSame(phone, routeOfflineRequest(live, phone, card).first)
         assertSame(live, routeOfflineRequest(live, phone, card).second)
@@ -143,7 +143,6 @@ class CardAvailabilityRouteTest {
         try {
             assertThrows(java.io.IOException::class.java) { source.open(saved(onTheCard)) }
         } finally { source.close() }
-        // The phone's own copy still routes.
         val phoneEntry = listed.single()
         assertSame(phone, routeOfflineRequest(saved(phoneEntry), phone, card).first)
         // Unavailable is not empty.
@@ -173,9 +172,9 @@ class CardAvailabilityRouteTest {
     }
 
     /**
-     * #401: the Settings move count runs its real index read on a worker. A caller cancelled while that read
-     * is held does not finish, and does not release the gate, until the read actually returns and closes its
-     * cursor; meanwhile another request is refused without reading. Afterwards a new count runs.
+     * The Settings move count runs its real index read on a worker. A caller cancelled while that read is held
+     * does not finish, and does not release the gate, until the read actually returns and closes its cursor;
+     * meanwhile another request is refused without reading. Afterwards a new count runs.
      */
     @Test fun aCancelledMoveCountHoldsItsGateUntilTheHeldReadReturns() {
         val index = indexes.getValue(card)
@@ -229,7 +228,6 @@ class CardAvailabilityRouteTest {
         assertEquals(4, index.reads.get())
         assertEquals(4, index.returned.get())
         assertEquals(2, index.closed.get())
-        // An unavailable card is not read at all.
         remove()
         val reads = index.reads.get()
         assertSame(OfflineStore.MoveOfferCount.Unavailable, runBlocking { OfflineStore.moveOfferCount(card = true) })

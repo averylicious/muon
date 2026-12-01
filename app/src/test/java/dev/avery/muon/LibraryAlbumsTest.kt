@@ -54,7 +54,7 @@ class LibraryAlbumsTest {
 
     @Test fun anOpenAlbumIsItsOwnPage() {
         assertEquals(LibraryPage.Album("album:x"), libraryPage(null, false, null, albumPage = true, albumKey = "album:x"))
-        // A playlist still takes precedence, as it always has.
+        // A playlist takes precedence.
         assertEquals(LibraryPage.Playlist("3"), libraryPage("3", false, null, albumPage = true, albumKey = "album:x"))
         assertNotEquals(LibraryPage.Album("a").key, LibraryPage.Artist("a").key)
         assertEquals(LibraryMotion.Forward, libraryMotion(LibraryPage.Top, LibraryPage.Album("album:x")))

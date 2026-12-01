@@ -18,12 +18,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 
-/** Where each bar rests while paused, as a fraction of the height: an equalizer caught mid-beat. */
+/** While paused, as fractions of the height. */
 private val BAR_REST = floatArrayOf(0.45f, 0.8f, 0.6f)
 
 /**
- * The heights each bar steps through while playing. Different lengths and speeds per bar, so the
- * three never fall into step and read as one block moving.
+ * Different lengths and speeds per bar, so the three never fall into step and read as one block moving.
  */
 private val BAR_BEATS = arrayOf(
     floatArrayOf(0.9f, 0.3f, 0.65f, 0.2f, 0.8f),
@@ -32,11 +31,7 @@ private val BAR_BEATS = arrayOf(
 )
 private val BAR_STEP_MS = intArrayOf(260, 330, 290)
 
-/**
- * The now-playing marker (Material Symbols' *equalizer*, set in motion): three rounded bars that
- * rise and fall while [playing], and settle to rest when paused. Decorative; the row carrying it
- * says "Now playing" to TalkBack. With animations turned off in the system settings it holds still.
- */
+/** Decorative: the row carrying it must say "Now playing" to TalkBack. */
 @Composable
 internal fun NowPlayingBars(playing: Boolean, modifier: Modifier = Modifier,
     color: Color = MaterialTheme.colorScheme.primary) {
@@ -53,7 +48,7 @@ internal fun NowPlayingBars(playing: Boolean, modifier: Modifier = Modifier,
             }
         }
     }
-    // Drawn rather than laid out, so a beat only redraws and never measures the row again.
+    // Drawn rather than laid out, so a beat only redraws.
     Canvas(modifier.size(18.dp, 16.dp).clearAndSetSemantics {}) {
         val width = size.width / 4.5f
         val gap = (size.width - width * 3) / 2

@@ -171,7 +171,7 @@ class MoveDeliveryOwnershipTest {
 
     @Test fun aCommandBetweenVerificationAndRemovalInvalidatesItsEpoch() {
         val remove = queuedRemove()
-        // An ordinary admitted command (a stop reason is no longer passed on at all, #253).
+        // An ordinary admitted command; a stop-reason command is never passed on.
         deliver(phoneService, DownloadService.buildRemoveDownloadIntent(app, MuonDownloadService::class.java,
             "another-entry", false))
         settle(phone)
