@@ -8,21 +8,14 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-/**
- * How strongly the library blurs under a fully open player, the Canary experiment's take on the blur
- * Android 17 puts behind its shade and dialogs. The dimming stays on top of it, so text under the
- * player still loses contrast as it did before.
- */
+/** Under a fully open player. The dim stays on top, so text under the player still loses contrast. */
 internal val BLUR_BEHIND_RADIUS: Dp = 28.dp
 
 /**
- * How much of the blur to draw: the player's share of it, eased, or the song menu's own amount.
+ * [sheetPosition] runs from 0 (open) to 1 (closed); [menu] from 0 to 1.
  *
- * The player's share is the square of how far it has risen. A blur reads far stronger than the dim it
- * accompanies: at a fifth of the way up, a proportional blur was already about 6 dp, so opening, a
- * short pull on the mini player, or the last moment of closing jumped to a heavy blur while the panel
- * was still small (the user's recording on the Pixel). Squared, it starts barely there, builds as the
- * player settles, and fades out the same way, with no extra drawing.
+ * The player's share is squared because a blur reads far stronger than the dim it accompanies: in
+ * proportion, it jumps to a heavy blur while the panel is still small.
  */
 internal fun blurBehindAmount(sheetPosition: Float, menu: Float): Float {
     val risen = 1f - sheetPosition.coerceIn(0f, 1f)
@@ -30,11 +23,9 @@ internal fun blurBehindAmount(sheetPosition: Float, menu: Float): Float {
 }
 
 /**
- * Blurs what sits under the player in proportion to how far the player has risen, so a drag or a
- * preview from the mini player blurs the library as it goes, and [menu] (0 to 1) blurs it behind the
- * song actions sheet. Both are read in the draw phase, never in composition, so a moving sheet only
- * redraws the layer (#23). Android 12 is the first to apply a render effect; older phones, and
- * anyone with [Expressive.blur] off, keep the dimming alone.
+ * Both the sheet and [menu] (0 to 1, the song actions sheet) are read in the draw phase, so a moving sheet
+ * only redraws the layer. Android 12 is the first to apply a render effect; older phones keep the dimming
+ * alone.
  */
 internal fun Modifier.blurBehind(sheet: PlayerSheet, menu: () -> Float): Modifier =
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) this else graphicsLayer {

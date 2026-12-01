@@ -18,11 +18,8 @@ import kotlinx.coroutines.withContext
 import kotlin.math.abs
 
 /**
- * Now Playing in the colours of the song's cover: its background, controls and sliders take their hue
- * from the artwork, so each song has its own mood. The seed is the cover's most prominent vivid hue
- * ([coverSeed]); the tones below are fixed per role, so text keeps its contrast whatever the cover.
- * A grey cover gives a near-neutral scheme. Pure black keeps its black surfaces and only tints the
- * accents. Changing song fades from one scheme to the next.
+ * Only the hue, and up to a limit its saturation, come from the cover: the tones are fixed per role, so
+ * text keeps its contrast whatever the cover.
  */
 @Composable
 internal fun ArtworkTheme(item: MediaItem?, content: @Composable () -> Unit) {
@@ -39,14 +36,13 @@ internal fun ArtworkTheme(item: MediaItem?, content: @Composable () -> Unit) {
             ArtworkIdentities.ifCurrent(request) { seed = colour; seededRequest = request }
         }
     }
-    // Keep the established fade between URLs, but do not keep a reused URL's previous song colour.
+    // Between URLs the old colour fades; a URL reused for another song must not keep the last song's.
     val usableSeed = seed.takeUnless { seededRequest?.url == request?.url && seededRequest != request }
     val dark = base.background.luminance() < 0.5f
     val target = usableSeed?.let { artworkScheme(base, it, dark, pureBlack = base.background == Color.Black) } ?: base
     MaterialTheme(colorScheme = animated(target), typography = MaterialTheme.typography, content = content)
 }
 
-/** The cover's seed colour, or null if it cannot be read. Off the main thread. */
 private suspend fun artworkSeed(context: android.content.Context, request: ArtworkRequest): Int? = withContext(Dispatchers.Default) {
     val bitmap = artworkBitmap(context, request) ?: return@withContext null
     runCatching {
@@ -58,11 +54,8 @@ private suspend fun artworkSeed(context: android.content.Context, request: Artwo
 }
 
 /**
- * The seed colour of a cover's sampled [pixels] (ARGB): the hue that covers the most vivid area, in
- * 24 buckets of 15°, each pixel counting by its saturation so a small bright accent can outweigh a
- * large grey field. A cover with nothing vivid gives its average colour, and so a near-neutral scheme.
- * The result has that bucket's average hue and saturation at mid lightness; only hue and saturation
- * are used.
+ * [pixels] are ARGB samples; null only if there are none. Each counts by its saturation, so a small
+ * bright accent can outweigh a large grey field. Only the result's hue and saturation are meaningful.
  */
 internal fun coverSeed(pixels: List<Int>): Int? {
     if (pixels.isEmpty()) return null
@@ -142,7 +135,7 @@ internal fun artworkScheme(base: ColorScheme, seed: Int, dark: Boolean, pureBlac
     )
 }
 
-/** Hue in degrees and HSL saturation of an ARGB colour. */
+/** Hue in degrees and HSL saturation (0..1) of an ARGB colour. */
 internal fun hueAndSaturation(argb: Int): Pair<Float, Float> {
     val r = (argb shr 16 and 0xFF) / 255f
     val g = (argb shr 8 and 0xFF) / 255f
