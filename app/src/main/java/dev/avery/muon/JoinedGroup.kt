@@ -12,11 +12,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-/**
- * Where a row sits in a joined group (the Refined mockup): the ends of a group are well rounded, the
- * joins between rows only slightly, and the current row becomes its own rounded pill. Used by On this
- * device and every song list.
- */
 internal enum class GroupPlace { Only, First, Middle, Last }
 
 internal fun groupPlace(index: Int, size: Int): GroupPlace = when {
@@ -33,10 +28,8 @@ internal val GROUP_END: Dp = 22.dp
 internal val GROUP_JOIN: Dp = 6.dp
 /** Between rows of a group: Material's segmented list gap. */
 internal val GROUP_GAP: Dp = 2.dp
-/** A group's side margin. */
 internal val GROUP_INSET: Dp = 10.dp
 
-/** The row's shape, its corners easing as it moves within the group or becomes current. */
 @Composable
 internal fun groupShape(place: GroupPlace, current: Boolean): RoundedCornerShape {
     fun corner(end: Boolean) = if (current || end) GROUP_END else GROUP_JOIN
@@ -45,11 +38,7 @@ internal fun groupShape(place: GroupPlace, current: Boolean): RoundedCornerShape
     return RoundedCornerShape(top, top, bottom, bottom)
 }
 
-/**
- * A connected group's button widening while pressed, as the Refined mockup's groups do (and as
- * Material's own `ButtonGroup` does with `animateWidth`): its weight grows by a quarter and its
- * neighbours give way, on Muon's spatial spring.
- */
+/** [weight] grows by [PRESSED_GROWTH] while pressed, and the row's other weights give way. */
 @Composable
 internal fun RowScope.pressedWeight(source: MutableInteractionSource, weight: Float): Modifier {
     val pressed by source.collectIsPressedAsState()

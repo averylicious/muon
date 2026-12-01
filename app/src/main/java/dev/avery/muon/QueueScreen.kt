@@ -38,10 +38,10 @@ import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import kotlinx.coroutines.launch
 
-/** One song in the queue, at its position in the player's list, with a key that outlives that position. */
+/** [index] is its position in the player's list; [key] outlives that position. */
 private class QueueEntry(val index: Int, val item: MediaItem, val key: String = "")
 
-/** What the queue holds right now: the playing song and those after it, in playing order. */
+/** [upNext] is in playing order. */
 private class QueueSnapshot(val current: QueueEntry?, val upNext: List<QueueEntry>, val shuffle: Boolean = false,
     val repeatAll: Boolean = false, val stamp: QueueActionStamp? = null)
 
@@ -65,10 +65,6 @@ private fun queueSnapshot(player: Player, revision: Int): QueueSnapshot {
 }
 
 /**
- * The queue (#47): *Now playing*, then *Next up* in the order the player will play it, following
- * shuffle. Tap a song to play it; swipe it away to remove it, with Undo. Reordering by drag is a
- * later slice.
- *
  * Read from the controller whenever [revision] moves, which happens on every queue, order and mode
  * change, so the list never shows a queue the player no longer has.
  */
@@ -88,7 +84,7 @@ internal fun QueueScreen(player: MediaController?, revision: () -> Int, sounding
     // The first [QUEUE_WINDOW] songs, unless asked for all; a removal pulls the next one into view.
     var showAll by rememberSaveable { mutableStateOf(false) }
     val shown = if (showAll) snapshot.upNext else snapshot.upNext.take(QUEUE_WINDOW)
-    // Reordering follows the list, which is the playing order only with shuffle off (#47).
+    // Reordering follows the list, which is the playing order only with shuffle off.
     val reorderable = editable && !snapshot.shuffle
     val listState = rememberLazyListState()
     val density = LocalDensity.current
@@ -214,7 +210,6 @@ internal fun QueueScreen(player: MediaController?, revision: () -> Int, sounding
             }
             val barColors = TopAppBarDefaults.topAppBarColors(containerColor = colors.background,
                 scrolledContainerColor = colors.surfaceContainer)
-            // Material 3 Expressive's flexible bar, as in Settings.
             LargeFlexibleTopAppBar(
                 title = { QueueTitle() },
                 navigationIcon = backButton,
@@ -255,7 +250,6 @@ internal fun QueueScreen(player: MediaController?, revision: () -> Int, sounding
                 val state = rememberSwipeToDismissBoxState()
                 val held = entry.key == dragKey
                 val position = rows.indexOf(entry)
-                // Next up is one joined group (the Refined mockup).
                 val place = groupPlace(position, rows.size)
                 val shape = groupShape(place, current = held)
                 val gap = if (place.startsGroup) Modifier else Modifier.padding(top = GROUP_GAP)
@@ -327,7 +321,6 @@ internal fun QueueScreen(player: MediaController?, revision: () -> Int, sounding
     }
 }
 
-/** "Queue", large when expanded and in the bar's size once collapsed, as the other screens do. */
 @Composable
 private fun QueueTitle() {
     val collapsed = LocalTextStyle.current.fontSize == MaterialTheme.typography.titleLarge.fontSize
@@ -347,10 +340,6 @@ private fun QueueRow(item: MediaItem, playing: Boolean, onClick: (() -> Unit)?, 
     shape: Shape? = null, lifted: Boolean = false) {
     val colors = MaterialTheme.colorScheme
     val meta = item.mediaMetadata
-    // The playing song sits on the same tonal surface, with the same equalizer over its cover, as in
-    // every song list (#136), rather than only changing colour.
-    // The playing row takes the joined groups' rounder pill, and a Next up row its group's [shape] on a
-    // tonal ground.
     val pill = RoundedCornerShape(GROUP_END)
     // The page's ground hides a swipe's action behind the row; a joined row hides it with its own
     // ground, so it has none outside its shape (a held row's shadow would show a square edge).
@@ -376,7 +365,6 @@ private fun QueueRow(item: MediaItem, playing: Boolean, onClick: (() -> Unit)?, 
             )
         },
         verticalAlignment = Alignment.CenterVertically) {
-        // In a joined group the handle leads and a ⋮ ends the row (the Refined mockup).
         val joined = shape != null
         if (joined && handle != null) Box(handle.padding(end = 6.dp).size(40.dp), contentAlignment = Alignment.Center) {
             CompositionLocalProvider(LocalContentColor provides colors.onSurfaceVariant) { MuonIcon("drag-handle") }
@@ -396,12 +384,12 @@ private fun QueueRow(item: MediaItem, playing: Boolean, onClick: (() -> Unit)?, 
             if (artist.isNotBlank()) Text(artist, style = MaterialTheme.typography.bodySmall,
                 color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        // Tauon's reported length (#62), for display only; unknown lengths are left blank.
+        // For display only; unknown lengths are left blank.
         meta.durationMs?.takeIf { it > 0 }?.let {
             Text(formatTime(it), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant,
                 textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.widthIn(min = 44.dp))
         }
-        // Only the handle starts a drag, so scrolling and swiping the row keep working as before.
+        // Only the handle starts a drag, so the row still scrolls and swipes.
         if (!joined && handle != null) Box(handle.padding(start = 4.dp).size(40.dp), contentAlignment = Alignment.Center) {
             CompositionLocalProvider(LocalContentColor provides colors.onSurfaceVariant) { MuonIcon("drag-handle") }
         }

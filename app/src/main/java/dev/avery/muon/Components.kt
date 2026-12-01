@@ -15,10 +15,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 
-/**
- * A busy indicator that occupies its space whether or not it is showing. Inserting one into the
- * column shifted every screen down as a refresh started and back again as it finished.
- */
+/** Occupies its space whether or not it is showing, so a refresh starting or ending shifts nothing. */
 @Composable
 internal fun BusyStrip(busy: Boolean) {
     Box(Modifier.fillMaxWidth().height(4.dp)) {
@@ -29,9 +26,8 @@ internal fun BusyStrip(busy: Boolean) {
 @Composable
 internal fun ErrorCard(message: String, action: String? = null, quiet: Boolean = false,
     modifier: Modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp), retry: () -> Unit = {}) {
-    // One row: the message, then its action at the end, centred on it, so the card is as tall as its
-    // text and no taller. [quiet] is for a state that is not a failure, such as being offline with
-    // downloads to play: a tonal card rather than the error colour.
+    // [quiet] is for a state that is not a failure, such as being offline with downloads to play: a tonal
+    // card rather than the error colour.
     val colors = MaterialTheme.colorScheme
     val content = if (quiet) colors.onSecondaryContainer else colors.onErrorContainer
     Surface(color = if (quiet) colors.secondaryContainer else colors.errorContainer, contentColor = content,
@@ -47,18 +43,14 @@ internal fun ErrorCard(message: String, action: String? = null, quiet: Boolean =
 
 @Composable
 internal fun Control(kind: String, label: String, enabled: Boolean = true, action: () -> Unit) {
-    // Expressive's icon buttons squash towards a square while pressed.
     IconButton(onClick = action, shapes = IconButtonDefaults.shapes(), enabled = enabled,
         modifier = Modifier.semantics { contentDescription = label }) { MuonIcon(kind) }
 }
 
 @Composable
 internal fun ToggleControl(kind: String, label: String, state: String, active: Boolean, enabled: Boolean, action: () -> Unit) {
-    // On is a tonal container behind the icon, Material's toggle, rather than a colour change and a
-    // dot (#120). TalkBack hears the state either way.
     val colors = MaterialTheme.colorScheme
-    // A Material 3 Expressive toggle button, round while off and a rounded square while on, morphing
-    // between them (and squashing while pressed).
+    // On shows only as shape and colour, so TalkBack hears [state].
     // Felt as well as seen: the system's toggle-on and toggle-off feedback as the shape morphs.
     val haptics = LocalHapticFeedback.current
     FilledTonalIconToggleButton(checked = active, onCheckedChange = { on ->

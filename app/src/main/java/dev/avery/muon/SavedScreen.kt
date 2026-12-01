@@ -43,12 +43,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * On this device (saved copies, #213): every copy kept on the phone or its SD card, each its own row
- * however many share a song's details. Downloads and copies kept from listening are shown apart, on
- * the page shown only (see [savedPageSections]); the catalog's own order and paging are unchanged,
- * so playing a row still queues in that order. Every copy plays only from here, with no network:
- * Muon can't tell whether a copy is still the song Tauon has under the number it was saved from. That
- * is explained once, behind a compact line, and never decides whether Delete is offered.
+ * Every copy plays only from here, with no network: Muon can't tell whether a copy is still the song
+ * Tauon has under the number it was saved from. Each is its own row, however many share a song's
+ * details. Downloads and copies kept from listening are shown apart, on the page shown only (see
+ * [savedPageSections]); the catalog's own order and paging are unchanged, so playing a row still
+ * queues in that order.
  */
 @Composable
 internal fun SavedCopies(entries: List<SavedEntry>, current: String?, ready: Boolean, cardUnavailable: Boolean,
@@ -63,15 +62,12 @@ internal fun SavedCopies(entries: List<SavedEntry>, current: String?, ready: Boo
     var listeningChosen by rememberSaveable { mutableStateOf(false) }
     val store = OfflineStore.current()
     val playable = ready && !busy && !preparing && error == null
-    // The same guard Remove always had: a list being loaded or in error offers no Delete for now.
     val deletable = !busy && error == null
     val sections = remember(entries) { savedPageSections(entries) }
     val paged = savedPaged(count, offset)
     val listeningForced = savedListeningShown(false, sections, current)
     val listeningShown = savedListeningShown(listeningChosen, sections, current)
     val end = minOf(count, offset + SAVED_PAGE_SIZE)
-    // Rows join into one group per section, with motion as they come, go and move: a deleted copy folds
-    // away while the rest close up, and Show brings the kept rows in.
     @Composable
     fun LazyItemScope.row(entry: SavedEntry, index: Int, size: Int) {
         SavedRow(entry, current == entry.ref.handle, playable, groupPlace(index, size),
@@ -84,7 +80,6 @@ internal fun SavedCopies(entries: List<SavedEntry>, current: String?, ready: Boo
             if (back != null) IconButton(onClick = back, modifier = Modifier.semantics { contentDescription = "Back" }) {
                 MuonIcon("back")
             }
-            // The title is large, under the bar, with a summary (the Refined mockup).
             Spacer(Modifier.weight(1f))
             IconButton(enabled = !busy, onClick = refresh, modifier = Modifier.semantics { contentDescription = "Refresh list" }) {
                 MuonIcon("refresh")
@@ -153,12 +148,7 @@ internal fun SavedCopies(entries: List<SavedEntry>, current: String?, ready: Boo
     }
 }
 
-/**
- * "Preparing playback…" with Cancel, floating above the bars instead of as a row at the top of the
- * list: as a row it pushed every copy down a line and back up on each tap (the user's recording on
- * the POCO, .1370). It waits [PREPARING_SHOWN_AFTER_MS] before showing, so a quick start doesn't
- * flash it, and rises in and sinks away on Muon's motion springs.
- */
+/** Floats above the bars: as a row in the list it would push every copy down and back up on each tap. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun PreparingPill(preparing: Boolean, cancel: () -> Unit, modifier: Modifier) {
@@ -185,10 +175,6 @@ private fun PreparingPill(preparing: Boolean, cancel: () -> Unit, modifier: Modi
     }
 }
 
-/**
- * Text whose numbers change in place: the new value rolls up as the old one rolls away, as the Refined
- * mockup's counts do when a copy is deleted.
- */
 @Composable
 private fun RollingText(text: String, style: TextStyle, color: Color) {
     AnimatedContent(text, transitionSpec = {
@@ -198,7 +184,6 @@ private fun RollingText(text: String, style: TextStyle, color: Color) {
     }, label = "rolling text") { shown -> Text(shown, style = style, color = color) }
 }
 
-/** The page's large title and the summary under it: how many songs, how much space, and where. */
 @Composable
 private fun SavedTitle(summary: String) {
     Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 14.dp)) {
@@ -213,21 +198,19 @@ internal fun savedSummary(count: Long, downloadBytes: Long?, cacheBytes: Long, o
     return songs + size + if (onCard) " · phone and SD card" else " · this phone"
 }
 
-/** A song's size on a row: one decimal, as in "9.4 MB", since most songs are a few megabytes. */
+/** One decimal, as in "9.4 MB", since most songs are a few megabytes. */
 internal fun songSize(bytes: Long): String = when {
     bytes >= 100_000_000 -> formatBytes(bytes)
     bytes >= 1_000_000 -> String.format(java.util.Locale.ROOT, "%.1f MB", bytes / 1e6)
     else -> formatBytes(bytes)
 }
 
-/** How long preparing must last before the pill shows, as the seek bar waits before showing buffering. */
+/** So a quick start doesn't flash the pill. */
 internal const val PREPARING_SHOWN_AFTER_MS = 300L
 
 /**
- * One saved copy in its section's group: cover, title, artist and a status line, and a ⋮ at the far
- * right, centred however many lines the row has. The ⋮ and a long press open the same panel (the
- * details sheet with Play, Update storage format when confirmed, and Delete); a tap plays, or opens
- * the panel for a copy that can't play yet. The playing copy becomes its own rounded pill.
+ * The ⋮ and a long press open the same details sheet; a tap plays, or opens the sheet for a copy that
+ * can't play yet.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -272,7 +255,7 @@ private fun statusIcon(entry: SavedEntry, current: Boolean): String = when {
     else -> "info"
 }
 
-/** A status in words with an icon beside it, never colour alone. */
+/** In words with an icon beside them, never colour alone. */
 @Composable
 private fun StatusLine(icon: String, text: String, strong: Boolean) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
@@ -284,7 +267,6 @@ private fun StatusLine(icon: String, text: String, strong: Boolean) {
     }
 }
 
-/** A saved copy's own cover, or, for one kept without a cover, the cookie placeholder used everywhere. */
 @Composable
 private fun SavedCover(entry: SavedEntry, modifier: Modifier) {
     val shape = RoundedCornerShape(12.dp)
@@ -292,11 +274,6 @@ private fun SavedCover(entry: SavedEntry, modifier: Modifier) {
     else CoverPlaceholder(modifier.clip(shape))
 }
 
-/**
- * What's kept here, in one card: downloads stay until deleted; copies kept from listening fill the
- * played-song cache towards its limit, shown as a meter, and the oldest make room when it's full. Its
- * last line keeps "these play only from this phone" one tap away, as the info line did.
- */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun StorageCard(why: () -> Unit) {
@@ -307,7 +284,6 @@ private fun StorageCard(why: () -> Unit) {
     Surface(shape = RoundedCornerShape(26.dp), color = colors.surfaceContainer,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
         Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            // Counts and sizes in the card's titles where they are known (the Refined mockup).
             val downloads = DownloadMarks.done.takeIf { DownloadMarks.countsKnown }
             CardLine("download", downloads?.let { "Downloads · $it" } ?: "Downloads",
                 if (DownloadMarks.bytesKnown && DownloadMarks.bytes > 0) "${formatBytes(DownloadMarks.bytes)} · kept until deleted"
@@ -365,7 +341,7 @@ private fun SectionHeading(label: String, size: Int) {
         modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 4.dp).semantics { heading() })
 }
 
-/** Kept from listening, collapsed until asked for; [toggle] is null while it must stay open. */
+/** [toggle] is null while the section must stay open. */
 @Composable
 private fun ListeningHeading(size: Int, shown: Boolean, toggle: (() -> Unit)?) {
     val colors = MaterialTheme.colorScheme
@@ -385,7 +361,6 @@ private fun ListeningHeading(size: Int, shown: Boolean, toggle: (() -> Unit)?) {
     }
 }
 
-/** Only shown when there is more than one page: the sections above describe this page alone. */
 @Composable
 private fun SavedPageBar(offset: Long, end: Long, count: Long, busy: Boolean, page: (Long) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {

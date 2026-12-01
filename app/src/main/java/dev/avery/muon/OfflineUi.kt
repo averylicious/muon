@@ -15,9 +15,8 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 
 /**
- * A saved copy's state beside it (mockup 02): a filled check once it is kept, a spinning arc while it
- * downloads, a dotted ring while it waits. Shown only on saved copies, never on a live song (#213):
- * a copy saved under a track number does not tell what that number plays now.
+ * Shown only on saved copies, never on a live song: a copy saved under a track number does not tell
+ * what that number plays now.
  */
 @Composable
 internal fun DownloadBadge(mark: DownloadMark?) {
@@ -38,11 +37,8 @@ internal fun DownloadBadge(mark: DownloadMark?) {
 }
 
 /**
- * What Save copies keeps, for an album's, an artist's or a playlist's songs: how many songs and roughly
- * how much space. The button itself ends the connected Play and Shuffle group ([PlayAllButtons]). Each
- * press saves new copies (#213): whether a copy kept earlier under the same track numbers is still
- * these songs is not known, so this never says they are already saved and never removes anything.
- * Saved copies, their progress and Remove are in Saved copies.
+ * Each press of Save copies saves new ones: whether a copy kept earlier under the same track numbers is
+ * still these songs is not known, so this never says they are already saved and never removes anything.
  */
 @Composable
 internal fun DownloadAll(tracks: List<TauonTrack>, endpoint: ServerEndpoint?) {

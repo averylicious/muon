@@ -41,13 +41,9 @@ internal const val LYRICS_MINIMUM_BODY = 200f
 /**
  * How tall the expanded header may be, or `null` when the window cannot afford one.
  *
- * The large header grows with the font scale, and so does the space a useful stretch of lyrics
- * needs, so both sides of the comparison scale together. A tall portrait window affords the big
- * title; a short landscape or split-screen one, especially at large text sizes, does not, and
- * spending two thirds of it on a title the reader already knows would leave a few lines of song.
- *
- * The scale is used as the system reports it, with no ceiling: the text really is that big, and
- * reserving space for smaller text than is drawn would defeat the point of asking.
+ * The header grows with the font scale, and so does a useful stretch of lyrics, so both sides of the
+ * comparison scale together. The scale has no ceiling: reserving space for smaller text than is drawn
+ * would defeat the point of asking.
  */
 internal fun lyricsHeaderHeight(windowHeight: Float, fontScale: Float): Float? {
     val scale = fontScale.coerceAtLeast(1f)
@@ -56,8 +52,6 @@ internal fun lyricsHeaderHeight(windowHeight: Float, fontScale: Float): Float? {
 }
 
 /**
- * Lyrics for the playing track.
- *
  * Keyed on the ID and queued song labels: Tauon can reuse a live ID while the queue still holds
  * an older item. Changed labels start fresh words, scroll and header state; identical duplicate
  * songs keep their place. Labels are a display revision, not proof of the server's audio identity.
@@ -76,10 +70,10 @@ internal fun LyricsScreen(item: MediaItem?, embedded: Boolean = false, position:
 private fun Lyrics(item: MediaItem?, embedded: Boolean, position: () -> Long, seek: (Long) -> Unit, back: () -> Unit) {
     var lyrics by remember { mutableStateOf("Loading lyrics…") }
     var failure by remember { mutableStateOf(false) }
-    // Whether there is real text to show; placeholders are set smaller and carry no footnote.
+    // Real text rather than a placeholder, which is set smaller and carries no footnote.
     var found by remember { mutableStateOf(false) }
     var attempt by remember { mutableIntStateOf(0) }
-    // Synced lines from LRCLIB, when the user has turned online lyrics on and it has some (#797).
+    // Set only when the user has turned online lyrics on and LRCLIB has some.
     var synced by remember { mutableStateOf<List<LyricLine>?>(null) }
     var loaded by remember { mutableStateOf(false) }
     val prefs = rememberLyricsPreferences()
@@ -87,11 +81,11 @@ private fun Lyrics(item: MediaItem?, embedded: Boolean, position: () -> Long, se
     LaunchedEffect(attempt, prefs.online) {
         failure = false; found = false; synced = null; loaded = false
         if (item == null) { lyrics = "Play a song to view lyrics"; return@LaunchedEffect }
-        // A saved copy is not asked of Tauon by any track number: that number may now be another song (#213).
+        // Not asked of Tauon by track number, which may now name another song.
         if (isSavedHandle(item.mediaId)) { lyrics = "Lyrics unavailable for saved copies"; return@LaunchedEffect }
         lyrics = "Loading lyrics…"
-        // Online first when it is on (#797), Tauon's text when LRCLIB has nothing; a failed lookup is
-        // not the user's problem while Tauon may still have words, so it falls through quietly.
+        // Online first when it is on, Tauon's text when LRCLIB has nothing; a failed lookup is not the
+        // user's problem while Tauon may still have words, so it falls through quietly.
         if (prefs.online) synced = try { onlineLyrics(context, item) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
         if (synced != null) { loaded = true; return@LaunchedEffect }
         try {
@@ -115,7 +109,7 @@ private fun Lyrics(item: MediaItem?, embedded: Boolean, position: () -> Long, se
     // The overlay hosting this screen already applied the system bar insets, so neither bar
     // below adds its own.
     // Scrolled, the bar takes Material's container colour, so lyrics pass under a surface instead of
-    // vanishing behind the title's bare text (#121).
+    // vanishing behind the title's bare text.
     val barColors = TopAppBarDefaults.topAppBarColors(containerColor = colors.background,
         scrolledContainerColor = colors.surfaceContainer)
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -131,9 +125,7 @@ private fun Lyrics(item: MediaItem?, embedded: Boolean, position: () -> Long, se
                 windowInsets = WindowInsets(0, 0, 0, 0),
                 scrollBehavior = scrollBehavior,
             ) else if (!embedded) TopAppBar(
-                // Too short a window for a large title and a useful amount of song. The same title
-                // and artist stay, in the compact form the large bar collapses to anyway, and every
-                // pixel saved goes to the words.
+                // Too short a window for a large title and a useful amount of song.
                 title = { SongTitle(item) },
                 navigationIcon = backButton,
                 colors = barColors,
@@ -145,18 +137,15 @@ private fun Lyrics(item: MediaItem?, embedded: Boolean, position: () -> Long, se
             else Column(Modifier.verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp).padding(top = if (embedded) PLAYER_VIEW_EDGE else 0.dp, bottom = 32.dp),
                 verticalArrangement = Arrangement.spacedBy(20.dp)) {
-                // Where plain or missing lyrics are, the one place synced ones are offered (#797): no
-                // dialog, and gone for good once closed or used.
+                // The one place synced lyrics are offered: no dialog, and gone for good once closed or used.
                 if (loaded && !prefs.online && !prefs.hintDismissed) SyncedLyricsHint(turnOn = { prefs.chooseOnline(true) }, close = prefs::dismissHint)
                 if (failure) ErrorCard(lyrics, "Retry", modifier = Modifier) { attempt++ }
-                // Left aligned and large enough to read at arm's length, and selectable so a line can
-                // be copied out.
+                // Selectable, so a line can be copied out.
                 else if (!found) Text(lyrics, style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant)
                 else SelectionContainer {
                     Text(lyrics, style = MaterialTheme.typography.titleLarge,
                         lineHeight = MaterialTheme.typography.headlineMedium.lineHeight)
                 }
-                // Only about lyrics that are there.
                 if (found) Text("Plain lyrics from Tauon",
                     style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
             }
@@ -164,7 +153,7 @@ private fun Lyrics(item: MediaItem?, embedded: Boolean, position: () -> Long, se
     }
 }
 
-/** Synced lines for [item] from the cache, or else from LRCLIB, which it then caches; null when there are none. */
+/** From the cache, or else from LRCLIB, which it then caches; null when there are none. */
 private suspend fun onlineLyrics(context: android.content.Context, item: MediaItem): List<LyricLine>? {
     val meta = item.mediaMetadata
     val title = meta.title?.toString().orEmpty()
@@ -182,11 +171,7 @@ private suspend fun onlineLyrics(context: android.content.Context, item: MediaIt
 /** After a scroll by hand, the lines stop following the song for this long, so a reader is not pulled away. */
 private const val FOLLOW_PAUSE_MS = 4_000L
 
-/**
- * Lyrics in Focus (#797): the sung line sharp, lines blurring the further they are from it (with the
- * Blur switch on; Android 12+), the list keeping two lines above it, and any line a tap away from
- * playing from there.
- */
+/** Lyrics in Focus: lines blur the further they are from the sung one (Blur switch on, Android 12+). */
 @Composable
 private fun SyncedLines(lines: List<LyricLine>, position: () -> Long, seek: (Long) -> Unit, top: Dp) {
     val now by remember(lines) { derivedStateOf { currentLine(lines, position()) } }
@@ -222,7 +207,6 @@ private fun SyncedLines(lines: List<LyricLine>, position: () -> Long, seek: (Lon
     }
 }
 
-/** The one-line offer of synced lyrics under plain or missing ones (#797). */
 @Composable
 private fun SyncedLyricsHint(turnOn: () -> Unit, close: () -> Unit) {
     val colors = MaterialTheme.colorScheme
@@ -239,8 +223,6 @@ private fun SyncedLyricsHint(turnOn: () -> Unit, close: () -> Unit) {
 }
 
 /**
- * The song, with its artist beneath it.
- *
  * The bar hands its expanded slot `headlineMedium` and its collapsed slot `titleLarge`; reading
  * the style it was given tells this which slot it is in without watching the scroll position.
  * A compact bar hands it `titleLarge` too, so the short-window header needs no separate case.

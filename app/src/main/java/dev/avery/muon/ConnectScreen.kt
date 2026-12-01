@@ -34,23 +34,22 @@ internal fun ConnectScreen(model: LibraryModel, allowLocalNetwork: () -> Unit) {
     // Check the actual grant as well as the observable resume/prompt snapshot.
     val allowed = LocalNetworkState.granted && localNetworkGranted(context)
     val scan = combineDiscovery(nsd, probe, allowed, networkCurrent)
-    // Downloads open without a server (#112): offered whenever any are on the phone.
     val storage by OfflineStore.availability.collectAsState()
     LaunchedEffect(Unit) {
         try { OfflineStore.await(context) }
         catch(cancelled:kotlinx.coroutines.CancellationException) { throw cancelled }
         catch(_:Exception) { /* Failed state is shown below; live server connection stays usable. */ }
     }
-    // Every playable saved copy counts, played copies and ones from an unknown server included (#213).
+    // Every playable saved copy counts, played copies and ones from an unknown server included.
     var downloaded by remember { mutableStateOf(0L) }
     LaunchedEffect(storage, DownloadMarks.revision, PlayedCacheState.used) {
         downloaded = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             runCatching { OfflineStore.savedCompleteCount(context) }.getOrDefault(0L)
         }
     }
-    // Looks for Tauon as soon as there is nothing to show (#39): first run, after Disconnect, or when
-    // the saved address stopped answering. Exactly one answer is connected to without asking, once
-    // per visit, and not over an address the user is typing; several are listed to choose from.
+    // Looks for Tauon as soon as there is nothing to show: first run, after Disconnect, or when the
+    // saved address stopped answering. Exactly one answer is connected to without asking, once per
+    // visit, and not over an address the user is typing; several are listed to choose from.
     var autoTried by rememberSaveable { mutableStateOf(false) }
     var typed by rememberSaveable { mutableStateOf(false) }
     // Nothing is looked for until Android 17 allows it; granting access starts the scan.
@@ -110,8 +109,7 @@ internal fun ConnectScreen(model: LibraryModel, allowLocalNetwork: () -> Unit) {
         }
     }
     val colors = MaterialTheme.colorScheme
-    // Mockup 17: a tinted page with the bold greeting — the one deliberate exception to the app's
-    // medium titles — then the address card, what was found on this network, and what is on this phone.
+    // The greeting is bold, as Library's is, where the app's other titles are medium.
     Column(Modifier.fillMaxSize().background(colors.surfaceContainer).verticalScroll(rememberScrollState())
         .padding(horizontal = 16.dp).padding(bottom = 24.dp + LocalUnderBars.current)) {
         if(storage!=StorageAvailability.Ready) Text(
@@ -186,7 +184,6 @@ internal fun ConnectScreen(model: LibraryModel, allowLocalNetwork: () -> Unit) {
         val searching = scan.status == DiscoveryStatus.SEARCHING
         GroupRow(groupShape(rows - 1, rows), onClick = { round++ }, enabled = allowed && !searching && !model.busy, label = "Scan again") {
             if (searching) {
-                // Material 3 Expressive's shape-morphing loader instead of the spinner.
                 ExpressiveLoader(Modifier.size(24.dp))
                 Text("Looking for Tauon…", style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant,
                     modifier = Modifier.padding(start = 16.dp))
@@ -200,7 +197,6 @@ internal fun ConnectScreen(model: LibraryModel, allowLocalNetwork: () -> Unit) {
             }
         }
 
-        // Downloads open without a server (#112).
         if (downloaded > 0) {
             GroupHeading("On this phone")
             GroupRow(groupShape(0, 1), onClick = { model.listenOffline() }, enabled = !model.busy, label = "Open saved copies") {
@@ -225,7 +221,6 @@ private fun GroupHeading(text: String) {
         modifier = Modifier.padding(start = 8.dp, top = 28.dp, bottom = 8.dp))
 }
 
-/** Rows of one group touch with small inner corners and round only at the group's ends, as in Settings. */
 private fun groupShape(index: Int, count: Int) = RoundedCornerShape(
     topStart = if (index == 0) 24.dp else 4.dp, topEnd = if (index == 0) 24.dp else 4.dp,
     bottomStart = if (index == count - 1) 24.dp else 4.dp, bottomEnd = if (index == count - 1) 24.dp else 4.dp)

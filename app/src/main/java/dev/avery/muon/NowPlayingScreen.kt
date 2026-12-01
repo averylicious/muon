@@ -73,25 +73,21 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/**
- * Now Playing, as the overlay that grows out of the mini player. The host closes it when the queue
- * is emptied — pausing and reaching the end both keep the current track — so there is no empty
- * state here.
- */
-/** What Now Playing shows under its bar in portrait (Gen 4): the cover, or the lyrics or queue as views of the player. */
 enum class PlayerView { Cover, Lyrics, Queue }
 
 /** Room at each end of a view's body for its soft edge, so its first and last lines start clear of it. */
 internal val PLAYER_VIEW_EDGE: Dp = 24.dp
 
-/** Lyrics and Up next are the player's own [view], switched by [setView] and drawn by [lyricsBody] and [queueBody]. */
+/**
+ * No empty state: the host closes this when the queue is emptied, and pausing and reaching the end
+ * both keep the current track.
+ */
 @Composable
 internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: () -> Int,
     player: MediaController?, dismiss: PlayerSheet?, collapse: () -> Unit,
     morph: PlayerMorph? = null, lyricsAvailable: Boolean = false, more: (() -> Unit)? = null,
     view: PlayerView = PlayerView.Cover, setView: (PlayerView) -> Unit = {}, viewBack: Boolean = false,
     lyricsBody: @Composable () -> Unit = {}, queueBody: @Composable () -> Unit = {}) {
-    // The song's panel from a ⋮ at the bar's end, as every song row has (the Refined mockup).
     val menu: (@Composable RowScope.() -> Unit)? = if (more != null) ({
         IconButton(onClick = more, modifier = Modifier.semantics { contentDescription = "More options for this song" }) {
             MuonIcon("more", Modifier.size(20.dp))
@@ -100,8 +96,8 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
     if (p.item == null) return
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val fontScale = LocalDensity.current.fontScale
-        // Taken here, where this scope's own height is in reach, rather than down inside the
-        // column and a density block, where the outer receiver is no longer resolvable.
+        // Taken here: down inside the column and a density block, this scope's receiver is no longer
+        // resolvable.
         val tall = maxHeight
         val dragHeight = with(LocalDensity.current) { tall.toPx() }
         val away by rememberUpdatedState(collapse)
@@ -110,7 +106,7 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
         // Keep the compact portrait design, but allow every control to remain reachable in
         // split screen, large text, or when an error needs additional space.
         val scrollable = maxHeight < 600.dp * fontScale || narrow || p.error != null
-        // Sideways, the cover takes the height on the start side and everything else sits beside it.
+        // Sideways, the cover takes the height on the start side.
         val side = minOf(maxHeight - 24.dp, maxWidth * 0.45f).coerceAtLeast(0.dp)
         // Seekable, so a held Back gesture from a view scrubs the way back to the cover.
         val layouts = remember { SeekableTransitionState(view) }
@@ -164,7 +160,7 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
                             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight),
                                 verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically)) {
                                 PlayerBar(dismiss, dragHeight, collapse, actions = sideActions, modifier = sharedPart("bar", shared)) { away() }
-                                // One line, scrolling when it is long: a second line pushed the volume row off the pane.
+                                // One line, scrolling when it is long: a second would push the volume row off the pane.
                                 PlayerTitles(p, shared, oneLine = true)
                                 PlayerControls(p, position, player, tight, gap = 8.dp, shared = shared)
                             }
@@ -217,7 +213,6 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
     }
 }
 
-/** Lyrics or Up next as an icon in the sideways player's bar, lit while that view is open. */
 @Composable
 private fun ViewToggle(icon: String, label: String, chosen: Boolean, state: String?, choose: () -> Unit) {
     val colors = MaterialTheme.colorScheme
@@ -229,7 +224,6 @@ private fun ViewToggle(icon: String, label: String, chosen: Boolean, state: Stri
     }
 }
 
-/** The cover and a view share the song, the bar, the controls and the capsule while one replaces the other (#822). */
 private class PlayerShared(val scope: SharedTransitionScope, val visibility: AnimatedVisibilityScope)
 
 private val PlayerBounds = BoundsTransform { _, _ -> motionSpatial() }
@@ -242,7 +236,7 @@ private fun sharedPart(key: String, shared: PlayerShared?): Modifier {
     }
 }
 
-/** Text that scales between the cover's size and the song row's, crossfading where the two differ. */
+/** Bounds rather than an element: the text's size differs between the cover and the song row. */
 @Composable
 private fun sharedText(key: String, shared: PlayerShared?): Modifier {
     if (shared == null) return Modifier
@@ -254,18 +248,15 @@ private fun sharedText(key: String, shared: PlayerShared?): Modifier {
 }
 
 /**
- * A visible way out, so a gesture is never the only exit (#40). The bar is also the one place the
- * player can be dragged away from, which leaves the content below it scrolling, the artwork swiping
- * and the sliders seeking as they did.
+ * A visible way out, so a gesture is never the only exit. The bar is also the one place the player can
+ * be dragged away from, which leaves the content below it free to scroll, swipe and seek.
  */
 @Composable
 private fun PlayerBar(dismiss: PlayerSheet?, dragHeight: Float, collapse: () -> Unit,
     actions: (@Composable RowScope.() -> Unit)? = null, modifier: Modifier = Modifier, away: () -> Unit) {
     Box(modifier.fillMaxWidth().dismissDrag(dismiss, dragHeight) { away() },
         contentAlignment = Alignment.Center) {
-        // A decorative grabber marks the existing draggable bar without adding another
-        // control or shrinking its touch area. Center it on the player, not the space
-        // left beside the collapse button, and use the active theme's surface contrast.
+        // Decorative, and centred on the player, not the space left beside the collapse button.
         // Painted rather than a Surface, which would add an empty node for a screen reader
         // to land on and a touch target of its own.
         Box(Modifier.size(width = 32.dp, height = 4.dp)
@@ -283,7 +274,6 @@ private fun PlayerBar(dismiss: PlayerSheet?, dragHeight: Float, collapse: () -> 
 private fun PlayerTitles(p: PlaybackUi, shared: PlayerShared? = null, oneLine: Boolean = false) {
     val item = p.item ?: return
     Column(Modifier.fillMaxWidth()) {
-        // Medium, as the app's other titles are (#16 QA).
         Text(item.mediaMetadata.title?.toString().orEmpty(),
             sharedText("title", shared).then(if (oneLine) Modifier.basicMarquee() else Modifier),
             style = MaterialTheme.typography.headlineSmall,
@@ -310,8 +300,6 @@ private fun ColumnScope.PlayerControls(p: PlaybackUi, position: () -> Long, play
     val item = p.item ?: return
     if (p.error != null) ErrorCard(p.error, "Retry stream", modifier = Modifier) { player?.prepare(); player?.play() }
     Column(sharedPart("controls", shared).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(gap)) {
-        // Buffering shows in the seek bar's own place (SeekControls), not as a bar above it: inserting one
-        // pushed everything up and shrank the cover each time a track buffered.
         SeekControls(item.mediaId, position, p.duration, p.seekable, p.buffering, player, p.playing)
         ExpressiveTransport(p, player, toggles = toggles && !narrow)
         if (toggles && narrow) Row(Modifier.align(Alignment.CenterHorizontally), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
@@ -323,7 +311,6 @@ private fun ColumnScope.PlayerControls(p: PlaybackUi, position: () -> Long, play
     bottom()
 }
 
-/** The song in one line under the bar, while a view has the cover's place. */
 @Composable
 private fun SongRow(p: PlaybackUi, modifier: Modifier, shared: PlayerShared?) {
     val item = p.item ?: return
@@ -338,11 +325,7 @@ private fun SongRow(p: PlaybackUi, modifier: Modifier, shared: PlayerShared?) {
     }
 }
 
-/**
- * Lyrics and Up next, side by side in one capsule; the chosen one sits on a tonal pill, and choosing
- * it again goes back to the cover. Lyrics says when Tauon has some for the song before it is opened
- * (issue #661).
- */
+/** Choosing the open view again goes back to the cover. Lyrics says when Tauon has some before it is opened. */
 @Composable
 private fun ViewCapsule(view: PlayerView, setView: (PlayerView) -> Unit, lyricsAvailable: Boolean, shared: PlayerShared?) {
     val colors = MaterialTheme.colorScheme
@@ -385,9 +368,8 @@ private fun RowScope.ViewButton(icon: String, label: String, chosen: Boolean, st
 }
 
 /**
- * The ends of a view's body soften instead of meeting the song row and the controls at an edge: the
- * content fades out over [PLAYER_VIEW_EDGE] and, with the Blur switch on, also blurs there (Compose
- * 1.13's progressive blur on its own content, Android 13 and newer).
+ * The ends of a view's body fade out over [PLAYER_VIEW_EDGE] instead of meeting the song row and the
+ * controls at an edge. With the Blur switch on they also blur there, on Android 13 and newer.
  */
 private fun Modifier.softEdges(): Modifier = this
     .then(if (Expressive.blur) Modifier.blur(BlurRadiusSpec.verticalGradient(listOf(BlurStop(0f, 8.dp), BlurStop(0.08f, 0.dp),
@@ -400,23 +382,16 @@ private fun Modifier.softEdges(): Modifier = this
             blendMode = BlendMode.DstIn)
     }
 
-/**
- * Volume lives in the player now rather than behind a dialog. The slider keeps its floating
- * percentage, and the speakers mark the ends the way the mockup does.
- */
 @Composable
 private fun VolumeRow() {
     val volume = rememberMediaVolumeController()
     val state = volume.state
-    // The bubble needs room past each end of the track. Spending it between the speakers and the
-    // track pushed the speakers out to the screen edges and left a gap either side; spending it
-    // outside the row instead keeps them beside the track, and the bubble floats over them, which
-    // it can do because it rides above the track line rather than on it. Only the part the
-    // speakers do not already provide is added, so at ordinary text sizes there is none.
+    // The bubble needs room past each end of the track. It is spent outside the row, because between the
+    // speakers and the track it would push the speakers out to the screen edges; the bubble floats over
+    // them instead. Only the part the speakers do not already provide is added.
     val overhang = (volumeBubbleMargin() - (VolumeIconSize + VolumeIconGap)).coerceAtLeast(0.dp)
     Column(Modifier.fillMaxWidth()) {
-        // Aligned to the track the slider publishes, not to the middle of the control: the space
-        // it reserves above for the percentage bubble would otherwise push the speakers up.
+        // Aligned to the track line the slider publishes, wherever it puts its track.
         Row(Modifier.fillMaxWidth().padding(horizontal = overhang)) {
             MuonIcon("volume-low", Modifier.size(VolumeIconSize).alignBy { it.measuredHeight / 2 })
             MediaVolumeSlider(state, volume::setVolume,
@@ -431,7 +406,6 @@ private fun VolumeRow() {
     }
 }
 
-/** The speakers marking each end of the volume track, and their distance from it. */
 private val VolumeIconSize = 18.dp
 private val VolumeIconGap = 8.dp
 
@@ -444,8 +418,6 @@ private val SwipeSpring = spring<Float>(dampingRatio = Spring.DampingRatioLowBou
     stiffness = Spring.StiffnessMediumLow)
 
 /**
- * The player's own answer to "what is playing, what is either side of it, and would you move".
- *
  * The neighbour indices come from the player rather than from arithmetic, so shuffle is already
  * accounted for and Repeat One is ignored exactly as it is for the buttons.
  */
@@ -471,7 +443,7 @@ private fun swipeTarget(player: MediaController, revision: Int): SwipeTarget {
     )
 }
 
-/** The covers either side of the current one. A null cover still means the track is there. */
+/** A null cover still means the track is there. */
 @Immutable
 private data class Neighbours(val previous: String?, val hasPrevious: Boolean,
     val next: String?, val hasNext: Boolean)
@@ -492,12 +464,8 @@ private fun neighbours(player: MediaController?, target: SwipeTarget?): Neighbou
 }
 
 /**
- * Artwork that follows a horizontal drag and changes track when the drag commits.
- *
- * The Previous and Next buttons remain the reliable way to do this; the gesture is the shortcut.
- *
- * The covers either side slide in with it, so what is revealed is the track that a release would
- * actually select — the player's own next and previous, shuffle included.
+ * The covers either side are the player's own next and previous, shuffle included, so what a drag
+ * reveals is the track a release would actually select.
  *
  * The drag distance lives inside the pointer handler, and all three covers read the offset in the
  * draw phase through [graphicsLayer] rather than in composition, so moving them does not recompose
@@ -546,10 +514,9 @@ private fun ArtworkGesture(p: PlaybackUi, player: MediaController?, shown: Int,
     val scope = rememberCoroutineScope()
     // The snapshot these covers were chosen from. A gesture may only act on this exact state.
     val displayed = remember { player?.let { swipeTarget(it, shown) } }
-    // The covers load through the usual bounded Artwork cache, once per group.
     val sides = remember { neighbours(player, displayed) }
-    // Each cover is its own card rather than a window onto a strip (#65): the playing one is dealt
-    // off the top of the stack, tilting as it goes, and the neighbour it reveals grows into place.
+    // Each cover is its own card rather than a window onto a strip: the playing one is dealt off the
+    // top of the stack, and the neighbour it reveals grows into place.
     val card = RoundedCornerShape(24.dp)
     Box(modifier
         .pointerInput(Unit) {
@@ -593,9 +560,8 @@ private fun ArtworkGesture(p: PlaybackUi, player: MediaController?, shown: Int,
                     if (action != SwipeAction.None && live != null) {
                         haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
                         // The top card is dealt off the side it was going first, and only then does the
-                        // player move on. The player answers within a frame or two, and its event
-                        // rebuilds this group with the revealed cover on top; skipping first took the
-                        // card away mid-flight, so a slow swipe's card vanished instead of leaving.
+                        // player move on: its event rebuilds this group within a frame or two with the
+                        // revealed cover on top, which would take the card away mid-flight.
                         val away = size.width * 1.3f * (if (action == SwipeAction.Next) -1 else 1)
                         moving?.cancel()
                         moving = scope.launch {
@@ -649,24 +615,16 @@ private fun ArtworkGesture(p: PlaybackUi, player: MediaController?, shown: Int,
                 translationX = offset.value
                 rotationZ = pose.cardTilt
                 scaleX = pose.cardScale; scaleY = pose.cardScale
-                // Lifted off the stack while it moves, flat again at rest.
                 shadowElevation = (kotlin.math.abs(offset.value) / 12f).coerceAtMost(12.dp.toPx())
                 shape = card; clip = true
             })
     }
 }
 
-/** The transport buttons' height, and the width of Previous and Next, which are wide pills. */
 private val TransportHeight = 64.dp
 private val TransportSideWidth = 72.dp
 private val PlaySide = 80.dp
 
-/**
- * The Canary experiment's transport: Previous, Play and Next as a Material 3 Expressive button group,
- * so the pressed button widens and squeezes its neighbours, with Shuffle and Repeat as toggle buttons
- * either side that change shape when on. Play morphs between Material shapes ([playButtonShape]).
- * Every button keeps the label and state a screen reader heard before.
- */
 @Composable
 private fun ExpressiveTransport(p: PlaybackUi, player: MediaController?, toggles: Boolean) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (toggles) Arrangement.SpaceBetween else Arrangement.Center,
@@ -731,16 +689,12 @@ private fun RepeatControl(p: PlaybackUi, player: MediaController?) {
     }
 }
 
-/**
- * How long buffering must last before the seek bar shows it, so the brief stall at nearly every skip
- * does not flicker the bar.
- */
+/** So the brief stall of an ordinary skip does not flicker the bar. */
 private const val BUFFERING_SHOW_DELAY_MS = 300L
 
 /**
- * The seek bar, which turns into a progress indicator in its own place while the track buffers and
- * back again when it plays, so nothing around it moves (the bar used to be inserted above, pushing the
- * cover smaller). A finger on the bar brings the seek bar back at once. The times stay put.
+ * Buffering shows in the seek bar's own place, so nothing around it moves. A finger on the bar brings
+ * the seek bar back at once.
  */
 @Composable
 private fun SeekControls(mediaId: String, position: () -> Long, duration: Long, seekable: Boolean,
@@ -758,7 +712,6 @@ private fun SeekControls(mediaId: String, position: () -> Long, duration: Long, 
     val seekPaint = remember { Paint() }
     Column {
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            // The track is wavy (WavySeekTrack); the slider itself is the stock one.
             val state = remember(range) { SliderState(elapsed, 0, 0f..range) }
             state.value = elapsed
             val canSeek = seekable && player != null
