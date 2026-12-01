@@ -27,24 +27,21 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.PI
 import kotlin.math.sin
 
-/** One wave's length along the bar, its height either side of the middle, and how fast it rolls. */
 private val WAVE_LENGTH = 36.dp
+/** Either side of the middle. */
 private val WAVE_HEIGHT = 3.dp
 private const val WAVE_PERIOD_MS = 1600f
 private val TRACK_STROKE = 4.dp
-/** The space either side of the thumb, which stands clear of both parts of the track. */
 private val THUMB_GAP = 6.dp
 
-/** The wave's height at [x] along the bar, for a wave rolled on by [phase] (0 to 1) and at [amplitude]. */
+/** Offset from the middle; [phase] is in wavelengths, 0 to 1. */
 internal fun seekWaveY(x: Float, wavelength: Float, phase: Float, amplitude: Float): Float =
     amplitude * sin(2f * PI.toFloat() * (x / wavelength - phase))
 
 /**
- * The seek bar's track as Material 3 Expressive's wavy progress, retried on the user's request
- * (2026-10-24; dropped on #40 under material3 1.4.0): the played part is a wave, rolling while the song
- * plays and smoothing out flat when it pauses or the thumb is held; the rest is a flat line. Only the
- * drawing changes: the stock [androidx.compose.material3.Slider] still takes the drag, the taps and
- * TalkBack's seek actions. The wave is read in the draw phase, so rolling it redraws the track alone.
+ * [moving] is false while paused or while the thumb is held, and flattens the wave. Only the drawing
+ * changes: the stock [androidx.compose.material3.Slider] still takes the drag, the taps and TalkBack's
+ * seek actions. The wave is read in the draw phase, so rolling it redraws the track alone.
  */
 @Composable
 internal fun WavySeekTrack(state: SliderState, moving: Boolean, enabled: Boolean) {
@@ -65,12 +62,10 @@ internal fun WavySeekTrack(state: SliderState, moving: Boolean, enabled: Boolean
         val mid = size.height / 2f
         val thumbX = state.coercedValueAsFraction * size.width
         fun x(at: Float) = if (rtl) size.width - at else at
-        // The rest of the song: flat, after the gap past the thumb, with a dot marking its end.
         val restStart = (thumbX + gap + stroke / 2f).coerceAtMost(size.width)
         if (restStart < size.width - stroke / 2f) drawLine(inactive, Offset(x(restStart), mid), Offset(x(size.width - stroke / 2f), mid),
             strokeWidth = stroke, cap = StrokeCap.Round)
         drawCircle(active, radius = stroke / 2f, center = Offset(x(size.width - stroke / 2f), mid))
-        // What has played: the wave, up to the gap before the thumb.
         val end = thumbX - gap - stroke / 2f
         if (end > stroke / 2f) {
             val wavelength = WAVE_LENGTH.toPx()

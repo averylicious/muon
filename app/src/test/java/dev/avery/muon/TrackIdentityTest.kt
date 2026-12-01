@@ -19,7 +19,7 @@ class TrackIdentityTest {
     @Test fun keysDoNotDependOnPosition() {
         val moved = trackKeys(listOf(track(9), track(4)))
         assertEquals(listOf("9", "4"), moved)
-        // The same track keeps its key after the list is reordered, which index-based keys did not.
+        // The same track keeps its key after the list is reordered, as an index-based key would not.
         assertEquals(trackKeys(listOf(track(4), track(9)))[0], moved[1])
     }
 

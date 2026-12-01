@@ -31,29 +31,25 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
-/** How many albums Jump back in remembers. */
 internal const val RECENT_ALBUMS = 10
 
 /** Jump back in needs a few albums to be worth its room; with fewer the grid starts at the top. */
 internal const val RECENT_ALBUMS_SHOWN_FROM = 3
 
-/** [recent] with [key] moved to the front, most recently played first, at most [RECENT_ALBUMS]. */
 internal fun playedAlbum(recent: List<String>, key: String): List<String> =
     (listOf(key) + recent.filter { it != key }).take(RECENT_ALBUMS)
 
-/** The track a player item names, from the `<origin>/<id>` media ID Muon gives it; null for another server's. */
+/** [mediaId] is Muon's `<origin>/<id>`; null for another server's. */
 internal fun trackIdOf(mediaId: String?, origin: String?): Long? {
     if (mediaId == null || origin == null || !mediaId.startsWith("$origin/")) return null
     return mediaId.substring(origin.length + 1).toLongOrNull()
 }
 
-/** The remembered albums still in the library, most recent first. */
 internal fun recentAlbums(keys: List<String>, albums: List<LibraryAlbum>): List<LibraryAlbum> {
     val byKey = albums.associateBy { it.key }
     return keys.mapNotNull(byKey::get)
 }
 
-/** How much of a carousel cover's label shows: none until the cover is past halfway to its largest. */
 internal fun carouselLabelAlpha(size: Float, minSize: Float, maxSize: Float): Float {
     if (maxSize <= minSize) return 1f
     val grown = (size - minSize) / (maxSize - minSize)
@@ -61,11 +57,8 @@ internal fun carouselLabelAlpha(size: Float, minSize: Float, maxSize: Float): Fl
 }
 
 /**
- * The Canary experiment's Jump back in: the albums played lately, most recent first, as Material 3's
- * multi-browse carousel across the top of the Albums grid. A large cover or two with smaller ones
- * shrinking towards the edge, each growing as it scrolls into focus; tapping one opens the album.
- * The covers do not carry the shared-element key, which the same album's tile in the grid below
- * already holds.
+ * The covers do not carry the shared-element key, which the same album's tile in the grid below already
+ * holds.
  */
 internal fun LazyGridScope.jumpBackIn(albums: List<LibraryAlbum>, endpoint: ServerEndpoint?, open: (LibraryAlbum) -> Unit) {
     item(key = "jump-back-in", span = { GridItemSpan(maxLineSpan) }, contentType = "jump-back-in") {
@@ -81,8 +74,7 @@ internal fun LazyGridScope.jumpBackIn(albums: List<LibraryAlbum>, endpoint: Serv
                     .clickable(onClickLabel = "Open album") { open(album) }
                     .semantics { contentDescription = "${albumLabel(album.title)}, ${artistLabel(displayCredits(album.artist))}" }) {
                     Artwork(albumArt(endpoint, album), Modifier.fillMaxSize())
-                    // The album's name over a large cover (the Refined mockup): it fades out as the cover
-                    // narrows towards the edge, and keeps to the part of the cover the mask leaves on show.
+                    // The label keeps to the part of the cover the mask leaves on show.
                     val info = carouselItemDrawInfo
                     fun shown(): Float = carouselLabelAlpha(info.size, info.minSize, info.maxSize)
                     Box(Modifier.align(Alignment.BottomStart).fillMaxWidth()

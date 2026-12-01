@@ -6,7 +6,7 @@ import java.io.File
 
 /** Exact incremental accounting; production keeps per-ID sizes on derived private disk. */
 internal class DownloadByteTotals private constructor(private val disk: DownloadByteLedger?) : Closeable {
-    constructor() : this(null) // Existing pure fixture seam.
+    constructor() : this(null) // Fixture seam.
     constructor(context: Context) : this(DownloadByteLedger(File(context.noBackupFilesDir,"download-byte-totals-v1.db")))
     private val sizes = if (disk == null) HashMap<String,Long>() else null
     private var memoryTotal = 0L

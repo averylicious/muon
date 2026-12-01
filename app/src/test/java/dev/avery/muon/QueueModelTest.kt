@@ -10,7 +10,6 @@ class QueueModelTest {
         // A shuffled order over five songs: 2 → 4 → 0 → 3 → 1.
         val shuffled = mapOf(2 to 4, 4 to 0, 0 to 3, 3 to 1, 1 to unset)
         assertEquals(listOf(4, 0, 3, 1), upNextOrder(2, 5) { shuffled.getValue(it) })
-        // In list order from the third song.
         assertEquals(listOf(3, 4), upNextOrder(2, 5) { if (it + 1 < 5) it + 1 else unset })
     }
 
@@ -69,7 +68,6 @@ class QueueModelTest {
     @Test fun rowKeysSurviveRemovalsAndTellRepeatsApart() {
         val before = occurrenceKeys(listOf("a", "b", "c", "b"))
         assertEquals(listOf("a#1", "b#1", "c#1", "b#2"), before)
-        // Removing "a" leaves every other row with the key it had.
         assertEquals(before.drop(1), occurrenceKeys(listOf("b", "c", "b")))
         assertEquals(before.toSet().size, before.size)
         assertEquals(emptyList<String>(), occurrenceKeys(emptyList()))
@@ -89,9 +87,7 @@ class QueueModelTest {
     @Test fun aDropBecomesOnePlayerMoveBetweenOriginalIndices() {
         // Now playing is index 4, so Next up shows indices 5, 6, 7, 8.
         val shown = listOf(5, 6, 7, 8)
-        // Drag the first shown song below the third: the player moves index 5 to index 7.
         assertEquals(5 to 7, queueMove(shown, 0, 2))
-        // And back up: index 8 to index 6.
         assertEquals(8 to 6, queueMove(shown, 3, 1))
         assertNull(queueMove(shown, 2, 2))
         assertNull(queueMove(shown, 0, 9))

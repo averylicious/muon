@@ -23,7 +23,6 @@ class ArtworkSwipeTest {
         }
     }
 
-    /** At the end of a queue the gesture must not act, however far it travels. */
     @Test fun aTrackThatIsNotThereIsNeverSelected() {
         assertEquals(SwipeAction.None, swipeAction(-600f, width, minimum, hasNext = false, hasPrevious = true))
         assertEquals(SwipeAction.None, swipeAction(600f, width, minimum, hasNext = true, hasPrevious = false))
@@ -73,7 +72,6 @@ class ArtworkSwipeTest {
         assertFalse(swipeTargetUnchanged(playing, playing.copy(previousIndex = 11)))
     }
 
-    /** The player stopped accepting the move while the finger was down. */
     @Test fun losingASeekCommandCancelsIt() {
         assertFalse(swipeTargetUnchanged(playing, playing.copy(canNext = false)))
         assertFalse(swipeTargetUnchanged(playing, playing.copy(canPrevious = false)))
@@ -84,12 +82,10 @@ class ArtworkSwipeTest {
         assertFalse(swipeTargetUnchanged(playing, playing.copy(index = 9)))
     }
 
-    /** A replaced queue is not the queue the gesture began in, even at the same position. */
     @Test fun aReplacedQueueCancelsIt() {
         assertFalse(swipeTargetUnchanged(playing, playing.copy(queueSize = 4)))
     }
 
-    /** No controller when the drag began, or none when it ended: nothing to act on either way. */
     @Test fun anAbsentControllerCancelsIt() {
         assertFalse(swipeTargetUnchanged(null, playing))
         assertFalse(swipeTargetUnchanged(playing, null))
@@ -102,7 +98,6 @@ class ArtworkSwipeTest {
         assertEquals(-120f, clampedSwipeOffset(-120f, width), 0.01f)
     }
 
-    /** Bounding the picture must not change what a release does: the finger's distance decides. */
     @Test fun boundingTheDrawingDoesNotChangeTheDecision() {
         val far = -5000f
         assertEquals(SwipeAction.Next, swipeAction(far, width, minimum, hasNext = true, hasPrevious = true))

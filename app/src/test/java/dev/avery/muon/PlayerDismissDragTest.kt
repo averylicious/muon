@@ -26,7 +26,6 @@ class PlayerDismissDragTest {
     @Test fun closingTakesADeliberatePullPastTheThreshold() {
         assertTrue(playerDismissCloses(264f, 264f))
         assertTrue(playerDismissCloses(900f, 264f))
-        // A short drag moved the surface, but does not put the player away.
         assertFalse(playerDismissCloses(263f, 264f))
         assertTrue(playerSheetDragged(baseline = 0f, travel = 263f, height = 2400f) > 0f)
     }
@@ -44,13 +43,13 @@ class PlayerDismissDragTest {
     }
 
     @Test fun anOpenPlayerStaysTrulyBlackEdgeToEdge() {
-        // At rest there is nothing to separate, so pure black keeps no outline at all.
+        // At rest there is nothing to separate.
         assertFalse(playerSheetEdgeShown(dropped = 0f, pureBlack = true))
         assertTrue(playerSheetEdgeShown(dropped = 1f, pureBlack = true))
     }
 
     @Test fun onlyPureBlackNeedsTheOutline() {
-        // Elsewhere the scrim and shadow already separate the player; the outline would be noise.
+        // Elsewhere the scrim and shadow already separate the player.
         assertFalse(playerSheetEdgeShown(dropped = 400f, pureBlack = false))
     }
 
@@ -60,12 +59,12 @@ class PlayerDismissDragTest {
 
     @Test fun theInsetIsGivenBackAsTheSheetDropsBelowTheStatusBar() {
         assertEquals(40f, playerInsetReclaimed(dropped = 40f, topInset = 120f), 0f)
-        // Past the status bar there is nothing more to give back: content never rises into it.
+        // Content never rises into the status bar.
         assertEquals(120f, playerInsetReclaimed(dropped = 900f, topInset = 120f), 0f)
     }
 
     @Test fun withNoTopInsetThereIsNothingToGiveBack() {
-        // Landscape or a window away from the status bar: content must not rise at all.
+        // Landscape, or a window away from the status bar.
         assertEquals(0f, playerInsetReclaimed(dropped = 300f, topInset = 0f), 0f)
         assertEquals(0f, playerInsetReclaimed(dropped = -50f, topInset = 120f), 0f)
     }
@@ -78,7 +77,6 @@ class PlayerDismissDragTest {
 
     @Test fun aClosingPlayerStaysMountedUntilItHasLeft() {
         assertTrue(playerSheetPresent(open = false, onScreen = true))
-        // Closed and fully off screen: gone, so nothing invisible is left in the way.
         assertFalse(playerSheetPresent(open = false, onScreen = false))
     }
 
@@ -94,7 +92,6 @@ class PlayerDismissDragTest {
         // rather than snapping to the top as if the drag had begun from rest.
         assertEquals(0.6f, playerSheetDragged(baseline = 0.6f, travel = 0f, height = 2400f), 0f)
         assertEquals(0.7f, playerSheetDragged(baseline = 0.6f, travel = 240f, height = 2400f), 1e-6f)
-        // From there the finger can carry it back up towards open, but not beyond.
         assertEquals(0.35f, playerSheetDragged(baseline = 0.6f, travel = -600f, height = 2400f), 1e-6f)
         assertEquals(0f, playerSheetDragged(baseline = 0.6f, travel = -9000f, height = 2400f), 0f)
     }
@@ -122,7 +119,6 @@ class PlayerDismissDragTest {
         assertEquals(0f, playerSheetEdgeDrop(0f, topInset = 120f), 0f)
         assertEquals(60f, playerSheetEdgeDrop(30f, topInset = 120f), 0f)
         assertEquals(720f, playerSheetEdgeDrop(600f, topInset = 120f), 0f)
-        // With no inset to give back, the edge simply follows the finger.
         assertEquals(600f, playerSheetEdgeDrop(600f, topInset = 0f), 0f)
     }
 }

@@ -19,7 +19,7 @@ internal interface PlayedSpanOrder {
     fun forEachKey(emit: (String) -> Boolean)
 }
 
-/** Small fixture/legacy constructor seam; production explicitly supplies the disk order. */
+/** Fixture seam; production supplies the disk order. */
 internal class MemoryPlayedSpanOrder : PlayedSpanOrder {
     private val spans = TreeSet<CacheSpan> { a, b ->
         if (a.lastTouchTimestamp != b.lastTouchTimestamp) a.lastTouchTimestamp.compareTo(b.lastTouchTimestamp) else a.compareTo(b)
@@ -92,10 +92,9 @@ internal class DiskPlayedSpanOrder(private val file: File) : PlayedSpanOrder, Cl
             }
         } catch (_: Exception) { failed = true; null }
     }
-    /** One bounded resource-age observation for the partition maintenance actor. The caller
-     * inserted one synthetic position-zero row per exact key, after measuring its actual newest
-     * span access. This derived table grants no ownership/deletion authority and is rebuilt first.
-     * Unlike legacy oldest(), failure must be explicit rather than an empty-order observation.
+    /** The oldest row's key and touch time, or null when the table is empty. It grants no
+     * ownership/deletion authority. Unlike [oldest], failure, an incomplete startup census or an
+     * over-budget key throws rather than looking like an empty order.
      */
     internal fun oldestObservation():Pair<String,Long>? {
         if(!complete || failed) throw java.io.IOException("Played resize order is incomplete")

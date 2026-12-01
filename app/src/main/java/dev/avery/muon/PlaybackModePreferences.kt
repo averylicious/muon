@@ -3,41 +3,31 @@ package dev.avery.muon
 import android.content.SharedPreferences
 import androidx.media3.common.Player
 
-/**
- * Shuffle and repeat as the user last left them. Defaults are Media3's own: shuffle off, repeat off.
- * Only these two modes are kept — not the queue, its shuffled order, the track or the position — and
- * nothing here starts playback.
- */
+/** Deliberately not kept: the queue, its shuffled order, the track and the position. */
 internal data class PlaybackModes(val shuffle: Boolean = false, val repeat: Int = Player.REPEAT_MODE_OFF)
 
-/** A stored repeat value if it is one Media3 defines, otherwise off. */
 internal fun repeatModeFrom(stored: Int?): Int = when (stored) {
     Player.REPEAT_MODE_ONE -> Player.REPEAT_MODE_ONE
     Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ALL
     else -> Player.REPEAT_MODE_OFF
 }
 
-/** Where the modes are kept. Each mode is saved on its own, never both from one change. */
 internal interface PlaybackModeStore {
     fun read(): PlaybackModes
     fun saveShuffle(enabled: Boolean)
     fun saveRepeat(mode: Int)
 }
 
-/** The part of the player that holds the two modes. */
 internal interface PlaybackModeTarget {
     fun restore(modes: PlaybackModes)
     fun listen(onShuffle: (Boolean) -> Unit, onRepeat: (Int) -> Unit)
 }
 
 /**
- * Puts the stored modes on the player, and only then starts saving the player's changes.
- *
- * Restoring first means the restore itself is never mistaken for the user changing a mode, and the
- * service calls this before its media session exists, so no controller ever sees the defaults. Media3
- * may still deliver the restore's own change events once the listener is attached; those carry the
- * restored values, so saving them writes back what was already stored. Each event saves only the mode
- * it is about: a handler that wrote both could store one mode's default over the other's saved value.
+ * Call before the media session exists, so no controller sees the defaults. Restoring before listening
+ * keeps the restore from being mistaken for a user change; Media3 may still deliver its events once
+ * the listener is attached, which writes back what was already stored. Each event must save only its
+ * own mode: writing both could store one mode's default over the other's saved value.
  */
 internal fun restoreAndPersistPlaybackModes(store: PlaybackModeStore, target: PlaybackModeTarget) {
     target.restore(store.read())
@@ -45,13 +35,8 @@ internal fun restoreAndPersistPlaybackModes(store: PlaybackModeStore, target: Pl
 }
 
 /**
- * The modes in their own preferences file, alongside Muon's other small settings. Stable and Canary
- * are separate apps, so each keeps its own.
- *
- * A value of the wrong type — from an older build or a damaged file — reads as the default instead of
- * crashing the playback service. Saves use `apply()`, like the app's other settings: the change is in
- * memory at once and written to disk shortly after, off the main thread. A process killed within that
- * short window, such as by a force-stop immediately after tapping a mode, can lose that last change.
+ * A value of the wrong type (an older build, a damaged file) reads as the default rather than crashing
+ * the playback service. A process killed before `apply()` reaches disk loses the last change.
  */
 internal class PlaybackModePreferences(private val prefs: SharedPreferences) : PlaybackModeStore {
     override fun read(): PlaybackModes = PlaybackModes(

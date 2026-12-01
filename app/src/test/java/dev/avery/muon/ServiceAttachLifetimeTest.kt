@@ -35,8 +35,8 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.SQLiteMode
 
 /**
- * The callback Media3's helper posts when a service attaches (DownloadService 984-986, Media3 1.11.0), not
- * a listener callback called by hand. A real manager holds one download in DOWNLOADING through a downloader
+ * The callback Media3's helper posts when a service attaches (DownloadManagerHelper.attachService), not a
+ * listener callback called by hand. A real manager holds one download in DOWNLOADING through a downloader
  * that waits until cancelled: no audio, network or cache writes. The main looper is paused, so the posted
  * callback runs only when this test drains it.
  */

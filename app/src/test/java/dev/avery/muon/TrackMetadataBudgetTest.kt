@@ -65,7 +65,7 @@ class TrackMetadataBudgetTest {
         assertEquals(accepted, decodeSong(requireNotNull(item.mediaMetadata.extras?.getByteArray(SONG_EXTRA))))
         val ordinaryLimit = song("A".repeat(TRACK_METADATA_MAX_BYTES - encodeSong(song("")).size))
         assertEquals(TRACK_METADATA_MAX_BYTES, encodeSong(ordinaryLimit).size)
-        // Same character count, but #248's safe encoding expands this record beyond #279's byte cap.
+        // Same character count, but the NUL forces the Base64 encoding, which exceeds the byte cap.
         val expanded = ordinaryLimit.copy(title = "\u0000" + ordinaryLimit.title.drop(1))
         assertEquals(ordinaryLimit.title.length, expanded.title.length)
         assertTrue(encodeSong(expanded).size > TRACK_METADATA_MAX_BYTES)
@@ -94,7 +94,7 @@ class TrackMetadataBudgetTest {
     }
 
     @Test fun publicApiRejectsUnsafeTrackAndRetryReturnsCompleteUnchangedTags() {
-        // Real HTTP/JSON ingestion; still under the existing 16 MiB body limit.
+        // Real HTTP/JSON ingestion; still under the 16 MiB body limit.
         val bad = "{\"tracks\":[{\"id\":42,\"title\":\"${"L".repeat(700_000)}\"}]}"
         val good = "{\"tracks\":[{\"id\":42,\"title\":\"Ordinary title\",\"artist\":\"Artist\",\"album\":\"Album\",\"duration\":180000,\"can_download\":true}]}"
         val socket = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))

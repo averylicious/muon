@@ -26,7 +26,7 @@ internal class DownloadMoveOwnership {
 }
 
 /**
- * Command admission while a move reads and writes the copies it protects (#230). A move takes it only when
+ * Command admission while a move reads and writes the copies it protects. A move takes it only when
  * both managers are initialized, idle and hold no queued, downloading, removing or restarting work (see
  * OfflineStore.move); while it is held, the download services turn every command that could change a
  * manager's downloads into a no-op before Media3 sees it, and Muon's own senders refuse with a notice.
@@ -39,7 +39,6 @@ internal class DownloadMoveOwnership {
 internal class MoveExclusion {
     private var holder = false
 
-    /** Takes the exclusion if no move holds it; false means another move is still in flight. */
     @Synchronized fun tryAcquire(): Boolean = if (holder) false else { holder = true; true }
 
     @Synchronized fun release() { holder = false }

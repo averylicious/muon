@@ -1,9 +1,8 @@
 package dev.avery.muon
 
 /**
- * Stable list keys for a track list. The previous key included the list index, so every item lost
- * its identity whenever the list changed. Track IDs are unique per server but a playlist may hold
- * the same track twice, so repeats are numbered rather than prefixed with a position.
+ * A position in the key would lose every row's identity whenever the list changed. A playlist may hold
+ * the same track twice, so repeats are numbered instead.
  */
 internal fun trackKeys(tracks: List<TauonTrack>): List<String> {
     val seen = HashMap<Long, Int>()

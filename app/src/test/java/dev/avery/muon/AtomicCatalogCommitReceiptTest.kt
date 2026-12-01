@@ -11,7 +11,7 @@ import org.robolectric.annotation.Config
 import java.io.File
 import java.io.IOException
 
-/** #179 prospective catalog boundary: disposable invalid destination, not a shipped catalog. */
+/** A disposable invalid destination, not a shipped catalog. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], manifest = Config.NONE)
 class AtomicCatalogCommitReceiptTest {

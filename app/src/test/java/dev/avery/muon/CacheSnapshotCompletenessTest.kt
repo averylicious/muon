@@ -22,9 +22,9 @@ import org.robolectric.annotation.SQLiteMode
 import java.io.File
 
 /**
- * #179 S3: what a listener-backed or one-time public snapshot cannot see, with the real pinned
- * SimpleCache, native SQLite and disposable folders. Single-threaded and deterministic: no sleeps, mocks,
- * reflection or private tables. These qualify a recovery design's completeness; they fix nothing.
+ * What a listener-backed or one-time public snapshot cannot see, with the real pinned SimpleCache, native
+ * SQLite and disposable folders. Single-threaded and deterministic: no sleeps, mocks, reflection or private
+ * tables.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], manifest = Config.NONE)
@@ -71,7 +71,6 @@ class CacheSnapshotCompletenessTest {
         assertArrayEquals(changed, fresh.get("custom_tag", null as ByteArray?))
         assertArrayEquals("The retained metadata object still shows the old value", old, retained.get("custom_tag", null as ByteArray?))
         assertArrayEquals("So does the copied snapshot", old, captured.getValue("custom_tag"))
-        // Bytes and the other metadata are untouched.
         assertEquals(payload.size.toLong(), ContentMetadata.getContentLength(fresh))
         assertTrue(cache.isCached(key, 0, payload.size.toLong()))
         assertArrayEquals(payload, file.readBytes())
@@ -103,7 +102,6 @@ class CacheSnapshotCompletenessTest {
             assertEquals(half.toLong(), capturedBytes)
             assertEquals(emptyList<String>(), events.seen)
 
-            // The admitted writer finishes after the capture.
             cache.commitFile(pending, (payload.size - half).toLong())
         } finally {
             cache.releaseHoleSpan(hole)
@@ -111,7 +109,6 @@ class CacheSnapshotCompletenessTest {
 
         assertEquals("Commit is what announces the span", listOf("added:$half:${payload.size - half}"), events.seen)
         assertTrue(cache.isCached(key, 0, payload.size.toLong()))
-        // A fresh recapture sees both spans and the exact bytes.
         val recapture = cache.getCachedSpans(key).sortedBy { it.position }
         assertEquals(listOf(0L to half.toLong(), half.toLong() to (payload.size - half).toLong()),
             recapture.map { it.position to it.length })
@@ -128,7 +125,7 @@ class CacheSnapshotCompletenessTest {
         }
     }
 
-    /** Pinned Media3 1.11.0 returns DefaultContentMetadata; the interface itself promises no enumeration. */
+    /** The pinned SimpleCache returns DefaultContentMetadata; the interface itself promises no enumeration. */
     private fun entries(metadata: ContentMetadata): Map<String, ByteArray> =
         (metadata as DefaultContentMetadata).entrySet().associate { it.key to it.value.copyOf() }
 

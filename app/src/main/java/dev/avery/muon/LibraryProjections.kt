@@ -9,27 +9,26 @@ import java.util.Locale
 import kotlin.coroutines.CoroutineContext
 
 /**
- * One worker-made view of the library (#639) and exactly what it was made from. It is shown only while
- * [owner] still equals what the screen would ask for now, so a result finished for an earlier snapshot,
- * server, order or locale is hidden in the same composition the request changes, before any effect runs.
- * Owners compare snapshots and groups by identity, never the lists they hold.
+ * [owner] is exactly what [value] was made from. Show it only while [owner] equals what the screen would
+ * ask for now: a result for an earlier snapshot, server, order or locale is then hidden in the same
+ * composition the request changes, before any effect runs. Owners must compare snapshots and groups by
+ * identity, never the lists they hold.
  */
 internal class Projection<K, T>(val owner: K, val value: T)
 
 internal fun <K, T> Projection<K, T>?.current(owner: K): T? = this?.takeIf { it.owner == owner }?.value
 
-/** The Songs order for one snapshot; the origin keeps a server change from reusing it. */
+/** [origin] keeps a server change from reusing one snapshot's order. */
 internal data class SongProjectionKey(val snapshot: LibrarySnapshot, val origin: String?,
     val order: SongOrder, val locale: Locale)
 
-/** An order of one grouping: [groups] carries its snapshot and server, compared by identity. */
+/** [groups] already carries its snapshot and server. */
 internal data class ArtistProjectionKey(val groups: ArtistGroups, val order: ArtistOrder, val locale: Locale)
 internal data class AlbumProjectionKey(val groups: AlbumGroups, val order: AlbumOrder, val locale: Locale)
 
-/** Search's browse at rest, made once by the grouping worker for [groups]. */
+/** What Search shows before anything is typed. */
 internal class GroupBrowse(val groups: ArtistGroups, val artists: List<LibraryArtist>, val albums: List<LibraryAlbum>)
 
-/** Sorts on [worker], with a collator of its own for [SongProjectionKey.locale]. */
 internal suspend fun projectSongs(key: SongProjectionKey, worker: CoroutineContext = Dispatchers.Default) =
     withContext(worker) {
         val job = currentCoroutineContext()
@@ -49,11 +48,9 @@ internal suspend fun projectAlbums(key: AlbumProjectionKey, worker: CoroutineCon
     }
 
 /**
- * One search of the songs, the raw artist groups (their order breaks ties) and the albums in the chosen
- * order. A new query waits out [SEARCH_DEBOUNCE_MS], reporting [searching] meanwhile with the previous
- * results. When only the artist/album sources changed, for example grouping finished or the album order
- * was changed, the finished songs are reused at once and [SearchResults.completed] stays the same, so
- * the saved results list keeps its place. The caller restarts this for a new snapshot.
+ * Pass the raw artist groups: their order breaks ties. When only the artist/album sources changed, the
+ * finished songs are reused at once and [SearchResults.completed] stays the same, so the saved results
+ * list keeps its place. [previous] must come from the same snapshot.
  */
 internal suspend fun runSearch(previous: SearchResults, query: String, tracks: List<TauonTrack>,
     artists: ArtistGroups?, albums: Projection<AlbumProjectionKey, List<LibraryAlbum>>?,

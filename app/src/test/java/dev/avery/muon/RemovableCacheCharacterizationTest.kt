@@ -24,10 +24,9 @@ import java.time.Duration
 import java.io.File
 
 /**
- * Characterizes #179 with the real pinned Media3 implementation and a phone-side database.
- * Renaming a disposable directory models inaccessible card files, NOT Android mount events.
- * The loss cases deliberately assert the known unsafe outcome; passing is NOT proof of a fix.
- * Keep these upstream-behavior tests alongside separate preservation tests for the eventual fix.
+ * Real pinned Media3 with a phone-side database. Renaming a disposable directory models inaccessible card
+ * files, NOT Android mount events. The loss cases deliberately assert Media3's unsafe outcome; passing is
+ * NOT proof of a fix.
  */
 @RunWith(RobolectricTestRunner::class)
 // No app UI/resources needed. An explicit supported SDK also keeps this runnable on CI's JDK 17.
@@ -133,7 +132,7 @@ class RemovableCacheCharacterizationTest {
         val span = original.getCachedSpans(key).single()
         val length = ContentMetadata.getContentLength(original.getContentMetadata(key))
         val parked = disappear(folder)
-        original.release() // Models the same unsafe index purge as the original loss test.
+        original.release() // The same unsafe index purge as the loss test.
         restore(parked, folder)
         assertArrayEquals(payload, oldFile.readBytes())
 
@@ -159,7 +158,7 @@ class RemovableCacheCharacterizationTest {
         assertArrayEquals("Original file must remain intact", payload, oldFile.readBytes())
     }
 
-    // Main's phone shelf: database index plus PlayedSongEvictor, which requests touches but never evicts
+    // Production's phone shelf: database index plus PlayedSongEvictor, which requests touches but never evicts
     // a non-played key. A read replaces the CacheSpan object but keeps its file.
     @Test fun databaseBackedTouchReplacesTheSpanButKeepsItsFile() {
         val cache = open(folders.newFolder("phone"), PlayedSongEvictor(DEFAULT_CACHE_LIMIT) {})
@@ -181,7 +180,7 @@ class RemovableCacheCharacterizationTest {
         assertArrayEquals(payload, file.readBytes())
     }
 
-    // Control only: main never builds a cache without a database. Without a file index, a touch
+    // Control only: production never builds a cache without a database. Without a file index, a touch
     // renames the file, so a captured path goes stale and only a listener can follow it.
     @Config(instrumentedPackages = ["androidx.media3.datasource.cache"])
     @Test fun legacyIndexTouchRenamesTheFileAndAListenerFollowsIt() {

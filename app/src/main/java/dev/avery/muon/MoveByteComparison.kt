@@ -5,15 +5,14 @@ import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import java.io.IOException
 
-/** Bounded production move-verification lifetime. A byte match is not success until BOTH readers
+// Two arrays per comparison, at most two comparisons: at most 1 MiB of comparison buffers.
+private const val MOVE_COMPARISON_BYTES=256*1024
+
+/** Bounded move-verification lifetime. A byte match is not success until BOTH readers
  * actually close. Unknown close retains the exact sources, refuses new comparisons and asks the
  * app owner to mark both shelves unavailable for destructive decisions. No cleanup retry/queue,
  * row/cover deletion, native release or recovery authority. One process Store owns this object.
  */
-// Two arrays per comparison, at most two comparisons: at most 1 MiB of comparison buffers.
-// A refill remains bounded; this does not change ordinary playback read-ahead or native admission.
-private const val MOVE_COMPARISON_BYTES=256*1024
-
 internal class MoveByteComparison(private val capacity:Int=2,private val barrier:SavedStorageBarrier?=null) {
     init { require(capacity in 1..2) }
     private class Entry(val permit:SavedStorageBarrier.Lease?) {

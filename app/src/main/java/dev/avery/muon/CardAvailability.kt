@@ -4,7 +4,7 @@ import android.os.Environment
 import java.io.File
 
 /**
- * Card availability containment (#179, slice S1; docs/archive/audits/2026-10-01-card-availability-containment.md).
+ * Card availability containment; see docs/archive/audits/2026-10-01-card-availability-containment.md.
  *
  * A card shelf whose storage is observably gone is **unavailable**: new decisions skip it, and it is not
  * treated as empty, cleared, or quietly replaced by the phone. These decisions do not release, recreate
@@ -15,7 +15,7 @@ import java.io.File
  * not a lock.
  */
 internal interface ShelfState {
-    /** Whether this shelf's storage is there to read and write. The phone's always is. */
+    /** Whether this shelf may be used now; false, even for the phone, while its storage gate or ownership refuses. */
     fun available(): Boolean
     /** Whether its download index records [id] as finished. Reads the index only, never the cache. */
     fun completed(id: String): Boolean
@@ -33,7 +33,6 @@ internal fun cardPresent(folder: File): Boolean = runCatching {
     Environment.getExternalStorageState(folder) == Environment.MEDIA_MOUNTED && folder.isDirectory
 }.getOrDefault(false)
 
-/** The shelves whose finished downloads are listed and resumed now. */
 internal fun <S : ShelfState> availableShelves(shelves: List<S>): List<S> = shelves.filter { it.available() }
 
 /** Where a new download goes. Choosing the card never falls back to the phone without saying so. */
@@ -59,10 +58,10 @@ internal fun canMove(from: ShelfState?, to: ShelfState?): Boolean =
     from != null && to != null && from.available() && to.available()
 
 /**
- * Hands a song copied from [from] to [to]'s manager, unless either became unavailable between the copy
- * and this callback. Once handed over, [to]'s completion removes [from]'s copy (see [leftoverCopies]),
- * so a gone source must stop it as much as a gone destination. Returns whether it was sent. A snapshot:
- * either can still go just after.
+ * Refused if either shelf became unavailable between the copy and this callback. Once handed over,
+ * [to]'s completion can remove [from]'s copy ([OfflineStore.completeMovedCopyNow]), so a gone source
+ * must stop it as much as a gone destination. Returns whether [send] ran. A snapshot: either can still
+ * go just after.
  */
 internal fun deliverMovedCopy(from: ShelfState, to: ShelfState, send: () -> Unit): Boolean {
     if (!canMove(from, to)) return false

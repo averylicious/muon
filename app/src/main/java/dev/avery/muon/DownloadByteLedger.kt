@@ -44,7 +44,7 @@ internal class DownloadByteLedger(private val file: File) : Closeable {
                 }
                 db.setTransactionSuccessful()
             } finally { db.endTransaction() }
-            // Kotlin wrapping arithmetic matches the old JVM map sum; SQLite SUM can throw on overflow.
+            // Kotlin arithmetic wraps; SQLite SUM can throw on overflow.
             total += (bytes ?: 0L) - old
         } catch (_: Exception) { known = false } // A failed transaction can never advertise an exact tally.
     }

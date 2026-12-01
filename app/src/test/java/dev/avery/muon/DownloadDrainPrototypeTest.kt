@@ -43,12 +43,10 @@ import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 
 /**
- * #179 S3 PROTOTYPE, test-only: a test-local admission gate around the real DefaultDownloaderFactory,
- * with the real DownloadManager, ProgressiveDownloader, CacheWriter, SimpleCache and native SQLite in
- * disposable folders. Only the upstream is synthetic (a read that blocks through interrupts until the test
- * lets it return; not Muon's OkHttp source). It shows a proposed downloader-admission contract: release,
- * close admission, wait for admitted invocations, then capture. It gates downloader writes only, nothing else,
- * and is not production code or a fix.
+ * A test-local prototype admission gate around the real DefaultDownloaderFactory and download stack, with
+ * native SQLite in disposable folders. Only the upstream is synthetic (a read that blocks through interrupts
+ * until the test lets it return; not Muon's OkHttp source). The proposed contract: release, close admission,
+ * wait for admitted invocations, then capture. It gates downloader writes only and is not production code.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], manifest = Config.NONE)
@@ -82,7 +80,6 @@ class DownloadDrainPrototypeTest {
     }
 
     @After fun tearDown() {
-        // Unblock and drain every worker before the cache and database go, even after a failed assertion.
         var drained = false
         var managerStopped = false
         try {
@@ -120,7 +117,6 @@ class DownloadDrainPrototypeTest {
         // Not drained: the admitted invocation is still inside the real ProgressiveDownloader.
         assertFalse(gate.drained())
         assertEquals("The read is still blocked", 1L, upstream.returned.count)
-        // A bounded wait that runs out grants nothing: no capture is taken.
         var early: Snapshot? = null
         if (gate.awaitDrained(TimeUnit.MILLISECONDS.toNanos(100))) early = snapshot()
         assertNull("A timeout is not permission to capture", early)
@@ -130,7 +126,7 @@ class DownloadDrainPrototypeTest {
         assertTrue("Every admitted invocation returned", gate.awaitDrained(TimeUnit.SECONDS.toNanos(5)))
         val captured = snapshot()
         println("MUON_DRAIN_PROTOTYPE captured=$captured")
-        // Consistent with the merged release-boundary control: the late write committed before drain ended.
+        // The late write commits before the drain ends, as in ProgressiveReleaseBoundaryTest.
         assertEquals(listOf(0L to bytes.size.toLong()), captured.spans)
         assertEquals(bytes.toList(), captured.bytes)
         assertEquals(bytes.size.toLong(), captured.contentLength)

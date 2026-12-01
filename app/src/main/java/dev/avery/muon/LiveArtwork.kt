@@ -3,6 +3,7 @@ package dev.avery.muon
 import java.nio.ByteBuffer
 import java.security.MessageDigest
 
+// Queued URIs carry this marker and must still canonicalize; version the digest input instead.
 private const val ARTWORK_REVISION = "#muon-artwork-v1="
 
 /**
@@ -14,8 +15,7 @@ private const val ARTWORK_REVISION = "#muon-artwork-v1="
 internal fun TauonTrack.liveArtworkUrl(endpoint: ServerEndpoint): String {
     val tagUnits = title.length + artist.length + album.length
     val input = ByteBuffer.allocate(1 + 3 * Int.SIZE_BYTES + tagUnits * Char.SIZE_BYTES)
-    // Version the digest input. Keep the marker so existing queued URIs still canonicalize.
-    input.put(2)
+    input.put(2) // Digest input version.
     for (field in listOf(title, artist, album)) {
         input.putInt(field.length)
         // Charset encoding can replace distinct unpaired surrogates with the same bytes.
@@ -30,7 +30,7 @@ internal fun TauonTrack.liveArtworkUrl(endpoint: ServerEndpoint): String {
     return endpoint.url("/api1/pic/medium/$id") + ARTWORK_REVISION + revision
 }
 
-/** Compose keeps its existing identity-aware memory/disk keys; do not duplicate its library map. */
+/** The plain address that Compose's identity-aware caches key on; any other URL passes through unchanged. */
 internal fun canonicalArtworkUrl(url: String): String {
     if (!url.startsWith("http://") && !url.startsWith("https://")) return url
     val marker = url.indexOf(ARTWORK_REVISION)

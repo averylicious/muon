@@ -15,7 +15,6 @@ import java.io.IOException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 
-/** No URLs, titles, IDs, exception text, response headers or persistent files. Diagnostic only. */
 internal fun playbackDiagnosticsEnabled(packageName: String, debuggable: Boolean): Boolean =
     packageName == "dev.avery.muon.diagnostic" && debuggable
 
@@ -26,7 +25,7 @@ internal enum class PlaybackDiagnosticFailure { NONE, TIMEOUT, DNS, IO }
 
 internal fun playbackDiagnosticFailure(error: Throwable): PlaybackDiagnosticFailure {
     var cause: Throwable? = error
-    // A hostile/broken exception chain cannot make logging loop forever.
+    // Bounded: a broken cause chain can be cyclic.
     repeat(8) {
         when (cause) {
             is SocketTimeoutException -> return PlaybackDiagnosticFailure.TIMEOUT
@@ -37,7 +36,7 @@ internal fun playbackDiagnosticFailure(error: Throwable): PlaybackDiagnosticFail
     return PlaybackDiagnosticFailure.IO
 }
 
-/** Fixed-size observations only. The sink and clock may fail without affecting playback. */
+/** A failing sink or clock must not affect playback. */
 internal class PlaybackDiagnosticBudget(private val maximum: Int = 1024, private val emit: (String) -> Unit) {
     private var emitted = 0
     val available: Boolean get() = emitted < maximum
@@ -49,11 +48,10 @@ internal class PlaybackDiagnosticBudget(private val maximum: Int = 1024, private
 }
 
 /**
- * Passive Media3 observations for #671. Only the separately installed, debuggable Diagnostic app
- * attaches this listener. A sample every five seconds while buffering distinguishes a quiet retry,
- * suppressed/paused player and changing buffer/position without requesting URLs or logging songs.
- * Never retries, seeks, changes timeouts/volume, or sends a network probe. At most 1024 lines per
- * service lifetime; reopening playback after restarting Diagnostic gives a fresh capture budget.
+ * Null outside the debuggable Diagnostic app. Must stay passive (no retries, seeks, timeout/volume
+ * changes or network probes) and record no URLs, titles, IDs, exception text, response headers or
+ * files. Sampling while buffering distinguishes a quiet retry from a suppressed/paused player. The line
+ * budget is per service lifetime; reopening playback after restarting Diagnostic renews it.
  */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 internal fun observePlaybackDiagnostics(context: Context, player: ExoPlayer): AutoCloseable? {

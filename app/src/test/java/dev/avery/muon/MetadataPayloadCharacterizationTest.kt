@@ -15,7 +15,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
-/** #253: actual serialization bounds, not a device Binder-failure or heap benchmark. */
+/** Actual serialization bounds, not a device Binder-failure or heap benchmark. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], manifest = Config.NONE)
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
@@ -40,14 +40,14 @@ class MetadataPayloadCharacterizationTest {
     }
 
     @Test fun oneLargeMetadataItemExceedsRetrieverBudgetDespiteListChunking() {
-        // Well below Muon's16MiB wire cap; one flat title, not excessive JSON nesting.
+        // Well below Muon's 16 MiB wire cap; one flat title, not excessive JSON nesting.
         val track = song("L".repeat(700_000))
         val item = track.mediaItem(endpoint)
         val record = requireNotNull(item.mediaMetadata.extras?.getByteArray(SONG_EXTRA))
         assertEquals(track, decodeSong(record))
         val reply = retrieverReply(item.toBundle())
         try {
-            // Current Media3 checks size BEFORE writing an entire item, not inside that item.
+            // Media3 checks size BEFORE writing an entire item, not inside that item.
             assertTrue(reply.dataSize() > C.SUGGESTED_MAX_IPC_SIZE)
             assertTrue(reply.dataSize() > 1_048_576)
             println("MUON_PAYLOAD_FIXTURE mediaItem titleChars=${track.title.length} songBytes=${record.size} replyBytes=${reply.dataSize()}")

@@ -11,8 +11,6 @@ class OfflineDownloadsTest {
         assertEquals("http://192.168.1.10:7814/42", downloadId(endpoint.origin, 42))
     }
 
-    // A live stream is no longer redirected to any copy by its track number (#213): SavedAccessTest.
-
     @Test fun theEstimateIsEightyFourKilobitsPerSecond() {
         val fourMinutes = TauonTrack(1, "", "", "", 240_000, true, false)
         val unknown = TauonTrack(2, "", "", "", 0, true, false)
@@ -42,7 +40,7 @@ class OfflineDownloadsTest {
     }
 
     private fun assertEstimate(vararg durations: Long) {
-        // Independent exact-arithmetic oracle, including the old floor-after-summing semantics.
+        // Independent exact-arithmetic oracle, including floor-after-summing.
         val millis = durations.fold(BigInteger.ZERO) { sum, duration ->
             sum + BigInteger.valueOf(duration.coerceAtLeast(0))
         }

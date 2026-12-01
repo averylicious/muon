@@ -19,10 +19,10 @@ import androidx.media3.exoplayer.offline.ProgressiveDownloader
 import java.io.IOException
 import java.util.concurrent.CancellationException
 
-/** Actual legacy DownloadManager task lifetime, not command submission or a completion callback.
+/** Actual DownloadManager task lifetime, not command submission or a completion callback.
  * Native CacheWriter quietly closes on some error paths; observe all three real participants and
  * retain the exact task/tracker/permit if any close or component construction is uncertain. This
- * exclusion prepares migration; it does not authorize destructive commands before manager admission.
+ * does not authorize destructive commands before manager admission.
  */
 internal class LegacyDownloadFactory(private val cache:Cache,private val upstream:DataSource.Factory,
     private val barrier:SavedStorageBarrier,private val onUncertain:()->Unit={},private val files:DataSource.Factory=FileDataSource.Factory(),
@@ -64,7 +64,7 @@ internal class LegacyDownloadFactory(private val cache:Cache,private val upstrea
             synchronized(lock) { native=downloader; if(cancelled) throw CancellationException("Saved download cancelled") }
             downloader.download { content,bytes,percent ->
                 val stop=synchronized(lock) { started=true; cancelled }
-                // Pinned native finally assumes a worker exists; cancel only after first progress.
+                // Media3's native finally assumes a worker exists; cancel only after first progress.
                 if(stop) downloader.cancel() else progress?.onProgress(content,bytes,percent)
             }
             synchronized(lock) { if(cancelled) throw CancellationException("Saved download cancelled") }

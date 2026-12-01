@@ -14,7 +14,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 import java.util.UUID
 
-/** Snackbar Undo identifies this insertion, not another occurrence of the same song. */
+/** [token] lets Undo remove this insertion, not another occurrence of the same song. */
 internal class QueueInsertion(val item: MediaItem, val token: String)
 internal val INSERT_QUEUE_ITEM = SessionCommand("dev.avery.muon.INSERT_QUEUE_ITEM", Bundle.EMPTY)
 internal val UNDO_QUEUE_INSERTION = SessionCommand("dev.avery.muon.UNDO_QUEUE_INSERTION", Bundle.EMPTY)
@@ -29,7 +29,10 @@ internal fun queueInsertion(item: MediaItem): QueueInsertion {
         item.mediaMetadata.buildUpon().setExtras(extras).build()).build(), token)
 }
 
-/** A live insertion belongs to the queue occurrence the user saw. */
+/**
+ * [anchor] is the occurrence that was playing when the user acted. Nothing is inserted once it has left
+ * the queue or, for Play next, is no longer current.
+ */
 internal class QueueInsertionRequest private constructor(
     val item: MediaItem,
     private val anchor: String,
@@ -56,8 +59,8 @@ internal class QueueInsertionRequest private constructor(
         }
         if (anchorIndex == -1 || (next && anchorIndex != player.currentMediaItemIndex)) return false
         val index = if (next) anchorIndex + 1 else count
-        // A native append goes to the end of shuffle. If the current item is last in playlist
-        // order, Play next and Add have the same native index but need different shuffle positions.
+        // A native append goes to the end of shuffle, so when the current item is last in playlist order
+        // Play next needs a different shuffle position from Add at the same native index.
         val shuffle = if (next && index == count && player.shuffleModeEnabled) {
             if (exo == null) return false
             val order = queueShuffledOrder(player).toMutableList()
@@ -104,7 +107,7 @@ internal suspend fun QueueInsertionRequest.confirm(player: MediaController): Boo
 internal suspend fun QueueInsertion.undo(player: MediaController): Boolean =
     player.confirmQueueCommand(UNDO_QUEUE_INSERTION, Bundle().apply { putString(UNDO_TOKEN, token) })
 
-/** The receipt can arrive before the controller's timeline update. Undo uses the service queue. */
+/** Uses the service queue: the receipt can arrive before the controller's timeline update. */
 internal fun applyInsertionUndo(player: Player, args: Bundle): Boolean {
     val token = runCatching {
         args.getString(UNDO_TOKEN)?.takeIf { UUID.fromString(it).toString() == it }
@@ -126,7 +129,7 @@ private suspend fun MediaController.confirmQueueCommand(command: SessionCommand,
         continuation.invokeOnCancellation { future.cancel(false) }
     }
 
-/** Only the exact surviving insertion may be removed; an absent/ambiguous token is a no-op. */
+/** False, removing nothing, when the insertion is absent or ambiguous. */
 internal fun undoQueueInsertion(player: Player, insertion: QueueInsertion): Boolean =
     undoQueueInsertion(player, insertion.token)
 

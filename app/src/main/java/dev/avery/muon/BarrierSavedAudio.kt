@@ -7,10 +7,9 @@ import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.TransferListener
 import java.io.IOException
 
-/** Prepared adapter for MixedSavedAudio (or a borrowed legacy test reader). A permit lasts through
- * real child close, including after EOF and failed open. The caller still owns native/journal
- * lifetimes. Actual legacy shelves and prepared partition shelves share their store admission gate.
- * Native construction and asynchronous mutation ownership still require separate integration.
+/** A permit lasts through the real child close, including after EOF and a failed open. The caller
+ * still owns the native cache's lifetime and its construction and mutation admission. Every shelf of
+ * one store shares that store's gate.
  */
 internal class BarrierSavedAudio(private val audio:SavedAudio,private val barrier:SavedStorageBarrier):SavedAudio {
     private fun <T> operation(work:(SavedStorageBarrier.Lease)->T):T {

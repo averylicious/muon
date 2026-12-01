@@ -14,11 +14,11 @@ import androidx.media3.exoplayer.offline.DownloadIndex
 import java.util.UUID
 
 /**
- * Saved copies (#213; docs/archive/handoffs/2026-10-07-saved-access-implementation.md). A copy kept on the phone
- * or the card is named by where its bytes are (shelf, download row or played copy, request ID and cache
- * key), never by a Tauon track number, which the server may reuse for a different song. Nothing here
- * proves a copy is the song Tauon now has under any number: equal tags, IDs and keys are not audio
- * identity, so every saved copy is shown as Unverified and the live library always streams.
+ * Design: docs/archive/handoffs/2026-10-07-saved-access-implementation.md. A copy kept on the phone or the
+ * card is named by where its bytes are (shelf, download row or played copy, request ID and cache key),
+ * never by a Tauon track number, which the server may reuse for a different song. Nothing here proves a
+ * copy is the song Tauon now has under any number: equal tags, IDs and keys are not audio identity, so
+ * every saved copy is shown as Unverified and the live library always streams.
  */
 internal enum class SavedShelf(val token: String) { Phone("phone"), Card("card") }
 
@@ -125,7 +125,7 @@ internal fun keyOf(download: Download): String = download.request.customCacheKey
 
 /**
  * Whether removing [requestId]'s row from a shelf whose index holds [rows] (every row, in every state)
- * deletes only bytes that row alone claims (#213). Media3 removes a row's bytes by its cache key, whoever
+ * deletes only bytes that row alone claims. Media3 removes a row's bytes by its cache key, whoever
  * else names that key, so this requires the row's key to be its own request ID, outside the played-copy
  * namespace, and named by no other row there. Older or unknown rows that alias a key, or use another
  * row's ID or a played-copy key, fail this and are kept.
@@ -139,8 +139,8 @@ internal fun keyOf(download: Download): String = download.request.customCacheKey
 internal fun soleOwner(rows: List<Download>, requestId: String): Boolean = IndexCensus.of(rows).soleOwner(requestId)
 
 /**
- * One index row as a census needs it (#253): its request ID, the key its bytes are under, whether that key
- * is its own custom key equal to its ID, and its state. Not its address or stored song record.
+ * [key] is what the row's bytes are under; [ownKey] whether that is its own custom key equal to its ID.
+ * Deliberately without the row's address or stored song record.
  */
 internal class IndexRow(val id: String, val key: String, val ownKey: Boolean, val state: Int) {
     companion object {
@@ -172,10 +172,9 @@ internal class IndexCensus(val rows: List<IndexRow>) : OwnershipCensus {
         }
     }
 
-    /** The one row with this ID; null with none or several. */
+    /** Null with none or several. */
     fun row(id: String): IndexRow? = singles[id]
 
-    /** Whether [row] alone claims its bytes: see [soleOwner]. */
     fun soleOwner(row: IndexRow): Boolean =
         singles[row.id] === row && row.ownKey && row.key == row.id &&
             !row.id.startsWith(PLAYED_PREFIX) && keys[row.key] == 1
@@ -195,7 +194,7 @@ internal class IndexCensus(val rows: List<IndexRow>) : OwnershipCensus {
 }
 
 /**
- * Complete ownership evidence for one candidate name (#253), without retaining a whole-index map.
+ * Complete ownership evidence for one candidate name, without retaining a whole-index map.
  * Every row/state/hidden alias is still read; only saturated counts and the one matching ID row survive.
  * One raw row/name can still be large, and IO remains linear in the full index. This is the same snapshot
  * rule as [IndexCensus], not a new authority to rebind a key or skip the final exact-request checks.
@@ -229,8 +228,8 @@ internal class IndexNameProbe private constructor(val row: IndexRow?, private va
 }
 
 /**
- * Each row of [index], in every state, as an [IndexRow]: one full record at a time, dropped once projected
- * (#253). The cursor is closed however this ends; a failed read is thrown, never a partial census.
+ * Each row of [index], in every state: one full record at a time, dropped once projected. The cursor is
+ * closed however this ends; a failed read is thrown, never a partial census.
  */
 internal fun forEachIndexRow(index: DownloadIndex, action: (IndexRow) -> Unit) {
     index.getDownloads().use { cursor -> while (cursor.moveToNext()) action(IndexRow.of(cursor.download)) }
@@ -268,7 +267,7 @@ internal fun movable(download: Download, sourceRows: List<Download>, targetRows:
     movable(download, IndexCensus.of(sourceRows), IndexCensus.of(targetRows)) { id -> targetRows.singleOrNull { it.request.id == id } }
 
 /**
- * [movable] over two censuses (#253). [download] is the source row's full record, read again; a target row
+ * [movable] over two censuses. [download] is the source row's full record, read again; a target row
  * there must be the only one naming the key, and its full record, read by [targetRecord], the exact request.
  */
 internal fun movable(download: Download, source: OwnershipCensus, target: OwnershipCensus, targetRecord: (String) -> Download?): Boolean {
@@ -283,9 +282,9 @@ internal fun movable(download: Download, source: OwnershipCensus, target: Owners
 internal class PlayedClaimsUnavailable : java.io.IOException("Played-copy protection check unavailable")
 
 /**
- * The played-copy keys that any row of the phone's index names, read once when the store opens. Media3
+ * The played-copy keys that any row of the phone's index names, read when the store opens. Media3
  * removes those bytes with their row, so the played cache must never remove them itself: not by eviction,
- * Clear, Remove or a failed copy's cleanup (#213). No Muon writer makes a row with a played-copy key (new
+ * Clear, Remove or a failed copy's cleanup. No Muon writer makes a row with a played-copy key (new
  * saves use `saved/`, a move refuses such a row), so this set can only shrink after it is read, and holding
  * on to it keeps every such key protected. Until it is read, no played copy is removed at all.
  */
@@ -296,12 +295,11 @@ internal class PlayedClaims private constructor(@Volatile private var claimed: S
     constructor(context: android.content.Context) : this(null, PlayedClaimDisk(
         java.io.File(context.noBackupFilesDir, "played-claims-v1.db")))
 
-    /** Whether the phone index has been read. */
     val known: Boolean get() = disk?.known ?: (claimed != null)
 
     fun ready(keys: Set<String>) { check(disk == null); claimed = keys }
 
-    /** Reads every row of the phone's [index], names only (#253); a failed read leaves the claims as they were. */
+    /** Off the main thread. On a failed read the disk claims become unknown and the in-memory ones stay as they were. */
     fun read(index: DownloadIndex) {
         if (disk != null) disk.read(index) else runCatching { ready(keysIn(index)) }
     }
@@ -347,7 +345,7 @@ internal fun savedOrigin(address: String?): String? = address?.let {
  * are listed only when complete: a partial one is a copy still being made, or one given up on.
  * Reads the index and the cache's in-memory state: call it off the main thread.
  */
-// Cache overloads preserve legacy characterization fixtures; production uses SavedAudio directly.
+// The Cache overloads are fixture seams; production uses SavedAudio directly.
 @androidx.annotation.OptIn(UnstableApi::class)
 internal fun savedInventory(shelf: SavedShelf, downloads: List<Download>, cache: Cache, played: PlayedClaims?,
     ownsCover: (String) -> Boolean): List<SavedEntry> =
@@ -399,9 +397,9 @@ private fun savedInventory(shelf: SavedShelf, downloads: () -> Sequence<Download
     projectSavedInventory(shelf, downloads, audio, played, ownsCover) { entries += it }
 }
 
-/** A durable disposition is not a failed scan or missing audio. Only omit the exact key the
- * backend identified; never turn an unrelated I/O error into a successful partial catalog. Rows,
- * bytes and recovery journals are untouched, including their contribution to ownership checks. */
+/** A removal disposition is not a failed scan or missing audio. Only omit the exact key the storage
+ * identified; never turn an unrelated I/O error into a successful partial catalog. Rows and bytes are
+ * untouched, including their contribution to ownership checks. */
 private fun inventoryAudioState(audio: SavedAudio, key: String): SavedAudioState? =
     try { audio.inspect(key) } catch (retired: SavedCopyRetired) {
         if (retired.key != key) throw retired
@@ -453,11 +451,10 @@ private fun projectSavedInventory(shelf: SavedShelf, downloads: () -> Sequence<D
 
 /**
  * Count playable copies without decoding stored song tags, building display entries, sorting or reading
- * covers (#253). Visibility and completeness match [savedInventory]. No ownership is granted by this
- * count: removal still needs a complete fresh census. A failed scan throws; never return a partial count.
- * The index cursor still decodes one full row at a time. Runtime played names can use the complete
- * derived disk census; the default enumeration remains a small fixture/legacy seam. Native cache
- * content/metadata/span residency is separate.
+ * covers. Visibility and completeness match [savedInventory]. No ownership is granted by this count:
+ * removal still needs a complete fresh census. A failed scan throws; never return a partial count.
+ * Production passes the complete derived disk census as [playedKeys]; the default enumeration is a
+ * fixture seam.
  */
 internal fun countCompleteSavedCopies(shelf: SavedShelf, index: DownloadIndex, audio: SavedAudio,
     includePlayed: Boolean, playedKeys: (((String) -> Boolean) -> Unit)? = null): Long {
@@ -514,7 +511,7 @@ internal fun savedArtRequest(url: String): String? {
     } catch (_: IllegalArgumentException) { null }
 }
 
-/** The words that mark a saved copy wherever it is shown, so the warning never depends on colour. */
+/** Shown as a word wherever a saved copy is, so the warning never depends on colour. */
 internal const val UNVERIFIED = "Unverified"
 
 internal fun SavedEntry.title(): String = displaySong?.title?.takeIf { it.isNotBlank() }

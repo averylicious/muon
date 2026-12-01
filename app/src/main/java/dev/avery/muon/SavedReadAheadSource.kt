@@ -12,7 +12,7 @@ internal const val SAVED_READ_AHEAD_BYTES=64*1024
 
 /** Buffer ONLY already-owned saved-copy bytes, outside OfflineDataSource's actual-I/O gate. Ogg's
  * last-page scan can request one byte repeatedly: each actual refill still checks card availability,
- * while tiny extractor peeks reuse at most64KiB already read into RAM. A removed card cannot be read
+ * while tiny extractor peeks reuse at most 64 KiB already read into RAM. A removed card cannot be read
  * on refill; bytes already in this bounded buffer may still be consumed (as with the player's existing
  * decoded/load buffers). No availability TTL, mount caching, upstream fallback or cache writes.
  * Live streams delegate unchanged, with no allocation/read-ahead. Seek/reopen resets the buffer;

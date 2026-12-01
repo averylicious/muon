@@ -11,11 +11,9 @@ internal data class SavedQueuePlan(val items: List<MediaItem>, val startIndex: I
     val sourceRows: List<Int> = emptyList())
 
 /**
- * Full complete-copy order or an explicit refusal: never silently queue a prefix/window (#253).
- * Validate count and UTF-8 text before building any MediaItems/Bundles. The bounded retained entry
- * references are a preparation list, not a second complete-library filter in Compose. Caller applies
- * the plan only after success, so refusal leaves current playback untouched and can offer a smaller
- * explicit selection. Paging/hydration must later provide this ordered iterable off the UI thread.
+ * Full complete-copy order or an explicit refusal: never silently queue a prefix/window. Null when
+ * [selected] is not among the complete copies; throws [SavedQueueLimit] over budget. Apply the plan only
+ * after success, so refusal leaves current playback untouched and can offer a smaller explicit selection.
  */
 internal fun prepareSavedQueue(entries: Iterable<SavedEntry>, selected: SavedRef,
     limits: SavedQueueLimits = SavedQueueLimits()): SavedQueuePlan? {
@@ -41,7 +39,7 @@ internal class SavedQueuePreparation(private val limits:SavedQueueLimits=SavedQu
         require(order>=0)
         if(!entry.complete) return
         if(kept.size>=limits.items) throw SavedQueueLimit()
-        // ID and URI carry the locator twice; occurrence UUID is36 ASCII bytes. Other player,
+        // ID and URI carry the locator twice; occurrence UUID is 36 ASCII bytes. Other player,
         // field/key/Bundle/source overhead is not estimated here; cardinality is bounded.
         val fields=listOf(entry.ref.handle,entry.ref.handle,entry.title(),entry.subtitle(),
             entry.displaySong?.album?.takeIf {it.isNotBlank()}.orEmpty(),

@@ -25,20 +25,14 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** The side of the tiny copy of the cover that is blurred, then stretched over the whole player. */
 private const val BACKDROP_SIDE = 40
-/** The blur's reach, in pixels of that copy, and how many box passes approximate a Gaussian. */
+/** In pixels of the [BACKDROP_SIDE] copy. */
 private const val BACKDROP_RADIUS = 4
 private const val BACKDROP_PASSES = 3
 
 /**
- * Now Playing's glass (the Canary experiment): the song's own cover, blurred and stretched behind
- * the whole player, under a veil of the player's cover-tinted background so text keeps its contrast.
- * Each song glows in its own colours and shapes, as the system's panels do over the wallpaper.
- *
- * The blur is worked out once per song on a tiny copy of the cover, off the main thread, and drawn
- * stretched with filtering; nothing is blurred per frame, so it costs the same as a picture and works
- * on every Android version. Songs crossfade from one backdrop to the next.
+ * The blur is worked out once per song on a tiny copy of the cover and drawn stretched with filtering;
+ * nothing is blurred per frame, so it costs the same as a picture and works on every Android version.
  */
 @Composable
 internal fun CoverBackdrop(url: String?, modifier: Modifier = Modifier) {
@@ -47,12 +41,12 @@ internal fun CoverBackdrop(url: String?, modifier: Modifier = Modifier) {
     var backdrop by remember { mutableStateOf<ImageBitmap?>(null) }
     var backdropRequest by remember { mutableStateOf<ArtworkRequest?>(null) }
     LaunchedEffect(request) {
-        // Crossfade between different covers, but never reuse a changed song's old URL identity.
         if (request == null) { backdrop = null; backdropRequest = null; return@LaunchedEffect }
         blurredCover(context, request)?.let { image ->
             ArtworkIdentities.ifCurrent(request) { backdrop = image; backdropRequest = request }
         }
     }
+    // Between URLs the old backdrop crossfades; a URL reused for another song must not keep the last song's.
     val usableBackdrop = backdrop.takeUnless { backdropRequest?.url == url && backdropRequest != request }
     val colors = MaterialTheme.colorScheme
     val dark = colors.background.luminance() < 0.5f
@@ -79,9 +73,8 @@ private suspend fun blurredCover(context: android.content.Context, request: Artw
     }
 
 /**
- * Blurs opaque ARGB [pixels] ([width] × [height]) with [passes] of a separable box blur of [radius],
- * which together approach a Gaussian. Edges repeat their outermost pixel, so the border does not
- * darken. The result is opaque.
+ * [pixels] are opaque ARGB, and so is the result. The passes together approach a Gaussian, and edges
+ * repeat their outermost pixel, so the border does not darken.
  */
 internal fun boxBlur(pixels: IntArray, width: Int, height: Int, radius: Int, passes: Int): IntArray {
     var current = pixels.copyOf()
@@ -116,5 +109,5 @@ private fun blurLine(src: IntArray, dst: IntArray, width: Int, height: Int, radi
     }
 }
 
-/** Whether the player should show [CoverBackdrop]: the blur switch is on, and the ground is not pure black. */
+/** A pure black ground stays black. */
 internal fun showCoverBackdrop(blur: Boolean, background: Color): Boolean = blur && background != Color.Black

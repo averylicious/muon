@@ -10,9 +10,9 @@ import androidx.media3.datasource.cache.CacheEvictor
 import androidx.media3.datasource.cache.CacheSpan
 
 /**
- * The played-song cache (#112, mockup 01): an Opus copy of each song as it plays, kept up to a limit so
- * recent listening also plays without Tauon. It shares the downloads' storage under its own keys, and
- * only its copies are ever evicted; downloads are never touched.
+ * The played-song cache: an Opus copy of each song as it plays, kept up to a limit so recent listening
+ * also plays without Tauon. It shares the downloads' storage under its own keys, and only its copies are
+ * ever evicted; downloads are never touched.
  */
 internal const val PLAYED_PREFIX = "played:"
 
@@ -23,7 +23,6 @@ internal const val GIGABYTE = 1_000_000_000L
 
 internal const val DEFAULT_CACHE_LIMIT = 2 * GIGABYTE
 
-/** The limits offered in Settings. */
 internal val CACHE_LIMITS = listOf(1 * GIGABYTE, 2 * GIGABYTE, 5 * GIGABYTE, 10 * GIGABYTE)
 
 /** Full enough that new songs now push the oldest out: within 5% of the limit. */
@@ -39,7 +38,7 @@ internal object PlayedCacheState {
  * Least-recently-played eviction for the played-song cache alone, whole songs at a time. Spans under
  * any other key (downloads) are ignored: they neither count towards the limit nor are ever removed.
  * A played-copy key that [removable] refuses, one a download row names or any before the phone index
- * has been read (#213, [PlayedClaims]), is never evicted; the cache may then stay over its limit.
+ * has been read ([PlayedClaims]), is never evicted; the cache may then stay over its limit.
  * Called by the cache under its own lock; [resize] takes that same lock.
  */
 @androidx.annotation.OptIn(UnstableApi::class)
@@ -108,7 +107,7 @@ internal class PlayedSongEvictor(limit: Long, private val removable: (String) ->
         }
     }
 
-    /** A new limit; a lower one makes room at once. */
+    /** A lower limit makes room at once. */
     fun resize(newLimit: Long) {
         limit = newLimit
         val cache = cache ?: return

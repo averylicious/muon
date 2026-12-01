@@ -25,7 +25,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.SQLiteMode
 import java.io.File
 
-/** #179: distinct card folders with the production shared index name; no Android mount events. */
+/** Distinct card folders with the production shared index name; no Android mount events. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], manifest = Config.NONE)
 @SQLiteMode(SQLiteMode.Mode.NATIVE)
@@ -79,7 +79,7 @@ class CardIndexCharacterizationTest {
         attach(b)
         assertTrue(b.completed(id))
         assertFalse(b.cache.isCached(id, 0, bytes.size.toLong()))
-        // Still listed, as its own entry, but not as a playable copy: its bytes are not on this card (#213).
+        // Still listed, as its own entry, but not as a playable copy: its bytes are not on this card.
         val entry = OfflineStore.savedEntries(RuntimeEnvironment.getApplication()).single()
         assertEquals(track, entry.song)
         assertEquals(SavedCoverage.Missing, entry.coverage)

@@ -25,17 +25,16 @@ internal val INDICATOR_WIDTH = 4.dp
 internal val INDICATOR_MIN_LENGTH = 32.dp
 internal val INDICATOR_MARGIN = 4.dp
 
-/** How long the indicator stays after scrolling stops, so a glance after a fling still finds it. */
+/** Long enough that a glance after a fling still finds it. */
 internal const val INDICATOR_LINGER_MS = 900L
 
-/** The thumb's start and length along the list's height, in pixels. */
+/** In pixels along the track. */
 internal data class ScrollThumb(val start: Float, val length: Float)
 
 /**
- * The thumb for a lazy list, estimated from the average size of the rows on screen, since a lazy list
- * never measures the rows it has not shown. The library's rows are nearly uniform, so the estimate is
- * close; at either end it is exact, because being at the top or bottom is known rather than estimated.
- * Nothing is drawn when the list fits on screen or has nothing measured yet.
+ * Estimated from the average size of the rows on screen, since a lazy list never measures the rows it has
+ * not shown. The library's rows are nearly uniform, so the estimate is close; at either end it is exact.
+ * Null when the list fits on screen or has nothing measured yet.
  */
 internal fun scrollThumb(firstIndex: Int, firstOffset: Int, averageItem: Float, total: Int, viewport: Float,
     minLength: Float, atStart: Boolean, atEnd: Boolean): ScrollThumb? {
@@ -52,22 +51,17 @@ internal fun scrollThumb(firstIndex: Int, firstOffset: Int, averageItem: Float, 
 }
 
 /**
- * A thin, passive scroll indicator for long lists: where you are, and how close the end is. It is a
- * stopgap until the lists can be sorted, which is what would make a draggable letter scroller worth
- * having; it takes no touches and is invisible to TalkBack, which has its own scroll position.
- * [shown] fades it in while the list moves and out a moment after it stops.
+ * Takes no touches of its own (AlphabetScroller does, through [held] and [dragFraction]) and is invisible
+ * to TalkBack, which has its own scroll position.
  */
 internal class ScrollIndicator(val state: LazyListState) {
     val shown = Animatable(0f)
-    /** A finger is on the A–Z handle: stay shown, however still the list is. */
+    /** Stays shown, however still the list is. */
     var held by mutableStateOf(false)
-    /** Where the finger has put the thumb, 0 at the top to 1 at the bottom, while it holds it. */
+    /** Where a finger holds the thumb, 0 at the top to 1 at the bottom; overrides the estimate. */
     var dragFraction by mutableStateOf<Float?>(null)
 
-    /**
-     * The thumb for a list [height] pixels tall, relative to a track inset by [margin] at each end.
-     * While a finger holds it, it sits where the finger put it rather than where the estimate says.
-     */
+    /** In pixels, relative to a track inset by [margin] at each end of [height]. */
     fun thumb(height: Float, margin: Float, minLength: Float): ScrollThumb? {
         val info = state.layoutInfo
         val visible = info.visibleItemsInfo
@@ -85,7 +79,6 @@ internal class ScrollIndicator(val state: LazyListState) {
 @Composable
 internal fun rememberScrollIndicator(state: LazyListState): ScrollIndicator {
     val indicator = remember(state) { ScrollIndicator(state) }
-    // Like every animation it follows the system animation scale, and snaps when animations are off.
     LaunchedEffect(indicator) {
         snapshotFlow { state.isScrollInProgress || indicator.held }.collectLatest { scrolling ->
             if (scrolling) indicator.shown.animateTo(1f, motionShort())
@@ -98,17 +91,14 @@ internal fun rememberScrollIndicator(state: LazyListState): ScrollIndicator {
     return indicator
 }
 
-/**
- * Draws the indicator over the list, at its end edge (right, or left in a right-to-left layout). Read
- * in the draw phase, so scrolling redraws the thumb without recomposing the list.
- */
+/** Read in the draw phase, so scrolling redraws the thumb without recomposing the list. */
 internal fun Modifier.scrollIndicator(indicator: ScrollIndicator, color: Color,
     width: Dp = INDICATOR_WIDTH, minLength: Dp = INDICATOR_MIN_LENGTH, bottomInset: Dp = 0.dp): Modifier = drawWithContent {
     drawContent()
     val alpha = indicator.shown.value
     if (alpha <= 0f) return@drawWithContent
     val margin = INDICATOR_MARGIN.toPx()
-    // [bottomInset] is the part of the list behind glass bars (LocalUnderBars): the track stops above it.
+    // [bottomInset] is the part of the list behind glass bars (LocalUnderBars).
     val track = (size.height - bottomInset.toPx()).coerceAtLeast(0f)
     val thumb = indicator.thumb(track, margin, minLength.toPx()) ?: return@drawWithContent
     val width = width.toPx()

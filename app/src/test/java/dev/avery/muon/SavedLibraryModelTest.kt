@@ -196,8 +196,6 @@ class SavedLibraryModelTest {
         } finally { gate.unlock() }
         pumpUntil { !model.savedPreparing }
         assertEquals(1, applied)
-        // Cancelled IO work may still be unwinding its real mutex after the UI result.
-        // Wait for actual ownership, rather than treating a transient occupied mutex as failure.
         pumpUntil { gate.tryLock() }
         try {
             model.prepareSavedPlayback(ref) { applied++ }

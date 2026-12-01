@@ -16,7 +16,7 @@ import androidx.media3.exoplayer.offline.WritableDownloadIndex
 internal const val RETAINED_STOP_REASON = 213
 
 /**
- * Stops retained unfinished operations before DownloadManager's initial task snapshot (#213).
+ * Stops retained unfinished operations before DownloadManager's initial task snapshot.
  * Media3 calls setDownloadingStatesToQueued on its internal worker before loading that snapshot.
  * A removing/restarting row would otherwise delete its key even while downloads are paused; queued
  * partial bytes could be extended with audio now served under an old address. Keep every request,
@@ -62,7 +62,7 @@ internal class RetainedDownloadIndex(private val actual: WritableDownloadIndex, 
             if (Looper.myLooper() == Looper.getMainLooper()) throw IOException("Saved copies are still initializing")
             try {
                 try {
-                    // A private, per-shelf scratch file replaces the whole pending-ID list (#253).
+                    // A private, per-shelf scratch file instead of an in-memory pending-ID list.
                     // Length + exact UTF-16 code units: no writeUTF limit or lossy tag/ID encoding.
                     // Truncate a previous interrupted startup's file; it is never recovery authority.
                     var pending = 0L

@@ -10,7 +10,7 @@ internal const val LYRICS_LINES = 2_048
 internal class LyricsResourceLimit : IOException(
     "Lyrics exceed Muon's limits (512 KiB response, 64 Ki UTF-16 units or 2,048 lines). Check stored lyrics in Tauon and retry.")
 
-/** Preserve all accepted words; bound text/layout input before it reaches selectable Compose text. */
+/** Never truncates; bounds layout input before it reaches selectable Compose text. */
 internal fun requireLyricsBudget(text:String):String {
     if(text.length>LYRICS_TEXT_UNITS) throw LyricsResourceLimit()
     var lines=1
@@ -18,7 +18,7 @@ internal fun requireLyricsBudget(text:String):String {
     for(character in text) {
         when(character) {
             '\r','\u0085','\u2028','\u2029' -> lines++
-            '\n' -> if(previous!='\r') lines++ // CRLF is one separator.
+            '\n' -> if(previous!='\r') lines++
         }
         if(lines>LYRICS_LINES) throw LyricsResourceLimit()
         previous=character

@@ -83,7 +83,7 @@ class NotificationArtworkRevisionTest {
         }
         try {
             assertEquals(Color.RED, icon(plain(old)))
-            assertEquals(Color.RED, icon(plain(replacement))) // Reproduces the old app route.
+            assertEquals(Color.RED, icon(plain(replacement))) // Without the revision in its URL, the old cover stays.
             assertEquals(1, requests.size)
             assertEquals(Color.BLUE, icon(replacement.mediaItem(endpoint)))
             assertEquals(2, requests.size)

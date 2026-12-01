@@ -4,22 +4,14 @@ import java.io.IOException
 import org.json.JSONObject
 import org.json.JSONTokener
 
-/** API objects are shallow; allow ample extension room without unbounded recursive DOM parsing. */
+/** API objects are shallow: ample room for extensions, without unbounded recursive DOM parsing. */
 internal const val TAUON_JSON_MAX_DEPTH = 64
 
-/** Structural allocation limits before the DOM: extensions are counted even when projection ignores them. */
+/** Structural limits, not a heap budget; extensions count even when projection ignores them. */
 internal data class TauonJsonLimits(val arrayItems: Int = 50_000, val values: Int = 1_600_000)
 
 private class JsonContainer(val array: Boolean, var content: Boolean = false, var separators: Int = 0, var element: Boolean = false)
 
-/**
- * Walk tokens iteratively before JSONObject's recursive parser. Use the platform's documented
- * lexical methods so quoted strings, comments and lenient unquoted literals aren't mistaken for
- * containers. JSONTokener is deliberately not subclassed; its internal self-calls aren't an API.
- * Array slots include omitted/trailing nulls in the platform's lenient syntax. Count scalar tokens
- * (object names included) and containers before allocating the DOM, not just recognized tracks.
- * These are structural bounds, not a byte-exact process/DOM heap budget.
- */
 internal fun parseTauonJson(text: String, limits: TauonJsonLimits = TauonJsonLimits(),
     checkpoint: () -> Unit = {}): JSONObject {
     validateTauonJson(text,limits,checkpoint)
@@ -27,7 +19,11 @@ internal fun parseTauonJson(text: String, limits: TauonJsonLimits = TauonJsonLim
     return JSONObject(text).also { checkpoint() }
 }
 
-/** Same bounded structural preflight for DOM and per-record projection. */
+/**
+ * Must run before any recursive or allocating parser. Uses the platform's documented lexical methods so
+ * quoted strings, comments and lenient unquoted literals aren't mistaken for containers. JSONTokener is
+ * deliberately not subclassed; its internal self-calls aren't an API. Object names count as values too.
+ */
 internal fun validateTauonJson(text:String,limits:TauonJsonLimits=TauonJsonLimits(),checkpoint:()->Unit={}) {
     checkpoint()
     require(limits.arrayItems > 0 && limits.values > 0)
@@ -47,12 +43,12 @@ internal fun validateTauonJson(text:String,limits:TauonJsonLimits=TauonJsonLimit
         containers.peekLast()?.takeIf { it.array }?.let { parent ->
             when (token) {
                 ',', ';' -> {
-                    if (!parent.element) value() // An omitted element still allocates a null slot.
+                    if (!parent.element) value()
                     parent.content = true
                     parent.element = false
                     parent.separators++
                 }
-                ']' -> if (parent.content && !parent.element) value() // Trailing null.
+                ']' -> if (parent.content && !parent.element) value()
                 else -> { parent.content = true; parent.element = true }
             }
             if (parent.content && parent.separators >= limits.arrayItems)
