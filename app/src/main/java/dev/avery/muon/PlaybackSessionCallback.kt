@@ -20,9 +20,8 @@ import java.util.concurrent.Executor
 import java.util.concurrent.RejectedExecutionException
 
 /**
- * The app owns the queue; trusted system controllers operate the existing queue only. A saved copy
- * (#213) is admitted only from Muon itself, by its exact handle, and only once [admitSaved] has found the
- * row or played copy it names, which is checked on [background] since it reads an index.
+ * Only Muon's UI may supply queue items; trusted system controllers operate the existing queue.
+ * [admitSaved] reads an index, so it runs on [background].
  */
 @androidx.annotation.OptIn(UnstableApi::class)
 internal class PlaybackSessionCallback(
@@ -37,7 +36,6 @@ internal class PlaybackSessionCallback(
         controller: MediaSession.ControllerInfo,
     ): ListenableFuture<MediaSession.ConnectionResult> {
         val result = when {
-            // The UI owns content edits; Media3 publishes notification grants to platform controls.
             ownsQueue(session, controller) -> MediaSession.ConnectionResult.accept(
                 MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
                     .add(REMOVE_QUEUE_ITEM).add(RESTORE_QUEUE_REMOVAL)
@@ -60,8 +58,8 @@ internal class PlaybackSessionCallback(
             return super.onCustomCommand(session, controller, customCommand, args)
         if (!ownsQueue(session, controller)) return Futures.immediateFuture(
             SessionResult(SessionError.ERROR_PERMISSION_DENIED))
-        // The session may project a cached timeline for controllers. Inspect and edit the
-        // forwarding queue guard, whose getters read the native player's actual state.
+        // The session may project a cached timeline for controllers; the queue guard's getters read the
+        // native player's actual state.
         val editPlayer = queuePlayer ?: session.player
         if (action == UNDO_QUEUE_INSERTION.customAction) return Futures.immediateFuture(
             SessionResult(if (applyInsertionUndo(editPlayer, args)) SessionResult.RESULT_SUCCESS
@@ -69,7 +67,7 @@ internal class PlaybackSessionCallback(
         if (action == INSERT_QUEUE_ITEM.customAction) {
             val insertion = QueueInsertionRequest.fromBundle(args) ?: return Futures.immediateFuture(
                 SessionResult(SessionError.ERROR_BAD_VALUE))
-            // This request admits one live item only, so ordinary admission completes on this thread.
+            // A single live item is admitted synchronously, so this stays on the player's thread.
             val admitted = onAddMediaItems(session, controller, mutableListOf(insertion.item))
             return Futures.transform(admitted, { items ->
                 val item = items?.singleOrNull()
@@ -79,8 +77,6 @@ internal class PlaybackSessionCallback(
             }, MoreExecutors.directExecutor())
         }
         if (action == REMOVE_QUEUE_ITEM.customAction) {
-            // Removal and the order Undo needs come from the actual player in this one operation, on
-            // its thread; a controller's pending edits leave its own timeline unshuffled.
             val removal = QueueRemovalRequest.fromBundle(args) ?: return Futures.immediateFuture(
                 SessionResult(SessionError.ERROR_BAD_VALUE))
             val ticket = removal.applyTo(editPlayer) ?: return Futures.immediateFuture(
@@ -93,7 +89,6 @@ internal class PlaybackSessionCallback(
             SessionResult(SessionError.ERROR_NOT_SUPPORTED))
         if (!request.matches(editPlayer)) return Futures.immediateFuture(
             SessionResult(SessionError.ERROR_INVALID_STATE))
-        // Reuse the ordinary URI, metadata-budget and asynchronous saved-copy admission gate.
         val admitted = onAddMediaItems(session, controller, mutableListOf(request.item))
         val handler = Handler(editPlayer.applicationLooper)
         return Futures.transform(admitted, { items ->
@@ -111,8 +106,8 @@ internal class PlaybackSessionCallback(
         controller: MediaSession.ControllerInfo,
         mediaItems: MutableList<MediaItem>,
     ): ListenableFuture<MutableList<MediaItem>> {
-        // A successful empty list means replace the queue with nothing in default onSetMediaItems.
-        // Fail instead, including legacy play/prepare-from requests delegated through that callback.
+        // Default onSetMediaItems, including legacy play/prepare-from requests, would apply a successful
+        // empty list by replacing the queue with nothing.
         if (!ownsQueue(session, controller)) return Futures.immediateFailedFuture(
             UnsupportedOperationException("Only Muon can supply queue items"),
         )
@@ -123,7 +118,6 @@ internal class PlaybackSessionCallback(
             items.forEach { item ->
                 val uri = requireNotNull(item.localConfiguration?.uri)
                 if (uri.scheme == SAVED_SCHEME) {
-                    // Exactly as Muon writes it, and the same handle as the item's own ID: no other spelling.
                     val ref = requireNotNull(SavedRef.parse(uri.toString())) { "Not a saved copy Muon made" }
                     require(item.mediaId == ref.handle)
                     saved += ref
@@ -163,24 +157,21 @@ internal class PlaybackSessionCallback(
         } catch (e: Exception) { Futures.immediateFailedFuture(e) }
     }
 
-    /** A notification controller runs under our UID, but its grants also describe platform controls.
-     * Keep content edits with the UI, including after Media3 resolves System UI to that controller.
-     * UID remains the identity check; the supported notification classifier only narrows our grant.
+    /**
+     * A notification controller runs under our UID, but its grants also reach platform controls, even
+     * after Media3 resolves System UI to it. UID is the identity check; the classifier only narrows it.
      */
     private fun ownsQueue(session: MediaSession, controller: MediaSession.ControllerInfo): Boolean =
         controller.uid == Process.myUid() && !session.isMediaNotificationController(controller)
 
     private companion object {
-        // Service replacement must not bypass the pending-work bound: its old executor shuts down
-        // gracefully, so cancelled/queued/running work can outlive that callback. Release only on
-        // actual worker exit (or the production executor's known pre-submission rejection).
+        // Static: service replacement must not bypass the bound, and the old executor's work can outlive
+        // its callback. Release only on actual worker exit or pre-submission rejection.
         private val savedAdmissionPending = java.util.concurrent.atomic.AtomicBoolean()
-        // An allowlist also keeps future Media3 commands from expanding external capabilities.
-        // Read access supplies system metadata/position; transport includes shuffle/repeat and
-        // selecting an entry already in the queue. Volume/gain, configuration and queue edits stay
-        // with Muon's UI. Raw track labels/codec initialization are unnecessary for transport controls
-        // and can make remote track bundles oversized (#738); GET_METADATA still supplies song text.
-        // System media-volume buttons do not need these session player-volume setters.
+        // An allowlist keeps future Media3 commands from expanding external capabilities. Volume,
+        // configuration and queue edits stay with Muon's UI; system media-volume buttons do not need these
+        // session player-volume setters. COMMAND_GET_TRACKS is omitted because raw track labels/codec
+        // initialization can make remote bundles oversized (#738); GET_METADATA still supplies song text.
         val externalCommands = Player.Commands.Builder().addAll(
             Player.COMMAND_PLAY_PAUSE,
             Player.COMMAND_PREPARE,

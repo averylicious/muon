@@ -8,7 +8,7 @@ import androidx.media3.common.Player
 
 internal class PlaybackQueueLimit : IllegalArgumentException("That queue has too many items or too much metadata. Choose fewer songs.")
 
-/** Check the actual resulting queue at mutation time, including repeated Add and replacement races. */
+/** Call at mutation time on the actual player, so repeated Add and replacement races are counted. */
 internal fun playbackEditFits(player: Player, removedFrom: Int, removedTo: Int,
     items: List<MediaItem>, limits: SavedQueueLimits = SavedQueueLimits()): Boolean {
     val count = player.mediaItemCount

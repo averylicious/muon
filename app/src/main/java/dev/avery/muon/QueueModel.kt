@@ -1,10 +1,9 @@
 package dev.avery.muon
 
 /**
- * The positions of the songs after [current], in the order the player will actually play them.
- * [next] is the player's own answer for what follows a position — `Timeline.getNextWindowIndex` with
- * repeat off — so with shuffle on this follows the shuffled order, not the list's (#47). Stops at the
- * end, at anything out of range, and at a loop, so a malformed order can never hang the screen.
+ * [next] must be the player's own answer (`Timeline.getNextWindowIndex` with repeat off), so shuffle
+ * follows the shuffled order, not the list's. Stops at anything out of range and at a loop, so a
+ * malformed order can never hang the screen.
  */
 internal fun upNextOrder(current: Int, count: Int, next: (Int) -> Int): List<Int> {
     if (current !in 0 until count) return emptyList()
@@ -18,10 +17,9 @@ internal fun upNextOrder(current: Int, count: Int, next: (Int) -> Int): List<Int
     return order
 }
 
-/** How long a run of songs lasts, and whether every song's length was known. */
 internal data class QueueLength(val millis: Long, val complete: Boolean)
 
-/** Unknown lengths (null, zero or negative, as #62 leaves them) are counted as missing, not as zero. */
+/** Null, zero and negative lengths are unknown: they make the total incomplete. */
 internal fun queueLength(durations: List<Long?>): QueueLength {
     var total = 0L
     var complete = true
@@ -35,14 +33,10 @@ internal fun queueLength(durations: List<Long?>): QueueLength {
     return QueueLength(total, complete)
 }
 
-/**
- * The line beside *Next up*: "10 songs, 34 minutes". When some lengths are unknown it says "at least",
- * rather than presenting a partial total as exact; when none are known it gives only the count.
- */
 internal fun queueSummary(count: Int, length: QueueLength): String {
     val songs = "$count ${if (count == 1) "song" else "songs"}"
     if (count == 0 || length.millis <= 0) return songs
-    // Divide before rounding: adding 30 seconds can overflow even for one accepted Long tag.
+    // Divide before rounding: adding 30 seconds first can overflow.
     val minutes = (length.millis / 60_000 + if (length.millis % 60_000 >= 30_000) 1 else 0).coerceAtLeast(1)
     val time = if (minutes < 60) "$minutes ${if (minutes == 1L) "minute" else "minutes"}"
         else "${minutes / 60} ${if (minutes / 60 == 1L) "hour" else "hours"}" +
@@ -51,11 +45,9 @@ internal fun queueSummary(count: Int, length: QueueLength): String {
 }
 
 /**
- * The stream address for a queue item that is being put back, rebuilt from its `origin/id` media ID.
  * An item read back from the player may come without its address, and the playback service accepts
- * only Tauon file addresses it can validate, so Undo supplies the same address `mediaItem` would.
- * A saved copy (#213) is put back by its own exact handle, never by a stream address rebuilt from a
- * track number. Null when the ID is not one Muon made.
+ * only addresses it can validate. A saved copy returns its own exact handle, never a
+ * stream address rebuilt from a track number. Null when the ID is not one Muon made.
  */
 internal fun restoreUrl(mediaId: String): String? {
     if (isSavedHandle(mediaId)) return SavedRef.parse(mediaId)?.handle
@@ -64,18 +56,12 @@ internal fun restoreUrl(mediaId: String): String? {
     return if (endpoint.origin + "/$id" == mediaId) endpoint.url("/api1/file/$id") else null
 }
 
-/**
- * How many *Next up* songs are shown before "Show all". A long queue (a whole library, shuffled) is
- * hundreds of songs; a window keeps it scannable, and removing a song pulls the next one up into view,
- * as streaming apps do. The count and total beside *Next up* still cover the whole queue.
- */
+/** Rows before "Show all"; the count and total beside *Next up* still cover the whole queue. */
 internal const val QUEUE_WINDOW = 50
 
 /**
- * A stable key for each queue row: the media ID and which occurrence of it this is, in playing order.
- * Unlike the list position, it survives songs being removed or moved elsewhere in the queue, so those
- * rows keep their state (a swipe in progress, their place on screen) instead of being rebuilt. A song
- * queued twice still gets two distinct keys.
+ * Keyed by occurrence rather than list position, so other rows keep their state (a swipe in progress,
+ * their place on screen) when a song is removed or moved.
  */
 internal fun occurrenceKeys(mediaIds: List<String>): List<String> {
     val seen = HashMap<String, Int>()
@@ -85,17 +71,15 @@ internal fun occurrenceKeys(mediaIds: List<String>): List<String> {
     }
 }
 
-/** This list with the element at [from] moved to [to], everything between shifting by one. */
 internal fun <T> List<T>.moved(from: Int, to: Int): List<T> {
     if (from !in indices || to !in indices || from == to) return this
     return toMutableList().apply { add(to, removeAt(from)) }
 }
 
 /**
- * The player move that puts the song shown at list position [from] at position [to], given the
- * player index each shown position held when the drag began. Moving by the destination's original
- * index is exactly right when those indices are consecutive, which they are with shuffle off; the
- * screen does not offer reordering with shuffle on, where list and playing order differ. Null for no move.
+ * Player (from, to) indices for a move between shown positions, null for no move. [indices] holds the
+ * player index of each shown position when the drag began, and must be consecutive: do not offer
+ * reordering with shuffle on, where list and playing order differ.
  */
 internal fun queueMove(indices: List<Int>, from: Int, to: Int): Pair<Int, Int>? {
     if (from !in indices.indices || to !in indices.indices || from == to) return null
@@ -103,9 +87,8 @@ internal fun queueMove(indices: List<Int>, from: Int, to: Int): Pair<Int, Int>? 
 }
 
 /**
- * How far to scroll this frame while a dragged row is held near an edge of the list: nothing in the
- * middle, faster the deeper the row reaches into the [edge] band, up to [max] pixels per frame.
- * [top] and [bottom] are the dragged row's edges; [start] and [end] are the list's visible bounds.
+ * Pixels to scroll this frame, negative toward [start], up to [max]. [top] and [bottom] are the dragged
+ * row's edges; [start] and [end] are the list's visible bounds; [edge] is the band's depth in pixels.
  */
 internal fun edgeScroll(top: Float, bottom: Float, start: Float, end: Float, edge: Float, max: Float): Float = when {
     edge <= 0f -> 0f

@@ -23,16 +23,14 @@ import androidx.media3.session.MediaSessionService
 class PlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
     private var playbackDiagnostics: AutoCloseable? = null
-    // Held here: SharedPreferences keeps its listeners only weakly.
+    // SharedPreferences keeps its listeners only weakly.
     private var loudnessListener: SharedPreferences.OnSharedPreferenceChangeListener? = null
     override fun onCreate() {
         super.onCreate()
-        // Keep Media3's notification/actions and foreground handling; only supply our app mark.
         setMediaNotificationProvider(DefaultMediaNotificationProvider.Builder(this).build().apply {
             setSmallIcon(R.drawable.ic_notification)
         })
         val player = ExoPlayer.Builder(this)
-            // A live song streams; a saved copy plays from its own shelf, cache-only (#112, #213).
             .setMediaSourceFactory(DefaultMediaSourceFactory(
                 OfflineStore.playbackSource(this, OkHttpDataSource.Factory(Transport.client)),
                 audioExtractorsFactory())
@@ -40,24 +38,19 @@ class PlaybackService : MediaSessionService() {
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
                 .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
             .setHandleAudioBecomingNoisy(true).setWakeMode(C.WAKE_MODE_NETWORK).build()
-        // Muon has no video, image or caption output. Keep those decoders unselected and avoid
-        // unused extraction-time subtitle parsers AND legacy text selection: raw text still
-        // advertises renderer support but would fail when legacy decoding is off.
+        // Unsupported subtitle parsing alone is not enough: raw text still advertises renderer support
+        // but would fail when legacy decoding is off.
         player.trackSelectionParameters = audioOnlyPlaybackParameters(player.trackSelectionParameters)
             .buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
-        // A shuffle that starts from the chosen song and keeps Play next and Add to queue where they
-        // were put (see QueueShuffleOrder). Turning shuffle on reshuffles from the playing song, so
-        // everything else is still to come rather than wherever an old shuffle had left it.
         player.setShuffleOrder(QueueShuffleOrder())
         playbackDiagnostics = observePlaybackDiagnostics(this, player)
         player.addListener(object : Player.Listener {
-            // Each live song that starts playing is copied for offline listening (#112), behind playback.
-            // A saved copy is never copied again (#213).
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 if (mediaItem == null || OfflineStore.offline || isSavedHandle(mediaItem.mediaId)) return
                 OfflineStore.copyPlayed(this@PlaybackService, mediaItem.mediaId, mediaItem.mediaMetadata.extras?.getByteArray(SONG_EXTRA))
             }
             override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
+                // From the playing song, so everything else is still to come.
                 if (shuffleModeEnabled && player.mediaItemCount > 0)
                     player.setShuffleOrder(QueueShuffleOrder.startingWith(player.mediaItemCount, player.currentMediaItemIndex))
             }
@@ -77,14 +70,13 @@ class PlaybackService : MediaSessionService() {
                 diagnosticTiming.end(savedReady, SavedStartupTiming.Outcome.FAILED); savedReady = null
             }
         })
-        // Volume normalization (#97): each song at its ReplayGain level, set as the player's volume.
         val loudnessPrefs = getSharedPreferences(ReplayGainSettings.FILE, MODE_PRIVATE)
         val loudness = ReplayGainSettings(loudnessPrefs)
         fun applyLoudness() {
             val item = player.currentMediaItem
             val id = item?.mediaId
-            // ExoPlayer publishes its current Tracks before dispatching these callbacks. Read the
-            // snapshot directly: repeat-one can transition without a new onTracksChanged event.
+            // ExoPlayer publishes its current Tracks before dispatching these callbacks; repeat-one can
+            // transition without a new onTracksChanged event.
             val tracks = player.currentTracks
             val found = selectedTrackLoudness(tracks)
             val applied = found?.let(::appliedGainDb)
@@ -92,7 +84,7 @@ class PlaybackService : MediaSessionService() {
             val gain = loudness.playbackGainFor(id, applied)
             player.volume = loudness.volumeFor(id, applied)
             val selectedAudio = tracks.groups.any { it.type == C.TRACK_TYPE_AUDIO && it.isSelected }
-            // Empty/unselected tracks still mean loading, not evidence of missing tags.
+            // Empty/unselected tracks mean loading, not missing tags.
             PlaybackLoudness.current = loudnessPlayback(id, id != null && selectedAudio,
                 found != null, gain, player.isPlaying, item?.let(::loudnessNoticeKey))
         }
@@ -105,9 +97,7 @@ class PlaybackService : MediaSessionService() {
             if (key == ReplayGainSettings.KEY_ENABLED) { loudness.reload(); applyLoudness() }
         }.also(loudnessPrefs::registerOnSharedPreferenceChangeListener)
         applyLoudness()
-        // Shuffle and repeat as the user left them, restored before the session exists so no
-        // controller sees the defaults, and saved whenever they change by any route — the app, the
-        // notification or another controller — rather than at shutdown, which may never be reached.
+        // Before the session exists; saved on every change because shutdown may never be reached.
         restoreAndPersistPlaybackModes(
             PlaybackModePreferences(getSharedPreferences(PlaybackModePreferences.FILE, MODE_PRIVATE)),
             object : PlaybackModeTarget {
@@ -135,7 +125,7 @@ class PlaybackService : MediaSessionService() {
             .setCallback(PlaybackSessionCallback({ OfflineStore.admitsSaved(this, it) },
                 admission, diagnosticTiming, player, queuePlayer)).build()
     }
-    // Saved-copy admission reads an index row, so it is kept off the session's main thread (#213).
+    // Admission reads an index row, so it stays off the session's main thread.
     private val admission = java.util.concurrent.Executors.newSingleThreadExecutor()
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session
     override fun onDestroy() {
@@ -156,6 +146,6 @@ fun TauonTrack.mediaItem(endpoint: ServerEndpoint): MediaItem = MediaItem.Builde
         // Queue display only. Seek/Now Playing must keep using the player's stream duration.
         .setDurationMs(durationMs.takeIf { it > 0 })
         .setArtworkUri(android.net.Uri.parse(liveArtworkUrl(endpoint)))
-        // The song's own record, so the service can keep a played copy the offline library can list.
+        // Lets the service keep a played copy the offline library can list.
         .setExtras(android.os.Bundle().apply { putByteArray(SONG_EXTRA, encodeSong(this@mediaItem)) }).build())
     .build().let(::queueOccurrence)

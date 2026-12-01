@@ -5,10 +5,9 @@ package dev.avery.muon
 import androidx.media3.common.MediaItem
 
 /**
- * Bound incoming app queue items before snapshot/reference-set/background allocation (#253).
- * Same2048/4MiB logical text policy as saved preparation; count current app metadata/locators,
- * occurrence IDs and encoded song/artwork bytes. Not a Parcel/heap or arbitrary opaque-extras bound.
- * Never return a prefix: a refusal must not replace the existing player queue with an empty list.
+ * Call before any snapshot, reference-set or background allocation. Bounds logical text and
+ * song/artwork bytes, not Parcel/heap size or arbitrary opaque extras. Refuse the whole request on
+ * false: a prefix or empty list would replace the existing player queue.
  */
 internal fun playbackInputFits(items: List<MediaItem>, limits: SavedQueueLimits = SavedQueueLimits()): Boolean {
     require(limits.items > 0 && limits.textBytes >= 0)
@@ -17,7 +16,6 @@ internal fun playbackInputFits(items: List<MediaItem>, limits: SavedQueueLimits 
     return items.all(budget::add)
 }
 
-/** Shared accounting for streamed preparation and a final player queue, without copying a timeline. */
 internal class PlaybackItemBudget(private val limits: SavedQueueLimits = SavedQueueLimits()) {
     private var count = 0
     private var left = limits.textBytes
