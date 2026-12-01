@@ -19,11 +19,10 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * #253 inventory: which representations of accepted library metadata main keeps, through the actual
- * HTTP/platform-JSON path ([TauonApi]) and the existing load and projection helpers. Counts, equality
- * and object identity only. Not a heap or time measurement, an IPC failure, a phone result or a limit.
- * The production libraryTracks helper is called; only startQueue/playAll's queue mapping is mirrored
- * because it lives in the composable.
+ * Which representations of accepted library metadata stay retained, through the actual HTTP/platform-JSON
+ * path ([TauonApi]) and the existing load and projection helpers. Counts, equality and object identity only.
+ * Not a heap or time measurement, an IPC failure, a phone result or a limit.
+ * Only startQueue/playAll's queue mapping is mirrored, because it lives in the composable.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], manifest = Config.NONE)
@@ -57,7 +56,6 @@ class LibraryRetentionCharacterizationTest {
         val shared = song(7, "Shared", "Artist", "Album")
         val routes = mapOf(
             "/api1/playlists" to playlists,
-            // Repeated inside one playlist and across all three: every occurrence is legitimate.
             "/api1/tracklist/1" to tracklist(listOf(shared, song(8, "Eight", "Artist", "Album"), shared)),
             "/api1/tracklist/2" to tracklist(listOf(song(9, "Nine", "Other", "Other album"), shared)),
             "/api1/tracklist/3" to tracklist(listOf(shared)),
@@ -79,7 +77,6 @@ class LibraryRetentionCharacterizationTest {
         assertSame(unique[0], groupAlbums(unique).first { album -> album.tracks.any { it.id == 7L } }.tracks.single { it.id == 7L })
         assertSame(unique[0], groupArtists(unique).first { artist -> artist.tracks.any { it.id == 7L } }.tracks.single { it.id == 7L })
 
-        // A refresh where playlist 2 fails: its previous list object stays, beside newly parsed lists.
         val refreshed = Server(routes + ("/api1/tracklist/2" to null)).use { server ->
             load(server.api, first.tracks).also { assertTrue("GET /api1/tracklist/2 HTTP/1.1" in server.requests) }
         }
@@ -87,7 +84,6 @@ class LibraryRetentionCharacterizationTest {
         assertEquals(listOf("1", "2", "3"), refreshed.playlists.map { it.id })
         assertSame(first.tracks.getValue("2"), refreshed.tracks.getValue("2"))
         assertNotSame(first.tracks.getValue("1"), refreshed.tracks.getValue("1"))
-        // Both generations' copies of song 7 are now held by one snapshot.
         val mixed = refreshed.tracks.values.flatten().filter { it.id == 7L }
         assertEquals(4, mixed.size)
         assertTrue(mixed.any { it === first.tracks.getValue("2")[1] })
@@ -96,8 +92,7 @@ class LibraryRetentionCharacterizationTest {
     }
 
     @Test fun aLongAcceptedTagIsCopiedIntoEachRetainedRepresentation() {
-        // About 12 KB: accepted by main, and meant to stay under #258's proposed 16 KiB per-record guard
-        // (open, not on main; its final rule is not checked here). Mixed case, so lowercasing copies it.
+        // About 12 KB, so each record fits TRACK_METADATA_MAX_BYTES. Mixed case, so lowercasing copies it.
         val album = "Long Album Title ".repeat(706).trim()
         val albumArtist = "Album Artist"
         assertTrue(album.length > 12_000)
@@ -112,23 +107,19 @@ class LibraryRetentionCharacterizationTest {
             val occurrences = loaded.tracks.values.flatten()
             assertEquals(6, occurrences.size)
             assertTrue(occurrences.all { it.album == album })
-            // One string per parsed occurrence, not one per song or per album.
             assertEquals(6, identityCount(occurrences.map { it.album }))
 
             val unique = libraryTracks(loaded.tracks)
             val albums = groupAlbums(unique)
             assertEquals(1, albums.size)
             assertEquals(album, albums[0].title)
-            // The grouping key holds a lowercased copy of the album and album artist.
             assertTrue(albums[0].key.contains(album.lowercase()))
             assertTrue(albums[0].key.length > album.length)
 
-            // The artwork identities published for the library: one concatenated copy per song.
             val identities = artworkIdentities(server.endpoint, unique)
             assertEquals(4, identities.size)
             assertTrue(identities.values.all { it.endsWith(album) })
 
-            // Queued: each item's metadata shows the album, and its record holds another encoded copy.
             val queue = unique.map { it.mediaItem(server.endpoint) }
             val records = queue.map { requireNotNull(it.mediaMetadata.extras?.getByteArray(SONG_EXTRA)) }
             assertTrue(queue.all { it.mediaMetadata.albumTitle.toString() == album })

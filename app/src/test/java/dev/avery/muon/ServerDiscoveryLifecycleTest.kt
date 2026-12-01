@@ -22,7 +22,7 @@ import org.robolectric.annotation.Implements
 import org.robolectric.shadow.api.Shadow
 
 /**
- * #638 resolution-slot lifecycle through ServerDiscovery's public start/stop, its main-looper timers
+ * Resolution-slot lifecycle through ServerDiscovery's public start/stop, its main-looper timers
  * and the platform listener callbacks. A recording NsdManager shadow stands in for the system
  * service. API 34 may ask the platform to stop a resolve; API 28 has no such call and must not.
  */

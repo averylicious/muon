@@ -23,7 +23,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /**
- * #179 S3: the pinned DownloadManager's release contract with a real manager, index and native SQLite.
+ * The pinned DownloadManager's release contract with a real manager, index and native SQLite.
  * The downloader is a controlled stand-in for one whose cancellation is asynchronous or blocked in I/O:
  * it ignores cancel and interrupt until the test lets it finish. This shows what release() waits for; it
  * does not show Muon's real ProgressiveDownloader still writing, or any data loss, after release.
@@ -69,10 +69,9 @@ class DownloadReleaseBoundaryTest {
 
         manager.release()
 
-        // release() asked for cancellation and persisted the index...
         assertEquals("release() called Downloader.cancel()", 0L, downloader.cancelled.count)
         assertEquals(Download.STATE_QUEUED, index.getDownload(id)?.state)
-        // ...but returned while the download thread is still inside download().
+        // release() returned while the download thread is still inside download().
         assertTrue(worker.isAlive)
         assertEquals("download() has not returned", 1L, downloader.returned.count)
 

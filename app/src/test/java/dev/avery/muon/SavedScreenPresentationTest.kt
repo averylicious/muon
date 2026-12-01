@@ -6,7 +6,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** On this device: per-page sections and the listening collapse. */
+/** Pure rules of the On this device screen: per-page sections and the listening collapse. */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class SavedScreenPresentationTest {
     private fun download(id: String, complete: Boolean = true, shelf: SavedShelf = SavedShelf.Phone) =

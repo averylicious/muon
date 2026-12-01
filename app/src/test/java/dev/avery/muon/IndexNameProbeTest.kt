@@ -126,7 +126,7 @@ class IndexNameProbeTest {
         assertEquals(kept.request, index.getDownload(kept.request.id)?.request)
     }
 
-    /** #646: the real legacy Delete admission. Ownership refusals stay NotOwned; only its own sole row passes. */
+    /** The real legacy Delete admission; ownership refusals stay NotOwned. */
     @Test fun legacyDeleteAdmitsOnlyTheExactSoleRowAndRefusesAliasMissingAndMismatchedKeys() {
         val rows = listOf(row("saved/sole"), row("saved/shared"),
             row("hidden/" + "x".repeat(1500), "saved/shared", Download.STATE_FAILED),
@@ -141,7 +141,7 @@ class IndexNameProbeTest {
         rows.forEach { assertEquals(it.request, index.getDownload(it.request.id)?.request) }
     }
 
-    /** #646: a census that cannot be opened, read or closed proves nothing about sharing; refuse as Unavailable. */
+    /** A census that cannot be opened, read or closed proves nothing about sharing; refuse as Unavailable. */
     @Test fun legacyDeleteReportsAnUnreadableIndexAsUnavailableAndChangesNothing() {
         val kept = row("saved/kept")
         index.putDownload(kept); index.putDownload(row("last"))

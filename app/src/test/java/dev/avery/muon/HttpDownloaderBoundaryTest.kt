@@ -44,12 +44,10 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 
 /**
- * #179: when does a real downloader invocation actually finish? The actual pinned ProgressiveDownloader
- * -> CacheWriter -> CacheDataSource (+ CacheDataSink, SimpleCache, native SQLite) -> OkHttpDataSource,
- * over a disposable HTTP/1 peer bound to 127.0.0.1 only. The upstream and sink are wrapped only to
- * record calls; they delegate every operation, so socket behaviour is the real JVM's. The caller is a
- * test-owned thread standing in for DownloadManager's task thread; no manager, generation or card is
- * involved. JVM sockets, not Android's: no device timing is shown.
+ * When a real downloader invocation actually finishes: the pinned ProgressiveDownloader -> CacheWriter ->
+ * CacheDataSource -> OkHttpDataSource over a disposable HTTP/1 peer bound to 127.0.0.1 only. The upstream and
+ * sink are wrapped only to record calls, so socket behaviour is the real JVM's, not Android's: no device
+ * timing is shown. The caller is a test-owned thread standing in for DownloadManager's task thread.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], manifest = Config.NONE)

@@ -119,7 +119,7 @@ class NetworkRequestTest {
 
     private enum class Mode { COMPLETE, DRIBBLE, STALL_HEADERS, STALL_BODY }
 
-    /** Loopback HTTP only; no phone, Tauon, LAN or new test dependency. */
+    /** Loopback HTTP only; no phone, Tauon or LAN. */
     private class TestServer(private val mode: Mode) : Closeable {
         private val listener = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))
         private val socket = AtomicReference<Socket?>()

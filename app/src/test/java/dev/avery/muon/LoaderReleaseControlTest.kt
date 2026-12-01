@@ -17,10 +17,10 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * #179 characterization, not a production gate. The real pinned Media3 Loader runs on the same
- * single-thread/shutdown executor contract as its default constructor. Only the Loadable is
- * synthetic: it deliberately remains inside load() after cancellation/interrupt until permitted.
- * This is not evidence of a blocked Muon cache/file/network read or removable-card data loss.
+ * The real pinned Media3 Loader runs on the same single-thread/shutdown executor contract as its default
+ * constructor. Only the Loadable is synthetic: it deliberately remains inside load() after
+ * cancellation/interrupt until permitted. This is not evidence of a blocked Muon cache/file/network read or
+ * removable-card data loss.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], manifest = Config.NONE)

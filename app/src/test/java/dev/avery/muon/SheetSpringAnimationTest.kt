@@ -23,8 +23,8 @@ class SheetSpringAnimationTest {
     private fun sheetAt(position: Float) = Animatable(position).apply { updateBounds(0f, 1f) }
 
     @Test fun speedAwayFromTheTargetStopsARawBoundedSpringAtTheWrongEdge() = runBlocking(StepClock()) {
-        // The review finding on the raw API: nearly closed and still moving towards closed, then
-        // asked to open. The spring first carries on, reaches the closed bound, and stops there.
+        // On the raw API, a sheet nearly closed and still moving towards closed is asked to open: the spring
+        // first carries on, reaches the closed bound, and stops there.
         val sheet = sheetAt(0.99f)
         val result = sheet.animateTo(0f, SheetSpring, initialVelocity = 6f)
         assertEquals(AnimationEndReason.BoundReached, result.endReason)

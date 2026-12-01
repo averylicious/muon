@@ -6,10 +6,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 
-/**
- * #179 S1 decisions over a shelf whose storage may be unavailable. Fakes stand in for shelves: these
- * check which shelf each decision picks, not what Media3 or a real mount does.
- */
+/** Fakes stand in for shelves: these check which shelf each decision picks, not what Media3 or a real mount does. */
 class CardAvailabilityTest {
     @get:Rule val folders = TemporaryFolder()
 
@@ -24,8 +21,7 @@ class CardAvailabilityTest {
     private val phone = FakeShelf("phone", finished = setOf("p"))
     private val card = FakeShelf("card", finished = setOf("c", "both"), queued = setOf("q"))
 
-    // Which shelf a saved copy plays from is now its own handle's (#213; SavedAccessTest), not a lookup by
-    // track number; listing and resuming still skip an unavailable card.
+    // Listing and resuming skip an unavailable card; a saved copy plays from the shelf its own handle names.
     @Test fun anUnavailableCardIsLeftOutOfTheAvailableShelves() {
         assertEquals(listOf(phone, card), availableShelves(listOf(phone, card)))
         card.present = false
@@ -42,7 +38,7 @@ class CardAvailabilityTest {
         assertEquals(DownloadTarget.Phone, downloadTarget(null, onCard = false))
     }
 
-    // Removal with the card away is refused per saved copy, against real indexes, in SavedAccessTest.
+    // Removal with the card away is refused per saved copy, against real indexes, in CardAvailabilityRouteTest.
 
     @Test fun aMoveLeftoverOnAnUnavailableCardIsKept() {
         // "both" finished on the phone; the card's copy is a leftover to remove only while it is there.

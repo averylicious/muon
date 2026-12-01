@@ -24,7 +24,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
-/** Exercises the real merged fetch/decode route, not a substitute identity or HTTP implementation. */
+/** The real fetch/decode route, not a substitute identity or HTTP implementation. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], manifest = Config.NONE)
 class ArtworkRequestIntegrationTest {

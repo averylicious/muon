@@ -36,11 +36,10 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 /**
- * #179 S3: the real DownloadManager, DefaultDownloaderFactory, ProgressiveDownloader, CacheWriter,
- * CacheDataSource and SimpleCache, with native SQLite and disposable folders. Only the upstream is
- * synthetic: an in-process DataSource whose first read blocks, ignoring interrupts, until the test lets
- * it return. That models a read that doesn't stop on interrupt; it is not Muon's OkHttp source, says
- * nothing about real network timing, and shows no data loss. Test-only; no production change.
+ * The real download stack with native SQLite and disposable folders. Only the upstream is synthetic: an
+ * in-process DataSource whose first read blocks, ignoring interrupts, until the test lets it return. That
+ * models a read that doesn't stop on interrupt; it is not Muon's OkHttp source, says nothing about real
+ * network timing, and shows no data loss.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], manifest = Config.NONE)
@@ -72,7 +71,6 @@ class ProgressiveReleaseBoundaryTest {
     }
 
     @After fun tearDown() {
-        // Unblock and drain every worker before the cache and database go, even after a failed assertion.
         try {
             upstream.proceed.countDown()
             // release() waits on the manager's internal thread; call it only once that thread has shown it
@@ -110,8 +108,8 @@ class ProgressiveReleaseBoundaryTest {
         drain()
         assertEquals(0L, upstream.returned.count)
 
-        // Source-derived expectation, first observed by CI: the bytes the read returned are written by
-        // TeeDataSource and committed when CacheWriter closes after seeing the cancellation.
+        // The bytes the read returned are written by TeeDataSource and committed when CacheWriter closes after
+        // seeing the cancellation.
         val spans = cache.getCachedSpans(id).sortedBy { it.position }
         println("MUON_RELEASE_BOUNDARY after drain: spans=" + spans.map { it.position to it.length } +
             " contentLength=" + ContentMetadata.getContentLength(cache.getContentMetadata(id)) +
@@ -131,7 +129,6 @@ class ProgressiveReleaseBoundaryTest {
         assertFalse("Manager task thread drained", tracked?.thread?.isAlive == true)
     }
 
-    /** The real downloader, unchanged; only records which thread runs download(). */
     private class Tracked(private val real: Downloader) : Downloader {
         @Volatile var thread: Thread? = null
         override fun download(progressListener: Downloader.ProgressListener?) {

@@ -4,12 +4,8 @@ import org.junit.Assert.*
 import org.junit.Test
 import java.util.Random
 
-/**
- * DownloadByteTotals against the behaviour it replaces: a map of sizes summed in full after every change
- * (the old `sizes.values.sum()`), including its wrapping on overflow.
- */
+/** Against a reference that sums a map of sizes in full after every change, wrapping on overflow. */
 class DownloadByteTotalsTest {
-    /** The old accounting, kept here only as the reference. */
     private class Reference {
         val sizes = HashMap<String, Long>()
         fun put(id: String, bytes: Long) { sizes[id] = bytes }

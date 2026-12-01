@@ -37,12 +37,11 @@ import java.time.Duration
 import java.util.concurrent.TimeUnit
 
 /**
- * #253 checked-removal delivery through production paths: the actual OfflineStore.removeSavedNow/removeAllNow
- * producers and DownloadRemovalDelivery, commands delivered to the actual MuonDownloadService /
- * MuonCardDownloadService, which pass them to Media3's real DownloadService and DownloadManager over native
- * SQLite and disposable SimpleCaches. Removal is carried out by a fixture downloader that deletes the row's
- * real cached bytes, so acceptance, refusal and uncertainty can each be seen in the index and the cache. Captured
- * service starts are delivered by the test; Android's own start scheduling, network, phone and card are not used.
+ * The actual OfflineStore.removeSavedNow/removeAllNow producers, with commands delivered to the actual
+ * MuonDownloadService / MuonCardDownloadService, which pass them to Media3's real DownloadService and
+ * DownloadManager. Removal is carried out by a fixture downloader that deletes the row's real cached bytes,
+ * so acceptance, refusal and uncertainty can each be seen in the index and the cache. Captured service starts
+ * are delivered by the test; Android's own start scheduling, network, phone and card are not used.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])

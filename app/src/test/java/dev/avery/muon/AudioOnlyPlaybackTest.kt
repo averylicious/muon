@@ -77,7 +77,7 @@ class AudioOnlyPlaybackTest {
             val selector = DefaultTrackSelector(context)
             selector.init({}, DefaultBandwidthMeter.Builder(context).build())
             try {
-                // A prior explicit visual override must not defeat the new disabled-type policy.
+                // A prior explicit visual override must not defeat the disabled-type policy.
                 val original = selector.parameters.buildUpon().setPreferredAudioLanguage("ja")
                     .addOverride(TrackSelectionOverride(visual, listOf(0))).build()
                 selector.onParametersActivated(original)
