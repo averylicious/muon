@@ -4,52 +4,35 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker1D
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-/**
- * Dragging the mini player up opens Now Playing, with the whole player rising under the finger
- * through the player's sheet. Pulling it down is not this gesture's business, so it does not move.
- *
- * The decision to open is taken from how far and how fast the finger actually travelled, not from
- * where the sheet happens to be. This is the least a slow release must travel; on a phone the share
- * of the sheet's height in [sheetReleaseDistance] asks for more.
- */
+/** The least a slow release must travel; on a phone [sheetReleaseDistance] asks for more. */
 internal val MINI_DRAG_OPEN: Dp = 48.dp
 
-/** Whether letting go here opens the player, judged on the finger's own upward travel and speed. */
+/** [drag] and [velocity] are the finger's own, negative upwards. */
 internal fun miniDragOpens(drag: Float, threshold: Float, eligible: Boolean = true, velocity: Float = 0f,
     flick: SheetFlick = SheetFlick.None): Boolean =
     eligible && sheetReleaseCommits(-drag, -velocity, threshold, flick)
 
 /**
- * Whether a drag from the mini player may begin carrying the player up. Only once the finger's own
- * travel is upwards: a drag that crosses the touch slop downwards is not an opening, so it begins no
- * preview, shows no scrim and leaves the library in the accessibility tree.
+ * Negative is upwards. A drag that crosses the touch slop downwards begins no preview, so it shows no scrim
+ * and leaves the library in the accessibility tree.
  */
 internal fun playerPreviewMayBegin(travel: Float): Boolean = travel < 0f
 
 /**
- * One finger's gesture on the mini player, from touch-down to lift, for judging its release.
+ * One finger's gesture on the mini player, from touch-down to lift.
  *
- * A brief flick produces very few pointer events. Android batches movement per frame, and the slop
- * helper reports only the event that crossed the touch slop — intermediate events before it are not
- * visible — so a flick of a few frames may reach this as the touch-down, one slop-crossing event
- * (with whatever historical points it batched) and the lift. What is recorded is exactly that:
- * the touch-down, the slop-crossing event's historical points and position, each later move with its
- * historical points, and the lift if it moved.
+ * Android batches movement per frame, and the slop helper hides the events before the one that crossed
+ * the touch slop, so a brief flick may arrive as only the touch-down, one slop-crossing event with its
+ * historical points, and the lift. `VelocityTracker1D`'s `Impulse` strategy estimates from two samples
+ * whatever `ComposeUiFlags.isVelocityTrackerMinSampleSizeFixEnabled` says; the 2D tracker's `Lsq2` does not.
  *
- * Velocity comes from the tracker's `Impulse` strategy (`VelocityTracker1D(isDataDifferential =
- * false)`), which estimates from two samples. Older Compose releases (through 1.12) required three
- * samples in the 2D tracker's default `Lsq2` strategy (fixed to two in Compose UI 1.13 via
- * `isVelocityTrackerMinSampleSizeFixEnabled`); `FlickTrace` still preserves pre-slop travel, ignores
- * unchanged-position lifts that would otherwise report a stop, and enforces single-finger ownership.
+ * The drag helpers hand a gesture over to another pressed finger when the first one lifts. A sample from
+ * any other finger abandons the trace, so its absolute position is never read as this finger's travel or
+ * speed; an abandoned trace never commits anything.
  *
- * The trace belongs to the finger that touched down. The drag helpers hand a gesture over to another
- * pressed finger when the first one lifts; a sample from any other finger abandons the trace, so another
- * finger's absolute position can never be read as this one's travel or speed. An abandoned trace never
- * commits anything.
- *
- * Positions are the mini player's own, which do not move while it carries a preview. Times are pointer
- * event times throughout, including the lift, so a finger that stopped before lifting is judged by when
- * it stopped and when it lifted, not by when the app processed the release.
+ * Positions are the mini player's own, which does not move while it carries a preview. Times are pointer
+ * event times, including the lift, so a finger that stopped before lifting is judged by when it stopped
+ * and when it lifted, not by when the app processed the release.
  */
 internal class FlickTrace {
     private val tracker = VelocityTracker1D(isDataDifferential = false)
@@ -58,7 +41,7 @@ internal class FlickTrace {
     private var lastY = 0f
     private var lastMoveMillis = 0L
 
-    /** Set once a sample arrives from another finger; the trace then counts for nothing. */
+    /** Cleared only by the next [down]. */
     var abandoned = false
         private set
 
@@ -72,12 +55,13 @@ internal class FlickTrace {
         tracker.addDataPoint(timeMillis, y)
     }
 
-    /** Adds a sample from [finger]; returns false, abandoning the trace, if it is another finger. */
+    /** Returns false, abandoning the trace, for another finger. */
     fun sample(finger: Long, timeMillis: Long, y: Float): Boolean {
         if (abandoned || finger != this.finger) {
             abandoned = true
             return false
         }
+        // An unmoved sample, such as a lift where the last move was, would read as a stop.
         if (y != lastY) {
             lastY = y
             lastMoveMillis = timeMillis
@@ -86,10 +70,10 @@ internal class FlickTrace {
         return true
     }
 
-    /** The finger's travel since touch-down, negative upwards, including the part spent in the slop. */
+    /** Negative upwards, including the part spent in the slop. */
     val travel: Float get() = if (abandoned) 0f else lastY - downY
 
-    /** Velocity at a lift at [upMillis], in pixels per second, negative upwards; none if it had stopped. */
+    /** In pixels per second, negative upwards; zero if the finger had stopped before the lift. */
     fun releaseVelocity(upMillis: Long): Float =
         if (abandoned) 0f else sheetReleaseVelocity(tracker.calculateVelocity(), lastMoveMillis, upMillis)
 }

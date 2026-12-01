@@ -36,10 +36,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
-/** The least a slow sideways swipe on the mini player must travel to skip; a quarter of its width asks more. */
+/** The least a slow sideways swipe must travel to skip; [SWIPE_FRACTION] of the width usually asks more. */
 internal val MINI_SWIPE_MIN = 48.dp
 
-/** A sideways flick at least this fast (per second) skips even if it fell short of the distance. */
+/** Per second. */
 internal val MINI_SWIPE_FLICK = 700.dp
 
 @Composable
@@ -48,30 +48,21 @@ internal fun MiniPlayer(p: PlaybackUi, position: () -> Long, ready: Boolean, act
     morph: PlayerMorph? = null, color: Color = MaterialTheme.colorScheme.surfaceVariant,
     floating: Boolean = false, modifier: Modifier = Modifier) {
     val canOpen by rememberUpdatedState(active)
-    // A drag hands the player over when it ends, which can be a long time after it began, so the
-    // action is read then rather than captured when the gesture detector was set up.
+    // Read when a gesture ends, which can be a long time after its detector was set up.
     val current by rememberUpdatedState(open)
-    // A sideways swipe skips (#128): the content follows the finger, leaves on the side it was swiped
-    // to, and the new track slides in from the other. Read when the swipe ends, like [open].
     val latest by rememberUpdatedState(p)
     val skipNext by rememberUpdatedState(next)
     val skipPrevious by rememberUpdatedState(previous)
     val swipe = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    // Edge to edge, attached to the navigation bar rather than floating above it: it was a card
-    // wedged against the bottom chrome, so it shares an edge with it and only rounds its top corners.
-    // [color] is translucent when the bars are see-through (FrostedGlass.kt).
+    // Edge to edge, it shares its bottom edge with the navigation bar, so only its top corners are round.
     Surface(color = color, shape = if (floating) CAPSULE else RoundedCornerShape(topStart = MINI_PLAYER_CORNER, topEnd = MINI_PLAYER_CORNER),
         border = if (floating) capsuleEdge() else null,
         modifier = modifier.fillMaxWidth()
-            // Where the player grows from (PlayerMorph). While the panel that
-            // grew out of it is on screen, the panel is the mini player, so this one steps aside.
+            // While the panel that grew out of it is on screen (PlayerMorph), the panel is the mini player.
             .then(if (morph != null) Modifier.onGloballyPositioned { morph.mini = it }
                 .graphicsLayer { alpha = if (morph.covering()) 0f else 1f } else Modifier)
-            // Tap still opens, with its own label, and the controls inside still take their own
-            // taps: a drag only becomes a drag once it has passed the touch slop that the detector
-            // applies before it reports anything.
             .clickable(enabled = active, onClickLabel = "Open Now Playing", onClick = open)
             .semantics {
                 contentDescription = listOfNotNull("Mini-player",
@@ -82,9 +73,8 @@ internal fun MiniPlayer(p: PlaybackUi, position: () -> Long, ready: Boolean, act
                 if (active && ready && p.previous) customActions = listOf(
                     CustomAccessibilityAction("Previous track") { previous(); true })
             }
-            // Sideways, alongside the upward drag below. Each waits for its own axis to cross the touch
-            // slop and consumes the move that did; the other sees it consumed and stands down, so only
-            // one axis ever owns a gesture.
+            // This and the upward drag below each wait for their own axis to cross the touch slop and consume
+            // the move that did; the other then stands down, so only one axis owns a gesture.
             .pointerInput(active, ready, rtl) {
                 if (!active || !ready) return@pointerInput
                 val minimum = MINI_SWIPE_MIN.toPx()
@@ -101,7 +91,7 @@ internal fun MiniPlayer(p: PlaybackUi, position: () -> Long, ready: Boolean, act
                         drag = over
                     } ?: return@awaitEachGesture
                     tracker.addPosition(start.uptimeMillis, start.position)
-                    // Belongs to the track it began on, and to what the player would then accept.
+                    // The swipe belongs to the track it began on.
                     val item = latest.item?.mediaId
                     val hasNext = latest.next
                     val hasPrevious = latest.previous
@@ -125,7 +115,6 @@ internal fun MiniPlayer(p: PlaybackUi, position: () -> Long, ready: Boolean, act
                     val width = size.width.toFloat()
                     scope.launch {
                         if (action == SwipeAction.None) { swipe.animateTo(0f, motionSpatial()); return@launch }
-                        // Off towards where the finger was going, then in from the other side.
                         val away = logical(if (action == SwipeAction.Next) -width else width)
                         swipe.animateTo(away, motionShort())
                         if (action == SwipeAction.Next) skipNext() else skipPrevious()
@@ -134,21 +123,16 @@ internal fun MiniPlayer(p: PlaybackUi, position: () -> Long, ready: Boolean, act
                     }
                 }
             }
-            // The mini player itself stays put: the whole player rises under the finger instead,
-            // through the sheet that owns its only vertical position. The keys do not change
-            // during a preview — the player is still logically closed — so the stream that began
-            // the drag is never torn down while it is carrying the player.
+            // The keys do not change during a preview, as the player is still logically closed, so the
+            // stream that began the drag is never torn down while it is carrying the player.
             .pointerInput(active, sheet) {
                 if (!active || sheet == null) return@pointerInput
                 var travel = 0f
                 var baseline = 1f
                 var startedAt = -1
-                // The gesture's touch-down, slop crossing, later moves and lift, so a brief flick is
-                // measured on what the platform delivers rather than read as motionless.
                 val trace = FlickTrace()
                 fun owned() = playerPreviewOwned(sheet.previewing, startedAt, sheet.generation)
-                // False if the change belongs to another finger: the helpers hand a gesture over when
-                // the first finger lifts, and another finger's position is not this one's travel.
+                // False if the change belongs to another finger.
                 fun record(change: PointerInputChange): Boolean {
                     val finger = change.id.value
                     change.historical.forEach { if (!trace.sample(finger, it.uptimeMillis, it.position.y)) return false }
@@ -157,28 +141,22 @@ internal fun MiniPlayer(p: PlaybackUi, position: () -> Long, ready: Boolean, act
                 fun follow(amount: Float) {
                     travel += amount
                     if (startedAt < 0 && playerPreviewMayBegin(travel)) {
-                        // Wherever the sheet already is — usually closed, but perhaps still settling
-                        // away from a moment ago — is where the finger takes it from.
+                        // Usually closed, but perhaps still settling.
                         baseline = sheet.position.value
                         startedAt = sheet.beginPreview()
                     }
-                    // Refused once Back or a new presentation has ended this preview, even though
-                    // the finger is still down.
                     if (owned()) sheet.moveTo(playerSheetDragged(baseline, travel, sheet.travel))
                 }
                 fun release(upMillis: Long) {
-                    // Judged on the whole gesture and the lift's own event time. Only the release
-                    // uses it: the sheet still follows the post-slop travel above.
+                    // The release is judged on the whole gesture; the sheet follows post-slop travel.
                     val velocity = trace.releaseVelocity(upMillis)
                     val opens = playerPreviewOpens(sheet.previewing, startedAt, sheet.generation,
                         trace.travel, sheetReleaseDistance(sheet.travel, MINI_DRAG_OPEN.toPx()), canOpen,
                         velocity, SheetFlick(SHEET_FLICK_VELOCITY.toPx(), SHEET_FLICK_TRAVEL.toPx()))
                     val mine = owned()
-                    // Sets off at the same measured speed towards where the release decided; the
-                    // presentation keeps that settle, or replaces it if the open is refused.
+                    // The presentation keeps this settle, or replaces it if the open is refused.
                     if (mine) sheet.settleTo(if (opens) 0f else 1f, sheetFractionVelocity(velocity, sheet.travel))
-                    // Opening and ending the preview together lets the presentation carry the sheet
-                    // on up from here; any other ending lets it put the sheet away.
+                    // In one event: ending the preview alone has the presentation put the sheet away.
                     if (opens) current()
                     if (mine) sheet.endPreview()
                 }
@@ -193,18 +171,14 @@ internal fun MiniPlayer(p: PlaybackUi, position: () -> Long, ready: Boolean, act
                             change.consume()
                             overSlop = over
                         } ?: return@awaitEachGesture
-                        // Slop crossed, but in either direction: nothing begins until the travel is
-                        // upwards, so a drag down from rest neither dims the library nor hides it.
                         travel = 0f
                         startedAt = -1
-                        // The finger that touched down lifted before the slop, and another one
-                        // crossed it: not this gesture. Nothing has begun yet, so nothing to undo.
+                        // Another finger crossed the slop. Nothing has begun yet, so nothing to undo.
                         if (!record(drag)) return@awaitEachGesture
                         follow(overSlop)
                         while (true) {
                             val change = awaitVerticalDragOrCancellation(drag.id)
-                            // Cancelled or consumed elsewhere, or handed over to another finger:
-                            // end the preview this gesture owns, and commit nothing.
+                            // Cancelled, consumed elsewhere, or handed over to another finger.
                             if (change == null || !record(change)) {
                                 if (owned()) sheet.endPreview()
                                 break
@@ -218,9 +192,8 @@ internal fun MiniPlayer(p: PlaybackUi, position: () -> Long, ready: Boolean, act
                         }
                     }
                 } finally {
-                    // Torn down mid-preview — the controller or queue went, or the mini player
-                    // left: end the preview this detector still owns, and the presentation puts
-                    // the sheet away rather than leaving it part-way.
+                    // Torn down mid-preview: ending it has the presentation put the sheet away rather
+                    // than leaving it part-way.
                     if (owned()) sheet.endPreview()
                 }
             }) {
@@ -230,10 +203,8 @@ internal fun MiniPlayer(p: PlaybackUi, position: () -> Long, ready: Boolean, act
 }
 
 /**
- * What the mini player shows: the track's progress, the song, and its controls. The mini player draws
- * it, and so does the player's panel at the start of growing out of the mini player (PlayerMorph),
- * where it fades out as Now Playing fades in, so the two read as one element. [swipe] is how far a
- * sideways skip has moved the song; [cover] goes on its cover, and null leaves the cover's place empty.
+ * Also drawn by the player's panel at the start of growing out of the mini player (PlayerMorph), so the
+ * two read as one element. [swipe] is in pixels; a null [cover] leaves the cover's place empty.
  */
 @Composable
 internal fun MiniPlayerFace(p: PlaybackUi, position: () -> Long, ready: Boolean, toggle: () -> Unit,
@@ -244,8 +215,7 @@ internal fun MiniPlayerFace(p: PlaybackUi, position: () -> Long, ready: Boolean,
                 .height(2.dp).clearAndSetSemantics {})
         Row(Modifier.padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            // Only the song slides; the controls stay where the thumb expects them. The song is
-            // clipped at its own edge, so it passes under nothing on its way out.
+            // Only the song slides; the controls stay where the thumb expects them.
             Row(Modifier.weight(1f).clearAndSetSemantics {}.clipToBounds().graphicsLayer {
                 val moved = swipe()
                 translationX = moved
@@ -262,8 +232,7 @@ internal fun MiniPlayerFace(p: PlaybackUi, position: () -> Long, ready: Boolean,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             }
-            // The primary action is filled in the primary colour, like Now Playing's, so it reads as
-            // the control rather than blending into the mini player's own tonal surface (#123).
+            // Filled in the primary colour, so it does not blend into the mini player's tonal surface.
             FilledIconButton(onClick = toggle, enabled = ready, shape = playButtonShape(p.playing),
                 modifier = Modifier.semantics { contentDescription = if (p.playing) "Pause" else "Play" }) {
                 Crossfade(p.playing, animationSpec = motionShort(), label = "mini play/pause") { playing ->

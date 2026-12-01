@@ -7,11 +7,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * Short gestures on the mini player as the platform actually delivers them: a handful of batched
- * events, pixel positions in the mini player's own coordinates (y grows downwards) and event times
- * in milliseconds. Thresholds are the real ones at 2.625 density on a 2400 px sheet.
- */
+/** Pixel thresholds are the app's dp constants written out at 2.625 density, on a 2400 px sheet. */
 class MiniPlayerFlickTest {
     private val A = 7L
     private val B = 8L
@@ -22,7 +18,6 @@ class MiniPlayerFlickTest {
         now: Int = 1, eligible: Boolean = true) = playerPreviewOpens(previewing, startedAt, now, trace.travel,
         distance, eligible, trace.releaseVelocity(upMillis), flick)
 
-    /** A brief upward flick: 90 px in 40 ms, as touch-down, a slop-crossing event with one batched point, one move and a moving lift. */
     private fun briefFlick() = FlickTrace().apply {
         down(A, 1_000, 500f)
         sample(A, 1_008, 488f) // batched into the slop-crossing event
@@ -31,11 +26,9 @@ class MiniPlayerFlickTest {
         sample(A, 1_040, 410f) // the lift, which still moved
     }
 
-    @Test fun twoSamplesAfterTheSlopNowReportLinearVelocityInCompose113() {
-        // Through Compose UI 1.12, VelocityTracker's default Lsq2 strategy required three samples
-        // and returned 0f for two post-slop moves. Compose UI 1.13 lowered Lsq2's minSampleSize to
-        // two (isVelocityTrackerMinSampleSizeFixEnabled), so two samples now estimate -40 px / 16 ms
-        // = -2500 px/s, while a single post-slop sample still reports 0f.
+    @Test fun twoSamplesReportLinearVelocityAndOneReportsNone() {
+        // Compose's own 2D tracker, which needs three samples with
+        // ComposeUiFlags.isVelocityTrackerMinSampleSizeFixEnabled off. -40 px in 16 ms is -2500 px/s.
         val singleSample = VelocityTracker().apply {
             addPosition(1_016, Offset(0f, 0f))
         }
@@ -68,8 +61,7 @@ class MiniPlayerFlickTest {
     }
 
     @Test fun theLiftIsJudgedByItsOwnEventTime() {
-        // Judged at the lift's event time the flick is fresh. Had it been judged when the release
-        // happened to be processed, 60 ms later, the same flick would have expired.
+        // 1 040 is the lift's event time; 1 100 stands for when the release happened to be processed.
         val trace = briefFlick()
         assertTrue(trace.releaseVelocity(1_040) < -1575f)
         assertEquals(0f, trace.releaseVelocity(1_100), 0f)
@@ -97,9 +89,7 @@ class MiniPlayerFlickTest {
         assertFalse(opens(trace, upMillis = 1_040))
     }
 
-    @Test fun aMostlySidewaysGestureHasTooLittleUpwardTravel() {
-        // Sideways movement never reaches the vertical slop detector at all; what little vertical
-        // travel such a gesture has is far short of a flick.
+    @Test fun aShortSlowUpwardDragOpensNothing() {
         val trace = FlickTrace().apply {
             down(A, 1_000, 500f)
             sample(A, 1_016, 494f)
@@ -128,8 +118,7 @@ class MiniPlayerFlickTest {
     }
 
     @Test fun aGenuineThreeEventFlickWithAnUnchangedLiftOpens() {
-        // Touch-down, one slop-crossing event with no batched points, and a lift reported where the
-        // last move was. The unchanged lift adds its time but no fake stop, and two samples suffice.
+        // The lift is reported where the last move was, so it is no sample: two are left to judge by.
         val trace = FlickTrace().apply {
             down(A, 1_000, 500f)
             sample(A, 1_016, 420f)
@@ -150,8 +139,8 @@ class MiniPlayerFlickTest {
     }
 
     @Test fun anotherFingersPositionIsNeverThisGesturesTravel() {
-        // The first finger lifts mid-drag and the helpers hand the gesture to a second finger far
-        // below it. Read as the same finger, that would be 1000 px of travel in 16 ms.
+        // The helpers hand a gesture over when the first finger lifts. Read as the same finger, the second
+        // would be 1000 px of travel in 16 ms.
         val trace = FlickTrace().apply {
             down(A, 1_000, 500f)
             sample(A, 1_008, 488f)

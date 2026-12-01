@@ -19,9 +19,8 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.graphics.shapes.Morph
 
 /**
- * A shape part-way between two Material shapes: [progress] 0 is [morph]'s start, 1 its end. The
- * polygons are Material's normalized ones (a unit square), so the path is scaled to the size asked
- * for and centred in it; [rotation] turns it about that centre, in degrees.
+ * [morph]'s polygons must be normalized (a unit square): the path is scaled to the size asked for.
+ * [rotation] is in degrees about the centre.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 internal class MorphShape(private val morph: Morph, private val progress: Float,
@@ -40,23 +39,15 @@ internal class MorphShape(private val morph: Morph, private val progress: Float,
     }
 }
 
-/**
- * The play button's shape. It morphs between two of Material 3 Expressive's shapes: a nine-sided cookie while paused, which reads as "press to play", and a rounded square
- * while playing, turning a quarter on the way so the square lands upright, with a spring that
- * overshoots so the change has life.
- */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun playButtonShape(playing: Boolean): Shape {
     val morph = remember { Morph(MaterialShapes.Cookie9Sided, MaterialShapes.Square) }
-    // Bounded by the spring's overshoot, which Morph handles: a little past square and back.
+    // The spring overshoots, and Morph accepts progress a little outside 0 to 1.
     val progress by animateFloatAsState(if (playing) 1f else 0f,
         spring(dampingRatio = 0.6f, stiffness = 800f), label = "play morph")
     return MorphShape(morph, progress, rotation = progress * PLAY_MORPH_TURN)
 }
 
-/**
- * How far the play button turns while it morphs, in degrees. A quarter turn lands the square upright;
- * any other amount leaves it standing on a corner, as a diamond.
- */
+/** In degrees. Anything but a multiple of 90 leaves the square tilted. */
 private const val PLAY_MORPH_TURN = 90f

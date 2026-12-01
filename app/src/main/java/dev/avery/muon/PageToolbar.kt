@@ -39,10 +39,7 @@ import kotlinx.coroutines.launch
 /** Room a page's list leaves at its end for [PageToolbar], so its last song can scroll clear of it. */
 internal val PAGE_TOOLBAR_ROOM: Dp = 88.dp
 
-/**
- * Whether a page's Play and Shuffle have scrolled away: the list is past the item at [actionsIndex],
- * the row that holds them, so a toolbar carrying them again is wanted.
- */
+/** [actionsIndex] is the list item that holds the page's own Play and Shuffle. */
 internal fun pageActionsGone(firstVisibleIndex: Int, actionsIndex: Int): Boolean = firstVisibleIndex > actionsIndex
 
 /** Over the backdrop blur, enough of the toolbar's colour to read its icons on any cover. */
@@ -50,14 +47,8 @@ private const val TOOLBAR_GLASS_TINT = 0.6f
 private val TOOLBAR_BLUR = 24.dp
 
 /**
- * The floating toolbar for an album's or an artist's page: once Play and Shuffle have scrolled off the
- * top, Material 3 Expressive's `HorizontalFloatingToolbar` rises above the bars with them again, with
- * Back and a return to the top, which also left with the header. It sinks away when the header's own
- * buttons come back. Only when the songs can be played.
- *
- * Its surface follows Bar surface ([glassLook]): glass over a live backdrop blur on Android 17 QPR2,
- * see-through when Tinted, opaque otherwise. Play sits inside the pill (the Gen 4 mockup), so the blur
- * fills exactly the pill's shape.
+ * [enabled] is whether the songs can be played. Play sits inside the pill rather than in a button of its
+ * own beside it, so the blur fills exactly the pill's shape.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -89,8 +80,8 @@ internal fun BoxScope.PageToolbar(state: LazyListState, actionsIndex: Int, enabl
             colors = FloatingToolbarDefaults.vibrantFloatingToolbarColors(toolbarContainerColor = colors.primaryContainer.copy(alpha = tint)),
             expandedShadowElevation = if (look == GlassLook.Solid) FloatingToolbarDefaults.ContainerExpandedElevationWithFab else 0.dp,
             trailingContent = {
-                // Play in the primary colour every other Play button in Muon wears; Material's vibrant
-                // button is tertiary, which on the Pixel read as a mustard stranger beside it.
+                // The primary colour every other Play button in Muon wears; Material's vibrant button is
+                // tertiary.
                 FilledIconButton(onClick = { playAll(false) }, shape = RoundedCornerShape(16.dp),
                     colors = IconButtonDefaults.filledIconButtonColors(containerColor = colors.primary, contentColor = colors.onPrimary),
                     modifier = Modifier.padding(start = 4.dp).size(48.dp).semantics { contentDescription = "Play" }) { MuonIcon("play") }

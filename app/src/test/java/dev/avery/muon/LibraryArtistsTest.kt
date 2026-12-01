@@ -24,7 +24,7 @@ class LibraryArtistsTest {
     @Test fun anyRunOfWhitespaceSeparatesWords() {
         assertEquals("MA", artistInitials("  massive \t\n attack  "))
         assertEquals("MA", artistInitials("\r\nmassive\u000Battack"))
-        // No-break, figure, narrow and ideographic spaces separate words too, as they do for isBlank.
+        // No-break, figure, narrow and ideographic spaces, as for isBlank.
         assertEquals("SR", artistInitials("Sigur\u00A0Rós"))
         assertEquals("AB", artistInitials("a\u2007b"))
         assertEquals("AB", artistInitials("a\u202Fb"))
@@ -39,7 +39,7 @@ class LibraryArtistsTest {
 
     @Test fun initialsTakeWholeCodePointsNotHalfASurrogatePair() {
         assertEquals("𝄞C", artistInitials("𝄞 Clef"))
-        // Deseret has case, outside the Basic Multilingual Plane.
+        // Deseret has case outside the Basic Multilingual Plane.
         assertEquals("𐐀", artistInitials("𐐨𐑉"))
         assertEquals("坂龍", artistInitials("坂本 龍一"))
     }
@@ -76,14 +76,11 @@ class LibraryArtistsTest {
     private fun grouped(origin: String, snapshot: LibrarySnapshot) =
         ArtistGroups(origin, snapshot, groupArtists(snapshot.tracks))
 
-    /** What the app derives from the model's playlists, as `LibraryModel.allTracks` does. */
+    /** Derived as `LibraryModel.allTracks` does. */
     private fun snapshotOf(byPlaylist: Map<String, List<TauonTrack>>) =
         LibrarySnapshot(libraryTracks(byPlaylist))
 
-    /**
-     * The grouping effect as Compose runs it: it restarts when any key is unequal (`!=`) to the one
-     * it last ran with, and a restarted grouping publishes its groups when it finishes.
-     */
+    /** As Compose runs it: restarts when a key is unequal (`!=`), not merely another instance. */
     private class GroupingEffect {
         var groups: ArtistGroups? = null
         private var keys: Pair<LibrarySnapshot, String?>? = null
@@ -101,7 +98,6 @@ class LibraryArtistsTest {
             groups = origin?.let { ArtistGroups(it, snapshot, groupArtists(snapshot.tracks)) }
         }
 
-        /** Nothing shown means a grouping is on its way; it can never wait forever. */
         fun settles(snapshot: LibrarySnapshot, origin: String?): List<LibraryArtist>? {
             val shown = compose(snapshot, origin)
             if (shown == null && origin != null) assertNotNull("no grouping running", pending)
@@ -115,7 +111,6 @@ class LibraryArtistsTest {
         val snapshots = lists.map(::LibrarySnapshot) + snapshot
         snapshots.forEach { a ->
             snapshots.forEach { b ->
-                // Same key to the effect exactly when the guard keeps the groups.
                 assertEquals(a == b, currentArtists(grouped("http://a", a), "http://a", b) != null)
                 if (a == b) assertEquals(a.hashCode(), b.hashCode())
             }
@@ -154,7 +149,6 @@ class LibraryArtistsTest {
         val effect = GroupingEffect()
         assertNotNull(effect.settles(snapshot, "http://a:7814"))
         assertNull(currentArtists(effect.groups, "http://b:7814", snapshot))
-        // The other server's own grouping then arrives for it.
         assertNotNull(effect.settles(snapshot, "http://b:7814"))
     }
 
