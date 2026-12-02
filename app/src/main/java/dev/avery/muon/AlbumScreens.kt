@@ -139,15 +139,16 @@ internal fun AlbumPage(album: LibraryAlbum?, title: String, endpoint: ServerEndp
                     .background(ground)
                     .combinedClickable(enabled = track.playable && ready, onClickLabel = "Play",
                         onLongClickLabel = "Song actions", onLongClick = { actions(track) }) { play(track, i) }
-                    .padding(start = 12.dp, end = 0.dp, top = 8.dp, bottom = 8.dp)
+                    .padding(start = 16.dp, end = 0.dp, top = 8.dp, bottom = 8.dp)
                     .semantics { if (current) stateDescription = "Now playing" },
                     verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.widthIn(min = 28.dp), contentAlignment = Alignment.CenterStart) {
+                    // Centred in a fixed slot with tabular digits, so 1, 10 and the playing bars share one column.
+                    Box(Modifier.width(TRACK_NUMBER_SLOT), contentAlignment = Alignment.Center) {
                         if (current) NowPlayingBars(playing)
                         // Numbered down the page: an album the library holds only part of would otherwise
                         // skip numbers where its tags leave gaps.
-                        else Text("${i + 1}", style = MaterialTheme.typography.labelLarge,
-                            color = colors.onSurfaceVariant)
+                        else Text("${i + 1}", style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                            color = colors.onSurfaceVariant, maxLines = 1, softWrap = false)
                     }
                     Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                         Text(track.title.ifBlank { "Untitled" }, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -183,6 +184,9 @@ private fun openWhole(state: LazyGridState, album: LibraryAlbum, open: (LibraryA
     if (tile != null && tileHiddenAbove(tile.offset.y)) state.requestScrollToItem(tile.index)
     open(album)
 }
+
+/** Wide enough for a three-digit track number in labelLarge. */
+private val TRACK_NUMBER_SLOT = 32.dp
 
 /** [offsetY] is from the top of the grid's viewport. */
 internal fun tileHiddenAbove(offsetY: Int): Boolean = offsetY < 0
