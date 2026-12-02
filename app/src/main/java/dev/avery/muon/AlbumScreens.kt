@@ -86,7 +86,7 @@ internal fun AlbumPage(album: LibraryAlbum?, title: String, endpoint: ServerEndp
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // Sideways the stacked cover alone filled the height; beside the title, the first songs show too.
         val sideways = sidewaysLayout(maxWidth.value, maxHeight.value)
-        val cover = (maxHeight * 0.4f).coerceIn(112.dp, 180.dp)
+        val cover = (maxHeight * 0.32f).coerceIn(96.dp, 144.dp)
         LazyColumn(Modifier.fillMaxSize(), state = state,
             contentPadding = PaddingValues(bottom = 16.dp + LocalUnderBars.current + PAGE_TOOLBAR_ROOM)) {
             item(key = "back", contentType = "back") {
@@ -99,7 +99,7 @@ internal fun AlbumPage(album: LibraryAlbum?, title: String, endpoint: ServerEndp
                     Artwork(album?.let { albumArt(endpoint, it) },
                         (album?.let { sharedPicture(albumPictureKey(it.key)) } ?: Modifier).size(cover)
                             .clip(RoundedCornerShape(24.dp)))
-                    Column(Modifier.weight(1f).padding(start = 20.dp)) {
+                    Column(Modifier.weight(1f).padding(start = 16.dp)) {
                         Text(albumLabel(album?.title ?: title), style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         if (album != null) Text("${artistLabel(displayCredits(album.artist))} · ${albumSummary(album.tracks)}",
@@ -202,15 +202,20 @@ internal fun PlayAllButtons(enabled: Boolean, playAll: (shuffle: Boolean) -> Uni
         horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
         val playPress = remember { MutableInteractionSource() }
         val shufflePress = remember { MutableInteractionSource() }
+        val labelPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
         Button(onClick = { playAll(false) }, enabled = enabled, interactionSource = playPress,
+            contentPadding = labelPadding,
             modifier = pressedWeight(playPress, 1.3f).heightIn(min = 56.dp),
             shapes = ButtonDefaults.shapes(RoundedCornerShape(outer, inner, inner, outer), pressed)) {
-            MuonIcon("play", Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)); Text("Play")
+            MuonIcon("play", Modifier.size(20.dp)); Spacer(Modifier.width(8.dp))
+            Text("Play", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
         }
         FilledTonalButton(onClick = { playAll(true) }, enabled = enabled, interactionSource = shufflePress,
+            contentPadding = labelPadding,
             modifier = pressedWeight(shufflePress, 1f).heightIn(min = 56.dp),
             shapes = ButtonDefaults.shapes(if (canSave) RoundedCornerShape(inner) else RoundedCornerShape(inner, outer, outer, inner), pressed)) {
-            MuonIcon("shuffle", Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)); Text("Shuffle")
+            MuonIcon("shuffle", Modifier.size(20.dp)); Spacer(Modifier.width(8.dp))
+            Text("Shuffle", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
         }
         if (canSave) FilledTonalButton(onClick = { endpoint?.let { OfflineStore.add(context, it, saveable) } },
             contentPadding = PaddingValues(0.dp),
