@@ -25,18 +25,29 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.blur.BlurRadiusSpec
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.node.DrawModifierNode
+import androidx.compose.ui.node.GlobalPositionAwareModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlin.math.ceil
 
 /**
  * Android 17 QPR2 (API 37.2) lets a RenderNode blur whatever its window drew behind it, live
@@ -76,8 +87,146 @@ internal fun Modifier.backdropBlur(blur: BlurRadiusSpec, shape: Shape, enabled: 
         onDrawBehind { backdrop.draw(this, outline, edge) }
     }
 
-// The backdrop effect is 37.2, a minor release lint can't tell from 36; only backdropBlur builds this,
-// behind backdropOnThisPhone.
+/**
+ * Several shapes behind one backdrop node: the window is copied and blurred once a frame for all of them,
+ * where a node each copies it once each. Members ([backdropMember]) are positioned inside the host
+ * ([backdropGroup]), which draws before them.
+ */
+internal class BackdropGroup {
+    internal var host: DrawModifierNode? = null
+    internal val members = mutableListOf<BackdropMemberNode>()
+
+    fun invalidate() {
+        host?.invalidateDraw()
+    }
+}
+
+internal fun Modifier.backdropMember(group: BackdropGroup?, shape: Shape): Modifier =
+    if (group == null || !backdropOnThisPhone) this else then(BackdropMemberElement(group, shape))
+
+/** Draws [group]'s members' backdrop behind this element's content, blurred uniformly by [radius]. */
+internal fun Modifier.backdropGroup(group: BackdropGroup?, radius: Dp): Modifier =
+    if (group == null || !backdropOnThisPhone) this else then(BackdropGroupElement(group, radius))
+
+/** The smallest rect holding every rect with an area, or null when none has one. */
+internal fun unionOf(rects: List<Rect>): Rect? = rects.filter { it.width > 0f && it.height > 0f }
+    .reduceOrNull { a, b -> Rect(minOf(a.left, b.left), minOf(a.top, b.top), maxOf(a.right, b.right), maxOf(a.bottom, b.bottom)) }
+
+private data class BackdropMemberElement(val group: BackdropGroup, val shape: Shape) : ModifierNodeElement<BackdropMemberNode>() {
+    override fun create() = BackdropMemberNode(group, shape)
+    override fun update(node: BackdropMemberNode) = node.update(group, shape)
+}
+
+internal class BackdropMemberNode(private var group: BackdropGroup, shape: Shape) : Modifier.Node(), GlobalPositionAwareModifierNode {
+    var shape = shape
+        private set
+    var coordinates: LayoutCoordinates? = null
+        private set
+
+    override fun onAttach() {
+        group.members += this
+    }
+
+    override fun onDetach() {
+        group.members -= this
+        coordinates = null
+        group.invalidate()
+    }
+
+    override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
+        this.coordinates = coordinates
+        group.invalidate()
+    }
+
+    fun update(group: BackdropGroup, shape: Shape) {
+        if (group !== this.group) {
+            this.group.members -= this
+            this.group.invalidate()
+            this.group = group
+            if (isAttached) group.members += this
+        }
+        this.shape = shape
+        group.invalidate()
+    }
+}
+
+@RequiresApi(Build.VERSION_CODES.BAKLAVA)
+private data class BackdropGroupElement(val group: BackdropGroup, val radius: Dp) : ModifierNodeElement<BackdropGroupNode>() {
+    override fun create() = BackdropGroupNode(group, radius)
+    override fun update(node: BackdropGroupNode) = node.update(group, radius)
+}
+
+@RequiresApi(Build.VERSION_CODES.BAKLAVA)
+private class BackdropGroupNode(private var group: BackdropGroup, private var radius: Dp) :
+    Modifier.Node(), DrawModifierNode, GlobalPositionAwareModifierNode {
+    private var coordinates: LayoutCoordinates? = null
+    private var backdrop: Backdrop? = null
+    private var backdropDensity = 0f
+    private val edge = Path()
+    private val outline = Path()
+    private val shape = android.graphics.Path()
+
+    override fun onAttach() {
+        group.host = this
+    }
+
+    override fun onDetach() {
+        if (group.host === this) group.host = null
+        coordinates = null
+    }
+
+    override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
+        this.coordinates = coordinates
+        invalidateDraw()
+    }
+
+    fun update(group: BackdropGroup, radius: Dp) {
+        var changed = false
+        if (group !== this.group) {
+            if (this.group.host === this) this.group.host = null
+            this.group = group
+            if (isAttached) group.host = this
+            changed = true
+        }
+        if (radius != this.radius) {
+            this.radius = radius
+            backdrop = null
+            changed = true
+        }
+        if (changed) invalidateDraw()
+    }
+
+    override fun ContentDrawScope.draw() {
+        val host = coordinates?.takeIf { it.isAttached }
+        val placed = if (host == null) emptyList() else group.members.mapNotNull { member ->
+            member.coordinates?.takeIf { it.isAttached }?.let { coords ->
+                val rect = host.localBoundingBoxOf(coords, clipBounds = false)
+                if (rect.width > 0f && rect.height > 0f) rect to member.shape else null
+            }
+        }
+        val union = unionOf(placed.map { it.first })
+        if (union != null) {
+            edge.rewind()
+            for ((rect, memberShape) in placed) {
+                outline.rewind()
+                outline.addOutline(memberShape.createOutline(rect.size, layoutDirection, this))
+                edge.addPath(outline, rect.topLeft)
+            }
+            // The node's outline is in its own coordinates, which start at the union's corner.
+            shape.set(edge.asAndroidPath())
+            shape.offset(-union.left, -union.top)
+            if (backdrop == null || backdropDensity != density) {
+                backdrop = Backdrop(BlurRadiusSpec.uniform(radius).createRenderEffect(size, this).asAndroidRenderEffect(), 1f)
+                backdropDensity = density
+            }
+            backdrop?.draw(this, union, edge, shape)
+        }
+        drawContent()
+    }
+}
+
+// The backdrop effect is 37.2, a minor release lint can't tell from 36; only code behind
+// backdropOnThisPhone builds this.
 @SuppressLint("NewApi")
 @RequiresApi(Build.VERSION_CODES.BAKLAVA)
 private class Backdrop(blur: RenderEffect, saturation: Float) {
@@ -89,7 +238,6 @@ private class Backdrop(blur: RenderEffect, saturation: Float) {
     private val clip = android.graphics.Outline()
 
     fun draw(scope: DrawScope, outline: Outline, edge: Path) {
-        node.setPosition(0, 0, scope.size.width.toInt(), scope.size.height.toInt())
         when (outline) {
             is Outline.Rectangle -> clip.setRect(0, 0, scope.size.width.toInt(), scope.size.height.toInt())
             is Outline.Rounded -> outline.roundRect.let {
@@ -97,13 +245,30 @@ private class Backdrop(blur: RenderEffect, saturation: Float) {
             }
             is Outline.Generic -> clip.setPath(outline.path.asAndroidPath())
         }
+        drawAt(scope, Rect(Offset.Zero, scope.size), edge)
+    }
+
+    /**
+     * Over [bounds] of the scope. [edge] is in the scope's coordinates, [shape] the same outline in
+     * [bounds]' own: an offscreen ancestor replays the backdrop by the node's outline, not by [edge].
+     */
+    fun draw(scope: DrawScope, bounds: Rect, edge: Path, shape: android.graphics.Path) {
+        clip.setPath(shape)
+        drawAt(scope, bounds, edge)
+    }
+
+    private fun drawAt(scope: DrawScope, bounds: Rect, edge: Path) {
+        val width = ceil(bounds.width).toInt()
+        val height = ceil(bounds.height).toInt()
+        if (width <= 0 || height <= 0) return
+        node.setPosition(0, 0, width, height)
         node.setOutline(clip)
         // One recorded op, so the node is not dropped as empty before its backdrop is drawn.
         node.beginRecording().drawColor(android.graphics.Color.TRANSPARENT)
         node.endRecording()
         // The node's own outline clip does not hold the blurred backdrop, which spreads in a full-width
         // band, so it is clipped again where it is drawn.
-        scope.clipPath(edge) { drawContext.canvas.nativeCanvas.drawRenderNode(node) }
+        scope.clipPath(edge) { translate(bounds.left, bounds.top) { drawContext.canvas.nativeCanvas.drawRenderNode(node) } }
     }
 }
 

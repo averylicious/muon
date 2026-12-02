@@ -573,7 +573,7 @@ private fun AppearanceGroup(appearance: AppearanceSettings) {
             options = BarSurface.entries, chosen = effectiveBarSurface(appearance.barSurface, Expressive.blur, sdk),
             label = ::barSurfaceLabel, enabled = { it != BarSurface.Frosted || frosted }) { appearance.chooseBarSurface(it) }
         if (systemBlurOffered) SettingsRow(index = below + 2, count = rows, headline = "Android 17 backdrop blur", leading = rowIcon("blur"),
-            supporting = "Experimental system blur for bars; player stays solid while opening",
+            supporting = "System blur for bars; player stays solid while opening",
             trailing = { Switch(checked = appearance.backdropBars, onCheckedChange = null) },
             toggled = appearance.backdropBars, onToggle = { appearance.chooseBackdropBars(it) })
     }
