@@ -3,6 +3,7 @@ package dev.avery.muon
 import androidx.compose.ui.geometry.Rect
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BackdropTest {
@@ -41,5 +42,33 @@ class BackdropTest {
 
     @Test fun emptyRectsAreIgnored() {
         assertEquals(Rect(0f, 0f, 50f, 50f), unionOf(listOf(Rect(0f, 0f, 50f, 50f), Rect(500f, 500f, 500f, 900f), Rect(-90f, -90f, 0f, -90f))))
+    }
+
+    @Test fun theSearchFadeStartsOpaqueAndEndsTransparent() {
+        val (colors, positions) = searchFadeStops(0.7f)
+        assertEquals(colors.size, positions.size)
+        assertEquals(255, colors.first() ushr 24)
+        assertEquals(0, colors.last() ushr 24)
+        assertEquals(0f, positions.first(), 0f)
+        assertEquals(1f, positions.last(), 0f)
+    }
+
+    @Test fun theSearchFadeHoldsFullAlphaThroughTheHold() {
+        val (colors, positions) = searchFadeStops(0.7f)
+        positions.indices.filter { positions[it] <= 0.7f }.forEach { assertEquals(255, colors[it] ushr 24) }
+        assertTrue(positions.any { it == 0.7f })
+    }
+
+    @Test fun theSearchFadeOnlyFadesDownwards() {
+        val (colors, positions) = searchFadeStops(0.65f)
+        for (i in 1 until colors.size) {
+            assertTrue(positions[i] > positions[i - 1])
+            assertTrue((colors[i] ushr 24) <= (colors[i - 1] ushr 24))
+        }
+        assertTrue(positions.all { it in 0f..1f })
+    }
+
+    @Test fun theSearchFadeIsBlack() {
+        searchFadeStops(0.7f).first.forEach { assertEquals(0, it and 0xFFFFFF) }
     }
 }

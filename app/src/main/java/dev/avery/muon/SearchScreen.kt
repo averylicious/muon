@@ -17,8 +17,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.graphics.blur.BlurRadiusSpec
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -61,10 +59,10 @@ internal fun SearchScreen(query: String, onQuery: (String) -> Unit, expanded: Bo
         if (!expanded) SearchBrowse(topArtists, newAlbums, endpoint, toArtist, toAlbum,
             Modifier.fillMaxSize().padding(top = if (under) 0.dp else SEARCH_BAR_ROOM), recent, again, clearRecent,
             top = if (under) SEARCH_BAR_ROOM else 0.dp)
-        // Behind the collapsed pill: with Android 17 QPR2's backdrop, a blur that fades out downwards, so
-        // rows dissolve into the top instead of meeting an edge; when Tinted, a band of the page's own colour.
+        // Behind the collapsed pill: with Android 17 QPR2's backdrop, a uniform blur faded out downwards
+        // instead of a stacked pill backdrop + gradient shader; when Tinted, a band of the page's own colour.
         if (under && !expanded) Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(SEARCH_BAR_ROOM + SEARCH_EDGE_FADE)
-            .backdropBlur(BlurRadiusSpec.verticalGradient(SEARCH_EDGE_BLUR, 0.dp), RectangleShape, enabled = look == GlassLook.Glass)
+            .fadedBackdropBlur(SEARCH_EDGE_BLUR, SEARCH_FADE_HOLD, enabled = look == GlassLook.Glass)
             .background(if (look == GlassLook.Glass) Brush.verticalGradient(0f to colors.background.copy(alpha = 0.8f),
                 0.6f to colors.background.copy(alpha = 0.6f), 1f to Color.Transparent)
                 else Brush.verticalGradient(0f to colors.background.copy(alpha = TINTED_TINT),
@@ -95,9 +93,7 @@ internal fun SearchScreen(query: String, onQuery: (String) -> Unit, expanded: Bo
             })),
             // The tab already sits inside the app's insets.
             windowInsets = WindowInsets(0),
-            modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(horizontal = inset)
-                .backdropBlur(BlurRadiusSpec.uniform(SEARCH_PILL_BLUR), SearchBarDefaults.inputFieldShape,
-                    enabled = look == GlassLook.Glass && !expanded),
+            modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(horizontal = inset),
         ) {
             // Reserved either way, so starting a search does not shift the results under the finger.
             Box(Modifier.fillMaxWidth().height(2.dp)) {
@@ -115,8 +111,10 @@ private val SEARCH_BAR_ROOM = 80.dp
 /** How far the soft edge reaches below [SEARCH_BAR_ROOM] before the page shows sharp, and its blur at the top. */
 private val SEARCH_EDGE_FADE = 24.dp
 private val SEARCH_EDGE_BLUR = 16.dp
-private val SEARCH_PILL_BLUR = 20.dp
 private const val SEARCH_PILL_GLASS_TINT = 0.62f
+
+/** Full blur reaches about 73 of the band's 104 dp, past the pill, then fades over the last 31 dp. */
+private const val SEARCH_FADE_HOLD = 0.7f
 
 @Composable
 private fun ArtistAvatarRow(artists: List<LibraryArtist>, endpoint: ServerEndpoint?, openArtist: (LibraryArtist) -> Unit) {
