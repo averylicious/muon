@@ -684,18 +684,6 @@ internal object OfflineStore {
     }
 
     /**
-     * The server most saved copies came from, if any names one, and every saved copy: what "Listen offline"
-     * opens when there is no saved server, as after Disconnect. Copies with no known origin, played copies
-     * included, open just the same: they play from this phone without any server. Null with nothing
-     * playable. Off the main thread.
-     */
-    fun savedLibrary(context: Context): Pair<String?, List<SavedEntry>>? {
-        val entries = savedEntries(context)
-        if (entries.none { it.complete }) return null
-        return entries.mapNotNull { it.from }.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key to entries
-    }
-
-    /**
      * Whether [ref] names a saved copy that is here now: a row on its shelf whose key is the one named, or
      * a played copy in the phone's cache. For the session's admission check; reads one index row, so it
      * is called off the main thread. Existence only: it says nothing about what the audio is.
