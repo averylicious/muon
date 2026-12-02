@@ -109,9 +109,12 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
     /** Floating only: scrolling down folds the tabs to the current one, with the mini player beside it. */
     var tuckIn by mutableStateOf(prefs.getBoolean(KEY_TUCK_IN, false))
         private set
-    /** [backdropOnThisPhone] only: Frosted bars blurred by the system's backdrop, not [Frost]. */
-    var backdropBars by mutableStateOf(prefs.getBoolean(KEY_BACKDROP_BARS, false))
-        private set
+    // On by default only where one node covers both floating capsules; edge to edge, Frost is cheaper.
+    // Before the split there was one switch, which now carries over to edge to edge only.
+    private var backdropFloating by mutableStateOf(prefs.getBoolean(KEY_BACKDROP_FLOATING, true))
+    private var backdropEdge by mutableStateOf(prefs.getBoolean(KEY_BACKDROP_EDGE, prefs.getBoolean(KEY_BACKDROP_BARS, false)))
+    /** [backdropOnThisPhone] only: Frosted bars of the current [navBar] style blurred by the system's backdrop, not [Frost]. */
+    val backdropBars: Boolean get() = if (navBar == NavBarStyle.Floating) backdropFloating else backdropEdge
     var floatWidth by mutableStateOf(floatWidthFrom(prefs.getFloat(KEY_FLOAT_WIDTH, 1f)))
         private set
     var floatTabHeight by mutableStateOf(floatTabHeightFrom(prefs.getInt(KEY_FLOAT_TAB_HEIGHT, FLOAT_TAB_HEIGHT_DEFAULT)))
@@ -142,10 +145,16 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
         prefs.edit().putFloat(KEY_FLOAT_WIDTH, floatWidth).putInt(KEY_FLOAT_TAB_HEIGHT, floatTabHeight).apply()
     }
 
+    /** For the current [navBar] style only. */
     fun chooseBackdropBars(enabled: Boolean) {
         if (enabled == backdropBars) return
-        backdropBars = enabled
-        prefs.edit().putBoolean(KEY_BACKDROP_BARS, enabled).apply()
+        if (navBar == NavBarStyle.Floating) {
+            backdropFloating = enabled
+            prefs.edit().putBoolean(KEY_BACKDROP_FLOATING, enabled).apply()
+        } else {
+            backdropEdge = enabled
+            prefs.edit().putBoolean(KEY_BACKDROP_EDGE, enabled).apply()
+        }
     }
 
     fun chooseBarSurface(choice: BarSurface) {
@@ -179,6 +188,8 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
         const val KEY_NAV_BAR = "nav_bar"
         const val KEY_TUCK_IN = "tuck_in"
         const val KEY_BACKDROP_BARS = "backdrop_bars"
+        const val KEY_BACKDROP_FLOATING = "backdrop_bars_floating"
+        const val KEY_BACKDROP_EDGE = "backdrop_bars_edge"
         const val KEY_FLOAT_WIDTH = "float_width"
         const val KEY_FLOAT_TAB_HEIGHT = "float_tab_height"
     }

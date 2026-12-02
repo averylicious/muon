@@ -68,9 +68,47 @@ class AppearanceSettingsTest {
         assertEquals(44, restarted.floatTabHeight)
     }
 
-    @Test fun theBackdropExperimentIsOffUntilChosen() {
+    @Test fun theBackdropIsOnForFloatingBarsAndOffEdgeToEdgeByDefault() {
+        val settings = AppearanceSettings(prefs)
+        assertEquals(false, settings.backdropBars)
+        settings.chooseNavBar(NavBarStyle.Floating)
+        assertEquals(true, settings.backdropBars)
+    }
+
+    @Test fun turningTheFloatingBackdropOffSurvivesSwitchingStyles() {
+        val settings = AppearanceSettings(prefs)
+        settings.chooseNavBar(NavBarStyle.Floating)
+        settings.chooseBackdropBars(false)
+        settings.chooseNavBar(NavBarStyle.EdgeToEdge)
+        assertEquals(false, settings.backdropBars)
+        settings.chooseNavBar(NavBarStyle.Floating)
+        assertEquals(false, settings.backdropBars)
         assertEquals(false, AppearanceSettings(prefs).backdropBars)
-        AppearanceSettings(prefs).chooseBackdropBars(true)
+    }
+
+    @Test fun theEdgeToEdgeBackdropLeavesTheFloatingOneAlone() {
+        val settings = AppearanceSettings(prefs)
+        settings.chooseBackdropBars(true)
         assertEquals(true, AppearanceSettings(prefs).backdropBars)
+        settings.chooseBackdropBars(false)
+        settings.chooseNavBar(NavBarStyle.Floating)
+        assertEquals(true, settings.backdropBars)
+        assertEquals(true, AppearanceSettings(prefs).backdropBars)
+    }
+
+    @Test fun theOldSingleSwitchCarriesOverToEdgeToEdgeOnly() {
+        prefs.edit().putBoolean("backdrop_bars", true).commit()
+        assertEquals(true, AppearanceSettings(prefs).backdropBars)
+        prefs.edit().putBoolean("backdrop_bars", false).putString("nav_bar", NavBarStyle.Floating.name).commit()
+        val settings = AppearanceSettings(prefs)
+        assertEquals(true, settings.backdropBars)
+        settings.chooseNavBar(NavBarStyle.EdgeToEdge)
+        assertEquals(false, settings.backdropBars)
+    }
+
+    @Test fun aStoredEdgeToEdgeChoiceOutlivesTheOldSwitch() {
+        prefs.edit().putBoolean("backdrop_bars", true).commit()
+        AppearanceSettings(prefs).chooseBackdropBars(false)
+        assertEquals(false, AppearanceSettings(prefs).backdropBars)
     }
 }

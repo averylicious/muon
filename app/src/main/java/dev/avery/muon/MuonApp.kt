@@ -564,6 +564,9 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
             // Capsules over the list, which runs on under and around them whatever their surface.
             val floating = connected && !rail && appearance.navBar == NavBarStyle.Floating
             val underBars = seeThrough || floating
+            // One backdrop node for both capsules: the backdrop's cost is mostly per node.
+            val mergedGlass = floating && systemBlur
+            val glassGroup = remember { BackdropGroup() }
             val barsDrop = remember { BarsDrop() }
             SideEffect { if (!floating) barsDrop.px = 0 }
             SideEffect { morph.floating = floating }
@@ -635,7 +638,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                     previous = { player?.seekToPreviousMediaItem() }, morph = morph,
                                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = barTint), floating = floating,
                                     modifier = if (floating) Modifier.clip(CAPSULE).frostedBehind(frost, frost?.bars, colors.background)
-                                        .backdropBlur(BlurRadiusSpec.uniform(GLASS_BLUR), CAPSULE, enabled = systemBlur) else Modifier)
+                                        .backdropMember(glassGroup.takeIf { mergedGlass }, CAPSULE) else Modifier)
                             }
                         }
                     }
@@ -650,7 +653,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                 select = { tab = Tab.entries[it]; fromSearch = false }, height = appearance.floatTabHeight.dp,
                                 tuck = tuck, only = if (appearance.tuckIn) tuck else 0f, expand = { tucked = false },
                                 modifier = Modifier.clip(CAPSULE).frostedBehind(frost, frost?.tabs, colors.background)
-                                    .backdropBlur(BlurRadiusSpec.uniform(GLASS_BLUR), CAPSULE, enabled = systemBlur)) { TabIcon(Tab.entries[it]) }
+                                    .backdropMember(glassGroup.takeIf { mergedGlass }, CAPSULE)) { TabIcon(Tab.entries[it]) }
                             else ShortNavigationBar(containerColor = colors.background.copy(alpha = barTint),
                                 windowInsets = ShortNavigationBarDefaults.windowInsets.add(WindowInsets(top = NAV_BAR_TOP_ROOM))) {
                                 Tab.entries.forEach { destination ->
@@ -662,7 +665,8 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                         }
                     }
                     if (floating) FloatingStack({ tuck }, appearance.tuckIn, sides.windowInsetsPadding(WindowInsets.navigationBars)
-                        .padding(start = FLOAT_MARGIN, end = FLOAT_MARGIN, bottom = FLOAT_MARGIN),
+                        .padding(start = FLOAT_MARGIN, end = FLOAT_MARGIN, bottom = FLOAT_MARGIN)
+                        .backdropGroup(glassGroup.takeIf { mergedGlass }, GLASS_BLUR),
                         appearance.floatWidth, appearance.floatTabHeight.dp, barsDrop, miniBar, navBar)
                     else Column(sides.frostedBehind(frost, frost?.bars, colors.background)
                         .backdropBlur(BlurRadiusSpec.uniform(GLASS_BLUR), RectangleShape, enabled = systemBlur)) { miniBar(); navBar() }

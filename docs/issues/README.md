@@ -5,6 +5,7 @@ One maintained snapshot per **open** issue, edited in place. GitHub is authorita
 | Issue | Workstream | Snapshot |
 | --- | --- | --- |
 | [#83](https://github.com/averylicious/muon/issues/83) | Measured Baseline Profile benefit (draft #683) | [83.md](83.md) |
+| [#825](https://github.com/averylicious/muon/issues/825) | Android 17 backdrop cost: merged floating node, Search glass | [825.md](825.md) |
 
 Closed issue snapshots and the old audit index: [docs/archive/audits/issues/](../archive/audits/issues/README.md). Pending device checks: [phone QA queue](../phone-qa-queue.md).
 
