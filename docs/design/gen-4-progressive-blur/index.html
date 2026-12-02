@@ -353,14 +353,99 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 .phint button { font: 600 13px/1 var(--face); border: 0; border-radius: 999px; padding: 10px 12px; cursor: pointer; background: var(--cv); color: var(--oncv); }
 .phint button.x { background: transparent; color: var(--onv); padding: 8px; }
 .pq { padding: 26px 0 110px; }
+/* Lyrics sideways (landscape): today's overlay beside the proposal, a view of the sideways player. Fixed-size screens in a scroller. */
+.stage-land { display: grid; gap: 40px 32px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 700px), 1fr)); align-items: start; }
+.landwrap { width: 100%; overflow-x: auto; display: grid; justify-items: safe center; padding-bottom: 6px; }
+.phone.land { width: 680px; max-width: none; border-radius: 34px; }
+.scr.land { width: 662px; height: 298px; border-radius: 26px; }
+.scr.land .sb { height: 24px; padding: 0 30px; }
+.lt { position: absolute; inset: 24px 0 0; overflow-y: auto; scrollbar-width: none; padding: 0 34px; }
+.lt::-webkit-scrollbar { display: none; }
+.lt .backrow { padding: 0; margin-left: -12px; height: 44px; }
+.lt .tt b { display: block; font-size: 30px; font-weight: 500; line-height: 1.1; }
+.lt .tt i { display: block; font-style: normal; color: var(--onv); font-size: 14px; margin-top: 2px; }
+.lt .tt em { display: block; font-style: normal; color: var(--primary); font-size: 12px; font-weight: 600; margin-top: 12px; }
+.lt .lines { display: grid; gap: 10px; padding: 14px 0 40px; max-width: 56%; }
+.lt .lines p { font-size: 21px; font-weight: 650; line-height: 1.2; letter-spacing: -.01em; color: var(--onv); }
+.lt .lines p.now { color: var(--on); }
+.callout { position: absolute; z-index: 8; pointer-events: none; border: 2px dashed color-mix(in srgb, var(--primary) 70%, transparent); border-radius: 14px; display: grid; place-items: center; }
+.callout span { font-size: 11.5px; font-weight: 600; color: var(--onprimary); background: var(--primary); padding: 3px 9px; border-radius: 999px; }
+.lp { --spring: cubic-bezier(.3, 1.15, .45, 1); }
+.lp .lhdr { position: absolute; z-index: 7; top: 26px; height: 40px; left: 300px; right: 14px; display: flex; align-items: center; gap: 2px; transition: left .55s var(--spring), right .55s var(--spring); }
+.lp:not(.lv-cover) .lhdr { left: 14px; right: 370px; }
+.lp .lhdr .chev { width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; background: color-mix(in srgb, var(--cvsoft) 80%, transparent); color: var(--on); flex: none; }
+.lp .lhdr .grow { flex: 1; }
+.lp .lhdr button.ib { cursor: pointer; width: 40px; height: 40px; transition: background .3s; }
+.lp .lhdr button.ib[aria-pressed="true"] { background: color-mix(in srgb, var(--cv) 22%, transparent); }
+.lp .lhdr button.ib:focus-visible { outline: 2px solid var(--cv); outline-offset: -2px; }
+.lp .lcov { position: absolute; z-index: 6; left: 28px; top: 34px; width: 250px; height: 250px; border-radius: 22px; box-sizing: border-box; border: 4px solid color-mix(in srgb, #fff 75%, transparent); box-shadow: 0 20px 40px -26px var(--shadow);
+  transition: width .55s var(--spring), height .55s var(--spring), top .55s var(--spring), border-radius .5s, border-width .4s; }
+.scr.dark.lp .lcov { border-color: rgba(255,255,255,.08); }
+.lp:not(.lv-cover) .lcov { top: 74px; width: 52px; height: 52px; border-radius: 12px; border-width: 0; }
+.lp .lmeta { position: absolute; z-index: 6; left: 306px; right: 24px; top: 72px; transition: left .55s var(--spring), right .55s var(--spring), top .55s var(--spring); }
+.lp:not(.lv-cover) .lmeta { left: 92px; right: 370px; top: 76px; }
+.lp .lmeta b { display: block; font-size: 22px; font-weight: 500; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: font-size .45s; }
+.lp .lmeta i { display: block; font-style: normal; color: var(--onv); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: font-size .45s; }
+.lp .lmeta small { display: block; color: var(--onv); font-size: 12.5px; transition: opacity .3s; }
+.lp .lmeta em { display: block; font-style: normal; font-size: 11px; color: var(--cv); font-weight: 600; margin-top: 1px; opacity: 0; transition: opacity .3s; }
+.lp:not(.lv-cover) .lmeta b { font-size: 15px; } .lp:not(.lv-cover) .lmeta i { font-size: 12.5px; }
+.lp:not(.lv-cover) .lmeta small { opacity: 0; height: 0; }
+.lp.lv-lyrics .lmeta em { opacity: 1; }
+.lp .lctl { position: absolute; z-index: 6; left: 306px; right: 24px; bottom: 12px; display: grid; gap: 8px; transition: left .55s var(--spring), right .55s var(--spring); }
+.lp:not(.lv-cover) .lctl { left: 24px; right: 370px; }
+.lp .lctl .vol { transition: opacity .3s, margin .4s; }
+.lp:not(.lv-cover) .lctl .vol { opacity: 0; margin-top: -26px; pointer-events: none; }
+.lp .tg .sk { width: 52px; height: 46px; border-radius: 23px; }
+.lp .tg .pl { width: 62px; height: 62px; border-radius: 20px; }
+.lp .transport .side { overflow: hidden; transition: width .4s, opacity .3s; }
+.lp:not(.lv-cover) .transport .side { width: 0; opacity: 0; }
+.lp .lview { position: absolute; z-index: 3; left: 300px; right: 0; top: 24px; bottom: 0; opacity: 0; pointer-events: none; transition: opacity .3s; }
+.lp.lv-lyrics .lview.l, .lp.lv-queue .lview.q { opacity: 1; pointer-events: auto; transition: opacity .4s .18s; }
+.lp .lscroll { position: absolute; inset: 0; overflow-y: auto; scrollbar-width: none; }
+.lp .lscroll::-webkit-scrollbar { display: none; }
+.lp .lview .plyr { padding: 64px 30px 150px 6px; gap: 10px; }
+.lp .lview .plyr p { font-size: 21px; }
+.lp .lview .pq { padding: 26px 6px 80px 0; }
+.lp .lfade { position: absolute; left: 0; right: 0; pointer-events: none; z-index: 4; }
+.lp .lfade.t { top: 0; height: 40px; background: linear-gradient(to bottom, color-mix(in srgb, var(--npbg) 70%, transparent), transparent); }
+.lp .lfade.b { bottom: 0; height: 48px; background: linear-gradient(to top, color-mix(in srgb, var(--npbg) 70%, transparent), transparent); }
+/* Sideways library: rail, page, and the player panel beside them. */
+.lr-rail { position: absolute; left: 0; top: 24px; bottom: 0; width: 60px; display: grid; align-content: center; justify-items: center; gap: 14px; font-size: 9.5px; color: var(--onv); }
+.lr-rail div { display: grid; justify-items: center; gap: 3px; }
+.lr-rail .pill { width: 40px; height: 24px; border-radius: 999px; display: grid; place-items: center; }
+.lr-rail .on { color: var(--on); } .lr-rail .on .pill { background: var(--navsel); }
+.lr-main { position: absolute; left: 60px; right: 214px; top: 24px; bottom: 0; overflow-y: auto; scrollbar-width: none; }
+.lr-main::-webkit-scrollbar { display: none; }
+.lr-main .group { margin: 0 6px 4px 2px; }
+.lr-panel { position: absolute; right: 10px; top: 28px; bottom: 8px; width: 196px; border-radius: 18px; padding: 12px; box-sizing: border-box; display: grid; gap: 4px; align-content: start; background: var(--pbg); color: var(--on); }
+.lr-panel .top { display: flex; justify-content: space-between; align-items: start; margin-bottom: 4px; }
+.lr-panel .top .art { width: 84px; height: 84px; border-radius: 14px; }
+.lr-panel .top span { display: grid; gap: 6px; color: var(--onv); }
+.lr-panel b { font-size: 13.5px; font-weight: 500; } .lr-panel i { font-style: normal; font-size: 12px; color: var(--onv); }
+.lr-panel .bar { height: 3px; border-radius: 2px; background: color-mix(in srgb, var(--on) 14%, transparent); margin-top: 8px; position: relative; }
+.lr-panel .bar::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 48%; border-radius: 2px; background: var(--pacc); }
+.lr-panel .tr { display: flex; justify-content: space-around; align-items: center; margin-top: 8px; }
+.lr-panel .tr .pp { width: 44px; height: 44px; border-radius: 15px; background: var(--pacc); color: var(--ponacc); }
+.alh { display: flex; gap: 14px; align-items: center; padding: 10px 10px 8px 8px; }
+.alh .art { width: 120px; height: 120px; border-radius: 16px; }
+.alh .t { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.alh .t b { font-size: 19px; font-weight: 500; line-height: 1.15; } .alh .t i { font-style: normal; font-size: 12px; color: var(--onv); }
+.alh .bgrp { padding: 8px 0 0; } .alh .bgrp span { height: 38px; font-size: 12.5px; }
+.alh .bgrp span:last-child { flex: 0 0 42px; }
+.alt { display: grid; justify-items: center; gap: 8px; padding: 8px 0 0; }
+.alt .art { width: 230px; height: 230px; border-radius: 22px; }
+.alt b { font-size: 21px; font-weight: 500; }
+/* Build status on each phone: built (with its PRs), replaced by what was built, or still a proposal. */
+.status { justify-self: start; font-size: 12.5px; font-weight: 600; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--rule); color: var(--muted); }
+.status.built { color: var(--pick); border-color: color-mix(in srgb, var(--pick) 45%, transparent); }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; } }
 </style>
 
 <div class="wrap">
   <div class="top">
-    <span class="eyebrow">Gen 4 · Progressive Blur · proposal</span>
+    <span class="eyebrow">Gen 4 · Progressive Blur · proposal and build status</span>
     <h1>Muon with backdrop glass</h1>
-    <p class="lede">Drawn from the Gen 3 baseline (RC .1420 on the Pixel 8). Android 17 QPR2 (API 37.2) lets a surface blur whatever is drawn behind it, live, with <code>RenderNode.setBackdropRenderEffect</code>. First, a new choice for the navigation bar; then the surfaces that could turn to glass, ranked. Switch the device to see what an older phone gets, scroll the lists under the glass, tap the tabs, and drag the A–Z handle. The blur is the browser's approximation, and the songs are fictional.</p>
+    <p class="lede">Drawn from the Gen 3 baseline (RC .1420 on the Pixel 8). Android 17 QPR2 (API 37.2) lets a surface blur whatever is drawn behind it, live, with <code>RenderNode.setBackdropRenderEffect</code>. First, a new choice for the navigation bar; then the surfaces that could turn to glass, ranked. Switch the device to see what an older phone gets, scroll the lists under the glass, tap the tabs, and drag the A–Z handle. The blur is the browser's approximation, and the songs are fictional. Each phone says whether it is built, and in which PRs, as of 2 December 2026; the Pixel traces behind the glass choices are on #825.</p>
   </div>
 
   <div class="controls" role="group" aria-label="Preview settings">
@@ -388,6 +473,12 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
     <h2>Now Playing, reworked</h2>
     <p>With synced lyrics on the way (#797), Lyrics and Queue fit better as views inside Now Playing than as screens of their own. Tap <b>Lyrics</b> or <b>Up next</b> in the capsule at the bottom: the cover shrinks into the header, the view scrolls in between soft edges, and the controls stay where they are. Tap it again for the cover. These edges blur the player's own text, not what's behind another surface, so they need no Android 17 backdrop.</p>
     <div class="stage" id="stage-np"></div>
+  </section>
+
+  <section class="section">
+    <h2>Lyrics sideways</h2>
+    <p>From QA on Canary .1831: sideways, Lyrics is still a full screen of its own. The title block takes about a third of the height, the lines stay in the left half, and the screen uses the app's plain background instead of the cover's colours. The proposal makes Lyrics and Up next views of the sideways player as well, as they already are in portrait. Tap the lyrics or queue icon in the player's header; tap the lit one again for the cover. Up next has the same problem today. Two smaller fixes bring the rest of the sideways app into line: the side player panel in the cover's colours, and album and artist pages with the cover beside the title.</p>
+    <div class="stage-land" id="stage-land"></div>
   </section>
 
   <section class="section">
@@ -426,6 +517,10 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
         <li>The soft edges are Compose 1.13's progressive blur on the player's own scrolling content (Android 13+), with a plain fade below that. No 37.2 needed.</li>
         <li>The cover's shrink into the header reuses the flying-cover morph that already carries it between the mini player and Now Playing.</li>
         <li>Landscape keeps today's side-by-side player; the views take the right-hand side there.</li></ul></div>
+      <div class="note"><h3>Lyrics sideways</h3><ul>
+        <li>The sideways player already puts the cover and the controls side by side. A view gives the right side to the lyrics or the queue, and the cover shrinks into a song row at the top of the left column, with the seek bar and transport under it. It reuses the shared transition from #830.</li>
+        <li>The cover glow and veil belong to the player, so the view is tinted like portrait. The full-screen Lyrics overlay is no longer used sideways.</li>
+        <li>Shuffle, repeat and volume step aside while a view is open, as volume already does in portrait. Back goes view, then cover, then closed.</li></ul></div>
       <div class="note"><h3>Cost</h3><ul>
         <li>The renderer re-samples and re-blurs a backdrop every frame, with no cache. Small, brief surfaces (toolbar, snackbar, bubble) are safe bets; full-width bars need a Pixel trace.</li>
         <li>Early Haze benchmarks found its native-backdrop path used more CPU per frame than its copy-based one, which is the approach Frost already takes.</li></ul></div>
@@ -624,36 +719,36 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
   }
 
   const NAV_SCREENS = [
-    { id: "nav-edge", fixed: "edge", rank: ["r0", "Edge to edge · default"], title: "Edge to edge, softened", render: libraryScreen,
+    { id: "nav-edge", status: ["built", "Built · #805, #808. Bars blur with Frost; the 37.2 backdrop is off by default here (#854)"], fixed: "edge", rank: ["r0", "Edge to edge · default"], title: "Edge to edge, softened", render: libraryScreen,
       now: "Today's Material bar, with the blur fading in above the mini player instead of starting at a hard line.",
       old: "Today's Frost: one even blur and a hard top edge.",
       why: "The default. The full-width blur needs a Pixel trace before it moves to the 37.2 backdrop; until then Frost draws it." },
-    { id: "nav-float", fixed: "float", tuck: false, rank: ["r0", "Floating · opt-in"], title: "Floating, stacked", render: libraryScreen,
+    { id: "nav-float", status: ["built", "Built · #808, #811. On 37.2, one shared backdrop for both capsules, on by default (#854)"], fixed: "float", tuck: false, rank: ["r0", "Floating · opt-in"], title: "Floating, stacked", render: libraryScreen,
       now: "The mini player and the tabs become two glass capsules: a clear blur, a bright rim, and a selection droplet that stretches as it moves. Tap a tab. Scroll down and the tabs shrink to icons; scroll up and the labels return.",
       old: "Still glass, a little frostier. Frost can draw its blurred copy into any shape, so the capsules work from Android 12.",
       why: "The list shows around and below the bars, which suits cover-heavy pages. The mini player always keeps its full width." },
-    { id: "nav-tuck", fixed: "float", tuck: true, rank: ["r0", "Floating · opt-in"], title: "Floating, tucking in", render: libraryScreen,
+    { id: "nav-tuck", status: ["built", "Built · #809"], fixed: "float", tuck: true, rank: ["r0", "Floating · opt-in"], title: "Floating, tucking in", render: libraryScreen,
       now: "Scroll down and the tabs shrink to the one you're on, while the mini player drops into the same row beside it: one slim line of glass. Scroll up and both spread back out. It plays on its own until you scroll the list.",
       old: "Same movement, frostier glass, from Android 12.",
       why: "Gives the list the most room, but the song title gets shorter while tucked. A switch under Floating chooses it, off by default." },
-    { id: "settings", fixed: null, rank: ["r0", "Settings"], title: "Settings › Appearance", render: settingsScreen,
+    { id: "settings", status: ["built", "Built · #805, #811, #824, #854. Wording since trimmed (docs/microcopy.md)"], fixed: null, rank: ["r0", "Settings"], title: "Settings › Appearance", render: settingsScreen,
       now: "New rows, laid out like Cache limit: Navigation bar and Bar surface, plus a Tuck in while scrolling switch that appears once Floating is chosen. Tap any of them, or Material You and Muon: every phone on this page follows.",
       old: "The same rows. On an older phone, Frosted means Muon's Frost layer for the bars and solid for the smaller surfaces.",
       why: "They sit beside Pure black because they're looks, not experiments. Landscape keeps the rail either way." } ];
   const NP_SCREENS = [
-    { id: "np-cover", cls: "pm pm-cover", keep: true, rank: ["r0", "Rework · proposal"], title: "One player, three views", render: (id) => playerScreen(id, {}),
+    { id: "np-cover", status: ["built", "Built · #818, motion #830"], cls: "pm pm-cover", keep: true, rank: ["r0", "Rework · proposal"], title: "One player, three views", render: (id) => playerScreen(id, {}),
       now: "Today's Now Playing, with Lyrics and Up next in a glass capsule instead of two text buttons. Tap either: the cover shrinks into the header and the view slides in between soft edges. Tap it again for the cover.",
       old: "The same moves. The edges fade without blurring.",
       why: "Lyrics and Queue are full screens of their own today, each with its own bar and Back. As views of the player they share the cover glow, one header and the controls, and the player stays one surface that grows from the mini player." },
-    { id: "np-lyrics", cls: "pm pm-lyrics", keep: true, start: "lyrics", rank: ["r0", "Rework · with #797"], title: "Lyrics in Focus, inside the player", render: (id) => playerScreen(id, {}),
+    { id: "np-lyrics", status: ["built", "Built · #819 (LRCLIB only, off by default)"], cls: "pm pm-lyrics", keep: true, start: "lyrics", rank: ["r0", "Rework · with #797"], title: "Lyrics in Focus, inside the player", render: (id) => playerScreen(id, {}),
       now: "Synced lines from #797's online sources scroll between the header and the controls. The sung line is sharp and lines further from it blur by distance; tap one to jump. The header credits the source.",
       old: "Lines still blur by distance (Android 12+); only the edges become a plain fade.",
       why: "Reading along with the controls in reach, which a separate Lyrics screen can't do. The line blur and the edges both blur the player's own content: Compose 1.13, no backdrop." },
-    { id: "np-plain", cls: "pm pm-lyrics", keep: true, start: "lyrics", plain: true, rank: ["r0", "Rework · with #797"], title: "Plain lyrics, and the online hint", render: (id) => playerScreen(id, { plain: true }),
+    { id: "np-plain", status: ["built", "Built · #819"], cls: "pm pm-lyrics", keep: true, start: "lyrics", plain: true, rank: ["r0", "Rework · with #797"], title: "Plain lyrics, and the online hint", render: (id) => playerScreen(id, { plain: true }),
       now: "Tauon's plain lyrics stay crisp and selectable. With online lookups off, a one-line hint offers synced lyrics: Turn on flips this phone to synced; ✕ hides the hint for good.",
       old: "The same: nothing here blurs.",
       why: "#797's decisions: online lookups off by default, found in context, never a dialog, and one tap after a clean install." },
-    { id: "np-queue", cls: "pm pm-queue", keep: true, start: "queue", rank: ["r0", "Rework · proposal"], title: "Up next, inside the player", render: (id) => playerScreen(id, {}),
+    { id: "np-queue", status: ["built", "Built · #818"], cls: "pm pm-queue", keep: true, start: "queue", rank: ["r0", "Rework · proposal"], title: "Up next, inside the player", render: (id) => playerScreen(id, {}),
       now: "The queue's joined group scrolls under the same edges. Drag, swipe to remove and the playing row stay as they are today.",
       old: "The same, with a plain fade at the edges.",
       why: "One fewer full-screen overlay to keep in step with the player: Back, predictive Back and the morph all have one surface to handle." } ];
@@ -661,26 +756,123 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
     tinted: "<b>Tinted.</b> <span>The same surface in its own colour at about 85%, so the content shows through faintly. Nothing is blurred, so it costs no more than a plain bar.</span>",
     solid: () => `<b>Solid.</b> <span>Opaque, in the ${S.pal === "you" ? "Material You" : "Muon"} palette's container colours. No blur and no see-through: Gen 3's plainest look.</span>` };
   const SCREENS = [
-    { id: "toolbar", rank: ["r1", "Build first"], title: "Floating toolbar on album and artist pages", render: toolbarScreen,
+    { id: "toolbar", status: ["built", "Built · #816"], rank: ["r1", "Build first"], title: "Floating toolbar on album and artist pages", render: toolbarScreen,
       now: "Once Play and Shuffle scroll away, the toolbar returns as tinted glass, and the covers sliding under it show through. Play stays solid, so it still reads as the main action.",
       old: "Today's solid toolbar.",
       why: "One small surface in Muon's own window that only appears after a scroll, so the cost is bounded. A good first test of the helper." },
-    { id: "queue", rank: ["r2", "Build next"], title: "Queue and Lyrics top bars", render: queueScreen,
+    { id: "queue", status: ["replaced", "Replaced: Queue and Lyrics became views of the player (#818)"], rank: ["r2", "Build next"], title: "Queue and Lyrics top bars", render: queueScreen,
       now: "Once the large title collapses, rows slide under the bar and dissolve. The blur is strongest behind the status bar and fades out just below the title, so there's no hard edge.",
       old: "Today's solid bar with a straight edge.",
       why: "Queue and Lyrics are full screens in Muon's window, so the backdrop sees the list. If they become views inside Now Playing (below), the player's own soft edges replace these bars." },
-    { id: "search", rank: ["r2", "Build next"], title: "Search bar over results", render: searchScreen,
+    { id: "search", status: ["built", "Built · #817; fading backdrop and tinted pill in #856"], rank: ["r2", "Build next"], title: "Search bar over results", render: searchScreen,
       now: "The search pill floats over the results as glass, with the same soft edge behind it, so covers stay visible right up to the top.",
       old: "The pill on a solid band, as today.",
       why: "Same helper and edge as the top bars, so it comes almost free once those land." },
-    { id: "snack", rank: ["r2", "Build next"], title: "Notices over Now Playing", render: nowPlayingScreen,
+    { id: "snack", status: ["built", "Built · #817, #820"], rank: ["r2", "Build next"], title: "Notices over Now Playing", render: nowPlayingScreen,
       now: "“Plays next” and “Removed” float over the cover glow as tinted glass instead of a solid slab. Try Undo.",
       old: "Today's inverse-colour snackbar.",
       why: "Small and short-lived. Check text contrast over very bright covers; the tint stays at 72% for that reason." },
-    { id: "lens", rank: ["r4", "Playful"], title: "A–Z letter bubble as a lens", render: lensScreen,
+    { id: "lens", status: ["built", "Built · #817"], rank: ["r4", "Playful"], title: "A–Z letter bubble as a lens", render: lensScreen,
       now: "While you drag the A–Z handle, the letter bubble turns into a lens: blur plus a strong saturation boost over the rows beneath, chained the way Google's Dev Summit demo chained effects. Drag the handle on the right.",
       old: "Today's solid bubble.",
       why: "Shows for a second at a time, so cost doesn't matter, but it's rarely seen. Lowest priority." } ];
+
+  // Lyrics sideways: today's full-screen overlay, then the proposal.
+  function landToday() {
+    const blur = [3, 1.4, 0, 1, 2.2, 3.4];
+    const lines = LYRICS.slice(3, 9).map((l, i) => `<p class="${blur[i] ? "" : "now"}" style="filter:${blur[i] ? `blur(${blur[i]}px)` : "none"}">${l}</p>`).join("");
+    return `${sb()}<div class="lt"><div class="backrow"><span class="ib">${ic("back")}</span></div>
+      <div class="tt"><b>Colour Theory</b><i>Ines Varga, Hollis Reed</i><em>Synced lyrics from LRCLIB</em></div>
+      <div class="lines">${lines}</div></div>
+      <div class="callout" style="left:22px;top:30px;width:330px;height:138px;align-items:end;justify-items:end;padding:6px"><span>Title block: a third of the height</span></div>
+      <div class="callout" style="left:400px;top:40px;right:22px;bottom:22px"><span>Unused</span></div>`;
+  }
+  function landProposed() {
+    let wave = "M4 8"; for (let x = 4; x <= 132; x++) wave += `L${x} ${(8 + 3 * Math.sin((x / 18) * Math.PI * 2)).toFixed(2)}`;
+    const lyr = LYRICS.map((l, i) => `<p data-i="${i}">${l}</p>`).join("");
+    return `<div class="np-bg" style="background:${ART.bloom}"></div><div class="np-veil"></div>${sb()}
+      <div class="lhdr"><span class="chev">${ic("down", 20)}</span><span class="grow"></span>
+        <button type="button" class="ib" data-lv="lyrics" aria-pressed="false" aria-label="Lyrics">${ic("lyrics", 20)}</button>
+        <button type="button" class="ib" data-lv="queue" aria-pressed="false" aria-label="Up next">${ic("queue", 20)}</button><span class="ib">${ic("more")}</span></div>
+      <div class="lcov" style="background:${ART.bloom}"></div>
+      <div class="lmeta"><b>Colour Theory</b><i>Ines Varga, Hollis Reed</i><small>Bloom</small><em>Synced lyrics from LRCLIB</em></div>
+      <div class="lview l"><div class="lscroll" data-plyr><div class="plyr">${lyr}</div></div>${pedge("down", "top:0;height:54px", TOP_EDGE)}${pedge("up", "bottom:0;height:60px", BOTTOM_EDGE)}<div class="lfade t"></div><div class="lfade b"></div></div>
+      <div class="lview q"><div class="lscroll"><div class="pq"><div class="grp-h" style="font-size:12.5px;font-weight:500">Up next<small>958 songs, 56 hours 21 min</small></div>${group(QUEUE.map(([t, a, bg, d]) => row(t, a, bg, { grip: true, d })))}</div></div>${pedge("down", "top:0;height:54px", TOP_EDGE)}<div class="lfade t"></div><div class="lfade b"></div></div>
+      <div class="lctl">
+        <div><svg viewBox="0 0 290 16" width="100%" height="16" preserveAspectRatio="none" aria-hidden="true"><line x1="144" y1="8" x2="286" y2="8" stroke="var(--cvsoft)" stroke-width="5" stroke-linecap="round"/><path d="${wave}" fill="none" stroke="var(--cv)" stroke-width="4" stroke-linecap="round"/><rect x="136" y="0" width="4" height="16" rx="2" fill="var(--cv)"/><circle cx="286" cy="8" r="2" fill="var(--cv)"/></svg><div class="times"><span>1:58</span><span>3:59</span></div></div>
+        <div class="transport"><span class="side">${ic("shuffle", 20)}</span><div class="tg"><span class="sk">${ic("prev", 20)}</span><span class="pl">${ic("pause", 26)}</span><span class="sk">${ic("skip", 20)}</span></div><span class="side">${ic("repeat", 20)}</span></div>
+        <div class="vol">${ic("vlow", 18)}<div class="tr"></div>${ic("vhigh", 18)}</div>
+      </div>`;
+  }
+
+  function landQueueToday() {
+    return `${sb()}<div class="lt"><div class="backrow"><span class="ib">${ic("back")}</span></div>
+      <div class="tt"><b>Queue</b></div>
+      <div class="grp-h" style="padding:16px 4px 6px;color:var(--primary)">Now playing</div>
+      ${group([row("Colour Theory", "Ines Varga, Hollis Reed", ART.bloom, { cur: true, d: "3:59" })])}
+      <div class="grp-h" style="padding:12px 4px 4px;color:var(--primary)">Next up<small>958 songs, 56 hours 21 min</small></div>
+      ${group(QUEUE.slice(0, 4).map(([t, a, bg, d]) => row(t, a, bg, { grip: true, d })))}</div>
+      <div class="callout" style="left:22px;top:30px;right:22px;height:178px;align-items:end;justify-items:end;padding:6px"><span>Two-thirds of the height before the first queued song</span></div>`;
+  }
+  const RAIL = () => `<div class="lr-rail"><div class="on"><span class="pill">${ic("lib", 18)}</span>Library</div><div><span class="pill">${ic("search", 18)}</span>Search</div><div><span class="pill">${ic("set", 18)}</span>Settings</div></div>`;
+  // tinted: the cover's colours (proposal); otherwise the app palette (today).
+  const PANEL = (tinted) => `<div class="lr-panel" style="--pbg:${tinted ? "color-mix(in srgb, var(--cvsoft) 88%, var(--bg))" : "var(--cont)"};--pacc:${tinted ? "var(--cv)" : "var(--primary)"};--ponacc:${tinted ? "var(--oncv)" : "var(--onprimary)"}">
+      <div class="top"><div class="art" style="background:${ART.bloom}"></div><span>${ic("lyrics", 20)}${ic("queue", 20)}</span></div>
+      <b>Colour Theory</b><i>Ines Varga, Hollis Reed</i><div class="bar"></div>
+      <div class="tr">${ic("prev", 18)}<span class="pp">${ic("pause", 22)}</span>${ic("skip", 18)}</div></div>`;
+  function landLibrary() {
+    return `${sb()}${RAIL()}<div class="lr-main"><div class="tabs" style="padding:4px 6px 8px 2px">${["Songs", "Albums", "Artists", "Playlists"].map((t, i) => `<span class="${i ? "" : "on"}">${t}</span>`).join("")}</div>
+      ${group(SONGS.slice(0, 7).map(([t, a, bg, d, cur]) => row(t, a, bg, { cur, d })))}</div>${PANEL(true)}`;
+  }
+  const ALBUM = [["Colour Theory", "3:59"], ["Bloom", "3:12"], ["Glasshouse Morning", "4:02"], ["Petal Static", "3:44"], ["Long Exposure", "4:31"], ["Afterimage", "3:05"]];
+  function landAlbumToday() {
+    return `${sb()}${RAIL()}<div class="lr-main"><div class="backrow" style="height:34px">${ic("back", 20)}</div>
+      <div class="alt"><div class="art" style="background:${ART.bloom}"></div><b>Bloom</b></div></div>${PANEL(false)}
+      <div class="callout" style="left:64px;top:30px;right:220px;bottom:14px;align-items:end;padding:6px"><span>Play and the songs are below the fold</span></div>`;
+  }
+  function landAlbum() {
+    return `${sb()}${RAIL()}<div class="lr-main"><div class="backrow" style="height:34px">${ic("back", 20)}</div>
+      <div class="alh"><div class="art" style="background:${ART.bloom}"></div><div class="t"><b>Bloom</b><i>Ines Varga · 2024 · 6 songs, 23 minutes</i>
+        <div class="bgrp"><span>${ic("play", 16)}Play</span><span>${ic("shuffle", 16)}Shuffle</span><span>${ic("save", 16)}</span></div></div></div>
+      ${group(ALBUM.map(([t, d], i) => row(t, "Ines Varga", null, { num: i + 1, d, cur: i === 0 })))}</div>${PANEL(true)}`;
+  }
+  const LAND = [
+    { id: "land-today", status: ["replaced", "Replaced by #832"], cls: "land", land: true, keep: true, rank: ["r3", "Today · Canary .1831"], title: "Lyrics sideways, today", render: landToday,
+      now: "Title, artist and the source take the top third. The lines start under them and stay in the left half, and the background is the app's, not the cover's.",
+      old: "The same.",
+      why: "Lyrics became a view of the player in portrait (#818). Sideways it still opens the older full-screen overlay." },
+    { id: "land-new", status: ["built", "Built · #832, #833"], cls: "land lp lv-lyrics", land: true, keep: true, start: "lyrics", rank: ["r0", "Rework · proposal"], title: "Lyrics as a view of the sideways player", render: landProposed,
+      now: "The cover shrinks into a song row at the top of the left column, the seek bar and transport move under it, and the lyrics fill the right side between soft edges, tinted by the cover. Tap the lit lyrics icon for the cover, or the queue icon for Up next.",
+      old: "The same layout. The edges fade without blurring.",
+      why: "About twice the height for lyrics, no empty half, and the controls stay in reach, as in portrait." },
+    { id: "land-queue", status: ["replaced", "Replaced by #832"], cls: "land", land: true, keep: true, rank: ["r3", "Today · Canary .1831"], title: "Up next sideways, today", render: landQueueToday,
+      now: "The title and the Now playing row fill about two-thirds of the height, so one upcoming song fits. The rows stretch across the whole width, and the screen uses the app's background.",
+      old: "The same.",
+      why: "The proposal above replaces it with the player's Up next view: tap its queue icon. About four upcoming songs fit there, at half the row width." },
+    { id: "land-lib", status: ["built", "Built · #832"], cls: "land", land: true, keep: true, rank: ["r0", "Consistency · proposal"], title: "The side panel in the cover's colours", render: landLibrary,
+      now: "The player panel beside the library takes the playing cover's colours, as the mini player and Now Playing already do. Its lyrics and queue icons open the player on that view.",
+      old: "The same.",
+      why: "Today the panel is the one player surface in the app's palette: a pink Play beside a Now Playing in the cover's blue." },
+    { id: "land-album-today", status: ["replaced", "Replaced by the landscape album and artist PR"], cls: "land", land: true, keep: true, rank: ["r3", "Today · Canary .1831"], title: "Album page sideways, today", render: landAlbumToday,
+      now: "The page stacks as it does in portrait. The cover alone is about as tall as the screen, so the title, Play and the songs are below the fold.",
+      old: "The same.",
+      why: "Artist pages stack the same way, with the artist's picture." },
+    { id: "land-album", status: ["built", "Built · landscape album and artist PR"], cls: "land", land: true, keep: true, rank: ["r0", "Consistency · proposal"], title: "Album page sideways, cover beside the title", render: landAlbum,
+      now: "The cover sits beside the title, the details and the Play, Shuffle and Save copies buttons, so the first songs show without scrolling. Artist pages get the same header with the artist's picture.",
+      old: "The same.",
+      why: "It matches the sideways player, which already puts the cover beside its title and controls." } ];
+  function wireLand() {
+    const scr = document.getElementById("scr-land-new"); if (!scr) return;
+    const btns = [...scr.querySelectorAll("[data-lv]")];
+    const view = (v) => {
+      scr.classList.remove("lv-cover", "lv-lyrics", "lv-queue"); scr.classList.add("lv-" + v);
+      btns.forEach(b => b.setAttribute("aria-pressed", String(b.dataset.lv === v)));
+    };
+    btns.forEach(b => b.addEventListener("click", () => view(scr.classList.contains("lv-" + b.dataset.lv) ? "cover" : b.dataset.lv)));
+    view("lyrics");
+    const box = scr.querySelector("[data-plyr]");
+    focusLyrics(box, [...box.querySelectorAll("p")], 4);
+  }
 
   // ---------- render ----------
   const intervals = [];
@@ -692,8 +884,8 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
   }
   function col(s, nav) {
     return `<div class="phone-col">
-      <div class="phone"><div class="scr${S.dev === "old" ? " fb" : ""}${S.theme === "dark" ? " dark" : ""} s-${S.surf}${s.cls ? " " + s.cls : ""}" id="scr-${s.id}" data-nav="${nav}">${s.render(s.id, nav, s.tuck ?? (nav === "float" && S.fstyle === "tuck"))}</div></div>
-      <div class="cap"><span class="rank ${s.rank[0]}">${s.rank[1]}</span><h3>${s.title}</h3>
+      ${s.land ? '<div class="landwrap">' : ""}<div class="phone${s.land ? " land" : ""}"><div class="scr${S.dev === "old" ? " fb" : ""}${S.theme === "dark" ? " dark" : ""} s-${S.surf}${s.cls ? " " + s.cls : ""}" id="scr-${s.id}" data-nav="${nav}">${s.render(s.id, nav, s.tuck ?? (nav === "float" && S.fstyle === "tuck"))}</div></div>${s.land ? "</div>" : ""}
+      <div class="cap"><span class="rank ${s.rank[0]}">${s.rank[1]}</span>${s.status ? `<span class="status${s.status[0] === "built" ? " built" : ""}">${s.status[1]}</span>` : ""}<h3>${s.title}</h3>
         <div class="mode">${modeText(s)}</div>
         <p>${s.why}</p></div></div>`;
   }
@@ -703,6 +895,7 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
     document.getElementById("stage-nav").innerHTML = NAV_SCREENS.map(s => col(s, s.fixed || S.nav)).join("");
     document.getElementById("stage").innerHTML = SCREENS.map(s => col(s, S.nav)).join("");
     document.getElementById("stage-np").innerHTML = NP_SCREENS.map(s => col(s, S.nav)).join("");
+    document.getElementById("stage-land").innerHTML = LAND.map(s => col(s, S.nav)).join("");
     document.querySelectorAll(".scr").forEach(setVars);
     document.querySelectorAll("[data-start]").forEach(el => { el.scrollTop = +el.dataset.start; });
     document.querySelectorAll(".chrome").forEach(wireChrome);
@@ -717,7 +910,7 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
       r.addEventListener("click", () => setPref("pal", r.dataset.pal));
       r.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setPref("pal", r.dataset.pal); } });
     });
-    wireSnack(); wireLens(); wireTuckDemo(); NP_SCREENS.forEach(wirePlayer);
+    wireSnack(); wireLens(); wireTuckDemo(); NP_SCREENS.forEach(wirePlayer); wireLand();
   }
   addEventListener("resize", () => document.querySelectorAll(".scr.pm").forEach(el => el.style.setProperty("--sw", el.clientWidth + "px")));
   function setPref(k, v) { S[k] = v; save(); syncSegs(); render(); }
