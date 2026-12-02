@@ -34,7 +34,9 @@ internal fun ArtistPage(artist: LibraryArtist?, name: String, albums: List<Libra
     playAll: (shuffle: Boolean) -> Unit, openAlbum: (LibraryAlbum) -> Unit, play: (TauonTrack, Int) -> Unit) {
     val colors = MaterialTheme.colorScheme
     val playable = artist?.tracks?.any { it.playable } == true && ready
-    Box(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        // Sideways, Play and Shuffle join the name's column, so the albums and songs start higher.
+        val sideways = sidewaysLayout(maxWidth.value, maxHeight.value)
         LazyColumn(Modifier.fillMaxSize(), state = state,
             contentPadding = PaddingValues(bottom = 16.dp + LocalUnderBars.current + PAGE_TOOLBAR_ROOM)) {
             item(key = "back", contentType = "back") {
@@ -52,10 +54,11 @@ internal fun ArtistPage(artist: LibraryArtist?, name: String, albums: List<Libra
                         if (artist != null) Text(artistSummary(albums.size, artist.tracks.size),
                             style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant,
                             modifier = Modifier.padding(top = 4.dp))
+                        if (sideways) PlayAllButtons(playable, playAll, artist?.tracks.orEmpty(), endpoint, PaddingValues(top = 12.dp))
                     }
                 }
             }
-            item(key = "actions", contentType = "actions") { PlayAllButtons(playable, playAll, artist?.tracks.orEmpty(), endpoint) }
+            if (!sideways) item(key = "actions", contentType = "actions") { PlayAllButtons(playable, playAll, artist?.tracks.orEmpty(), endpoint) }
             if (artist != null) item(key = "download", contentType = "download") { DownloadAll(artist.tracks, endpoint) }
             if (artist == null) {
                 item(key = "waiting", contentType = "waiting") {
@@ -83,8 +86,8 @@ internal fun ArtistPage(artist: LibraryArtist?, name: String, albums: List<Libra
                     actions = { actions(track) }, place = groupPlace(index, artist.tracks.size)) { play(track, index) }
             }
         }
-        // Items: Back 0, header 1, then Play and Shuffle at 2.
-        PageToolbar(state, actionsIndex = 2, enabled = playable, backLabel = backLabel, back = back, playAll = playAll)
+        // Items: Back 0, header 1, then Play and Shuffle at 2, or inside the header sideways.
+        PageToolbar(state, actionsIndex = if (sideways) 1 else 2, enabled = playable, backLabel = backLabel, back = back, playAll = playAll)
     }
 }
 

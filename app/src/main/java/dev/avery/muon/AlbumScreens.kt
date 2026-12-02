@@ -83,14 +83,32 @@ internal fun AlbumPage(album: LibraryAlbum?, title: String, endpoint: ServerEndp
     val colors = MaterialTheme.colorScheme
     val playable = album?.tracks?.any { it.playable } == true && ready
     val state = rememberLazyListState()
-    Box(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        // Sideways the stacked cover alone filled the height; beside the title, the first songs show too.
+        val sideways = sidewaysLayout(maxWidth.value, maxHeight.value)
+        val cover = (maxHeight * 0.4f).coerceIn(112.dp, 180.dp)
         LazyColumn(Modifier.fillMaxSize(), state = state,
             contentPadding = PaddingValues(bottom = 16.dp + LocalUnderBars.current + PAGE_TOOLBAR_ROOM)) {
             item(key = "back", contentType = "back") {
                 IconButton(onClick = back, modifier = Modifier.padding(start = 8.dp)
                     .semantics { contentDescription = backLabel }) { MuonIcon("back") }
             }
-            item(key = "header", contentType = "header") {
+            if (sideways) item(key = "header", contentType = "header") {
+                Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Artwork(album?.let { albumArt(endpoint, it) },
+                        (album?.let { sharedPicture(albumPictureKey(it.key)) } ?: Modifier).size(cover)
+                            .clip(RoundedCornerShape(24.dp)))
+                    Column(Modifier.weight(1f).padding(start = 20.dp)) {
+                        Text(albumLabel(album?.title ?: title), style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        if (album != null) Text("${artistLabel(displayCredits(album.artist))} · ${albumSummary(album.tracks)}",
+                            style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant, maxLines = 1,
+                            overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+                        PlayAllButtons(playable, playAll, album?.tracks.orEmpty(), endpoint, PaddingValues(top = 12.dp))
+                    }
+                }
+            } else item(key = "header", contentType = "header") {
                 Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 12.dp),
                     horizontalAlignment = Alignment.CenterHorizontally) {
                     Artwork(album?.let { albumArt(endpoint, it) },
@@ -104,7 +122,7 @@ internal fun AlbumPage(album: LibraryAlbum?, title: String, endpoint: ServerEndp
                         overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp))
                 }
             }
-            item(key = "actions", contentType = "actions") { PlayAllButtons(playable, playAll, album?.tracks.orEmpty(), endpoint) }
+            if (!sideways) item(key = "actions", contentType = "actions") { PlayAllButtons(playable, playAll, album?.tracks.orEmpty(), endpoint) }
             if (album != null) item(key = "download", contentType = "download") { DownloadAll(album.tracks, endpoint) }
             if (album == null) item(key = "waiting", contentType = "waiting") {
                 Text("Loading album…", color = colors.onSurfaceVariant, modifier = Modifier.padding(24.dp))
@@ -150,8 +168,8 @@ internal fun AlbumPage(album: LibraryAlbum?, title: String, endpoint: ServerEndp
                 }
             }
         }
-        // Items: Back 0, header 1, then Play and Shuffle at 2.
-        PageToolbar(state, actionsIndex = 2, enabled = playable, backLabel = backLabel, back = back, playAll = playAll)
+        // Items: Back 0, header 1, then Play and Shuffle at 2, or inside the header sideways.
+        PageToolbar(state, actionsIndex = if (sideways) 1 else 2, enabled = playable, backLabel = backLabel, back = back, playAll = playAll)
     }
 }
 
@@ -172,14 +190,15 @@ internal fun tileHiddenAbove(offsetY: Int): Boolean = offsetY < 0
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun PlayAllButtons(enabled: Boolean, playAll: (shuffle: Boolean) -> Unit,
-    saveTracks: List<TauonTrack> = emptyList(), endpoint: ServerEndpoint? = null) {
+    saveTracks: List<TauonTrack> = emptyList(), endpoint: ServerEndpoint? = null,
+    padding: PaddingValues = PaddingValues(horizontal = 20.dp, vertical = 12.dp)) {
     val context = LocalContext.current
     val saveable = remember(saveTracks) { saveTracks.filter { it.playable } }
     val canSave = endpoint != null && saveable.isNotEmpty()
     val outer = 26.dp
     val inner = 8.dp
     val pressed = RoundedCornerShape(50)
-    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
+    Row(Modifier.fillMaxWidth().padding(padding),
         horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
         val playPress = remember { MutableInteractionSource() }
         val shufflePress = remember { MutableInteractionSource() }
