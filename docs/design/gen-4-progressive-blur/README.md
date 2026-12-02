@@ -21,7 +21,7 @@ Status as of 2026-12-02. Device QA is tracked on each PR.
 | A–Z bubble lens | Blur plus saturation while dragging. | Yes | Built: #817 |
 | Lyrics and Up next sideways | Views of the sideways player, tinted by the cover. | No | Built: #832, #833 |
 | Side player panel sideways | In the cover's colours; its icons open the player's views. | No | Built: #832 |
-| Album and artist pages sideways | Cover (or artist picture) beside the title, details and Play, Shuffle, Save copies. | No | Built: landscape album and artist PR |
+| Album and artist pages sideways | Cover (or artist picture) beside the title, details and Play, Shuffle, Save copies. | No | Built: #857 |
 
 The page also lists where backdrop blur doesn't fit: sheets, dialogs and menus (separate windows), Now Playing's glow (already blurred once per song), the player's grow morph (its fade cuts a backdrop off) and landscape (the rail).
 
