@@ -36,12 +36,6 @@ internal class MigrationIoOwnership(private val outputs:MoveFileOutputs=MoveFile
             override fun close()=this@MigrationIoOwnership.close(raw)
         }
     }
-    /** Retain a real cursor/statement before use just like file handles. Unknown close must keep
-     * the borrowed database alive too; callers quarantine their actual source owner/gate. */
-    fun <R:Closeable,T> useOwned(create:()->R,read:(R)->T):T {
-        val actual=open(create)
-        try {return read(actual)} finally {close(actual)}
-    }
     fun input(file:File):RandomAccessFile=open { inputs(file) }
     fun output(file:File):MoveFileOutput {
         val raw=open { outputs.open(file) }

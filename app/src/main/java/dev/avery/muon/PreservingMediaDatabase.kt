@@ -20,9 +20,3 @@ internal class PreservingMediaDatabase(context:Context):StandaloneDatabaseProvid
         throw SQLiteException("Saved media database upgrade is unsupported by this build; existing records were kept")
     }
 }
-
-/** Android may report the same private database below /data/user/0 while filesDir resolves
- * below /data/data. Normalizes only the trusted framework-provided PARENT; the final file stays
- * unresolved so a caller can still refuse a database symlink. */
-internal fun platformMediaDatabaseFile(file:java.io.File):java.io.File =
-    java.io.File(requireNotNull(file.absoluteFile.parentFile).canonicalFile,file.name)

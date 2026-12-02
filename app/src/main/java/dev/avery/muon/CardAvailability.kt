@@ -44,15 +44,6 @@ internal fun downloadTarget(card: ShelfState?, onCard: Boolean): DownloadTarget 
     else -> DownloadTarget.CardUnavailable
 }
 
-/**
- * Once [id] finishes on [finished], the other copies a move leaves behind, to remove. Nothing is removed
- * unless [finished] is available too: a completion reported for a card that has gone must not take away
- * the phone's copy, perhaps the only real one. No remove is sent to an unavailable shelf either.
- */
-internal fun <S : ShelfState> leftoverCopies(finished: S, shelves: List<S>, id: String): List<S> =
-    if (!finished.available()) emptyList()
-    else shelves.filter { it !== finished && it.available() && it.completed(id) }
-
 /** Whether a move between [from] and [to] may start or carry on to its next song. */
 internal fun canMove(from: ShelfState?, to: ShelfState?): Boolean =
     from != null && to != null && from.available() && to.available()

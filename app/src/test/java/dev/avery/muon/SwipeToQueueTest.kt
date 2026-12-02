@@ -23,4 +23,19 @@ class SwipeToQueueTest {
         // Coming back is not resisted.
         assertEquals(200f, swipeQueueOffset(offset = 300f, delta = -100f, width = 1000f), 0.01f)
     }
+
+    @Test fun aPhysicalDragIsMeasuredTowardsTheLayoutsEnd() {
+        assertEquals(120f, swipeQueueDelta(dx = 120f, rtl = false), 0f)
+        assertEquals(-120f, swipeQueueDelta(dx = 120f, rtl = true), 0f)
+        assertEquals(120f, swipeQueueDelta(dx = -120f, rtl = true), 0f)
+    }
+
+    @Test fun inRtlDraggingLeftPlaysNextAndDraggingRightAddsToTheQueue() {
+        fun drag(dx: Float, rtl: Boolean) = swipeQueueAction(
+            swipeQueueOffset(offset = 0f, delta = swipeQueueDelta(dx, rtl), width = 1000f), width = 1000f)
+        assertEquals(true, drag(dx = 300f, rtl = false))
+        assertEquals(false, drag(dx = -300f, rtl = false))
+        assertEquals(true, drag(dx = -300f, rtl = true))
+        assertEquals(false, drag(dx = 300f, rtl = true))
+    }
 }
