@@ -62,6 +62,21 @@ internal fun navBarStyleLabel(style: NavBarStyle): String = when (style) {
     NavBarStyle.Floating -> "Floating"
 }
 
+/**
+ * #825 test switch for Search on 37.2: today's gradient band plus a blurred pill, Candidate A's faded uniform
+ * band, or a plain uniform band; both new ones leave the pill tinted only.
+ */
+internal enum class SearchGlass { Today, CandidateA, Uniform }
+
+internal fun searchGlassFrom(stored: String?): SearchGlass =
+    SearchGlass.entries.firstOrNull { it.name == stored } ?: SearchGlass.Today
+
+internal fun searchGlassLabel(choice: SearchGlass): String = when (choice) {
+    SearchGlass.Today -> "Today"
+    SearchGlass.CandidateA -> "Candidate A"
+    SearchGlass.Uniform -> "Uniform"
+}
+
 /** Edge to edge, the content scrolls on under Frosted and Tinted; Floating, under all three. */
 enum class BarSurface { Frosted, Tinted, Solid }
 
@@ -115,6 +130,9 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
     private var backdropEdge by mutableStateOf(prefs.getBoolean(KEY_BACKDROP_EDGE, prefs.getBoolean(KEY_BACKDROP_BARS, false)))
     /** [backdropOnThisPhone] only: Frosted bars of the current [navBar] style blurred by the system's backdrop, not [Frost]. */
     val backdropBars: Boolean get() = if (navBar == NavBarStyle.Floating) backdropFloating else backdropEdge
+    /** #825 test switch: how Search's glass is built on 37.2. */
+    internal var searchGlass by mutableStateOf(searchGlassFrom(prefs.getString(KEY_SEARCH_GLASS, null)))
+        private set
     var floatWidth by mutableStateOf(floatWidthFrom(prefs.getFloat(KEY_FLOAT_WIDTH, 1f)))
         private set
     var floatTabHeight by mutableStateOf(floatTabHeightFrom(prefs.getInt(KEY_FLOAT_TAB_HEIGHT, FLOAT_TAB_HEIGHT_DEFAULT)))
@@ -157,6 +175,12 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
         }
     }
 
+    internal fun chooseSearchGlass(choice: SearchGlass) {
+        if (choice == searchGlass) return
+        searchGlass = choice
+        prefs.edit().putString(KEY_SEARCH_GLASS, choice.name).apply()
+    }
+
     fun chooseBarSurface(choice: BarSurface) {
         if (choice == barSurface) return
         barSurface = choice
@@ -190,6 +214,7 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
         const val KEY_BACKDROP_BARS = "backdrop_bars"
         const val KEY_BACKDROP_FLOATING = "backdrop_bars_floating"
         const val KEY_BACKDROP_EDGE = "backdrop_bars_edge"
+        const val KEY_SEARCH_GLASS = "search_glass"
         const val KEY_FLOAT_WIDTH = "float_width"
         const val KEY_FLOAT_TAB_HEIGHT = "float_tab_height"
     }

@@ -46,7 +46,7 @@ internal fun SearchScreen(query: String, onQuery: (String) -> Unit, expanded: Bo
     searching: Boolean, topArtists: List<LibraryArtist>, newAlbums: List<LibraryAlbum>, endpoint: ServerEndpoint?,
     openArtist: (LibraryArtist) -> Unit, openAlbum: (LibraryAlbum) -> Unit,
     recent: List<String> = emptyList(), submit: (String) -> Unit = {}, clearRecent: () -> Unit = {},
-    results: @Composable () -> Unit) {
+    searchGlass: SearchGlass = SearchGlass.Today, results: @Composable () -> Unit) {
     val keyboard = LocalSoftwareKeyboardController.current
     // Leaving for a page puts the keyboard away first, so it is not waiting over the page.
     val toArtist = { a: LibraryArtist -> keyboard?.hide(); openArtist(a) }
@@ -64,7 +64,13 @@ internal fun SearchScreen(query: String, onQuery: (String) -> Unit, expanded: Bo
         // Behind the collapsed pill: with Android 17 QPR2's backdrop, a blur that fades out downwards, so
         // rows dissolve into the top instead of meeting an edge; when Tinted, a band of the page's own colour.
         if (under && !expanded) Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(SEARCH_BAR_ROOM + SEARCH_EDGE_FADE)
-            .backdropBlur(BlurRadiusSpec.verticalGradient(SEARCH_EDGE_BLUR, 0.dp), RectangleShape, enabled = look == GlassLook.Glass)
+            .then(when (searchGlass) {
+                SearchGlass.Today -> Modifier.backdropBlur(BlurRadiusSpec.verticalGradient(SEARCH_EDGE_BLUR, 0.dp), RectangleShape,
+                    enabled = look == GlassLook.Glass)
+                SearchGlass.CandidateA -> Modifier.fadedBackdropBlur(SEARCH_EDGE_BLUR, SEARCH_FADE_HOLD, enabled = look == GlassLook.Glass)
+                SearchGlass.Uniform -> Modifier.backdropBlur(BlurRadiusSpec.uniform(SEARCH_EDGE_BLUR), RectangleShape,
+                    enabled = look == GlassLook.Glass)
+            })
             .background(if (look == GlassLook.Glass) Brush.verticalGradient(0f to colors.background.copy(alpha = 0.8f),
                 0.6f to colors.background.copy(alpha = 0.6f), 1f to Color.Transparent)
                 else Brush.verticalGradient(0f to colors.background.copy(alpha = TINTED_TINT),
@@ -97,7 +103,7 @@ internal fun SearchScreen(query: String, onQuery: (String) -> Unit, expanded: Bo
             windowInsets = WindowInsets(0),
             modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(horizontal = inset)
                 .backdropBlur(BlurRadiusSpec.uniform(SEARCH_PILL_BLUR), SearchBarDefaults.inputFieldShape,
-                    enabled = look == GlassLook.Glass && !expanded),
+                    enabled = look == GlassLook.Glass && !expanded && searchGlass == SearchGlass.Today),
         ) {
             // Reserved either way, so starting a search does not shift the results under the finger.
             Box(Modifier.fillMaxWidth().height(2.dp)) {
@@ -117,6 +123,9 @@ private val SEARCH_EDGE_FADE = 24.dp
 private val SEARCH_EDGE_BLUR = 16.dp
 private val SEARCH_PILL_BLUR = 20.dp
 private const val SEARCH_PILL_GLASS_TINT = 0.62f
+
+/** Candidate A's full blur reaches about 73 of the band's 104 dp, past the pill, then fades over the last 31. */
+private const val SEARCH_FADE_HOLD = 0.7f
 
 @Composable
 private fun ArtistAvatarRow(artists: List<LibraryArtist>, endpoint: ServerEndpoint?, openArtist: (LibraryArtist) -> Unit) {

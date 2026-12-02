@@ -1,10 +1,13 @@
 package dev.avery.muon
 
 import android.annotation.SuppressLint
+import android.graphics.BlendMode
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.RenderEffect
+import android.graphics.LinearGradient
 import android.graphics.RenderNode
+import android.graphics.Shader
 import android.os.Build
 import androidx.annotation.ChecksSdkIntAtLeast
 import androidx.annotation.RequiresApi
@@ -29,6 +32,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asAndroidPath
@@ -48,6 +52,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.ceil
+import kotlin.math.roundToInt
 
 /**
  * Android 17 QPR2 (API 37.2) lets a RenderNode blur whatever its window drew behind it, live
@@ -86,6 +91,39 @@ internal fun Modifier.backdropBlur(blur: BlurRadiusSpec, shape: Shape, enabled: 
         val edge = Path().apply { addOutline(outline) }
         onDrawBehind { backdrop.draw(this, outline, edge) }
     }
+
+/**
+ * #825 Candidate A: one uniform blur faded out down the element by [searchFadeStops], so it keeps Skia's
+ * downsampled blur where a [BlurRadiusSpec.verticalGradient] runs full-resolution shader passes. The faded
+ * blur crossfades over the sharp page rather than narrowing.
+ */
+internal fun Modifier.fadedBackdropBlur(radius: Dp, holdUntil: Float, enabled: Boolean = true): Modifier =
+    if (!enabled || !backdropOnThisPhone) this else drawWithCache {
+        val px = radius.toPx()
+        if (px <= 0f || size.width <= 0f || size.height <= 0f) return@drawWithCache onDrawBehind {}
+        val (colors, positions) = searchFadeStops(holdUntil)
+        val fade = RenderEffect.createShaderEffect(LinearGradient(0f, 0f, 0f, size.height, colors, positions, Shader.TileMode.CLAMP))
+        // DST_IN keeps the blur (dst) where the gradient (src) is opaque.
+        val backdrop = Backdrop(RenderEffect.createBlendModeEffect(
+            RenderEffect.createBlurEffect(px, px, Shader.TileMode.CLAMP), fade, BlendMode.DST_IN), 1f)
+        val outline = RectangleShape.createOutline(size, layoutDirection, this)
+        val edge = Path().apply { addOutline(outline) }
+        onDrawBehind { backdrop.draw(this, outline, edge) }
+    }
+
+/**
+ * Black at full alpha from the top to [holdUntil] (a share of the height, inside 0 to 1, exclusive), then
+ * eased out to transparent at the bottom.
+ */
+internal fun searchFadeStops(holdUntil: Float): Pair<IntArray, FloatArray> {
+    require(holdUntil > 0f && holdUntil < 1f) { "holdUntil $holdUntil is outside (0, 1)" }
+    val fade = (1..SEARCH_FADE_STEPS).map { it.toFloat() / SEARCH_FADE_STEPS }
+    val positions = floatArrayOf(0f, holdUntil) + fade.map { holdUntil * (1f - it) + it }
+    val alphas = floatArrayOf(1f, 1f) + fade.map { 1f - it * it * (3f - 2f * it) }
+    return IntArray(alphas.size) { (alphas[it] * 255f).roundToInt() shl 24 } to positions
+}
+
+private const val SEARCH_FADE_STEPS = 5
 
 /**
  * Several shapes behind one backdrop node: the window is copied and blurred once a frame for all of them,
