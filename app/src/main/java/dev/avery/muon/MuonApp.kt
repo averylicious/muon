@@ -572,12 +572,16 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
             // Floating, a list scrolled down tucks the capsules (FloatingStack); scrolled up, or on
             // another tab, they come back.
             var tucked by remember { mutableStateOf(false) }
-            LaunchedEffect(tab, floating) { tucked = false }
+            val navDensity = LocalDensity.current
+            val tuckScroll = remember(navDensity) {
+                with(navDensity) { TuckScroll(TUCK_DISTANCE.toPx(), UNTUCK_DISTANCE.toPx()) }
+            }
+            LaunchedEffect(tab, floating) { tucked = false; tuckScroll.reset() }
             val tuck by animateFloatAsState(if (floating && tucked) 1f else 0f, motionSpatialFull(), label = "tuck")
-            val tuckOnScroll = remember {
+            val tuckOnScroll = remember(tuckScroll) {
                 object : NestedScrollConnection {
                     override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                        tucked = tuckAfterScroll(tucked, consumed.y)
+                        tucked = tuckScroll.after(tucked, consumed.y, available.y)
                         return Offset.Zero
                     }
                 }
@@ -650,7 +654,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                             // Floating, a container colour: the page's own would vanish into the list as Solid.
                             if (floating) FloatingTabs(Tab.entries.map { it.name }, tab.ordinal, colors.surfaceContainer.copy(alpha = barTint),
                                 select = { tab = Tab.entries[it]; fromSearch = false }, height = appearance.floatTabHeight.dp,
-                                tuck = tuck, only = if (appearance.tuckIn) tuck else 0f, expand = { tucked = false },
+                                tuck = tuck, only = if (appearance.tuckIn) tuck else 0f, expand = { tucked = false; tuckScroll.reset() },
                                 modifier = Modifier.clip(CAPSULE).frostedBehind(frost, frost?.tabs, colors.background)
                                     .backdropMember(glassGroup.takeIf { mergedGlass }, CAPSULE)) { TabIcon(Tab.entries[it]) }
                             else ShortNavigationBar(containerColor = colors.background.copy(alpha = barTint),

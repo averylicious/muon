@@ -1,19 +1,103 @@
 package dev.avery.muon
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+/** A list consuming a negative delta is moving its content up: the user is scrolling down. */
 class FloatingNavTest {
-    /** A list consuming a negative delta is moving its content up: the user is scrolling down. */
-    @Test fun scrollingDownTucksAndScrollingUpBringsTheBarBack() {
-        assertTrue(tuckAfterScroll(tucked = false, consumedY = -12f))
-        assertFalse(tuckAfterScroll(tucked = true, consumedY = 12f))
+    private fun scroll(tuckPx: Float = 120f, untuckPx: Float = 80f) = TuckScroll(tuckPx, untuckPx)
+
+    private fun TuckScroll.steps(tucked: Boolean, vararg consumedY: Float): Boolean =
+        consumedY.fold(tucked) { state, y -> after(state, y, 0f) }
+
+    @Test fun nudgesUnderTheThresholdLeaveTheBarAsItWas() {
+        assertFalse(scroll().steps(false, -5f, -15f, -10f))
+        assertTrue(scroll().steps(true, 5f, 15f, 10f))
+        assertFalse(scroll().after(false, 0f, 0f))
     }
 
-    @Test fun aStepWithinTheSlopLeavesTheBarAsItWas() {
-        assertTrue(tuckAfterScroll(tucked = true, consumedY = 0.5f))
-        assertFalse(tuckAfterScroll(tucked = false, consumedY = -0.5f))
-        assertFalse(tuckAfterScroll(tucked = false, consumedY = 0f))
+    @Test fun jitterBackAndForthNeverFlips() {
+        val s = scroll()
+        var tucked = false
+        repeat(50) { tucked = s.after(tucked, if (it % 2 == 0) -15f else 12f, 0f) }
+        assertFalse(tucked)
+        tucked = true
+        repeat(50) { tucked = s.after(tucked, if (it % 2 == 0) 15f else -12f, 0f) }
+        assertTrue(tucked)
+    }
+
+    @Test fun steadyScrollDownTucksOnceItAddsUpToTheThreshold() {
+        val s = scroll()
+        assertFalse(s.steps(false, -40f, -40f, -39f))
+        assertTrue(s.after(false, -1f, 0f))
+        assertEquals(0f, s.travel, 0f)
+    }
+
+    @Test fun steadyScrollUpBringsTheBarBackAtTheShorterThreshold() {
+        val s = scroll()
+        assertTrue(s.steps(true, 30f, 30f, 19f))
+        assertFalse(s.after(true, 1f, 0f))
+        assertEquals(0f, s.travel, 0f)
+    }
+
+    @Test fun oneLongStepFlipsAtOnce() {
+        assertTrue(scroll().after(false, -200f, 0f))
+        assertFalse(scroll().after(true, 200f, 0f))
+    }
+
+    @Test fun turningBackStartsTheCountAgain() {
+        val s = scroll()
+        assertFalse(s.steps(false, -100f, 5f))
+        assertEquals(0f, s.travel, 0f)
+        assertFalse(s.steps(false, -100f))
+        assertTrue(s.steps(false, -20f))
+
+        assertTrue(s.steps(true, 70f, -5f, 70f))
+        assertEquals(70f, s.travel, 0f)
+    }
+
+    @Test fun scrollingFurtherTheWayTheBarAlreadyIsCountsForNothing() {
+        val s = scroll()
+        assertFalse(s.steps(false, 500f, 500f))
+        assertEquals(0f, s.travel, 0f)
+        assertTrue(s.steps(true, -500f))
+        assertEquals(0f, s.travel, 0f)
+    }
+
+    @Test fun aStepWithNoMovementKeepsTheCount() {
+        val s = scroll()
+        s.steps(false, -60f, 0f)
+        assertEquals(60f, s.travel, 0f)
+    }
+
+    @Test fun pullingPastTheTopBringsATuckedBarBackAtOnce() {
+        val s = scroll()
+        assertFalse(s.after(true, 0f, 3f))
+        assertEquals(0f, s.travel, 0f)
+        assertFalse(s.after(true, 10f, 2f))
+        assertFalse(s.after(false, 0f, 1f))
+    }
+
+    @Test fun pushingPastTheBottomChangesNothing() {
+        val s = scroll()
+        assertFalse(s.after(false, 0f, -50f))
+        assertTrue(s.after(true, 0f, -50f))
+        assertEquals(0f, s.travel, 0f)
+    }
+
+    @Test fun resetClearsTheCount() {
+        val s = scroll()
+        s.steps(false, -110f)
+        s.reset()
+        assertEquals(0f, s.travel, 0f)
+        assertFalse(s.steps(false, -110f))
+    }
+
+    @Test fun aThresholdOfZeroOrLessFlipsOnAnyMovement() {
+        assertTrue(scroll(tuckPx = 0f).after(false, -0.1f, 0f))
+        assertFalse(scroll(untuckPx = -5f).after(true, 0.1f, 0f))
+        assertFalse(scroll(tuckPx = 0f).after(false, 0f, 0f))
     }
 }

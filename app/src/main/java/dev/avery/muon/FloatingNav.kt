@@ -64,14 +64,41 @@ private fun tuckedTabHeight(tab: Dp): Dp = maxOf(tab - TUCK_SHRINK, FLOAT_TAB_HE
 /** The tabs capsule's share of the width when tucked with Tuck in off. */
 private const val TUCKED_TABS_SHARE = 0.62f
 
-/** Pixels in one scroll step, so a resting finger's jitter does nothing. */
-private const val TUCK_SLOP = 1f
+/**
+ * Unbroken scroll needed to tuck the bars, then to bring them back: well past a resting finger's nudges,
+ * under one row. Back is shorter, as hiding the tabs costs more than showing them.
+ */
+internal val TUCK_DISTANCE: Dp = 48.dp
+internal val UNTUCK_DISTANCE: Dp = 32.dp
 
-/** [consumedY] is in pixels; negative is content moving up, so scrolling down. */
-internal fun tuckAfterScroll(tucked: Boolean, consumedY: Float): Boolean = when {
-    consumedY < -TUCK_SLOP -> true
-    consumedY > TUCK_SLOP -> false
-    else -> tucked
+/**
+ * Counts scroll toward the bars' other state; turning back starts the count again. Plain fields, not
+ * snapshot state, so a scroll step recomposes nothing unless the bars actually change.
+ */
+internal class TuckScroll(private val tuckPx: Float, private val untuckPx: Float) {
+    /** Pixels scrolled toward the other state so far. */
+    var travel = 0f
+        private set
+
+    fun reset() { travel = 0f }
+
+    /**
+     * [consumedY] and [availableY] are one nested-scroll step in pixels; negative is content moving up,
+     * so scrolling down. A threshold of zero or less flips on any step that way.
+     */
+    fun after(tucked: Boolean, consumedY: Float, availableY: Float): Boolean {
+        // Pulled on past the top, where there is nothing left to tuck for.
+        if (availableY > 0f) { travel = 0f; return false }
+        val toward = if (tucked) consumedY else -consumedY
+        if (toward <= 0f) {
+            if (consumedY != 0f) travel = 0f
+            return tucked
+        }
+        travel += toward
+        if (travel < if (tucked) untuckPx else tuckPx) return tucked
+        travel = 0f
+        return !tucked
+    }
 }
 
 /**
