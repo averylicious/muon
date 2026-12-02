@@ -139,7 +139,7 @@ internal class SavedCatalog private constructor(private val database: SQLiteData
         } finally { database.endTransaction() }
     }
 
-    /** Same most-common origin and exact display-order tie as savedLibrary; no full JVM map. */
+    /** The most common origin; a count tie goes to the copy first in display order. No full JVM map. */
     @Synchronized fun preferredOrigin(expected: SavedCatalogSnapshot): String? {
         requireWorker()
         check(!rebuilding) { "Saved catalog generation is being rebuilt" }

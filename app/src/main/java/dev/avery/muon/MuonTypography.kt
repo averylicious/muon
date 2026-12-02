@@ -1,7 +1,6 @@
 package dev.avery.muon
 
 import androidx.compose.material3.Typography
-import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -19,7 +18,6 @@ private val Weights = listOf(FontWeight.Normal, FontWeight.Medium, FontWeight.Se
  * the font for its own size. Every family reads the same variable font file; `docs/fonts.md` records why
  * it keeps only the weight and optical-size axes.
  */
-@OptIn(ExperimentalTextApi::class)
 private fun googleSansFlex(opticalSize: TextUnit): FontFamily = FontFamily(
     Weights.map { weight ->
         Font(R.font.google_sans_flex, weight, FontStyle.Normal,

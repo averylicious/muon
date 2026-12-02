@@ -188,7 +188,7 @@ internal class IndexCensus(val rows: List<IndexRow>) : OwnershipCensus {
     override fun onlyNaming(name: String): IndexRow? = row(name)?.takeIf { it.key == name && keys[name] == 1 }
 
     companion object {
-        /** For fixtures holding full rows; production reads [indexCensus]. */
+        /** For fixtures holding full rows; production reads [DiskOwnershipCensus]. */
         fun of(downloads: List<Download>) = IndexCensus(downloads.map(IndexRow::of))
     }
 }
@@ -234,10 +234,6 @@ internal class IndexNameProbe private constructor(val row: IndexRow?, private va
 internal fun forEachIndexRow(index: DownloadIndex, action: (IndexRow) -> Unit) {
     index.getDownloads().use { cursor -> while (cursor.moveToNext()) action(IndexRow.of(cursor.download)) }
 }
-
-/** A whole index's [IndexCensus], read by [forEachIndexRow]. Off the main thread. */
-internal fun indexCensus(index: DownloadIndex): IndexCensus =
-    IndexCensus(ArrayList<IndexRow>().also { rows -> forEachIndexRow(index) { rows += it } })
 
 /** Same sole-owner rule for one inventory, without rescanning all rows for every listed copy. */
 @androidx.annotation.OptIn(UnstableApi::class)
