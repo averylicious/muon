@@ -15,6 +15,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlin.math.sign
 
 /**
@@ -66,11 +67,16 @@ internal val LIBRARY_PAGE_SHIFT: Dp = 30.dp
 
 internal fun pageShift(full: Int, shift: Int): Int = full.sign * minOf(shift, abs(full))
 
-/** [shift] is in pixels. */
-internal fun AnimatedContentTransitionScope<LibraryPage>.libraryPageTransform(shift: Int): ContentTransform {
+/**
+ * [shift] is in pixels. [backGesture]: the step is a Back gesture's ([BackPeek]), or the gesture's step
+ * reversed when it is cancelled.
+ */
+internal fun AnimatedContentTransitionScope<LibraryPage>.libraryPageTransform(shift: Int,
+    backGesture: Boolean = false): ContentTransform {
+    val step = { forward: Boolean -> if (backGesture) peekStepTransform(forward) else stepTransform(forward, shift) }
     return when (libraryMotion(initialState, targetState)) {
-        LibraryMotion.Forward -> stepTransform(forward = true, shift)
-        LibraryMotion.Back -> stepTransform(forward = false, shift)
+        LibraryMotion.Forward -> step(true)
+        LibraryMotion.Back -> step(false)
         LibraryMotion.Across -> fadeIn(motionMedium()) togetherWith fadeOut(motionShort())
     }
 }
@@ -80,6 +86,21 @@ internal fun <S> AnimatedContentTransitionScope<S>.stepTransform(forward: Boolea
     val towards = if (forward) SlideDirection.Start else SlideDirection.End
     return (slideIntoContainer(towards, motionSpatial()) { pageShift(it, shift) } + fadeIn(motionMedium()))
         .togetherWith(slideOutOfContainer(towards, motionSpatial()) { pageShift(it, shift) } + fadeOut(motionShort()))
+}
+
+/** [full] is the signed full-width slide the container offers; the share keeps its sign. */
+internal fun peekShift(full: Int, share: Float): Int = (full * share).roundToInt()
+
+/**
+ * [stepTransform] for a Back gesture, which plays it whole once past its threshold: a fraction of the width
+ * rather than a fixed distance, so the leaving page is seen to go toward the layout's end (the navigation's
+ * direction, not the finger's edge), with nothing drawn behind either page but the scaffold's ground. Both
+ * pages always run to the end, so a page is never held part-faded.
+ */
+internal fun <S> AnimatedContentTransitionScope<S>.peekStepTransform(forward: Boolean): ContentTransform {
+    val towards = if (forward) SlideDirection.Start else SlideDirection.End
+    return (slideIntoContainer(towards, motionSpatial()) { peekShift(it, PAGE_BACK_ENTER_SHIFT) } + fadeIn(motionMedium()))
+        .togetherWith(slideOutOfContainer(towards, motionSpatial()) { peekShift(it, PAGE_BACK_LEAVE_SHIFT) } + fadeOut(motionShort()))
 }
 
 /**

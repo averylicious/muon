@@ -3,111 +3,134 @@ package dev.avery.muon
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import androidx.activity.BackEventCompat
-import androidx.compose.animation.ContentTransform
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.foundation.background
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.util.lerp
+import androidx.compose.ui.unit.LayoutDirection
 
 /**
- * A page drawn as a card while Back previews, following Android's predictive back guidance for a detached
- * surface: https://developer.android.com/design/ui/mobile/guides/patterns/predictive-back
+ * A Back gesture over a page. The page on show stays still until the gesture passes [PAGE_BACK_TRIGGER],
+ * then the whole step plays as the button's Back would, flat ([peekStepTransform]); drawn back under
+ * [PAGE_BACK_CANCEL], it plays back again. The transitions run to their end rather than following the
+ * finger, so neither page is ever left part-faded.
  */
 @Stable
 internal class BackPeek {
-    /** A Back gesture is previewing, or the preview is still finishing (commit or cancel). */
-    var active by mutableStateOf(false)
-    /** 0 to 1 as the system reports it, before [peekEased]. */
-    val progress = Animatable(0f)
-    /** The commit: 0 while held, 1 once the card has gone. */
-    val commit = Animatable(0f)
-    var edge by mutableIntStateOf(BackEventCompat.EDGE_LEFT)
-    /** The finger's vertical travel since the gesture's first event, in pixels. */
-    var drag by mutableFloatStateOf(0f)
-    private var startY = Float.NaN
-    /** The gesture in hand has sent no progress yet. */
-    private var fresh = false
     /**
-     * Back leaves for a screen that is not composed underneath (Search), so the card is over the app's
-     * own ground and stays hidden once it has gone.
+     * A gesture has sent progress, or what it moved is still settling (after a commit or a cancel). Shared
+     * pictures stay off meanwhile: they are drawn above the pages and would part from a page that slides.
+     */
+    var active by mutableStateOf(false)
+    /**
+     * Back leaves for a screen that is not composed underneath (Search), so nothing comes in: the page
+     * leaves over the app's ground by [aloneProgress] alone, and stays hidden once it has gone.
      */
     var alone by mutableStateOf(false)
+    /** 0 at rest, 1 once a page leaving [alone] has gone. */
+    val aloneProgress = Animatable(0f)
+    /** The gesture in hand has started the step to the destination. */
+    var previewed = false
+        private set
+    /** A previous gesture's preview was still settling when this one began. */
+    private var unsettled = false
 
-    // A cancelled gesture repairs its page in the composition scope. That job must lose ownership
-    // when a new gesture or logical navigation starts, even if the new Back has no progress events.
+    // Jobs launched for a gesture lose ownership when a new gesture or a logical navigation starts, even
+    // when the new Back sends no progress.
     private var generation = 0L
+    private var transitionJob: Job? = null
     private var restoration: Job? = null
 
     fun interrupt() {
         generation++
         restoration?.cancel()
         restoration = null
+        transitionJob?.cancel()
+        transitionJob = null
     }
 
-    /** Takes ownership for a new gesture. The card waits for [follow], for a gesture with a finger behind it. */
+    /** Takes ownership for a new gesture. A gesture over a preview still settling carries on from it. */
     fun begin(alone: Boolean = false): Long {
+        unsettled = active
         interrupt()
         this.alone = alone
-        startY = Float.NaN
-        fresh = true
+        previewed = false
         return generation
-    }
-
-    /**
-     * Takes one progress event of the gesture that last called [begin].
-     *
-     * The card appears with the first of them, not when the gesture starts. A button or hardware
-     * Back completes with no events at all, so the card stays off and the page gets its ordinary
-     * transition. A gesture that takes over a cancelled one still settling carries on from that card,
-     * and one whose card was put away under it by a logical navigation does not bring it back.
-     *
-     * [show] puts what is underneath in place. It runs with the first event only, after [active] is
-     * set, because a seeking transition waits for the composition that has to see it. The handler
-     * collects the events itself and calls this for each: activity-compose's lint requires the
-     * `collect` to be written in the handler's own lambda.
-     */
-    suspend fun follow(event: BackEventCompat, show: suspend () -> Unit = {}) {
-        if (fresh) {
-            fresh = false
-            if (!active) { drag = 0f; active = true }
-            commit.snapTo(0f)
-            show()
-        }
-        edge = event.swipeEdge
-        if (startY.isNaN()) startY = event.touchY
-        drag = event.touchY - startY
-        progress.snapTo(event.progress)
     }
 
     fun owns(token: Long): Boolean = generation == token
 
-    fun restore(scope: CoroutineScope, token: Long, action: suspend () -> Unit) {
+    /**
+     * Takes one progress event. Not suspending, so the gesture's events are never held up behind a
+     * transition: each crossing launches the step in [scope], replacing the one before, and the step
+     * animates from wherever that one had got to.
+     *
+     * The handler collects the events itself and calls this for each: activity-compose's lint requires
+     * the `collect` to be written in the handler's own lambda.
+     */
+    fun step(scope: CoroutineScope, token: Long, progress: Float,
+        toDestination: suspend () -> Unit, toOrigin: suspend () -> Unit) {
         if (!owns(token)) return
-        restoration = scope.launch { if (owns(token)) action() }
+        active = true
+        val next = peekTarget(previewed, progress)
+        if (next == previewed) return
+        previewed = next
+        transitionJob?.cancel()
+        transitionJob = scope.launch { if (owns(token)) { if (next) toDestination() else toOrigin() } }
+    }
+
+    /**
+     * Let go, before the logical navigation. Whatever is moving is left running for the page's own
+     * effect to finish from where it is, never awaited here: a second Back cancels this handler's
+     * coroutine at once and would lose the commit. A gesture that never moved anything is put away
+     * first, so the button's ordinary transition plays, shared pictures and all.
+     */
+    suspend fun commit() {
+        val moving = previewed || unsettled || transitionJob?.isActive == true
+        transitionJob = null
+        if (!moving) reset()
+    }
+
+    /** The gesture was cancelled: [restore] brings the page on show back, then the preview is put away. */
+    fun cancelGesture(scope: CoroutineScope, token: Long, restore: suspend () -> Unit) {
+        if (!owns(token) || !active) return
+        transitionJob?.cancel()
+        transitionJob = null
+        previewed = false
+        restoration = scope.launch {
+            if (owns(token)) {
+                restore()
+                if (owns(token)) reset()
+            }
+        }
+    }
+
+    /** Not the spatial spring's overshoot back: it would take the page past its own place. */
+    suspend fun slideAlone(away: Boolean) {
+        if (away) aloneProgress.animateTo(1f, motionShort()) else aloneProgress.animateTo(0f, motionSpatialFull())
     }
 
     suspend fun reset() {
-        progress.snapTo(0f)
-        commit.snapTo(0f)
-        drag = 0f
+        aloneProgress.snapTo(0f)
         active = false
         alone = false
+        previewed = false
+        unsettled = false
     }
+}
+
+/**
+ * Whether the gesture shows the destination, given whether it already does. The gap between
+ * [PAGE_BACK_TRIGGER] and [PAGE_BACK_CANCEL] keeps a finger resting near either from flipping the pages to
+ * and fro.
+ */
+internal fun peekTarget(previewed: Boolean, progress: Float): Boolean = when {
+    progress.isNaN() -> previewed
+    previewed -> progress > PAGE_BACK_CANCEL
+    else -> progress >= PAGE_BACK_TRIGGER
 }
 
 /** Null at the top, and where Back leaves the Library (a page opened from Search). */
@@ -120,65 +143,32 @@ internal fun libraryBackPage(page: LibraryPage, fromSearch: Boolean): LibraryPag
 
 /**
  * Search is another tab and is not composed under the Library, so there is no page to show underneath:
- * the card shrinks over the app's ground.
+ * the page leaves over the app's ground.
  */
 internal fun libraryBackLeavesForSearch(page: LibraryPage, fromSearch: Boolean): Boolean =
     fromSearch && page != LibraryPage.Top && libraryBackPage(page, fromSearch) == null
 
-internal fun peekEased(progress: Float): Float = PageBackEasing.transform(progress.coerceIn(0f, 1f))
+private fun fraction(progress: Float): Float = if (progress.isNaN()) 0f else progress.coerceIn(0f, 1f)
 
-/**
- * What a card at [PAGE_BACK_SCALE] leaves free at each side of a window [widthDp] wide, less an 8 dp
- * margin. The same rule bounds the vertical shift, from the height.
- */
-internal fun peekShiftDp(widthDp: Float): Float = maxOf(0f, widthDp / 20f - 8f)
-
-/**
- * [follow] is [backFollow]'s share, scaled by the gesture's [eased] progress so the card never comes
- * nearer the top or bottom than its 8 dp margin.
- */
-internal fun peekLiftDp(heightDp: Float, follow: Float, eased: Float): Float =
-    peekShiftDp(heightDp) * follow.coerceIn(-1f, 1f) * eased.coerceIn(0f, 1f)
-
-/**
- * The leaving page needs no exit of its own: a seeking transition keeps both pages composed until it
- * finishes, and [peekCard] moves the leaving one.
- */
-internal fun peekTransform(): ContentTransform =
-    ContentTransform(EnterTransition.None, ExitTransition.None, targetContentZIndex = -1f, sizeTransform = null)
-
-/**
- * Library pages draw no ground of their own (the scaffold does), so without [ground] inside the rounded
- * clip the page underneath shows through and only the header seems to shrink.
- */
-internal fun Modifier.peekCard(peek: BackPeek, ground: Color): Modifier = graphicsLayer {
-    val p = peekEased(peek.progress.value)
-    val c = peek.commit.value
-    val sign = if (peek.edge == BackEventCompat.EDGE_RIGHT) -1f else 1f
-    val scale = lerp(1f, PAGE_BACK_SCALE, p) * lerp(1f, 0.94f, c)
-    scaleX = scale
-    scaleY = scale
-    translationX = sign * (peekShiftDp(size.width / density) * p + 24f * c).dp.toPx()
-    translationY = peekLiftDp(size.height / density, backFollow(peek.drag, size.height), p).dp.toPx()
-    alpha = 1f - c
-    shape = RoundedCornerShape(PAGE_BACK_CORNER * p)
-    clip = true
-    shadowElevation = lerp(0f, 8f, p).dp.toPx()
-}.background(ground)
-
-private fun peekDim(peek: BackPeek): Float = PAGE_BACK_DIM * peekEased(peek.progress.value) * (1f - peek.commit.value)
-
-internal fun Modifier.peekParent(peek: BackPeek): Modifier = drawWithContent {
-    drawContent()
-    val dim = peekDim(peek)
-    if (dim > 0f) drawRect(Color.Black.copy(alpha = dim))
+/** In pixels, toward the layout's end, as the paired step's leaving page goes. */
+internal fun peekAloneShift(progress: Float, width: Float, direction: LayoutDirection): Float {
+    if (width.isNaN() || width <= 0f) return 0f
+    val sign = if (direction == LayoutDirection.Rtl) -1f else 1f
+    return sign * PAGE_BACK_LEAVE_SHIFT * width * fraction(progress)
 }
 
+internal fun peekAloneAlpha(progress: Float): Float = 1f - fraction(progress)
+
 /**
- * Behind a card that has no page underneath ([BackPeek.alone]), so it still reads against a ground of its
- * own colour. Put before [peekCard], so it is drawn outside the card's layer and stays the full size.
+ * For every page while [BackPeek.alone]. An [entering] page is the one the commit leads to under the tab
+ * that is fading away for Search, so it is never shown.
  */
-internal fun Modifier.peekBackdrop(peek: BackPeek): Modifier = drawBehind {
-    val dim = peekDim(peek)
-    if (dim > 0f) drawRect(Color.Black.copy(alpha = dim))
+internal fun Modifier.peekAlone(peek: BackPeek, direction: LayoutDirection, entering: Boolean): Modifier = graphicsLayer {
+    if (entering) {
+        alpha = 0f
+    } else {
+        val progress = peek.aloneProgress.value
+        translationX = peekAloneShift(progress, size.width, direction)
+        alpha = peekAloneAlpha(progress)
+    }
 }

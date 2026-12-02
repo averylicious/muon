@@ -12,20 +12,22 @@ import kotlin.math.abs
 
 /**
  * Predictive Back differs by surface on purpose: the open player ([Modifier.playerBackPreview]) shrinks
- * by a fixed distance on Material's curve for a back gesture's progress, while cards ([peekCard]) shrink
- * to a fraction on the decelerating curve of Android's guidance for a detached surface. The distances,
- * scale, corners and dimming below are reached at the end of the gesture.
+ * by a fixed distance on Material's curve for a back gesture's progress, while a page ([BackPeek]) stays
+ * still until the gesture passes a threshold and then plays a whole flat step ([peekStepTransform]).
  */
 internal val PredictiveBackEasing: Easing = CubicBezierEasing(0.1f, 0.1f, 0f, 1f)
-internal val PageBackEasing: Easing = CubicBezierEasing(0f, 0f, 0f, 1f)
 
 internal val PLAYER_BACK_SHRINK: Dp = 48.dp
 internal val PLAYER_BACK_SLIDE: Dp = 24.dp
 internal val PLAYER_BACK_CORNER: Dp = 28.dp
 
-internal const val PAGE_BACK_SCALE = 0.9f
-internal val PAGE_BACK_CORNER: Dp = 32.dp
-internal const val PAGE_BACK_DIM = 0.22f
+/** Of the system's gesture progress: the step to the destination starts at the first, and goes back at the second. */
+internal const val PAGE_BACK_TRIGGER = 0.16f
+internal const val PAGE_BACK_CANCEL = 0.08f
+
+/** Fractions of the page's width that a gesture's step moves the leaving and the entering page. */
+internal const val PAGE_BACK_LEAVE_SHIFT = 0.20f
+internal const val PAGE_BACK_ENTER_SHIFT = 0.12f
 
 /**
  * From −1 (up) to 1 (down) of whatever distance the surface may follow the finger: [drag] is the vertical
