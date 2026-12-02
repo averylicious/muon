@@ -33,9 +33,11 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -56,6 +58,9 @@ internal fun swipeQueueAction(offset: Float, width: Float): Boolean? = when {
     width <= 0f || abs(offset) < width * SWIPE_QUEUE_AT -> null
     else -> offset > 0f
 }
+
+/** Pointer [dx] is physical, but the offset runs toward the layout's end, which is the left in RTL. */
+internal fun swipeQueueDelta(dx: Float, rtl: Boolean): Float = if (rtl) -dx else dx
 
 internal fun swipeQueueOffset(offset: Float, delta: Float, width: Float): Float {
     val at = width * SWIPE_QUEUE_AT
@@ -82,6 +87,7 @@ internal fun SwipeToQueue(track: TauonTrack, enabled: Boolean, modifier: Modifie
     var returning by remember { mutableStateOf<Job?>(null) }
     val currentQueue by rememberUpdatedState(queue)
     val currentTrack by rememberUpdatedState(track)
+    val rtl by rememberUpdatedState(LocalLayoutDirection.current == LayoutDirection.Rtl)
     // Read in the Initial pass, before the row sees the touch: in the Main pass a quick swipe reaches the
     // row's own tap and plays the song. Once the finger has gone past the touch slop sideways, consuming
     // every event cancels that tap and keeps the list from scrolling; a finger that goes vertical first
@@ -120,7 +126,7 @@ internal fun SwipeToQueue(track: TauonTrack, enabled: Boolean, modifier: Modifie
                     }
                     change.consume()
                     val was = swipeQueueAction(offset, width) != null
-                    offset = swipeQueueOffset(offset, moved.x, width)
+                    offset = swipeQueueOffset(offset, swipeQueueDelta(moved.x, rtl), width)
                     // Compose has no deactivate feedback, so backing off is silent.
                     if (swipeQueueAction(offset, width) != null && !was)
                         haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)

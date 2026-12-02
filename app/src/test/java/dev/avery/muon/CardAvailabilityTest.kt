@@ -40,22 +40,6 @@ class CardAvailabilityTest {
 
     // Removal with the card away is refused per saved copy, against real indexes, in CardAvailabilityRouteTest.
 
-    @Test fun aMoveLeftoverOnAnUnavailableCardIsKept() {
-        // "both" finished on the phone; the card's copy is a leftover to remove only while it is there.
-        val phoneDone = FakeShelf("phone", finished = setOf("both"))
-        assertEquals(listOf(card), leftoverCopies(phoneDone, listOf(phoneDone, card), "both"))
-        card.present = false
-        assertTrue(leftoverCopies(phoneDone, listOf(phoneDone, card), "both").isEmpty())
-    }
-
-    @Test fun aCompletionReportedForAnAbsentCardRemovesNothing() {
-        // The card's manager reports "both" finished after the card has gone: the phone's copy, perhaps
-        // the only real one, must not be removed on the strength of it.
-        val phoneHas = FakeShelf("phone", finished = setOf("both"))
-        card.present = false
-        assertTrue(leftoverCopies(card, listOf(phoneHas, card), "both").isEmpty())
-    }
-
     @Test fun aMoveNeedsBothShelvesAndStopsWhenOneGoes() {
         assertTrue(canMove(phone, card))
         assertFalse(canMove(phone, null))
