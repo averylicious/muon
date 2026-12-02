@@ -1,6 +1,5 @@
 package dev.avery.muon
 
-import java.io.Closeable
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -15,7 +14,6 @@ internal class SavedCoverIo {
     var source:BufferedSource?=null
     var output:OutputStream?=null
     var input:InputStream?=null // Installed before wrapping a real cover file in an Okio source.
-    var extra:Closeable?=null // Actual directory durability channel, if this operation owns one.
     var disposition:Any?=null // Exact paths/identities retained on uncertain publication.
     private var closing=false
     private var finished=false
@@ -32,11 +30,6 @@ internal class SavedCoverIo {
                 if(source!=null) source!!.close() else input?.close()
                 if(!uncertain) { source=null; input=null }
             }
-            catch(error:Throwable) {
-                uncertain=true
-                if(failure==null) failure=error else if(failure!==error) failure!!.addSuppressed(error)
-            }
-            try { extra?.close(); if(!uncertain) extra=null }
             catch(error:Throwable) {
                 uncertain=true
                 if(failure==null) failure=error else if(failure!==error) failure!!.addSuppressed(error)

@@ -35,7 +35,7 @@ class TauonApi(val endpoint: ServerEndpoint) {
                 if (count == -1) break
                 if (output.size() + count > maximumBytes) {
                     if(maximumBytes==LYRICS_RESPONSE_BYTES) throw LyricsResourceLimit()
-                    throw IOException("Playlist response exceeds 16 MiB")
+                    throw IOException("Tauon response exceeds 16 MiB")
                 }
                 output.write(buffer, 0, count)
             }
