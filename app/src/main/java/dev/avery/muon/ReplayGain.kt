@@ -50,19 +50,19 @@ internal fun trackLoudness(metadata: Metadata?): TrackLoudness? {
     val tags = buildMap<String, String> {
         for (i in 0 until metadata.length()) when (val entry = metadata.get(i)) {
             is VorbisComment -> {
-                // Media3 already normalizes Xiph keys to ASCII upper case.
+                // Media3 already upper-cases Xiph keys; R128 is Opus-only, hence read here alone.
                 val key = entry.key
                 if (key == "REPLAYGAIN_TRACK_GAIN" || key == "REPLAYGAIN_TRACK_PEAK" || key == "R128_TRACK_GAIN")
                     put(key, entry.value)
             }
             is InternalFrame -> if (entry.domain == "com.apple.iTunes") {
-                // rsgain's M4A namespace; R128 is Opus-only.
+                // rsgain's M4A namespace.
                 val key = entry.description.uppercase(Locale.ROOT)
                 if (key == "REPLAYGAIN_TRACK_GAIN" || key == "REPLAYGAIN_TRACK_PEAK") put(key, entry.text)
             }
             is TextInformationFrame -> if (entry.id == "TXXX") {
                 val key = entry.description?.uppercase(Locale.ROOT)
-                // rsgain writes single-valued user text, so a multi-value frame is ambiguous; R128 is Opus-only.
+                // rsgain writes single-valued user text, so a multi-value frame is ambiguous.
                 if (key == "REPLAYGAIN_TRACK_GAIN" || key == "REPLAYGAIN_TRACK_PEAK")
                     entry.values.singleOrNull()?.let { put(key, it) }
             }
@@ -78,7 +78,7 @@ internal fun selectedTrackLoudness(tracks: Tracks): TrackLoudness? =
             .map { group.getTrackFormat(it) } }
         .firstNotNullOfOrNull { trackLoudness(it.metadata) }
 
-/** In dB, never above 0: the player's volume cannot raise a song. */
+/** Never above 0: the player's volume cannot raise a song. */
 internal fun appliedGainDb(loudness: TrackLoudness): Float {
     val headroom = loudness.peak?.let { -20f * log10(it) } ?: Float.MAX_VALUE
     return minOf(loudness.gainDb, headroom, 0f)
@@ -173,8 +173,8 @@ internal object PlaybackLoudness {
     var current by mutableStateOf(LoudnessPlayback())
 }
 /**
- * Reminder identity only: app labels tell reused IDs apart. Not audio/byte identity, a ReplayGain
- * lookup key, cache authority or a per-occurrence nonce. Never retain the MediaItem.
+ * Reminder identity only: labels tell reused IDs apart. Not audio identity, a gain lookup key or a
+ * per-occurrence nonce. Never retain the MediaItem.
  */
 internal data class LoudnessNoticeKey(val mediaId: String, val title: String? = null,
     val artist: String? = null, val album: String? = null)
