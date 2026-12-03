@@ -10,7 +10,7 @@ internal sealed interface SavedPlaybackResult {
     data class TooLarge(val entry: SavedEntry) : SavedPlaybackResult
 }
 
-/** Hydrated display pages only: four × fifty rows, not a ceiling on the saved library. */
+/** Hydrated display pages only, not a ceiling on the saved library. */
 internal class SavedPageCache(private val capacity: Int = 4) {
     init { require(capacity > 0) }
     private val pages = LinkedHashMap<Long, SavedPage>(capacity, .75f, true)
@@ -33,8 +33,8 @@ internal fun savedPageOffset(requested: Long, count: Long): Long {
     return minOf((requested / SAVED_PAGE_SIZE) * SAVED_PAGE_SIZE, last)
 }
 
-/** Worker-confined: catalog connections have operation-scoped lifetimes. Full raw row/owner and
- * cache-name snapshots still cost memory of their own.
+/** Worker-confined: each operation opens and closes its own catalog connection. Paging bounds only
+ * the hydrated entries; raw row/owner and cache-name snapshots cost memory of their own.
  */
 internal class SavedPaging(private val context: Context,
     private val project: ((SavedRef) -> Boolean, () -> Unit, (SavedEntry) -> Unit) -> Unit = { include, check, emit ->

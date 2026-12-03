@@ -6,9 +6,9 @@ import androidx.media3.exoplayer.offline.Download
 
 /**
  * One displayed page of the On this device screen (saved copies), split by where each copy came from.
- * Only this page: the catalog still pages all copies together in its own order, so on a multi-page
- * catalog the sections and their counts describe the page shown, never the whole catalog. Each row
- * is still exactly one listed copy; nothing is merged, sorted across pages or dropped.
+ * The catalog pages all copies together in its own order, so on a multi-page catalog the sections and
+ * their counts describe only this page. Each row is exactly one listed copy; nothing is merged, sorted
+ * across pages or dropped.
  */
 internal class SavedPageSections(val downloads: List<SavedEntry>, val listening: List<SavedEntry>)
 
@@ -21,13 +21,11 @@ internal fun savedPageSections(entries: List<SavedEntry>): SavedPageSections =
 internal fun savedPaged(count: Long, offset: Long): Boolean = offset > 0 || count > SAVED_PAGE_SIZE
 
 /**
- * Kept from listening starts collapsed, but never hides the only rows on a page or the copy that is
- * playing, so collapsing can't make a page look empty or lose the current song.
+ * Kept from listening starts collapsed, but never hides the only rows on a page or the playing copy.
  */
 internal fun savedListeningShown(chosen: Boolean, sections: SavedPageSections, current: String?): Boolean =
     chosen || sections.downloads.isEmpty() || (current != null && sections.listening.any { it.ref.handle == current })
 
-/** The artist line for a row: the copy's own stored credits, or a plain fallback. */
 internal fun SavedEntry.artistLine(): String = when {
     metadataTooLarge -> "Details too large to show"
     else -> displaySong?.artist?.takeIf { it.isNotBlank() }?.let(::displayCredits) ?: "Unknown artist"

@@ -17,8 +17,8 @@ import androidx.compose.ui.unit.dp
 
 /**
  * A saved copy's state beside it (mockup 02): a filled check once it is kept, a spinning arc while it
- * downloads, a dotted ring while it waits. Shown only on saved copies, never on a live song (#213):
- * a copy saved under a track number does not tell what that number plays now.
+ * downloads, a dotted ring while it waits. Shown only on saved copies, never on a live song: a copy
+ * saved under a track number does not tell what that number plays now.
  */
 @Composable
 internal fun DownloadBadge(mark: DownloadMark?) {
@@ -40,9 +40,8 @@ internal fun DownloadBadge(mark: DownloadMark?) {
 
 /**
  * Save copies, for an album's, an artist's or a playlist's songs (mockup 02): a tonal button with how
- * many songs and roughly how much space. Each press saves new copies (#213): whether a copy kept
- * earlier under the same track numbers is still these songs is not known, so this never says they are
- * already saved and never removes anything. Saved copies, their progress and Remove are in Saved copies.
+ * many songs and roughly how much space. Each press saves new copies; it never reports earlier ones as
+ * already saved and never removes any. Saved copies, their progress and Remove are in Saved copies.
  */
 @Composable
 internal fun DownloadAll(tracks: List<TauonTrack>, endpoint: ServerEndpoint?) {
@@ -60,7 +59,7 @@ internal fun DownloadAll(tracks: List<TauonTrack>, endpoint: ServerEndpoint?) {
         return
     }
     // Directly under Play and Shuffle, with the same gap below as above it. The details wrap under the
-    // button when large text leaves no room beside it (#16 QA).
+    // button when large text leaves no room beside it.
     FlowRow(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
         itemVerticalAlignment = Alignment.CenterVertically) {
