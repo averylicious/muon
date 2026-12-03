@@ -323,7 +323,7 @@ internal fun QueueScreen(player: MediaController?, revision: () -> Int, sounding
 
 @Composable
 private fun QueueTitle() {
-    val collapsed = LocalTextStyle.current.fontSize == MaterialTheme.typography.titleLarge.fontSize
+    val collapsed = inCollapsedBarSlot()
     Text("Queue", maxLines = 1, overflow = TextOverflow.Ellipsis,
         style = if (collapsed) MaterialTheme.typography.barTitle else MaterialTheme.typography.screenTitle)
 }

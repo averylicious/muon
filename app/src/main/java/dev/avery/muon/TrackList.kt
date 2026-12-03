@@ -34,15 +34,8 @@ internal fun TrackList(tracks: List<TauonTrack>, endpoint: ServerEndpoint?, curr
     sections: ((TauonTrack) -> String)? = null, header: (LazyListScope.() -> Unit)? = null,
     actions: ((TauonTrack) -> Unit)? = null, play: (TauonTrack, Int) -> Unit) {
     if (tracks.isEmpty() && loading) PlaceholderRows()
-    // A list of one full-height item rather than a plain box: an empty library is exactly when a
-    // refresh is wanted, and a pull gesture needs something scrollable to pull.
-    else if (tracks.isEmpty()) LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LocalUnderBars.current)) {
-        item {
-            Box(Modifier.fillParentMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
-                Text(emptyText, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-    } else {
+    else if (tracks.isEmpty()) EmptyMessageList(emptyText)
+    else {
         val keys = remember(tracks) { trackKeys(tracks) }
         // Only the real list takes [state]: a moment of loading or emptiness must not clamp a
         // position the caller is keeping.

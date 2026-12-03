@@ -59,8 +59,8 @@ internal fun SearchScreen(query: String, onQuery: (String) -> Unit, expanded: Bo
         if (!expanded) SearchBrowse(topArtists, newAlbums, endpoint, toArtist, toAlbum,
             Modifier.fillMaxSize().padding(top = if (under) 0.dp else SEARCH_BAR_ROOM), recent, again, clearRecent,
             top = if (under) SEARCH_BAR_ROOM else 0.dp)
-        // Behind the collapsed pill: with Android 17 QPR2's backdrop, a uniform blur faded out downwards
-        // instead of a stacked pill backdrop + gradient shader; when Tinted, a band of the page's own colour.
+        // Behind the collapsed pill: with Android 17 QPR2's backdrop, a uniform blur faded out downwards;
+        // when Tinted, a band of the page's own colour.
         if (under && !expanded) Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(SEARCH_BAR_ROOM + SEARCH_EDGE_FADE)
             .fadedBackdropBlur(SEARCH_EDGE_BLUR, SEARCH_FADE_HOLD, enabled = look == GlassLook.Glass)
             .background(if (look == GlassLook.Glass) Brush.verticalGradient(0f to colors.background.copy(alpha = 0.8f),
@@ -113,7 +113,7 @@ private val SEARCH_EDGE_FADE = 24.dp
 private val SEARCH_EDGE_BLUR = 16.dp
 private const val SEARCH_PILL_GLASS_TINT = 0.62f
 
-/** Full blur reaches about 73 of the band's 104 dp, past the pill, then fades over the last 31 dp. */
+/** The share of the band held at full blur before it fades out. */
 private const val SEARCH_FADE_HOLD = 0.7f
 
 @Composable

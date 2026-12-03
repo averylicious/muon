@@ -58,7 +58,7 @@ class AppearanceSettingsTest {
     @Test fun aFloatingSizeIsStoredOnlyWhenSaved() {
         val settings = AppearanceSettings(prefs)
         assertEquals(1f, settings.floatWidth, 0f)
-        assertEquals(FLOAT_TAB_HEIGHT_DEFAULT, settings.floatTabHeight)
+        assertEquals(FLOAT_TAB_HEIGHT_DEFAULT_DP, settings.floatTabHeight)
         settings.previewFloatWidth(0.75f)
         settings.previewFloatTabHeight(44)
         assertEquals(1f, AppearanceSettings(prefs).floatWidth, 0f)

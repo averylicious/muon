@@ -59,7 +59,7 @@ private val TABS_PADDING = 6.dp
 
 private val TUCK_SHRINK = 8.dp
 
-private fun tuckedTabHeight(tab: Dp): Dp = maxOf(tab - TUCK_SHRINK, FLOAT_TAB_HEIGHT_MIN.dp)
+private fun tuckedTabHeight(tab: Dp): Dp = maxOf(tab - TUCK_SHRINK, FLOAT_TAB_HEIGHT_MIN_DP.dp)
 
 /** The tabs capsule's share of the width when tucked with Tuck in off. */
 private const val TUCKED_TABS_SHARE = 0.62f
@@ -109,7 +109,7 @@ internal class TuckScroll(private val tuckPx: Float, private val untuckPx: Float
  */
 @Composable
 internal fun FloatingTabs(labels: List<String>, selected: Int, color: Color, select: (Int) -> Unit,
-    modifier: Modifier = Modifier, height: Dp = FLOAT_TAB_HEIGHT_DEFAULT.dp, tuck: Float = 0f, only: Float = 0f,
+    modifier: Modifier = Modifier, height: Dp = FLOAT_TAB_HEIGHT_DEFAULT_DP.dp, tuck: Float = 0f, only: Float = 0f,
     expand: () -> Unit = {}, icon: @Composable (Int) -> Unit) {
     val colors = MaterialTheme.colorScheme
     val tabHeight = lerp(height, tuckedTabHeight(height), tuck)
@@ -153,7 +153,7 @@ internal fun FloatingTabs(labels: List<String>, selected: Int, color: Color, sel
  */
 @Composable
 internal fun FloatingStack(tuck: () -> Float, tuckIn: Boolean, modifier: Modifier = Modifier,
-    widthShare: Float = 1f, tabHeight: Dp = FLOAT_TAB_HEIGHT_DEFAULT.dp, drop: BarsDrop? = null,
+    widthShare: Float = 1f, tabHeight: Dp = FLOAT_TAB_HEIGHT_DEFAULT_DP.dp, drop: BarsDrop? = null,
     mini: @Composable () -> Unit, tabs: @Composable () -> Unit) {
     Layout({
         Box(Modifier.layoutId(MINI)) { mini() }

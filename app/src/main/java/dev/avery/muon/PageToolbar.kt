@@ -39,6 +39,9 @@ import kotlinx.coroutines.launch
 /** Room a page's list leaves at its end for [PageToolbar], so its last song can scroll clear of it. */
 internal val PAGE_TOOLBAR_ROOM: Dp = 88.dp
 
+/** Items: Back 0, header 1, then Play and Shuffle at 2, or inside the header when [sideways]. */
+internal fun pageActionsIndex(sideways: Boolean): Int = if (sideways) 1 else 2
+
 /** [actionsIndex] is the list item that holds the page's own Play and Shuffle. */
 internal fun pageActionsGone(firstVisibleIndex: Int, actionsIndex: Int): Boolean = firstVisibleIndex > actionsIndex
 
@@ -46,10 +49,7 @@ internal fun pageActionsGone(firstVisibleIndex: Int, actionsIndex: Int): Boolean
 private const val TOOLBAR_GLASS_TINT = 0.6f
 private val TOOLBAR_BLUR = 24.dp
 
-/**
- * [enabled] is whether the songs can be played. Play sits inside the pill rather than in a button of its
- * own beside it, so the blur fills exactly the pill's shape.
- */
+/** Play sits inside the pill rather than in a button of its own beside it, so the blur fills exactly the pill's shape. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun BoxScope.PageToolbar(state: LazyListState, actionsIndex: Int, enabled: Boolean,

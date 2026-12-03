@@ -45,23 +45,12 @@ import java.time.LocalTime
 import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.delay
 
-/** Material's large bar asks for this much height when expanded, before any font scaling. */
-internal const val LIBRARY_HEADER = 152f
-
 /** Below this much room for the list, a greeting is taking space the music needs. */
-internal const val LIBRARY_MINIMUM_LIST = 240f
+private const val LIBRARY_MINIMUM_LIST = 240f
 
-/**
- * How tall the greeting may be, or `null` when the window cannot afford one.
- *
- * The greeting grows with the text, and so does a useful stretch of list, so both sides of the
- * comparison scale together.
- */
-internal fun libraryHeaderHeight(windowHeight: Float, fontScale: Float): Float? {
-    val scale = fontScale.coerceAtLeast(1f)
-    val header = LIBRARY_HEADER * scale
-    return header.takeIf { windowHeight - it >= LIBRARY_MINIMUM_LIST * scale }
-}
+/** How tall the greeting may be, or `null` when the window cannot afford one. */
+internal fun libraryHeaderHeight(windowHeight: Float, fontScale: Float): Float? =
+    largeBarHeight(windowHeight, fontScale, LIBRARY_MINIMUM_LIST)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -89,14 +78,10 @@ private fun LibraryHeader(tracks: Int, expandedHeight: Float?, titled: Boolean, 
     }
 }
 
-/**
- * Bold, because regular weight reads wrong on a two-line greeting. The bar hands its expanded slot
- * `headlineMedium` and its collapsed slot `titleLarge`, so reading the style it was given says which
- * slot this is, without watching the scroll position from composition.
- */
+/** Bold, because regular weight reads wrong on a two-line greeting. */
 @Composable
 private fun Greeting(tracks: Int, offline: Boolean) {
-    val collapsed = LocalTextStyle.current.fontSize == MaterialTheme.typography.titleLarge.fontSize
+    val collapsed = inCollapsedBarSlot()
     if (collapsed) {
         Text("Library", style = MaterialTheme.typography.barTitle,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -250,16 +235,9 @@ internal fun <T> SortBar(count: String?, options: List<T>, current: T, label: (T
 internal fun PlaylistRows(playlists: List<TauonPlaylist>, loading: Boolean, state: LazyListState,
     tracks: Map<String, List<TauonTrack>> = emptyMap(), endpoint: ServerEndpoint? = null, open: (String) -> Unit) {
     val listed = playlists.filter { it.count > 0 }
-    if (listed.isEmpty()) LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LocalUnderBars.current)) {
-        item {
-            // Full height so the list can still be pulled down to refresh.
-            Box(Modifier.fillParentMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
-                Text(if (loading) "Loading playlists…"
-                    else "No playlists yet. Add one in Tauon, then refresh.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-    } else LazyColumn(Modifier.fillMaxSize().scrollIndicator(rememberScrollIndicator(state),
+    if (listed.isEmpty()) EmptyMessageList(
+        if (loading) "Loading playlists…" else "No playlists yet. Add one in Tauon, then refresh.")
+    else LazyColumn(Modifier.fillMaxSize().scrollIndicator(rememberScrollIndicator(state),
         MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f), bottomInset = LocalUnderBars.current), state = state,
         contentPadding = PaddingValues(bottom = 12.dp + LocalUnderBars.current)) {
         items(listed, key = { it.id }, contentType = { "playlist" }) { playlist ->
@@ -295,16 +273,9 @@ internal fun PlaylistRows(playlists: List<TauonPlaylist>, loading: Boolean, stat
 @Composable
 internal fun ArtistRows(artists: List<LibraryArtist>?, loading: Boolean, state: LazyListState,
     endpoint: ServerEndpoint? = null, open: (LibraryArtist) -> Unit) {
-    if (artists.isNullOrEmpty()) LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LocalUnderBars.current)) {
-        item {
-            // Full height so the list can still be pulled down to refresh.
-            Box(Modifier.fillParentMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
-                Text(if (loading || artists == null) "Loading artists…"
-                    else "No artists yet. Add music in Tauon, then refresh.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-    } else LazyColumn(Modifier.fillMaxSize().scrollIndicator(rememberScrollIndicator(state),
+    if (artists.isNullOrEmpty()) EmptyMessageList(
+        if (loading || artists == null) "Loading artists…" else "No artists yet. Add music in Tauon, then refresh.")
+    else LazyColumn(Modifier.fillMaxSize().scrollIndicator(rememberScrollIndicator(state),
         MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f), bottomInset = LocalUnderBars.current), state = state,
         contentPadding = PaddingValues(bottom = 12.dp + LocalUnderBars.current)) {
         items(artists, key = { it.key }, contentType = { "artist" }) { artist ->
@@ -322,18 +293,18 @@ internal fun ArtistRows(artists: List<LibraryArtist>?, loading: Boolean, state: 
 }
 
 /**
- * An artist's own newest album cover in a circle, or from 64 dp up a mosaic of four if there are that
- * many, since Tauon has no artist photos. With no covers to show it falls back to initials on one of the theme's tonal
- * containers, or a generic artist icon for a blank name.
+ * Tauon has no artist photos, so this shows the artist's newest album cover (a mosaic of four from
+ * 64 dp up), falling back to initials, or a generic icon for a blank name.
  *
  * [side] is the circle's width; only the initials' circle grows with the font scale.
  */
 @Composable
 internal fun ArtistAvatar(artist: LibraryArtist, side: Dp = 40.dp, endpoint: ServerEndpoint? = null,
     modifier: Modifier = Modifier) {
+    val large = side >= 64.dp
     val covers = remember(artist.key, artist.tracks.size, endpoint) {
         if (endpoint == null) emptyList()
-        else artistCoverTracks(artist, if (side >= 64.dp) 4 else 1).map { endpoint.url("/api1/pic/medium/${it.id}") }
+        else artistCoverTracks(artist, if (large) 4 else 1).map { endpoint.url("/api1/pic/medium/${it.id}") }
     }
     if (covers.isNotEmpty()) {
         CoverMosaic(covers, modifier.size(side).clip(CircleShape).clearAndSetSemantics {})
@@ -346,7 +317,6 @@ internal fun ArtistAvatar(artist: LibraryArtist, side: Dp = 40.dp, endpoint: Ser
         else -> colors.tertiaryContainer to colors.onTertiaryContainer
     }
     val initials = artistInitials(artist.name)
-    val large = side >= 64.dp
     // Grows with the text so the initials fit, but from 64 dp only a little: doubled, the circle would
     // squeeze the name beside it into a column.
     val scaled = side * LocalDensity.current.fontScale.coerceIn(1f, if (large) 1.25f else 2f)
@@ -388,9 +358,8 @@ internal fun PlaylistBar(name: String, count: Int?, backLabel: String = "Back to
 private val ViewButtonPadding = 12.dp
 
 /**
- * The chosen view's button rounds fully, so it is marked by shape as well as colour. The buttons share
- * the width equally while every label fits; with large text they keep their own widths and the row
- * scrolls.
+ * The chosen button is marked by shape as well as colour. The buttons share the width while every
+ * label fits; with large text they keep their own widths and the row scrolls.
  */
 @Composable
 private fun ConnectedViews(view: LibraryView, choose: (LibraryView) -> Unit) {
@@ -423,7 +392,6 @@ private fun ConnectedViews(view: LibraryView, choose: (LibraryView) -> Unit) {
     }
 }
 
-/** The first cover, or, given four or more, the first four as a 2x2 mosaic. */
 @Composable
 internal fun CoverMosaic(covers: List<String>, modifier: Modifier) {
     Box(modifier) {

@@ -43,16 +43,9 @@ internal fun albumArt(endpoint: ServerEndpoint?, album: LibraryAlbum): String? =
 internal fun AlbumGrid(albums: List<LibraryAlbum>?, loading: Boolean, endpoint: ServerEndpoint?,
     state: LazyGridState, recent: List<LibraryAlbum> = emptyList(), sortBar: (@Composable () -> Unit)? = null,
     open: (LibraryAlbum) -> Unit) {
-    if (albums.isNullOrEmpty()) LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LocalUnderBars.current)) {
-        item {
-            // Full height so the grid can still be pulled down to refresh.
-            Box(Modifier.fillParentMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
-                Text(if (loading || albums == null) "Loading albums…"
-                    else "No albums yet. Add music in Tauon, then refresh.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-    } else LazyVerticalGrid(GridCells.Adaptive(160.dp), Modifier.fillMaxSize(), state = state,
+    if (albums.isNullOrEmpty()) EmptyMessageList(
+        if (loading || albums == null) "Loading albums…" else "No albums yet. Add music in Tauon, then refresh.")
+    else LazyVerticalGrid(GridCells.Adaptive(160.dp), Modifier.fillMaxSize(), state = state,
         // Each tile carries 8 dp of its own padding, so a press lights a box with room around the title;
         // the grid's own padding is smaller to match.
         contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 0.dp, bottom = 8.dp + LocalUnderBars.current)) {
@@ -142,7 +135,7 @@ internal fun AlbumPage(album: LibraryAlbum?, title: String, endpoint: ServerEndp
                     .padding(start = 16.dp, end = 0.dp, top = 8.dp, bottom = 8.dp)
                     .semantics { if (current) stateDescription = "Now playing" },
                     verticalAlignment = Alignment.CenterVertically) {
-                    // Centred in a fixed slot with tabular digits, so 1, 10 and the playing bars share one column.
+                    // Tabular digits in a fixed slot, so 1, 10 and the playing bars share one column.
                     Box(Modifier.width(TRACK_NUMBER_SLOT), contentAlignment = Alignment.Center) {
                         if (current) NowPlayingBars(playing)
                         // Numbered down the page: an album the library holds only part of would otherwise
@@ -169,8 +162,7 @@ internal fun AlbumPage(album: LibraryAlbum?, title: String, endpoint: ServerEndp
                 }
             }
         }
-        // Items: Back 0, header 1, then Play and Shuffle at 2, or inside the header sideways.
-        PageToolbar(state, actionsIndex = if (sideways) 1 else 2, enabled = playable, backLabel = backLabel, back = back, playAll = playAll)
+        PageToolbar(state, actionsIndex = pageActionsIndex(sideways), enabled = playable, backLabel = backLabel, back = back, playAll = playAll)
     }
 }
 

@@ -39,8 +39,7 @@ import kotlinx.coroutines.launch
 /** The least a slow sideways swipe must travel to skip; [SWIPE_FRACTION] of the width usually asks more. */
 internal val MINI_SWIPE_MIN = 48.dp
 
-/** Per second. */
-internal val MINI_SWIPE_FLICK = 700.dp
+internal val MINI_SWIPE_FLICK_DP_PER_SECOND = 700.dp
 
 @Composable
 internal fun MiniPlayer(p: PlaybackUi, position: () -> Long, ready: Boolean, active: Boolean,
@@ -78,7 +77,7 @@ internal fun MiniPlayer(p: PlaybackUi, position: () -> Long, ready: Boolean, act
             .pointerInput(active, ready, rtl) {
                 if (!active || !ready) return@pointerInput
                 val minimum = MINI_SWIPE_MIN.toPx()
-                val flick = MINI_SWIPE_FLICK.toPx()
+                val flick = MINI_SWIPE_FLICK_DP_PER_SECOND.toPx()
                 // Left is next; in a right-to-left layout, right is.
                 fun logical(x: Float) = if (rtl) -x else x
                 awaitEachGesture {
@@ -152,7 +151,7 @@ internal fun MiniPlayer(p: PlaybackUi, position: () -> Long, ready: Boolean, act
                     val velocity = trace.releaseVelocity(upMillis)
                     val opens = playerPreviewOpens(sheet.previewing, startedAt, sheet.generation,
                         trace.travel, sheetReleaseDistance(sheet.travel, MINI_DRAG_OPEN.toPx()), canOpen,
-                        velocity, SheetFlick(SHEET_FLICK_VELOCITY.toPx(), SHEET_FLICK_TRAVEL.toPx()))
+                        velocity, SheetFlick(SHEET_FLICK_DP_PER_SECOND.toPx(), SHEET_FLICK_TRAVEL.toPx()))
                     val mine = owned()
                     // The presentation keeps this settle, or replaces it if the open is refused.
                     if (mine) sheet.settleTo(if (opens) 0f else 1f, sheetFractionVelocity(velocity, sheet.travel))

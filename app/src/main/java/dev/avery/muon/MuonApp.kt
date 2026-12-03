@@ -84,7 +84,6 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
         var tab by rememberSaveable { mutableStateOf(Tab.Library) }
         // A boolean rather than a navigation library: the player sits above whichever tab is showing.
         var playerOpen by rememberSaveable { mutableStateOf(false) }
-        // Each opening starts on the cover.
         var playerView by rememberSaveable { mutableStateOf(PlayerView.Cover) }
         LaunchedEffect(playerOpen) { if (!playerOpen) playerView = PlayerView.Cover }
         // Opened from Settings while Tauon is reachable; offline, the saved copies are the library.
@@ -115,19 +114,18 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                 duration = SnackbarDuration.Long)
             if (result == SnackbarResult.ActionPerformed) loudnessDetails = true
         }
-        // Which playlist is open is about this sitting, not a preference. It is saved with the
-        // server it was chosen on, so it survives rotation but never crosses servers, and a
+        // Which playlist, artist or album is open is about this sitting, not a preference. Each is saved
+        // with the server it was chosen on, so it survives rotation but never crosses servers, and a
         // refresh that removes or empties it forgets it rather than leaving it to reappear.
         var openOrigin by rememberSaveable { mutableStateOf<String?>(null) }
         var openId by rememberSaveable { mutableStateOf<String?>(null) }
-        // The open artist, on the same terms.
         var artistOrigin by rememberSaveable { mutableStateOf<String?>(null) }
         var artistKey by rememberSaveable { mutableStateOf<String?>(null) }
         // Only a title for the page while it waits for the grouping; never used to find the artist.
         var artistName by rememberSaveable { mutableStateOf<String?>(null) }
-        // The open album, on the same terms again; its title only names the page while it waits.
         var albumOrigin by rememberSaveable { mutableStateOf<String?>(null) }
         var albumKey by rememberSaveable { mutableStateOf<String?>(null) }
+        // Only a title for the page while it waits; never used to find the album.
         var albumTitle by rememberSaveable { mutableStateOf<String?>(null) }
         // Where each library list was, and how far the greeting had folded, held here so they outlive an
         // open page and a trip to another tab. The views share one fold, so every list is kept: keeping only
@@ -154,7 +152,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
         var query by rememberSaveable { mutableStateOf("") }
         val recentSearches = rememberRecentSearches()
         // Whether the open library page was opened from Search, which Back then returns to.
-        var fromSearch by rememberSaveable { mutableStateOf(false) }
+        var openedFromSearch by rememberSaveable { mutableStateOf(false) }
         // The search bar's expansion, kept here so a page opened from the results comes back to them.
         var searchOpen by rememberSaveable { mutableStateOf(false) }
         // The controller as it is now, for callbacks that outlive the composition that made them.
@@ -189,7 +187,6 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
             // A new snapshot already hides the old groups. Drop their retained graph now, rather
             // than keeping it throughout replacement work. Superseded CPU loops must observe cancel.
             artistGroups = null; albumGroups = null; groupBrowse = null
-            // Search's browse is made here too, once per grouping.
             val (grouped, albumsGrouped, browse) = withContext(Dispatchers.Default) {
                 val job = currentCoroutineContext()
                 val check = { job.ensureActive() }
@@ -231,11 +228,11 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
         }
         val albumView = albumOrderKey?.let { key -> albumProjection?.takeIf { it.owner == key } }
         val sortedAlbums = albumView?.value
-        // Jump back in: each album is remembered as a song from it starts, for the server it came from.
         val playingId = trackIdOf(ui.item?.mediaId, origin)
         // Read from the library: the player's item doesn't say whether Tauon has lyrics.
         val playingTrack = remember(playingId, snapshot) { playingId?.let { id -> snapshot.tracks.firstOrNull { it.id == id } } }
         val playingLyrics = playingTrack?.hasLyrics == true
+        // Jump back in: each album is remembered as a song from it starts, for the server it came from.
         LaunchedEffect(playingId, origin, snapshot) {
             val server = origin ?: return@LaunchedEffect
             val track = playingId?.let { id -> snapshot.tracks.firstOrNull { it.id == id } } ?: return@LaunchedEffect
@@ -322,13 +319,13 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
         fun closePage() {
             if (albumPage && artistPage) { closeAlbum(); return }
             openOrigin = null; openId = null; closeArtist(); closeAlbum()
-            if (fromSearch) { fromSearch = false; tab = Tab.Search }
+            if (openedFromSearch) { openedFromSearch = false; tab = Tab.Search }
         }
         // Open a page over a fresh Library. Only Search supplies a Search return destination;
         // the player can also open it from Settings, which must not invent a Search history.
         fun openFromOtherTab(open: () -> Unit) {
             openOrigin = null; openId = null; closeArtist(); closeAlbum()
-            open(); fromSearch = tab == Tab.Search; tab = Tab.Library
+            open(); openedFromSearch = tab == Tab.Search; tab = Tab.Library
         }
         fun goBack() {
             when (target) {
@@ -601,7 +598,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                         arrangement = Arrangement.Center) {
                         Tab.entries.forEach { destination ->
                             WideNavigationRailItem(selected = tab == destination,
-                                onClick = { tab = destination; fromSearch = false },
+                                onClick = { tab = destination; openedFromSearch = false },
                                 icon = { TabIcon(destination) }, label = { Text(destination.name) },
                                 railExpanded = false)
                         }
@@ -653,7 +650,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                             // top looks cut short. Added as an inset, so the bar's tint covers it.
                             // Floating, a container colour: the page's own would vanish into the list as Solid.
                             if (floating) FloatingTabs(Tab.entries.map { it.name }, tab.ordinal, colors.surfaceContainer.copy(alpha = barTint),
-                                select = { tab = Tab.entries[it]; fromSearch = false }, height = appearance.floatTabHeight.dp,
+                                select = { tab = Tab.entries[it]; openedFromSearch = false }, height = appearance.floatTabHeight.dp,
                                 tuck = tuck, only = if (appearance.tuckIn) tuck else 0f, expand = { tucked = false; tuckScroll.reset() },
                                 modifier = Modifier.clip(CAPSULE).frostedBehind(frost, frost?.tabs, colors.background)
                                     .backdropMember(glassGroup.takeIf { mergedGlass }, CAPSULE)) { TabIcon(Tab.entries[it]) }
@@ -661,7 +658,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                 windowInsets = ShortNavigationBarDefaults.windowInsets.add(WindowInsets(top = NAV_BAR_TOP_ROOM))) {
                                 Tab.entries.forEach { destination ->
                                     ShortNavigationBarItem(selected = tab == destination,
-                                        onClick = { tab = destination; fromSearch = false },
+                                        onClick = { tab = destination; openedFromSearch = false },
                                         icon = { TabIcon(destination) }, label = { Text(destination.name) })
                                 }
                             }
@@ -756,7 +753,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                                 songList = LazyListState(); artistList = LazyListState(); albumGrid = LazyGridState()
                                                 playlistList = LazyListState()
                                                 libraryBar = TopAppBarState(-Float.MAX_VALUE, 0f, 0f)
-                                                playerOpen = false; tab = Tab.Library; fromSearch = false
+                                                playerOpen = false; tab = Tab.Library; openedFromSearch = false
                                                 searchOpen = false; savedOpen = false
                                             }
                                         }
@@ -780,10 +777,10 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                         if (peek.active && tab == Tab.Library) peek.reset()
                                     }
                                     val pageTransition = rememberTransition(pageState, label = "library page")
-                                    val backTo = libraryBackPage(page, fromSearch)
+                                    val backTo = libraryBackPage(page, openedFromSearch)
                                     // Back to Search has no Library page to show underneath: the page on
                                     // show shrinks as a card over the app's ground.
-                                    val backToSearch = libraryBackLeavesForSearch(page, fromSearch)
+                                    val backToSearch = libraryBackLeavesForSearch(page, openedFromSearch)
                                     val peekScope = rememberCoroutineScope()
                                     // Registered after the app's own Back handler, so it takes the gesture
                                     // while a Library page is open; never while the player is open or
@@ -840,7 +837,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                                         AlbumPage(album, title, model.endpoint, activeIndex, ui.playing, player != null,
                                                             backLabel = when {
                                                                 shown.fromArtist != null -> "Back to artist"
-                                                                fromSearch -> "Back to search"
+                                                                openedFromSearch -> "Back to search"
                                                                 else -> "Back to albums"
                                                             },
                                                             actions = { actionTrack = it; actionList = albumTracks; actionSourceKey = sourceKey }, back = { closePage() },
@@ -866,7 +863,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                                     LibraryPane(model.busy, { model.connect() }) {
                                                         ArtistPage(artist, name, appearsOn, model.endpoint, activeIndex, ui.playing,
                                                             player != null, keptWhileLeaving(leaving, artistPageList),
-                                                            backLabel = if (fromSearch) "Back to search" else "Back to artists",
+                                                            backLabel = if (openedFromSearch) "Back to search" else "Back to artists",
                                                             actions = { actionTrack = it; actionList = artistTracks; actionSourceKey = sourceKey }, back = { closePage() },
                                                             playAll = { shuffle -> artist?.let { playAll(it.tracks, shuffle, sourceKey) } },
                                                             // Opened over this page, so Back returns here.

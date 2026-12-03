@@ -46,8 +46,8 @@ internal fun playButtonShape(playing: Boolean): Shape {
     // The spring overshoots, and Morph accepts progress a little outside 0 to 1.
     val progress by animateFloatAsState(if (playing) 1f else 0f,
         spring(dampingRatio = 0.6f, stiffness = 800f), label = "play morph")
-    return MorphShape(morph, progress, rotation = progress * PLAY_MORPH_TURN)
+    return MorphShape(morph, progress, rotation = progress * PLAY_MORPH_TURN_DEGREES)
 }
 
-/** In degrees. Anything but a multiple of 90 leaves the square tilted. */
-private const val PLAY_MORPH_TURN = 90f
+/** Anything but a multiple of 90 leaves the square tilted. */
+private const val PLAY_MORPH_TURN_DEGREES = 90f

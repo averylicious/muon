@@ -64,7 +64,6 @@ internal fun barsSeeThrough(surface: BarSurface, sideways: Boolean): Boolean = s
 
 internal fun frostedGlassOn(surface: BarSurface, sideways: Boolean): Boolean = surface == BarSurface.Frosted && !sideways
 
-/** The alpha of the bars' own colour over the content. */
 internal fun barTint(surface: BarSurface): Float = when (surface) {
     BarSurface.Frosted -> GLASS_TINT
     BarSurface.Tinted -> TINTED_TINT

@@ -87,13 +87,13 @@ class AppearanceTest {
         assertEquals(FLOAT_WIDTH_MIN, floatWidthFrom(0.1f), 0f)
         assertEquals(1f, floatWidthFrom(1.4f), 0f)
         assertEquals(0.8f, floatWidthFrom(0.8f), 0f)
-        assertEquals(FLOAT_TAB_HEIGHT_MIN, floatTabHeightFrom(10))
-        assertEquals(FLOAT_TAB_HEIGHT_MAX, floatTabHeightFrom(200))
+        assertEquals(FLOAT_TAB_HEIGHT_MIN_DP, floatTabHeightFrom(10))
+        assertEquals(FLOAT_TAB_HEIGHT_MAX_DP, floatTabHeightFrom(200))
         assertEquals(48, floatTabHeightFrom(48))
     }
 
     @Test fun theDefaultTabHeightIsAChoiceOnTheSlider() {
-        assertEquals(0, (FLOAT_TAB_HEIGHT_DEFAULT - FLOAT_TAB_HEIGHT_MIN) % FLOAT_TAB_HEIGHT_STEP)
-        assertEquals(0, (FLOAT_TAB_HEIGHT_MAX - FLOAT_TAB_HEIGHT_MIN) % FLOAT_TAB_HEIGHT_STEP)
+        assertEquals(0, (FLOAT_TAB_HEIGHT_DEFAULT_DP - FLOAT_TAB_HEIGHT_MIN_DP) % FLOAT_TAB_HEIGHT_STEP_DP)
+        assertEquals(0, (FLOAT_TAB_HEIGHT_MAX_DP - FLOAT_TAB_HEIGHT_MIN_DP) % FLOAT_TAB_HEIGHT_STEP_DP)
     }
 }

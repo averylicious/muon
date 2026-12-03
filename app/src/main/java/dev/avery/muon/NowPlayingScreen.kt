@@ -106,8 +106,7 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
         // Keep the compact portrait design, but allow every control to remain reachable in
         // split screen, large text, or when an error needs additional space.
         val scrollable = maxHeight < 600.dp * fontScale || narrow || p.error != null
-        // Sideways, the cover takes the height on the start side.
-        val side = minOf(maxHeight - 24.dp, maxWidth * 0.45f).coerceAtLeast(0.dp)
+        val sidewaysCoverSize = minOf(maxHeight - 24.dp, maxWidth * 0.45f).coerceAtLeast(0.dp)
         // Seekable, so a held Back gesture from a view scrubs the way back to the cover.
         val layouts = remember { SeekableTransitionState(view) }
         LaunchedEffect(view) { layouts.animateTo(view) }
@@ -152,7 +151,7 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
                 when {
                     sideways && shown == PlayerView.Cover -> Row(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.CenterVertically) {
-                        SwipeableArtwork(p, player, revision, sharedPart("cover", shared).size(side))
+                        SwipeableArtwork(p, player, revision, sharedPart("cover", shared).size(sidewaysCoverSize))
                         BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
                             val tight = maxWidth < 360.dp
                             // At least the pane's height, so the controls are centred beside the cover
@@ -166,9 +165,8 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
                             }
                         }
                     }
-                    // The cover's column becomes the song and its controls; the view takes the rest of the width.
                     sideways -> Row(Modifier.fillMaxSize().padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Column(Modifier.padding(start = 16.dp).width(side).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(Modifier.padding(start = 16.dp).width(sidewaysCoverSize).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             PlayerBar(dismiss, dragHeight, collapse, actions = sideActions, modifier = sharedPart("bar", shared)) { away() }
                             SongRow(p, Modifier, shared)
                             Spacer(Modifier.weight(1f))
@@ -186,7 +184,7 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
                             PlayerBar(dismiss, dragHeight, collapse, actions = menu, modifier = sharedPart("bar", shared)) { away() }
                             Box((if (scrollable) Modifier.height(160.dp) else Modifier.weight(1f)).fillMaxWidth(),
                                 contentAlignment = Alignment.Center) {
-                                // The cover the mini player's flies to while the player grows (PlayerMorph).
+                                // The cover the mini player's cover flies to while the player grows (PlayerMorph).
                                 SwipeableArtwork(p, player, revision, sharedPart("cover", shared)
                                     .widthIn(max = 400.dp).aspectRatio(1f).then(morph?.coverModifier() ?: Modifier))
                             }
@@ -289,10 +287,7 @@ private fun PlayerTitles(p: PlaybackUi, shared: PlayerShared? = null, oneLine: B
     }
 }
 
-/**
- * Everything under the titles, [gap] apart: seek, transport, volume unless [volume] is false, then
- * [bottom]. Shuffle and repeat sit beside the transport, under it when [narrow], or not at all without [toggles].
- */
+/** Everything under the titles, [gap] apart. Shuffle and repeat sit beside the transport, or under it when [narrow]. */
 @Composable
 private fun ColumnScope.PlayerControls(p: PlaybackUi, position: () -> Long, player: MediaController?,
     narrow: Boolean, volume: Boolean = true, toggles: Boolean = true, gap: Dp = 12.dp, shared: PlayerShared? = null,
@@ -436,7 +431,6 @@ private fun swipeTarget(player: MediaController, revision: Int): SwipeTarget {
         queueSize = count,
         nextIndex = next ?: C.INDEX_UNSET,
         previousIndex = previous ?: C.INDEX_UNSET,
-        // A direction is available only if there is a track there *and* the player will move to it.
         canNext = next != null && player.isCommandAvailable(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM),
         canPrevious = previous != null
             && player.isCommandAvailable(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM),
@@ -550,7 +544,6 @@ private fun ArtworkGesture(p: PlaybackUi, player: MediaController?, shown: Int,
                 },
                 onDragEnd = {
                     val live = controller.value
-                    // Same controller, same track, same place in the same queue, or nothing.
                     val now = live?.let { swipeTarget(it, revision()) }
                     val valid = live != null && live === began && swipeTargetUnchanged(startedOn, now)
                     val action = if (!valid || now == null) SwipeAction.None

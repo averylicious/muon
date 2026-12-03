@@ -1,6 +1,7 @@
 package dev.avery.muon
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -51,7 +52,6 @@ internal fun Control(kind: String, label: String, enabled: Boolean = true, actio
 internal fun ToggleControl(kind: String, label: String, state: String, active: Boolean, enabled: Boolean, action: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     // On shows only as shape and colour, so TalkBack hears [state].
-    // Felt as well as seen: the system's toggle-on and toggle-off feedback as the shape morphs.
     val haptics = LocalHapticFeedback.current
     FilledTonalIconToggleButton(checked = active, onCheckedChange = { on ->
         haptics.performHapticFeedback(if (on) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff)
@@ -69,4 +69,36 @@ internal fun ToggleControl(kind: String, label: String, state: String, active: B
 @Composable
 internal fun MuonIcon(kind: String, modifier: Modifier = Modifier) {
     Icon(painterResource(iconRes(kind)), contentDescription = null, modifier = modifier.size(24.dp))
+}
+
+/** Material's large bar asks for this much height when expanded, before any font scaling. */
+internal const val LARGE_BAR_HEIGHT = 152f
+
+/**
+ * How tall an expanded large bar may be, or `null` when the window leaves less than [minimumBelow] for
+ * the content under it.
+ *
+ * The bar grows with the font scale, and so does a useful stretch of content, so both sides of the
+ * comparison scale together. The scale has no ceiling: reserving space for smaller text than is drawn
+ * would defeat the point of asking.
+ */
+internal fun largeBarHeight(windowHeight: Float, fontScale: Float, minimumBelow: Float): Float? {
+    val scale = fontScale.coerceAtLeast(1f)
+    val header = LARGE_BAR_HEIGHT * scale
+    return header.takeIf { windowHeight - it >= minimumBelow * scale }
+}
+
+/**
+ * A list of one full-height item rather than a plain box: an empty library is exactly when a refresh
+ * is wanted, and a pull gesture needs something scrollable to pull.
+ */
+@Composable
+internal fun EmptyMessageList(message: String) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LocalUnderBars.current)) {
+        item {
+            Box(Modifier.fillParentMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
+                Text(message, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
 }
