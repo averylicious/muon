@@ -4,7 +4,12 @@ import android.database.sqlite.SQLiteDatabase
 import java.io.Closeable
 import java.io.File
 
-/** Derived display state only. Exact IDs stay on private disk, never in a whole-library UI map. */
+/**
+ * Derived display state: exact IDs stay on private disk, never in a whole-library UI map. Like the other
+ * private-disk stores ([DownloadByteLedger], [DownloadBootstrapSnapshot], [PlayedClaimDisk],
+ * [DiskPlayedSpanOrder], [DiskOwnershipCensus]) it is rebuilt each process and holds no authority over
+ * the native audio or index: a failure makes it unknown, and nothing is deleted or changed because of it.
+ */
 internal class DownloadMarkLedger(private val file: File, private val onUnknown: () -> Unit = {}) : Closeable {
     @Volatile var known = true
         private set

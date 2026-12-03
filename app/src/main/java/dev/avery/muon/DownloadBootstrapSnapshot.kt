@@ -12,13 +12,15 @@ import java.util.UUID
 import java.nio.file.Files
 import java.nio.file.LinkOption
 
-/** Complete derived status spool plus exact live-event tombstones; never native row/audio authority. */
+private const val BOOTSTRAP_PAGE_SIZE = 16
+
+/** Complete status spool plus exact live-event tombstones; a derived store, see [DownloadMarkLedger]. */
 internal class DownloadBootstrapSnapshot(context: Context) : Closeable {
     private val prefix = reserve(context.noBackupFilesDir)
     private val recordsFile = File("${prefix.path}-records.db")
     private val changedFile = File("${prefix.path}-changed.db")
-    private var records: SQLiteDatabase? = null // Worker writes, then main reads after ready publication.
-    private var changes: SQLiteDatabase? = null // Main looper only; separate DB from worker transaction/IO.
+    private var workerRecords: SQLiteDatabase? = null // Main reads it only after ready is published.
+    private var mainChanges: SQLiteDatabase? = null // Separate database from the worker's transaction and I/O.
     @Volatile private var valid = true
     @Volatile private var ready = false
 
@@ -26,7 +28,7 @@ internal class DownloadBootstrapSnapshot(context: Context) : Closeable {
     fun read(index: DownloadIndex) {
         try {
             cleanStale(requireNotNull(prefix.parentFile)) // Worker only, before this spool opens files.
-            val db = open(recordsFile).also { records = it }
+            val db = open(recordsFile).also { workerRecords = it }
             db.execSQL("CREATE TABLE statuses(ordinal INTEGER PRIMARY KEY, id BLOB NOT NULL, state INTEGER NOT NULL, bytes INTEGER NOT NULL)")
             var ordinal = 0L
             db.compileStatement("INSERT INTO statuses VALUES(?,?,?,?)").use { insert ->
@@ -50,8 +52,8 @@ internal class DownloadBootstrapSnapshot(context: Context) : Closeable {
     fun changed(id: String) {
         if (!valid) return
         try {
-            val db = changes ?: open(changedFile).also {
-                changes = it; it.execSQL("CREATE TABLE changed(id BLOB PRIMARY KEY NOT NULL)")
+            val db = mainChanges ?: open(changedFile).also {
+                mainChanges = it; it.execSQL("CREATE TABLE changed(id BLOB PRIMARY KEY NOT NULL)")
             }
             db.compileStatement("INSERT OR IGNORE INTO changed VALUES(?)").use {
                 it.bindBlob(1,savedCatalogSortKey(id)); it.executeInsert()
@@ -59,14 +61,14 @@ internal class DownloadBootstrapSnapshot(context: Context) : Closeable {
         } catch (_: Exception) { valid = false }
     }
 
-    /** Main-only. At most sixteen statuses await publication, never a library-sized Runnable payload. */
+    /** Main-only. A small page, never a library-sized Runnable payload. */
     fun page(offset: Long): List<DownloadStatus> {
         require(offset >= 0)
         if (!valid || !ready) throw IOException("Download bootstrap unavailable")
-        val db = records ?: throw IOException("Download bootstrap unavailable")
-        return db.rawQuery("SELECT id,state,bytes FROM statuses WHERE ordinal>=? ORDER BY ordinal LIMIT 16",
+        val db = workerRecords ?: throw IOException("Download bootstrap unavailable")
+        return db.rawQuery("SELECT id,state,bytes FROM statuses WHERE ordinal>=? ORDER BY ordinal LIMIT " + BOOTSTRAP_PAGE_SIZE,
             arrayOf(offset.toString())).use { cursor ->
-            val batch = ArrayList<DownloadStatus>(16)
+            val batch = ArrayList<DownloadStatus>(BOOTSTRAP_PAGE_SIZE)
             while (cursor.moveToNext()) batch += DownloadStatus(savedCatalogText(cursor.getBlob(0)),cursor.getInt(1),cursor.getLong(2))
             batch
         }
@@ -74,7 +76,7 @@ internal class DownloadBootstrapSnapshot(context: Context) : Closeable {
 
     fun unchanged(id: String): Boolean {
         if (!valid || !ready) return false
-        val db = changes ?: return true
+        val db = mainChanges ?: return true
         return try { db.compileStatement("SELECT EXISTS(SELECT 1 FROM changed WHERE id=?)").use {
             it.bindBlob(1,savedCatalogSortKey(id)); it.simpleQueryForLong() == 0L
         } } catch (_: Exception) { valid = false; false }
@@ -82,8 +84,8 @@ internal class DownloadBootstrapSnapshot(context: Context) : Closeable {
 
     override fun close() {
         valid = false; ready = false
-        runCatching { records?.close() }; records = null
-        runCatching { changes?.close() }; changes = null
+        runCatching { workerRecords?.close() }; workerRecords = null
+        runCatching { mainChanges?.close() }; mainChanges = null
         try {
             for (file in listOf(recordsFile,changedFile)) {
                 runCatching { SQLiteDatabase.deleteDatabase(file) }
@@ -99,10 +101,9 @@ internal class DownloadBootstrapSnapshot(context: Context) : Closeable {
         private fun reserve(root:File):File = synchronized(scratchLock) {
             File(root,"download-bootstrap-${UUID.randomUUID()}").also { active.add(it) }
         }
-        /** Process-kill leftovers contain derived status/tombstone data only. Never scan native
-         * journals, follow links, recurse, or touch a prefix reserved by ANY live snapshot. A new
-         * snapshot may register during iteration; its check and unlink share the same short lock.
-         * Bound inspected entries, not just deletions, and keep unsupported/failing cleanup optional. */
+        /** Removes process-kill leftovers: derived data only, never native journals, links or a prefix
+         * any live snapshot reserved. A snapshot may register mid-scan, so each check and unlink share
+         * one short lock. Bounds the entries inspected, not just deleted; a failed cleanup is ignored. */
         private fun cleanStale(root:File) {
             try {
                 // The framework's private parent may be aliased inside the app's mount namespace.

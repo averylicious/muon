@@ -8,10 +8,10 @@ import java.io.IOException
 // Two arrays per comparison, at most two comparisons: at most 1 MiB of comparison buffers.
 private const val MOVE_COMPARISON_BYTES=256*1024
 
-/** Bounded move-verification lifetime. A byte match is not success until BOTH readers
- * actually close. Unknown close retains the exact sources, refuses new comparisons and asks the
- * app owner to mark both shelves unavailable for destructive decisions. No cleanup retry/queue,
- * row/cover deletion, native release or recovery authority. One process Store owns this object.
+/** Bounded move-verification lifetime. A byte match is not success until both readers
+ * actually close. An unknown close ([PartitionOwnershipUncertain]) retains the exact sources, refuses
+ * new comparisons and asks the app owner to mark both shelves unavailable for destructive decisions.
+ * One process Store owns this object.
  */
 internal class MoveByteComparison(private val capacity:Int=2,private val barrier:SavedStorageBarrier?=null) {
     init { require(capacity in 1..2) }

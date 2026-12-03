@@ -11,14 +11,14 @@ internal const val DOWNLOAD_REMOVAL_COUNT = 4
 internal const val DOWNLOAD_REQUEST_BYTES = 4L * 1024 * 1024
 
 /**
- * Main-thread admission before Media3 queues a command. Keep only counters, not requests or IDs.
+ * Main-thread admission before Media3 queues a command. Keeps only counters, not requests or IDs.
  * A reservation lasts until the manager is idle: its application-thread list can lag queued work,
  * so a terminal callback alone cannot reclaim room. Idle reconciliation includes STOPPED requests.
- * Removal reservations are separately capped: Media3 maxParallelDownloads does not cap removers.
- * Pending commands are capped separately, so removing a resident row can free a full budget.
+ * Removal reservations are capped separately because Media3 maxParallelDownloads does not cap removers,
+ * and pending commands separately so that removing a resident row can free a full budget.
  * Repeated Adds are charged independently; a rehydrated old request is charged as well
  * as an Add's new payload. This conservatively covers merge/Remove retention without clipping data.
- * Logical payload/count bounds, not a measured heap, Binder delivery or native-cache guarantee.
+ * Bounds are logical, as in [MOVE_METADATA_BYTES].
  */
 internal class DownloadCommandBudget(private val capacity: Int = DOWNLOAD_COMMAND_COUNT,
     private val maximum: Long = DOWNLOAD_REQUEST_BYTES,

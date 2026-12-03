@@ -11,7 +11,7 @@ import java.io.Closeable
 import java.io.File
 import java.util.UUID
 
-/** Complete operation-owned evidence on private scratch disk, never the download database/schema. */
+/** Complete operation-owned evidence on private scratch disk; a derived store, see [DownloadMarkLedger]. */
 internal class DiskOwnershipCensus private constructor(private val file: File,
     private val db: SQLiteDatabase,private val permit:SavedStorageBarrier.Lease?) : OwnershipCensus, Closeable {
     private val idCount = db.compileStatement("SELECT COUNT(*) FROM (SELECT 1 FROM rows WHERE id=? LIMIT 2)")

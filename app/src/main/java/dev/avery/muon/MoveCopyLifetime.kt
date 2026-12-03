@@ -9,9 +9,9 @@ import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.CacheWriter
 import java.io.IOException
 
-/** One process-owned copy. CacheWriter quietly closes on failure, so inspect actual component
- * lifetime separately. Unknown raw closure retains this exact entry and stops further copies;
- * no reset/retry, staging deletion, source-removal or native-release authority. */
+/** One process-owned copy. CacheWriter quietly closes on failure, so actual component lifetime is
+ * inspected separately. An unknown closure ([PartitionOwnershipUncertain]) retains this exact entry
+ * and stops further copies. */
 internal class MoveCopyLifetime(private val barrier:SavedStorageBarrier?=null) {
     private class Entry(val output:MigrationIoOwnership,val permit:SavedStorageBarrier.Lease?) {
         var construction:DataSource.Factory?=null

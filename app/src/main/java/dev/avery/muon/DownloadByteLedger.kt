@@ -4,7 +4,7 @@ import android.database.sqlite.SQLiteDatabase
 import java.io.Closeable
 import java.io.File
 
-/** UI accounting only, rebuilt from native status events. Never audio/index mutation authority. */
+/** UI accounting rebuilt from native status events; a derived store, see [DownloadMarkLedger]. */
 internal class DownloadByteLedger(private val file: File) : Closeable {
     var known = true
         private set

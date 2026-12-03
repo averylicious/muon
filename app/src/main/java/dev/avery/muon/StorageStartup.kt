@@ -2,10 +2,8 @@ package dev.avery.muon
 
 import java.io.IOException
 
-/** One process owner, in place BEFORE any shelf's native cache is opened. A failed constructor
- * must not be retried with new caches/workers over possibly live old participants. Retained handles
- * are not cleanup authority: their async work/actual close must be proved before a future shutdown
- * can release them. No reset, waiting queue, fallback storage or live service-manager replacement.
+/** One process owner, in place before any shelf's native cache opens. A failed constructor is never
+ * retried over possibly live participants; its retained handles follow [PartitionOwnershipUncertain].
  */
 internal class StorageStartup<T : Any>(private val capacity: Int = 16) {
     init { require(capacity in 1..16) }
@@ -16,9 +14,9 @@ internal class StorageStartup<T : Any>(private val capacity: Int = 16) {
     private var count = 0
     @get:Synchronized internal val retained: Int get() = count
 
-    /** Register each real returned resource before opening its dependent participant. If allocation
-     * throws, its partial internal state is unknown; the process owner refuses every later retry.
-     * The factory must not independently destroy an owner whose worker/close is still uncertain.
+    /** Registers each returned resource before its dependent participant opens. A throwing allocation
+     * leaves unknown partial state, so the process owner refuses every later retry; the factory must
+     * not destroy an owner whose worker or close is still uncertain.
      */
     inner class Opening internal constructor() {
         fun <R : Any> own(factory: () -> R): R = synchronized(this@StorageStartup) {

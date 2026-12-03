@@ -13,7 +13,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
-/** Delay Media3's synchronous helper attachment until the ONE process startup finishes. No intent,
+/** Delay Media3's synchronous helper attachment until the one process startup finishes. No intent,
  * request payload or mutation is queued while storage opens. A foreground request is acknowledged
  * immediately with a preparation notification, then only a harmless INIT reaches Media3. An old
  * service intent never gains fresh save/removal authority after process death.

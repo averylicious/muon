@@ -9,11 +9,7 @@ import androidx.media3.datasource.cache.Cache
 import androidx.media3.datasource.cache.CacheEvictor
 import androidx.media3.datasource.cache.CacheSpan
 
-/**
- * The played-song cache: an Opus copy of each song as it plays, kept up to a limit so recent listening
- * also plays without Tauon. It shares the downloads' storage under its own keys, and only its copies are
- * ever evicted; downloads are never touched.
- */
+/** Key namespace of played-song copies; every other key in the shared cache is a download. */
 internal const val PLAYED_PREFIX = "played:"
 
 internal fun playedKey(id: String): String = PLAYED_PREFIX + id
@@ -28,7 +24,10 @@ internal val CACHE_LIMITS = listOf(1 * GIGABYTE, 2 * GIGABYTE, 5 * GIGABYTE, 10 
 /** Full enough that new songs now push the oldest out: within 5% of the limit. */
 internal fun cacheFull(used: Long, limit: Long): Boolean = limit > 0 && used >= limit - limit / 20
 
-/** The played-song cache's use and limit, for Compose to read; written on the main thread. */
+/**
+ * The played-song cache (an Opus copy of each song as it plays, kept up to a limit so recent listening
+ * also plays without Tauon): its use and limit, for Compose to read; written on the main thread.
+ */
 internal object PlayedCacheState {
     var used by mutableLongStateOf(0L)
     var limit by mutableLongStateOf(DEFAULT_CACHE_LIMIT)
@@ -36,9 +35,9 @@ internal object PlayedCacheState {
 
 /**
  * Least-recently-played eviction for the played-song cache alone, whole songs at a time. Spans under
- * any other key (downloads) are ignored: they neither count towards the limit nor are ever removed.
- * A played-copy key that [removable] refuses, one a download row names or any before the phone index
- * has been read ([PlayedClaims]), is never evicted; the cache may then stay over its limit.
+ * any other key (downloads) neither count towards the limit nor are ever removed. A played-copy key
+ * that [removable] refuses (one a download row names, or any before the phone index has been read,
+ * [PlayedClaims]) is never evicted, so the cache may stay over its limit.
  * Called by the cache under its own lock; [resize] takes that same lock.
  */
 @androidx.annotation.OptIn(UnstableApi::class)
@@ -46,7 +45,7 @@ internal class PlayedSongEvictor(limit: Long, private val removable: (String) ->
     private val order: PlayedSpanOrder = MemoryPlayedSpanOrder(), private val report: (Long) -> Unit) : CacheEvictor {
     @Volatile private var limit = limit
     @Volatile private var uncertain=false
-    /** No played-key eviction/clear after an actual source close is unknown. */
+    /** Ends all eviction and clearing; see [PartitionOwnershipUncertain]. */
     fun quarantine() { uncertain=true }
     private var size = 0L
     private var cache: Cache? = null
@@ -107,7 +106,6 @@ internal class PlayedSongEvictor(limit: Long, private val removable: (String) ->
         }
     }
 
-    /** A lower limit makes room at once. */
     fun resize(newLimit: Long) {
         limit = newLimit
         val cache = cache ?: return

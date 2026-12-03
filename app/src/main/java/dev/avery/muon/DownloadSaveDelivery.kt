@@ -20,8 +20,8 @@ internal data class SaveDeliveryResult(val requested: Int, val accepted: Int,
  * One process-owned, bounded batch of new saves awaiting the real service's acknowledgement. Exact
  * shelf/request checks make a token single-use; a process restart or timeout grants no authority to
  * a delayed intent. Acknowledgement means Media3 accepted the command, not downloaded/persisted audio.
- * The handler has only one deadline runnable, removed when the batch finishes. Logical held payload
- * includes cover text; Android's already-submitted Binder/start queue is not an exact heap bound.
+ * The handler has only one deadline runnable, removed when the batch finishes. The held payload
+ * (counted as in [MOVE_METADATA_BYTES]) includes cover text.
  */
 internal class DownloadSaveDelivery(
     private val clock: () -> Long = SystemClock::uptimeMillis,
@@ -44,7 +44,7 @@ internal class DownloadSaveDelivery(
     private var batch: Batch? = null
     val busy:Boolean @Synchronized get()=batch!=null
 
-    /** Entire prepared batch or refusal; no prefix, clipping, second pending batch or network here. */
+    /** The entire prepared batch, or null on refusal; never a prefix or a second pending batch. */
     @Synchronized fun begin(shelf: Shelf, requests: List<Pair<DownloadRequest, String>>,
         cover: (String, String) -> Boolean, finished: (SaveDeliveryResult) -> Unit): List<String>? {
         if (batch != null || requests.isEmpty() || requests.size > capacity) return null
