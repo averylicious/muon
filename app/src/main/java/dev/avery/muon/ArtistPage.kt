@@ -86,8 +86,7 @@ internal fun ArtistPage(artist: LibraryArtist?, name: String, albums: List<Libra
                     actions = { actions(track) }, place = groupPlace(index, artist.tracks.size)) { play(track, index) }
             }
         }
-        // Items: Back 0, header 1, then Play and Shuffle at 2, or inside the header sideways.
-        PageToolbar(state, actionsIndex = if (sideways) 1 else 2, enabled = playable, backLabel = backLabel, back = back, playAll = playAll)
+        PageToolbar(state, actionsIndex = pageActionsIndex(sideways), enabled = playable, backLabel = backLabel, back = back, playAll = playAll)
     }
 }
 

@@ -123,9 +123,11 @@ private fun encodeArtwork(art: Bitmap): ByteArray = ByteArrayOutputStream().use 
 }
 
 /** The mini player's size, so it is usually already in memory. */
+private const val MINI_PLAYER_ARTWORK_SIZE = 128
+
 internal suspend fun artworkBitmap(context: android.content.Context, request: ArtworkRequest): Bitmap? =
-    ArtworkIdentities.ifCurrent(request) { artCache.get(request.memoryKey(128)) }
-        ?: fetchArtwork(request, 128, ArtworkStore.disk(context))
+    ArtworkIdentities.ifCurrent(request) { artCache.get(request.memoryKey(MINI_PLAYER_ARTWORK_SIZE)) }
+        ?: fetchArtwork(request, MINI_PLAYER_ARTWORK_SIZE, ArtworkStore.disk(context))
 
 private class LoadedArtwork(val bitmap: Bitmap, val size: Int)
 

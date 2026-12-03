@@ -329,13 +329,9 @@ private fun DiagnosticBuildBanner() {
     }
 }
 
-/**
- * The bar hands its collapsed slot `titleLarge` and its expanded slot a larger style. Reading the style
- * it was given, rather than the scroll position, keeps this from recomposing as the bar collapses.
- */
 @Composable
 private fun CollapsingTitle(text: String) {
-    val collapsed = LocalTextStyle.current.fontSize == MaterialTheme.typography.titleLarge.fontSize
+    val collapsed = inCollapsedBarSlot()
     Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis,
         style = if (collapsed) MaterialTheme.typography.barTitle else MaterialTheme.typography.screenTitle)
 }
@@ -545,11 +541,11 @@ private fun AppearanceGroup(appearance: AppearanceSettings) {
                 supporting = "${(appearance.floatWidth * 100).roundToInt()}%",
                 value = appearance.floatWidth, range = FLOAT_WIDTH_MIN..1f, steps = widthSteps,
                 change = { appearance.previewFloatWidth(it) }, done = { appearance.saveFloatSize() })
-            val heightSteps = (FLOAT_TAB_HEIGHT_MAX - FLOAT_TAB_HEIGHT_MIN) / FLOAT_TAB_HEIGHT_STEP - 1
+            val heightSteps = (FLOAT_TAB_HEIGHT_MAX_DP - FLOAT_TAB_HEIGHT_MIN_DP) / FLOAT_TAB_HEIGHT_STEP_DP - 1
             SliderRow(index = after + 3, count = rows, headline = "Tab height",
                 supporting = "${appearance.floatTabHeight} dp",
                 value = appearance.floatTabHeight.toFloat(),
-                range = FLOAT_TAB_HEIGHT_MIN.toFloat()..FLOAT_TAB_HEIGHT_MAX.toFloat(), steps = heightSteps,
+                range = FLOAT_TAB_HEIGHT_MIN_DP.toFloat()..FLOAT_TAB_HEIGHT_MAX_DP.toFloat(), steps = heightSteps,
                 change = { appearance.previewFloatTabHeight(it.roundToInt()) }, done = { appearance.saveFloatSize() })
         }
         if (floating) SettingsRow(index = after + 4, count = rows, headline = "Tuck in while scrolling", leading = rowIcon("motion"),

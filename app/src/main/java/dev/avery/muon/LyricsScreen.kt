@@ -32,24 +32,12 @@ import androidx.compose.ui.unit.dp
 import androidx.media3.common.MediaItem
 import kotlinx.coroutines.CancellationException
 
-/** Material's large bar asks for this much height when expanded, before any font scaling. */
-internal const val LYRICS_LARGE_HEADER = 152f
-
 /** Below this much room for the words, a large header is taking space the song needs. */
-internal const val LYRICS_MINIMUM_BODY = 200f
+private const val LYRICS_MINIMUM_BODY = 200f
 
-/**
- * How tall the expanded header may be, or `null` when the window cannot afford one.
- *
- * The header grows with the font scale, and so does a useful stretch of lyrics, so both sides of the
- * comparison scale together. The scale has no ceiling: reserving space for smaller text than is drawn
- * would defeat the point of asking.
- */
-internal fun lyricsHeaderHeight(windowHeight: Float, fontScale: Float): Float? {
-    val scale = fontScale.coerceAtLeast(1f)
-    val header = LYRICS_LARGE_HEADER * scale
-    return header.takeIf { windowHeight - it >= LYRICS_MINIMUM_BODY * scale }
-}
+/** How tall the expanded header may be, or `null` when the window cannot afford one. */
+internal fun lyricsHeaderHeight(windowHeight: Float, fontScale: Float): Float? =
+    largeBarHeight(windowHeight, fontScale, LYRICS_MINIMUM_BODY)
 
 /**
  * Keyed on the ID and queued song labels: Tauon can reuse a live ID while the queue still holds
@@ -140,8 +128,8 @@ private fun Lyrics(item: MediaItem?, embedded: Boolean, position: () -> Long, se
                 // The one place synced lyrics are offered: no dialog, and gone for good once closed or used.
                 if (loaded && !prefs.online && !prefs.hintDismissed) SyncedLyricsHint(turnOn = { prefs.chooseOnline(true) }, close = prefs::dismissHint)
                 if (failure) ErrorCard(lyrics, "Retry", modifier = Modifier) { attempt++ }
-                // Selectable, so a line can be copied out.
                 else if (!found) Text(lyrics, style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant)
+                // Selectable, so a line can be copied out.
                 else SelectionContainer {
                     Text(lyrics, style = MaterialTheme.typography.titleLarge,
                         lineHeight = MaterialTheme.typography.headlineMedium.lineHeight)
@@ -171,6 +159,11 @@ private suspend fun onlineLyrics(context: android.content.Context, item: MediaIt
 /** After a scroll by hand, the lines stop following the song for this long, so a reader is not pulled away. */
 private const val FOLLOW_PAUSE_MS = 4_000L
 
+/** Item 0 is the credit line, so a lyric's item is one past its index. */
+private const val CREDIT_ITEMS = 1
+
+private const val LINES_ABOVE_NOW = 2
+
 /** Lyrics in Focus: lines blur the further they are from the sung one (Blur switch on, Android 12+). */
 @Composable
 private fun SyncedLines(lines: List<LyricLine>, position: () -> Long, seek: (Long) -> Unit, top: Dp) {
@@ -181,8 +174,9 @@ private fun SyncedLines(lines: List<LyricLine>, position: () -> Long, seek: (Lon
         list.interactionSource.interactions.collect { if (it is DragInteraction.Start) heldUntil = SystemClock.uptimeMillis() + FOLLOW_PAUSE_MS }
     }
     LaunchedEffect(now) {
-        // Item 0 is the credit line, so a lyric's item is one past its index; two lines stay above it.
-        if (now >= 0 && SystemClock.uptimeMillis() >= heldUntil) list.animateScrollToItem((now + 1 - 2).coerceAtLeast(0))
+        if (now >= 0 && SystemClock.uptimeMillis() >= heldUntil) {
+            list.animateScrollToItem((now + CREDIT_ITEMS - LINES_ABOVE_NOW).coerceAtLeast(0))
+        }
     }
     val colors = MaterialTheme.colorScheme
     LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(top = top, bottom = 240.dp)) {
@@ -222,14 +216,9 @@ private fun SyncedLyricsHint(turnOn: () -> Unit, close: () -> Unit) {
     }
 }
 
-/**
- * The bar hands its expanded slot `headlineMedium` and its collapsed slot `titleLarge`; reading
- * the style it was given tells this which slot it is in without watching the scroll position.
- * A compact bar hands it `titleLarge` too, so the short-window header needs no separate case.
- */
 @Composable
 private fun SongTitle(item: MediaItem?) {
-    val collapsed = LocalTextStyle.current.fontSize == MaterialTheme.typography.titleLarge.fontSize
+    val collapsed = inCollapsedBarSlot()
     val title = item?.mediaMetadata?.title?.toString().orEmpty().ifBlank { "Lyrics" }
     val artist = item?.mediaMetadata?.artist?.toString().orEmpty()
     Column {

@@ -142,7 +142,6 @@ internal class BackdropGroup {
 internal fun Modifier.backdropMember(group: BackdropGroup?, shape: Shape): Modifier =
     if (group == null || !backdropOnThisPhone) this else then(BackdropMemberElement(group, shape))
 
-/** Draws [group]'s members' backdrop behind this element's content, blurred uniformly by [radius]. */
 internal fun Modifier.backdropGroup(group: BackdropGroup?, radius: Dp): Modifier =
     if (group == null || !backdropOnThisPhone) this else then(BackdropGroupElement(group, radius))
 

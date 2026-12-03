@@ -40,8 +40,7 @@ internal class BackPeek {
     /** The finger's vertical travel since the gesture's first event, in pixels. */
     var drag by mutableFloatStateOf(0f)
     private var startY = Float.NaN
-    /** The gesture in hand has sent no progress yet. */
-    private var fresh = false
+    private var awaitingFirstProgress = false
     /**
      * Back leaves for a screen that is not composed underneath (Search), so the card is over the app's
      * own ground and stays hidden once it has gone.
@@ -64,7 +63,7 @@ internal class BackPeek {
         interrupt()
         this.alone = alone
         startY = Float.NaN
-        fresh = true
+        awaitingFirstProgress = true
         return generation
     }
 
@@ -82,8 +81,8 @@ internal class BackPeek {
      * `collect` to be written in the handler's own lambda.
      */
     suspend fun follow(event: BackEventCompat, show: suspend () -> Unit = {}) {
-        if (fresh) {
-            fresh = false
+        if (awaitingFirstProgress) {
+            awaitingFirstProgress = false
             if (!active) { drag = 0f; active = true }
             commit.snapTo(0f)
             show()

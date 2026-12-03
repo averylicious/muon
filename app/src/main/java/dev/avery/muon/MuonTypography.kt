@@ -1,6 +1,9 @@
 package dev.avery.muon
 
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -58,3 +61,11 @@ internal val MuonTypography = Typography().run {
 internal val Typography.screenTitle: TextStyle get() = displaySmall.copy(fontWeight = FontWeight.Medium)
 
 internal val Typography.barTitle: TextStyle get() = titleLarge.copy(fontWeight = FontWeight.Medium)
+
+/**
+ * The bar hands its collapsed slot `titleLarge` and its expanded slot a larger style. Reading the style
+ * it was given, rather than the scroll position, keeps this from recomposing as the bar collapses.
+ */
+@Composable
+internal fun inCollapsedBarSlot(): Boolean =
+    LocalTextStyle.current.fontSize == MaterialTheme.typography.titleLarge.fontSize

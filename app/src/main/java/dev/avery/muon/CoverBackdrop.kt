@@ -46,7 +46,7 @@ internal fun CoverBackdrop(url: String?, modifier: Modifier = Modifier) {
             ArtworkIdentities.ifCurrent(request) { backdrop = image; backdropRequest = request }
         }
     }
-    // Between URLs the old backdrop crossfades; a URL reused for another song must not keep the last song's.
+    // See [ArtworkTheme].
     val usableBackdrop = backdrop.takeUnless { backdropRequest?.url == url && backdropRequest != request }
     val colors = MaterialTheme.colorScheme
     val dark = colors.background.luminance() < 0.5f
