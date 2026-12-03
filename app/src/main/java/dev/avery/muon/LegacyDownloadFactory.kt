@@ -21,8 +21,7 @@ import java.util.concurrent.CancellationException
 
 /** Actual DownloadManager task lifetime, not command submission or a completion callback.
  * Native CacheWriter quietly closes on some error paths; observe all three real participants and
- * retain the exact task/tracker/permit if any close or component construction is uncertain
- * ([PartitionOwnershipUncertain]).
+ * retain the exact task/tracker/permit if any close or component construction is uncertain.
  */
 internal class LegacyDownloadFactory(private val cache:Cache,private val upstream:DataSource.Factory,
     private val barrier:SavedStorageBarrier,private val onUncertain:()->Unit={},private val files:DataSource.Factory=FileDataSource.Factory(),

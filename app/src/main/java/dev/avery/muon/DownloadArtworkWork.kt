@@ -12,7 +12,7 @@ internal const val DOWNLOAD_ARTWORK_TEXT_BYTES = 256L * 1024
  * Optional saved covers: one worker invocation, bounded jobs/text including the active job, no
  * per-song closures on the executor. Saturation refuses only a cover, never its audio command.
  * A removal cancels a waiting/running fetch; its final cleanup cannot be overtaken by that fetch.
- * If cleanup cannot queue, that one internal cover is deleted on the caller instead of retaining an
+ * If cleanup cannot queue, delete that one internal cover on the caller instead of retaining an
  * unlimited removal backlog.
  */
 internal class DownloadArtworkWork(
@@ -106,7 +106,8 @@ internal class DownloadArtworkWork(
                 protected {
                     if (job.url == null) swallowKnownFailure { removeCover(job.id) }
                     else if (!job.cancelled) swallowKnownFailure { fetchCover(job.id, job.url) }
-                    // Same permit, after the actual fetch/close: an unknown close throws before this cleanup.
+                    // Still under the SAME permit, after the actual fetch/close. Unknown close throws
+                    // before this cleanup.
                     if (job.cancelled && job.url != null) swallowKnownFailure { removeCover(job.id) }
                 }
             } finally {
@@ -114,7 +115,7 @@ internal class DownloadArtworkWork(
             }
         }
     }
-    /** A known failure only fails this optional cover; an unknown close propagates to [protected]. */
+    /** Known failures release admission; exact unknown owners stop all work. */
     private fun swallowKnownFailure(work:()->Unit) {
         try { work() } catch(unknown:SavedCoverCloseUncertain) { throw unknown } catch(_:Exception) { }
     }

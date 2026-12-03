@@ -31,7 +31,7 @@ internal fun interface MoveFileOutputs {
                 override fun write(buffer: ByteArray, offset: Int, length: Int) = buffered.write(buffer, offset, length)
                 override fun flush() = buffered.flush()
                 override fun sync() = stream.fd.sync()
-                // Also closes the stream; a failure is thrown, not hidden.
+                // Closing the buffer closes the stream; a failure is thrown, not hidden.
                 override fun close() = buffered.close()
             }
         }
@@ -43,14 +43,14 @@ internal fun interface MoveFileOutputs {
  * closes its file quietly before committing it (`closeCurrentOutputStream`: flush,
  * `Util.closeQuietly`, then `commitFile`), and CacheWriter closes quietly after a failure, so neither
  * can show that a destination file was written out. This sink commits a file only after its own flush,
- * descriptor sync and close each returned normally, and records the first failure in [failure] even
+ * descriptor sync and close each returned normally, and keeps the first failure it saw in [failure] even
  * when its caller closes it quietly.
  *
- * One file is open at a time, through one bounded buffer; each open is one unfragmented span file.
- * A file that failed before commit is deleted only if this sink reserved it and the caller proves its
- * closure ([closureKnown], always true without a move tracker); a file whose commit failed is left alone, since the cache may already partly
- * know it. A sync asks for storage as the platform allows: it is not a transaction or proof the bytes
- * survive a removed card or a crash.
+ * One file is open at a time, written through one bounded buffer; each open is one span file, unfragmented.
+ * A file that failed before being committed is deleted only when the caller proves its closure: it was
+ * reserved by this sink and never entered the cache. A file whose commit itself failed is left alone,
+ * since the cache may already partly know it. A sync asks for storage, as the platform allows; it is
+ * not a transaction or proof the bytes will survive a removed card or a crash.
  */
 @androidx.annotation.OptIn(UnstableApi::class)
 internal class StrictMoveSink(private val cache: Cache, private val outputs: MoveFileOutputs = MoveFileOutputs.Real) : DataSink {

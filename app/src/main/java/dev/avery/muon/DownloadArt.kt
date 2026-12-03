@@ -17,10 +17,10 @@ import okhttp3.Request
  * Saved copies keep their own covers because the artwork cache is trimmed by size and age, and
  * Disconnect clears it.
  *
- * Each new save owns a cover named from its own request ID, fetched once when the save is asked for and
- * removed with it. Older downloads kept one cover per track number, shared by every copy of that number
- * and possibly fetched after the number had moved to another song; those files are never shown for a
- * saved copy, served for a live song, adopted by a new save or deleted.
+ * Each new save owns its cover, named from that entry's own request ID, fetched once when the save is
+ * asked for and removed with it. Older downloads kept one cover per track number, shared by every copy
+ * of that number and possibly fetched after the number had moved to another song; those files are
+ * neither shown for a saved copy, served for a live song, adopted by a new save nor deleted.
  */
 internal class DownloadArt(private val dir: File,
     private val calls:Call.Factory?=null,
@@ -101,7 +101,7 @@ internal class DownloadArt(private val dir: File,
                         throw unknown
                     }
                 }
-                // Publish only after both observable closes, never after a quiet response close.
+                // Publication is after BOTH observable closes, never after a quiet response close.
                 checkCoverPath(target)
                 temp?.renameTo(target)
             } finally {
@@ -110,7 +110,7 @@ internal class DownloadArt(private val dir: File,
                 if(closed) temp?.let { checkCoverPath(it); it.delete() }
             }
         } catch(unknown:SavedCoverCloseUncertain) { retain(unknown.owner); throw unknown }
-        catch(_:Exception) { /* Covers are optional. */ }
+        catch(_:Exception) { /* Optional cover failure. */ }
     }
 
     /** Any other file, including an older per-track cover, stays. */

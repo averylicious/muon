@@ -9,7 +9,7 @@ import java.io.IOException
 /** The actual native index under the retained/startup views. Every returned cursor keeps the store
  * permit until its observable close, including EOF/early exit. Native scalar/write APIs retain their
  * permit for the synchronous call; failure cannot prove opaque internal cleanup, so it quarantines
- * the exact call/index ([PartitionOwnershipUncertain]).
+ * the exact call/index instead of granting a retry.
  */
 internal class StorageDownloadIndex(private val actual:WritableDownloadIndex,
     private val barrier:SavedStorageBarrier,private val onUncertain:()->Unit={}):WritableDownloadIndex {

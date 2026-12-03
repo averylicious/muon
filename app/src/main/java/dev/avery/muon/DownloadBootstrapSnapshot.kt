@@ -14,13 +14,13 @@ import java.nio.file.LinkOption
 
 private const val BOOTSTRAP_PAGE_SIZE = 16
 
-/** Complete status spool plus exact live-event tombstones; a derived store, see [DownloadMarkLedger]. */
+/** Complete derived status spool plus exact live-event tombstones. */
 internal class DownloadBootstrapSnapshot(context: Context) : Closeable {
     private val prefix = reserve(context.noBackupFilesDir)
     private val recordsFile = File("${prefix.path}-records.db")
     private val changedFile = File("${prefix.path}-changed.db")
-    private var workerRecords: SQLiteDatabase? = null // Main reads it only after ready is published.
-    private var mainChanges: SQLiteDatabase? = null // Separate database from the worker's transaction and I/O.
+    private var workerRecords: SQLiteDatabase? = null // Main reads after ready publication.
+    private var mainChanges: SQLiteDatabase? = null // Separate DB from worker transaction/IO.
     @Volatile private var valid = true
     @Volatile private var ready = false
 
@@ -61,7 +61,7 @@ internal class DownloadBootstrapSnapshot(context: Context) : Closeable {
         } catch (_: Exception) { valid = false }
     }
 
-    /** Main-only. A small page, never a library-sized Runnable payload. */
+    /** Main-only. Never a library-sized Runnable payload. */
     fun page(offset: Long): List<DownloadStatus> {
         require(offset >= 0)
         if (!valid || !ready) throw IOException("Download bootstrap unavailable")
@@ -101,9 +101,10 @@ internal class DownloadBootstrapSnapshot(context: Context) : Closeable {
         private fun reserve(root:File):File = synchronized(scratchLock) {
             File(root,"download-bootstrap-${UUID.randomUUID()}").also { active.add(it) }
         }
-        /** Removes process-kill leftovers: derived data only, never native journals, links or a prefix
-         * any live snapshot reserved. A snapshot may register mid-scan, so each check and unlink share
-         * one short lock. Bounds the entries inspected, not just deleted; a failed cleanup is ignored. */
+        /** Never scan native journals, follow links, recurse, or touch a prefix reserved by ANY live
+         * snapshot. A new snapshot may register during iteration; its check and unlink share the same
+         * short lock. Bound inspected entries, not just deletions, and keep unsupported/failing cleanup
+         * optional. */
         private fun cleanStale(root:File) {
             try {
                 // The framework's private parent may be aliased inside the app's mount namespace.

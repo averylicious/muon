@@ -7,10 +7,7 @@ import androidx.media3.exoplayer.offline.DownloadIndex
 import java.io.Closeable
 import java.io.File
 
-/**
- * Exact played-key names that download rows own, as a derived store ([DownloadMarkLedger]); unknown
- * after a failed rebuild, when eviction then refuses.
- */
+/** Derived exact protection names. */
 internal class PlayedClaimDisk(private val file: File) : Closeable {
     @Volatile var known = false
         private set

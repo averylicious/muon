@@ -88,7 +88,7 @@ class MuonCardDownloadService : InitializedDownloadService(CARD_NOTIFICATION) {
             DownloadService.ACTION_REMOVE_ALL_DOWNLOADS, DownloadService.ACTION_RESUME_DOWNLOADS, DownloadService.ACTION_PAUSE_DOWNLOADS,
             DownloadService.ACTION_SET_STOP_REASON, DownloadService.ACTION_SET_REQUIREMENTS)
 
-        /** The manager Media3 built this class's helper with; as long-lived as its helper map, the process. */
+        /** The manager Media3 built this class's helper with; kept as long as its helper map, the process. */
         @Volatile var processHelperManager: DownloadManager? = null
     }
 

@@ -7,8 +7,8 @@ import android.database.sqlite.SQLiteException
 import androidx.media3.database.StandaloneDatabaseProvider
 
 /** Media3's default onDowngrade drops every feature table before our per-feature guards
- * run. This refuses that destructive hook and keeps the supported helper's normal creation and
- * opening behavior. Register this actual helper in [StorageStartup] before any
+ * run. Refuse that destructive hook while retaining the supported helper's normal creation and
+ * opening behavior. Register this actual helper in StorageStartup before any
  * getReadable/WritableDatabase call.
  */
 internal class PreservingMediaDatabase(context:Context):StandaloneDatabaseProvider(context) {

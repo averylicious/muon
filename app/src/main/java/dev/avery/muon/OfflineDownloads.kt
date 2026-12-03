@@ -5,17 +5,18 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
-/** A copy's state, keyed by its request ID; a live song is never matched to a copy by its number. */
+/**
+ * Keyed by each copy's request ID; a live song is never matched to a copy by its number. What is kept
+ * is Tauon's Opus transcode (`/api1/fileopus`, fixed by Tauon for now); the lossless originals
+ * are streamed and never stored.
+ */
 internal enum class DownloadMark { Queued, Downloading, Done }
 internal enum class DownloadSummaryStatus { Loading, Ready, Unavailable }
 
 /** A live song's media ID, "origin/track id"; older downloads used the same text as their key. */
 internal fun downloadId(origin: String, trackId: Long): String = "$origin/$trackId"
 
-/**
- * What a saved copy keeps is Tauon's Opus transcode (`/api1/fileopus`, 84 kbps, fixed by Tauon for now),
- * about 10.5 kB per second; the lossless originals are streamed, never stored.
- */
+/** Tauon's Opus is 84 kbps: about 10.5 kB for every second of music. */
 internal const val OPUS_BYTES_PER_SECOND = 84_000L / 8
 
 /** Approximate bytes; songs of unknown length count for nothing. */
@@ -54,16 +55,16 @@ internal object DownloadMarks {
     /** State/removal signal without copying every mark into a Compose effect key. */
     var revision by mutableLongStateOf(0L)
     var bytes by mutableLongStateOf(0L)
-    /** False hides sizes after a tally failure rather than showing stale ones. */
+    /** A derived tally failure hides stale sizes. */
     var bytesKnown by mutableStateOf(true)
-    /** (moved so far, total) while downloads move between phone and card. */
+    /** Songs moved so far and how many are moving. */
     var moving by mutableStateOf<Pair<Int, Int>?>(null)
 }
 
 /**
- * Saved song metadata record formats. Ordinary records use the original NUL-delimited format; if a tag
- * contains NUL, version two encodes every textual field as UTF-8 Base64 so separators stay unambiguous.
- * Old stored records are never rewritten.
+ * Saved song metadata for the offline library. Ordinary records retain the original NUL-delimited
+ * format. If a tag contains NUL, version two encodes every textual field as UTF-8 Base64 so separators
+ * remain unambiguous. Old stored records are never rewritten.
  */
 private const val SONG_RECORD = "muon-song-1"
 private const val ESCAPED_SONG_RECORD = "muon-song-2"
