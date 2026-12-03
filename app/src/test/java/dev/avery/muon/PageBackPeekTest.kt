@@ -180,10 +180,10 @@ class PageBackPeekTest {
         assertEquals(1f, peekHeldAlpha(Float.NaN), 0f)
 
         assertEquals(0f, peekHeldShift(0f, 1000f, LayoutDirection.Ltr), 0f)
-        assertEquals(-30f, peekHeldShift(1f, 1000f, LayoutDirection.Ltr), 1e-4f)
-        assertEquals(30f, peekHeldShift(1f, 1000f, LayoutDirection.Rtl), 1e-4f)
+        assertEquals(-60f, peekHeldShift(1f, 1000f, LayoutDirection.Ltr), 1e-4f)
+        assertEquals(60f, peekHeldShift(1f, 1000f, LayoutDirection.Rtl), 1e-4f)
         assertEquals(0f, peekHeldShift(-0.1f, 1000f, LayoutDirection.Ltr), 0f)
-        assertEquals(-30f, peekHeldShift(1.2f, 1000f, LayoutDirection.Ltr), 1e-4f)
+        assertEquals(-60f, peekHeldShift(1.2f, 1000f, LayoutDirection.Ltr), 1e-4f)
         assertEquals(0f, peekHeldShift(1f, 0f, LayoutDirection.Ltr), 0f)
         assertEquals(0f, peekHeldShift(1f, Float.NaN, LayoutDirection.Ltr), 0f)
     }
@@ -231,8 +231,8 @@ class PageBackPeekTest {
 
         val pose = peekHeldPose(1f, peekHeldPull(0.525f))
         assertEquals(0.96f, peekHeldAlpha(pose), 1e-5f)
-        assertEquals(-12f, peekHeldShift(pose, 1000f, LayoutDirection.Ltr), 1e-3f)
-        assertEquals(12f, peekHeldShift(pose, 1000f, LayoutDirection.Rtl), 1e-3f)
+        assertEquals(-24f, peekHeldShift(pose, 1000f, LayoutDirection.Ltr), 1e-3f)
+        assertEquals(24f, peekHeldShift(pose, 1000f, LayoutDirection.Rtl), 1e-3f)
         assertEquals(0f, peekHeldShift(pose, 0f, LayoutDirection.Ltr), 0f)
         assertEquals(0f, peekHeldShift(pose, Float.NaN, LayoutDirection.Rtl), 0f)
     }
@@ -251,8 +251,8 @@ class PageBackPeekTest {
                 val pose = peekHeldPose(i / 100f, pull)
                 val nextAlpha = peekHeldAlpha(pose)
                 val nextShift = peekHeldShift(pose, 1000f, LayoutDirection.Ltr)
-                assertTrue("$release at ${i / 100f}", nextAlpha >= alpha - 1e-6f && nextAlpha - alpha < 0.002f)
-                assertTrue("$release at ${i / 100f}", nextShift >= shift - 1e-4f && nextShift - shift < 0.5f)
+                assertTrue("$release at ${i / 100f}", nextAlpha >= alpha - 1e-6f && nextAlpha - alpha <= (1f - PAGE_BACK_HELD_ALPHA) / 100f + 1e-4f)
+                assertTrue("$release at ${i / 100f}", nextShift >= shift - 1e-4f && nextShift - shift <= PAGE_BACK_HELD_SHIFT * 10f + 1e-3f)
                 alpha = nextAlpha
                 shift = nextShift
             }
