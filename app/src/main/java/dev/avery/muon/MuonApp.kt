@@ -186,7 +186,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
         // A newer snapshot cancels an unfinished grouping of the old one.
         var artistGroups by remember { mutableStateOf<ArtistGroups?>(null) }
         var albumGroups by remember { mutableStateOf<AlbumGroups?>(null) }
-        var groupBrowse by remember { mutableStateOf<GroupBrowse?>(null) }
+        var groupBrowse by remember { mutableStateOf<EmptyQueryBrowse?>(null) }
         LaunchedEffect(snapshot, origin) {
             val grouping = origin ?: run { artistGroups = null; albumGroups = null; groupBrowse = null; return@LaunchedEffect }
             // A new snapshot already hides the old groups. Drop their retained graph now, rather
@@ -204,7 +204,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
             val owner = ArtistGroups(grouping, snapshot, grouped)
             artistGroups = owner
             albumGroups = AlbumGroups(grouping, snapshot, albumsGrouped)
-            groupBrowse = GroupBrowse(owner, browse.first, browse.second)
+            groupBrowse = EmptyQueryBrowse(owner, browse.first, browse.second)
         }
         // The raw current groups validate saved pages and selections, as before.
         val artists = currentArtists(artistGroups, origin, snapshot)
@@ -235,7 +235,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
         val albumView = albumOrderKey?.let { key -> albumProjection?.takeIf { it.owner == key } }
         val sortedAlbums = albumView?.value
         // Jump back in: each album is remembered as a song from it starts, for the server it came from.
-        val playingId = trackIdOf(ui.item?.mediaId, origin)
+        val playingId = trackIdFromMediaId(ui.item?.mediaId, origin)
         // Whether Tauon has lyrics for the song on show, for Now Playing's hint; the player's item
         // doesn't carry it, the library does.
         val playingTrack = remember(playingId, snapshot) { playingId?.let { id -> snapshot.tracks.firstOrNull { it.id == id } } }
