@@ -128,7 +128,7 @@ internal class BackPeek {
                     settle?.cancel()
                     held.snapTo(1f)
                     heldPage = destination
-                    pull = peekHeldPull(this.progress)
+                    pull = peekHeldPull(this@BackPeek.progress)
                     holding = true
                 }
                 toDestination()
