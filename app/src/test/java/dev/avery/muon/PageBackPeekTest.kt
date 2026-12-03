@@ -135,13 +135,13 @@ class PageBackPeekTest {
         assertFalse(peek.active)
         assertFalse(peek.previewed)
         assertTrue(peek.owns(gesture))
-        peek.commit()
+        peek.commit(backgroundScope)
         assertFalse(peek.active)
     }
 
     @Test fun aSettledPeekIsFullyPutBack() = runTest {
         val peek = BackPeek()
-        val gesture = peek.begin(alone = true)
+        val gesture = peek.begin(origin = "album", destination = "top", alone = true)
         peek.aloneProgress.snapTo(0.7f)
         peek.step(backgroundScope, gesture, 0.5f, {}, {})
         assertTrue(peek.alone)
@@ -151,6 +151,40 @@ class PageBackPeekTest {
         assertFalse(peek.alone)
         assertFalse(peek.previewed)
         assertEquals(0f, peek.aloneProgress.value, 0f)
+        assertEquals(0f, peek.progress, 0f)
+        assertEquals(0f, peek.held.value, 0f)
+        assertNull(peek.origin)
+        assertNull(peek.heldPage)
+    }
+
+    @Test fun theOriginCreepsTowardTheEndUpToTheTrigger() {
+        assertEquals(0f, peekCreepShift(0f, 1000f, LayoutDirection.Ltr), 0f)
+        assertEquals(15f, peekCreepShift(0.025f, 1000f, LayoutDirection.Ltr), 1e-4f)
+        assertEquals(30f, peekCreepShift(PAGE_BACK_TRIGGER, 1000f, LayoutDirection.Ltr), 1e-4f)
+        // Past the trigger, creep caps so the step launches smoothly without jumping back.
+        assertEquals(30f, peekCreepShift(0.4f, 1000f, LayoutDirection.Ltr), 1e-4f)
+        assertEquals(-15f, peekCreepShift(0.025f, 1000f, LayoutDirection.Rtl), 1e-4f)
+        assertEquals(-30f, peekCreepShift(1f, 1000f, LayoutDirection.Rtl), 1e-4f)
+        assertEquals(0f, peekCreepShift(Float.NaN, 1000f, LayoutDirection.Ltr), 0f)
+        assertEquals(0f, peekCreepShift(0.03f, 0f, LayoutDirection.Ltr), 0f)
+        assertEquals(0f, peekCreepShift(0.03f, Float.NaN, LayoutDirection.Ltr), 0f)
+    }
+
+    @Test fun theHeldDestinationWaitsAtNinetyPercentNearTheStartEdge() {
+        assertEquals(1f, peekHeldAlpha(0f), 0f)
+        assertEquals(0.95f, peekHeldAlpha(0.5f), 1e-5f)
+        assertEquals(0.90f, peekHeldAlpha(1f), 1e-5f)
+        assertEquals(1f, peekHeldAlpha(-0.1f), 0f)
+        assertEquals(0.90f, peekHeldAlpha(1.2f), 1e-5f)
+        assertEquals(1f, peekHeldAlpha(Float.NaN), 0f)
+
+        assertEquals(0f, peekHeldShift(0f, 1000f, LayoutDirection.Ltr), 0f)
+        assertEquals(-30f, peekHeldShift(1f, 1000f, LayoutDirection.Ltr), 1e-4f)
+        assertEquals(30f, peekHeldShift(1f, 1000f, LayoutDirection.Rtl), 1e-4f)
+        assertEquals(0f, peekHeldShift(-0.1f, 1000f, LayoutDirection.Ltr), 0f)
+        assertEquals(-30f, peekHeldShift(1.2f, 1000f, LayoutDirection.Ltr), 1e-4f)
+        assertEquals(0f, peekHeldShift(1f, 0f, LayoutDirection.Ltr), 0f)
+        assertEquals(0f, peekHeldShift(1f, Float.NaN, LayoutDirection.Ltr), 0f)
     }
 
     @Test fun preparedTransitionPreComposesAtRestOrZeroFractionOnly() {

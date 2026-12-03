@@ -12,8 +12,8 @@ import kotlin.math.abs
 
 /**
  * Predictive Back differs by surface on purpose: the open player ([Modifier.playerBackPreview]) shrinks
- * by a fixed distance on Material's curve for a back gesture's progress, while a page ([BackPeek]) stays
- * still until the gesture passes a threshold and then plays a whole flat step ([peekStepTransform]).
+ * by a fixed distance on Material's curve for a back gesture's progress, while a page ([BackPeek]) creeps
+ * with the finger until the gesture passes a threshold and then plays a whole flat step ([peekStepTransform]).
  */
 internal val PredictiveBackEasing: Easing = CubicBezierEasing(0.1f, 0.1f, 0f, 1f)
 
@@ -28,9 +28,16 @@ internal val PLAYER_BACK_CORNER: Dp = 28.dp
 internal const val PAGE_BACK_TRIGGER = 0.05f
 internal const val PAGE_BACK_CANCEL = 0.04f
 
+/** Before the step, the origin page creeps this share of the gesture's progress toward the layout's end. */
+internal const val PAGE_BACK_CREEP = 0.6f
+
 /** Fractions of the page's width that a gesture's step moves the leaving and the entering page. */
 internal const val PAGE_BACK_LEAVE_SHIFT = 0.35f
 internal const val PAGE_BACK_ENTER_SHIFT = 0.22f
+
+/** The destination's poised spot while the gesture is held over it, settling to rest on release. */
+internal const val PAGE_BACK_HELD_ALPHA = 0.90f
+internal const val PAGE_BACK_HELD_SHIFT = 0.03f
 
 internal const val PAGE_BACK_STEP_MILLIS = 280
 internal const val PAGE_BACK_FADE_OUT_MILLIS = 150

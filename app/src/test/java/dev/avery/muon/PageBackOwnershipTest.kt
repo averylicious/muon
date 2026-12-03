@@ -1,11 +1,37 @@
 package dev.avery.muon
 
+import androidx.compose.runtime.MonotonicFrameClock
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.plus
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
+
+/** A frame every 16 ms of virtual time, so the peek's Compose animations run as they would on screen. */
+private class TestFrames : MonotonicFrameClock {
+    private var nanos = 0L
+    override suspend fun <R> withFrameNanos(onFrame: (Long) -> R): R {
+        delay(16)
+        nanos += 16_000_000L
+        return onFrame(nanos)
+    }
+}
+
+private fun TestScope.ui(): CoroutineScope = backgroundScope + TestFrames()
+
+/** Long enough for any of the peek's springs to come to rest. */
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+private fun TestScope.settle() {
+    advanceTimeBy(5_000)
+    runCurrent()
+}
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class PageBackOwnershipTest {
@@ -14,8 +40,8 @@ class PageBackOwnershipTest {
         val finishSpring = CompletableDeferred<Unit>()
         var page = "album"
         val first = peek.begin()
-        peek.step(backgroundScope, first, 0.3f, {}, {})
-        peek.cancelGesture(backgroundScope, first) { finishSpring.await(); page = "album" }
+        peek.step(ui(), first, 0.3f, {}, {})
+        peek.cancelGesture(ui(), first) { finishSpring.await(); page = "album" }
         runCurrent() // The first cancelled gesture is waiting for its spring to finish.
         val second = peek.begin()
         page = "library" // Normal/hardware Back commits without a progress event.
@@ -29,7 +55,7 @@ class PageBackOwnershipTest {
     @Test fun anObsoleteCancellationCannotScheduleCleanupForANewerGesture() = runTest {
         val peek = BackPeek()
         val first = peek.begin()
-        peek.step(backgroundScope, first, 0.05f, {}, {})
+        peek.step(backgroundScope, first, 0.02f, {}, {})
         val second = peek.begin()
         var restored = false
         // The old handler's catch may be delivered after the new handler starts.
@@ -43,9 +69,9 @@ class PageBackOwnershipTest {
     @Test fun logicalNavigationCancelsEvenAQueuedRestore() = runTest {
         val peek = BackPeek()
         val gesture = peek.begin()
-        peek.step(backgroundScope, gesture, 0.05f, {}, {})
+        peek.step(backgroundScope, gesture, 0.02f, {}, {})
         var destination = "artist"
-        peek.cancelGesture(backgroundScope, gesture) { destination = "album" }
+        peek.cancelGesture(ui(), gesture) { destination = "album" }
         peek.interrupt() // The logical page effect changes the transition destination.
         runCurrent()
         assertEquals("artist", destination)
@@ -56,7 +82,7 @@ class PageBackOwnershipTest {
     @Test fun aGestureOverTakenByNavigationStaysAway() = runTest {
         val peek = BackPeek()
         val gesture = peek.begin()
-        peek.step(backgroundScope, gesture, 0.05f, {}, {})
+        peek.step(backgroundScope, gesture, 0.02f, {}, {})
         peek.interrupt()
         peek.reset()
         var moved = 0
@@ -86,7 +112,7 @@ class PageBackOwnershipTest {
         val toDestination: suspend () -> Unit = { moves += "destination" }
         val toOrigin: suspend () -> Unit = { moves += "origin" }
         // Slow or fast, the step starts once and is never restarted while the finger moves on, or rests in the gap.
-        for (progress in listOf(0.01f, 0.03f, 0.049f, 0.05f, 0.08f, 0.045f, 0.041f, 0.06f, 0.6f, 1f)) {
+        for (progress in listOf(0.01f, 0.03f, 0.049f, 0.05f, 0.2f, 0.045f, 0.041f, 0.049f, 0.6f, 1f)) {
             peek.step(backgroundScope, gesture, progress, toDestination, toOrigin)
             runCurrent()
         }
@@ -131,16 +157,26 @@ class PageBackOwnershipTest {
         assertEquals(listOf("destination 2"), finished)
     }
 
-    /** A tiny swipe that never reached the trigger still puts the preview away when it is cancelled. */
+    /**
+     * A tiny swipe that never reached the trigger drifts its page back smoothly rather than snapping, and is
+     * then put away.
+     */
     @Test fun cancellingUnderTheTriggerResetsThePeek() = runTest {
         val peek = BackPeek()
-        val gesture = peek.begin()
+        val gesture = peek.begin(origin = "album", destination = "artist")
         peek.step(backgroundScope, gesture, 0.03f, {}, {})
         assertTrue(peek.active)
+        assertEquals(0.03f, peek.progress, 0f)
         var restored = 0
-        peek.cancelGesture(backgroundScope, gesture) { restored++ }
+        peek.cancelGesture(ui(), gesture) { restored++ }
         runCurrent()
         assertEquals(1, restored)
+        advanceTimeBy(40)
+        runCurrent()
+        assertTrue(peek.progress > 0f && peek.progress < 0.03f)
+        assertTrue(peek.active)
+        settle()
+        assertEquals(0f, peek.progress, 0f)
         assertFalse(peek.active)
         assertFalse(peek.previewed)
     }
@@ -155,15 +191,16 @@ class PageBackOwnershipTest {
         }, {})
         runCurrent()
         val originBack = CompletableDeferred<Unit>()
-        peek.cancelGesture(backgroundScope, gesture) { originBack.await() }
+        peek.cancelGesture(ui(), gesture) { originBack.await() }
         runCurrent()
         assertTrue(destinationCancelled)
         assertFalse(peek.previewed)
         // Still settling: shared pictures stay off until the origin is back in place.
         assertTrue(peek.active)
         originBack.complete(Unit)
-        runCurrent()
+        settle()
         assertFalse(peek.active)
+        assertEquals(0f, peek.held.value, 0f)
     }
 
     /** A Back with no events, cancelled, has nothing to put back. */
@@ -183,9 +220,10 @@ class PageBackOwnershipTest {
         val gesture = peek.begin(alone = true)
         peek.step(backgroundScope, gesture, 0.03f, {}, {})
         assertTrue(peek.active)
-        peek.commit()
+        peek.commit(backgroundScope)
         assertFalse(peek.active)
         assertFalse(peek.alone)
+        assertEquals(0f, peek.progress, 0f)
     }
 
     /**
@@ -199,9 +237,11 @@ class PageBackOwnershipTest {
         var arrived = false
         peek.step(backgroundScope, gesture, 0.4f, { reached.await(); arrived = true }, {})
         runCurrent()
-        peek.commit()
+        peek.commit(backgroundScope)
         assertTrue(peek.active)
         assertTrue(peek.alone)
+        // Nothing comes in for Search, so there is no held pose to settle.
+        assertEquals(0f, peek.held.value, 0f)
         peek.interrupt() // The page effect, after the logical navigation.
         reached.complete(Unit)
         runCurrent()
@@ -215,14 +255,14 @@ class PageBackOwnershipTest {
     @Test fun committingOverASettlingPreviewKeepsItGoing() = runTest {
         val peek = BackPeek()
         val first = peek.begin()
-        peek.step(backgroundScope, first, 0.3f, {}, {})
+        peek.step(ui(), first, 0.3f, {}, {})
         runCurrent()
-        peek.cancelGesture(backgroundScope, first) { awaitCancellation() }
+        peek.cancelGesture(ui(), first) { awaitCancellation() }
         runCurrent()
         val second = peek.begin()
         assertTrue(peek.owns(second))
         assertFalse(peek.previewed)
-        peek.commit()
+        peek.commit(ui())
         assertTrue(peek.active)
     }
 
@@ -235,7 +275,156 @@ class PageBackOwnershipTest {
         peek.step(backgroundScope, gesture, 0.02f, {}, { awaitCancellation() })
         runCurrent()
         assertFalse(peek.previewed)
-        peek.commit()
+        peek.commit(ui())
+        assertTrue(peek.active)
+    }
+
+    @Test fun theGestureTracksItsProgress() = runTest {
+        val peek = BackPeek()
+        val gesture = peek.begin()
+        peek.step(backgroundScope, gesture, 0.03f, {}, {})
+        assertEquals(0.03f, peek.progress, 0f)
+        peek.step(backgroundScope, gesture, Float.NaN, {}, {})
+        assertEquals(0.03f, peek.progress, 0f)
+        peek.step(backgroundScope, gesture, 1.5f, {}, {})
+        assertEquals(1f, peek.progress, 0f)
+        // A gesture that has lost ownership moves nothing.
+        peek.interrupt()
+        peek.step(backgroundScope, gesture, 0.2f, {}, {})
+        assertEquals(1f, peek.progress, 0f)
+    }
+
+    /** The destination arrives already in its held pose, rather than arriving and then jumping into it. */
+    @Test fun crossingTheTriggerHoldsTheDestinationBeforeItMoves() = runTest {
+        val peek = BackPeek()
+        val gesture = peek.begin(origin = "album", destination = "artist")
+        var heldWhenMoved = -1f
+        peek.step(backgroundScope, gesture, 0.3f, { heldWhenMoved = peek.held.value }, {})
+        runCurrent()
+        assertEquals(1f, heldWhenMoved, 0f)
+        assertEquals("artist", peek.heldPage)
+        assertEquals("album", peek.origin)
+        // Drawn back: the destination fades out in its held pose; it is cleared once put away.
+        peek.step(backgroundScope, gesture, 0.02f, {}, {})
+        runCurrent()
+        assertEquals(1f, peek.held.value, 0f)
+        peek.reset()
+        assertEquals(0f, peek.held.value, 0f)
+        assertNull(peek.heldPage)
+        assertNull(peek.origin)
+    }
+
+    @Test fun aPageLeavingAloneHasNoHeldPose() = runTest {
+        val peek = BackPeek()
+        val gesture = peek.begin(origin = "album", alone = true)
+        peek.step(backgroundScope, gesture, 0.3f, {}, {})
+        runCurrent()
+        assertEquals(0f, peek.held.value, 0f)
+        assertNull(peek.heldPage)
+    }
+
+    /**
+     * Let go over the held destination: the commit returns at once, the page effect for the landing runs
+     * its transition, and the gesture is put away only once the held pose has settled, never snapped.
+     */
+    @Test fun theLandingWaitsForTheHeldPoseToSettle() = runTest {
+        val peek = BackPeek()
+        val ui = ui()
+        val gesture = peek.begin(origin = "album", destination = "artist")
+        peek.step(ui, gesture, 0.4f, {}, {})
+        runCurrent()
+        peek.commit(ui)
+        var shown = "album"
+        val effect = backgroundScope.launch { peek.navigate("artist") { shown = "artist" } }
+        runCurrent()
+        assertEquals("artist", shown)
+        advanceTimeBy(48)
+        runCurrent()
+        assertTrue("${peek.held.value}", peek.held.value > 0.05f && peek.held.value < 1f)
+        assertTrue(peek.active)
+        assertEquals("artist", peek.heldPage)
+        assertTrue(effect.isActive)
+        settle()
+        assertTrue(peek.held.value <= 0f)
+        assertFalse(peek.active)
+        assertNull(peek.heldPage)
+        assertTrue(effect.isCompleted)
+    }
+
+    /** A new navigation while the held pose settles puts the gesture away before its own transition starts. */
+    @Test fun aNewNavigationCutsTheSettleShortAtOnce() = runTest {
+        val peek = BackPeek()
+        val ui = ui()
+        val gesture = peek.begin(origin = "album", destination = "artist")
+        peek.step(ui, gesture, 0.4f, {}, {})
+        runCurrent()
+        peek.commit(ui)
+        val landing = backgroundScope.launch { peek.navigate("artist") {} }
+        advanceTimeBy(48)
+        runCurrent()
+        assertTrue(peek.held.isRunning)
+        // The page effect restarts for the new page, as LaunchedEffect does.
+        landing.cancel()
+        var activeWhenMoved: Boolean? = null
+        var heldWhenMoved = -1f
+        backgroundScope.launch {
+            peek.navigate("another album") { activeWhenMoved = peek.active; heldWhenMoved = peek.held.value }
+        }
+        runCurrent()
+        assertEquals(false, activeWhenMoved)
+        assertEquals(0f, heldWhenMoved, 0f)
+        assertNull(peek.heldPage)
+        assertFalse(peek.held.isRunning)
+    }
+
+    /** Arriving back at the same page by another route is a new navigation too, once the landing has been taken. */
+    @Test fun theLandingIsTakenOnce() = runTest {
+        val peek = BackPeek()
+        val ui = ui()
+        val gesture = peek.begin(origin = "album", destination = "artist")
+        peek.step(ui, gesture, 0.4f, {}, {})
+        runCurrent()
+        peek.commit(ui)
+        val landing = backgroundScope.launch { peek.navigate("artist") {} }
+        advanceTimeBy(48)
+        runCurrent()
+        landing.cancel()
+        var activeWhenMoved: Boolean? = null
+        backgroundScope.launch { peek.navigate("artist") { activeWhenMoved = peek.active } }
+        runCurrent()
+        assertEquals(false, activeWhenMoved)
+    }
+
+    /** A gesture that starts over a page still settling is not put away under the finger when the settle ends. */
+    @Test fun aNewGestureOutlastsTheSettleBeneathIt() = runTest {
+        val peek = BackPeek()
+        val ui = ui()
+        val first = peek.begin(origin = "album", destination = "artist")
+        peek.step(ui, first, 0.4f, {}, {})
+        runCurrent()
+        peek.commit(ui)
+        backgroundScope.launch { peek.navigate("artist") {} }
+        advanceTimeBy(48)
+        runCurrent()
+        val second = peek.begin(origin = "artist", destination = "top")
+        peek.step(ui, second, 0.02f, {}, {})
+        settle()
+        assertTrue(peek.owns(second))
+        assertTrue(peek.active)
+        assertEquals(0.02f, peek.progress, 0f)
+        assertEquals("artist", peek.origin)
+        assertTrue(peek.held.value <= 0f)
+    }
+
+    /** A commit before the step's job has run: the destination does not take up its held pose afterwards. */
+    @Test fun aStepLaunchedBeforeTheCommitDoesNotHoldAfterIt() = runTest {
+        val peek = BackPeek()
+        val gesture = peek.begin(origin = "album", destination = "artist")
+        peek.step(backgroundScope, gesture, 0.4f, {}, {})
+        peek.commit(backgroundScope)
+        runCurrent()
+        assertEquals(0f, peek.held.value, 0f)
+        assertNull(peek.heldPage)
         assertTrue(peek.active)
     }
 }
