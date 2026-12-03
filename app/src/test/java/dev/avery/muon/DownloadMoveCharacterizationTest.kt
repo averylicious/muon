@@ -88,7 +88,7 @@ class DownloadMoveCharacterizationTest {
         // A move is admitted only with both managers initialized and idle.
         awaitSettled(phone.manager)
         awaitSettled(card.manager)
-        startedCommands() // Drains unrelated setup starts.
+        startedCommands()
     }
 
     @After fun tearDown() {
@@ -213,7 +213,6 @@ class DownloadMoveCharacterizationTest {
         assertTrue(startedCommands().none { it.action == DownloadService.ACTION_ADD_DOWNLOAD })
         // Target spans are not blindly removed: partial cleanup must be ownership-aware.
         assertArrayEquals(bytes, targetBytes())
-        // The move has finished, so the same removal is no longer refused.
         assertEquals(OfflineStore.SavedRemoval.Sent, OfflineStore.removeSavedNow(app,
             requireNotNull(SavedRef.download(SavedShelf.Phone, id, id))))
         val removals = startedCommands()
@@ -249,7 +248,7 @@ class DownloadMoveCharacterizationTest {
         setLength(phone.cache, 2L * chunk.size)
         putCompleted(2L * chunk.size)
         assertTrue(phone.cache.isCached(id, 0, 2L * chunk.size))
-        assertTrue(later.delete()) // Only a disposable fixture file, before the actual worker reads it.
+        assertTrue(later.delete())
         OfflineStore.move(app, toCard = true)
         awaitMover()
         shadowOf(Looper.getMainLooper()).idle()
@@ -1068,8 +1067,8 @@ class DownloadMoveCharacterizationTest {
         awaitMover(); shadowOf(Looper.getMainLooper()).idle()
         val commands = startedCommands().filter { it.action == DownloadService.ACTION_ADD_DOWNLOAD }
         val added = commands.map(::addRequest)
-        // Measure the actual captured, receipt-tagged service Intent, not just its request. This is
-        // serialization evidence on API34, not successful Binder/service delivery on a phone.
+        // Measures the captured, receipt-tagged service Intent, not just its request: serialization on API 34,
+        // not Binder delivery.
         for (command in commands) {
             val parcel = Parcel.obtain()
             val commandBytes = try { command.writeToParcel(parcel, 0); parcel.dataSize().toLong() }
@@ -1096,7 +1095,6 @@ class DownloadMoveCharacterizationTest {
         }
     }
 
-    /** Replaces the fixture's store with one whose move receipts hold at most [capacity]. */
     private fun withReceiptCapacity(capacity: Int): OfflineStore.Store {
         val fixture = OfflineStore.Store(phone, DownloadArt(folders.newFolder("art-$capacity")),
             PlayedSongEvictor(DEFAULT_CACHE_LIMIT) {}, app.getSharedPreferences("move-fixture", Context.MODE_PRIVATE),
@@ -1106,7 +1104,7 @@ class DownloadMoveCharacterizationTest {
         return fixture
     }
 
-    /** A finished, sole-owned source copy under its own key, with its own bytes: its request and bytes. */
+    /** A finished, sole-owned source copy under [key], with bytes unique to that key. */
     private fun completeKeyed(key: String, start: Long = 1): Pair<DownloadRequest, ByteArray> {
         val payload = ByteArray(bytes.size) { (it + key.hashCode()).toByte() }
         val made = DownloadRequest.Builder(key, Uri.parse("http://192.168.1.20:7814/api1/fileopus/${key.length}"))
@@ -1137,7 +1135,6 @@ class DownloadMoveCharacterizationTest {
             singleReads.incrementAndGet()
             return actual.getDownload(id)
         }
-        /** The real cursors of the reads made to fail. */
         val failing = java.util.concurrent.CopyOnWriteArrayList<DownloadCursor>()
         override fun getDownloads(vararg states: Int): DownloadCursor {
             val cursor = actual.getDownloads(*states)
@@ -1273,7 +1270,6 @@ class DownloadMoveCharacterizationTest {
         assertEquals(1, first.size)
         assertArrayEquals(encodeSong(track), first.single().data)
         assertTrue(OfflineStore.get(app).savePreparation.get())
-        // Never delivered, so the timeout retires the receipt.
         shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(SAVE_DELIVERY_TIMEOUT_MS))
         assertFalse(OfflineStore.get(app).savePreparation.get())
         OfflineStore.add(app, endpoint, listOf(track.copy(id = 43)))
@@ -1338,8 +1334,8 @@ class DownloadMoveCharacterizationTest {
         val commands = startedCommands().filter { it.action == DownloadService.ACTION_ADD_DOWNLOAD }
         assertEquals(2, commands.size)
         assertEquals("No cover work before service acknowledgement", 0, workerTasks.size)
-        // This suite captures starts only. Simulate acknowledgement to exercise producer cover feedback;
-        // MoveCommandAdmissionTest separately delivers to the real service/Media3 manager.
+        // This suite captures starts only; MoveCommandAdmissionTest delivers to the real service.
+        // Simulates acknowledgement to exercise producer cover feedback.
         commands.forEach { intent ->
             val token = requireNotNull(intent.getStringExtra(SAVE_DELIVERY_TOKEN))
             assertTrue(fixture.saveDelivery.claim(token, phone, addRequest(intent)))
