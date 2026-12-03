@@ -38,6 +38,8 @@ internal const val PAGE_BACK_ENTER_SHIFT = 0.22f
 /** The destination's poised spot while the gesture is held over it, settling to rest on release. */
 internal const val PAGE_BACK_HELD_ALPHA = 0.90f
 internal const val PAGE_BACK_HELD_SHIFT = 0.03f
+/** Pulling on from the trigger to the gesture's end eases the held pose this share of the way to rest. */
+internal const val PAGE_BACK_HELD_PULL = 0.8f
 
 internal const val PAGE_BACK_STEP_MILLIS = 280
 internal const val PAGE_BACK_FADE_OUT_MILLIS = 150

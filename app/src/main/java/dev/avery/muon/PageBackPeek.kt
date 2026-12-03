@@ -21,8 +21,9 @@ import androidx.compose.ui.util.lerp
 /**
  * A Back gesture over a page or tab. Until the gesture passes [PAGE_BACK_TRIGGER] the origin creeps toward
  * the layout's end ([peekCreepShift]); past it the whole step plays flat ([peekStepTransform]) and the
- * destination holds just short of rest ([peekHeldShift], [peekHeldAlpha]) until the finger lifts to confirm
- * or pulls back under [PAGE_BACK_CANCEL] to return to the origin.
+ * destination holds just short of rest ([peekHeldShift], [peekHeldAlpha]), easing a little nearer as the
+ * finger pulls on ([peekHeldPull]), until the finger lifts to confirm or pulls back under [PAGE_BACK_CANCEL]
+ * to return to the origin.
  */
 @Stable
 internal class BackPeek {
@@ -43,6 +44,12 @@ internal class BackPeek {
         private set
     /** 1 in [heldPage]'s poised preview pose, 0 at rest. */
     val held = Animatable(0f)
+    /**
+     * [peekHeldPull] for the gesture posing [heldPage]. It stops following once that gesture lets go, is
+     * cancelled or is overtaken, so [held] settles from the pose on screen.
+     */
+    var pull by mutableFloatStateOf(0f)
+        private set
     /** The page the gesture started over, which creeps with the finger before the step. */
     var origin: Any? by mutableStateOf(null)
         private set
@@ -56,6 +63,8 @@ internal class BackPeek {
     private var unsettled = false
     /** Let go: a step launched just before must not re-pose the destination after [held] settles. */
     private var committed = false
+    /** The gesture in hand has posed [heldPage], so its progress moves [pull]. */
+    private var holding = false
     private var destination: Any? = null
     /** Where a committed gesture lands, so [navigate] lets [held] settle there instead of cutting it. */
     private var landing: Any? = Nowhere
@@ -87,6 +96,7 @@ internal class BackPeek {
         landing = Nowhere
         previewed = false
         committed = false
+        holding = false
         return generation
     }
 
@@ -105,6 +115,7 @@ internal class BackPeek {
         if (!owns(token)) return
         active = true
         if (!progress.isNaN()) this.progress = progress.coerceIn(0f, 1f)
+        if (holding && !committed) pull = peekHeldPull(this.progress)
         val next = peekTarget(previewed, progress)
         if (next == previewed) return
         previewed = next
@@ -117,6 +128,8 @@ internal class BackPeek {
                     settle?.cancel()
                     held.snapTo(1f)
                     heldPage = destination
+                    pull = peekHeldPull(this.progress)
+                    holding = true
                 }
                 toDestination()
             } else toOrigin()
@@ -183,6 +196,7 @@ internal class BackPeek {
         settle?.cancel()
         settle = null
         held.snapTo(0f)
+        pull = 0f
         aloneProgress.snapTo(0f)
         progress = 0f
         heldPage = null
@@ -194,6 +208,7 @@ internal class BackPeek {
         previewed = false
         unsettled = false
         committed = false
+        holding = false
     }
 
     private object Nowhere
@@ -270,6 +285,18 @@ internal fun peekCreepShift(progress: Float, width: Float, direction: LayoutDire
     return towardEnd(direction) * PAGE_BACK_CREEP * minOf(fraction(progress), PAGE_BACK_TRIGGER) * width
 }
 
+/**
+ * How far a held gesture at [progress] eases the destination from its poised pose toward rest: 0 up to
+ * [PAGE_BACK_TRIGGER], then decelerating to [PAGE_BACK_HELD_PULL] at the gesture's end.
+ */
+internal fun peekHeldPull(progress: Float): Float {
+    val past = ((fraction(progress) - PAGE_BACK_TRIGGER) / (1f - PAGE_BACK_TRIGGER)).coerceAtLeast(0f)
+    return PAGE_BACK_HELD_PULL * past * (2f - past)
+}
+
+/** The share of the poised pose shown: [held] scales whatever the [pull] leaves, so release settles from it. */
+internal fun peekHeldPose(held: Float, pull: Float): Float = fraction(held) * (1f - fraction(pull))
+
 internal fun peekHeldAlpha(held: Float): Float = lerp(1f, PAGE_BACK_HELD_ALPHA, fraction(held))
 
 /** In pixels, toward the layout's start, holding the destination slightly off rest until release. */
@@ -297,7 +324,7 @@ internal fun Modifier.peekPage(peek: BackPeek, shown: Any?, entering: Boolean, d
         shift += peekAloneShift(progress, size.width, direction)
         alpha = peekAloneAlpha(progress)
     } else if (shown == peek.heldPage) {
-        val held = peek.held.value
+        val held = peekHeldPose(peek.held.value, peek.pull)
         shift += peekHeldShift(held, size.width, direction)
         alpha = peekHeldAlpha(held)
     }
