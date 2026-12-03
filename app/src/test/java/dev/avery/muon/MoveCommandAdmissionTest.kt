@@ -489,8 +489,6 @@ class MoveCommandAdmissionTest {
         while (true) add(shadow.nextStartedService ?: break)
     }
 
-    // ---- fixture ----
-
     private fun removal() = DownloadService.buildRemoveDownloadIntent(app, MuonDownloadService::class.java, kept, false)
 
     @Test fun repeatedRemovalRequestsCannotWaitBehindTheFirstAndRunAfterItsDelivery() {

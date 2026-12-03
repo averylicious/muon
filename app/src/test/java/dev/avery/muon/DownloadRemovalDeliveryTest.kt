@@ -293,8 +293,6 @@ class DownloadRemovalDeliveryTest {
         assertTrue(phone.cache.isCached(id, 0, payload.size.toLong()))
     }
 
-    // ---- fixture ----
-
     /** Delivers every captured start to its service window by window; returns how many windows there were. */
     private fun deliverAll(service: ServiceController<MuonDownloadService>): Int {
         var windows = 0

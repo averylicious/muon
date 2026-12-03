@@ -46,7 +46,7 @@ import kotlin.concurrent.withLock
  * A test-local prototype admission gate around the real DefaultDownloaderFactory and download stack, with
  * native SQLite in disposable folders. Only the upstream is synthetic (a read that blocks through interrupts
  * until the test lets it return; not Muon's OkHttp source). The proposed contract: release, close admission,
- * wait for admitted invocations, then capture. It gates downloader writes only and is not production code.
+ * wait for admitted invocations, then capture. It gates downloader writes only.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], manifest = Config.NONE)
@@ -76,7 +76,7 @@ class DownloadDrainPrototypeTest {
         gate = AdmissionGate(DefaultDownloaderFactory(
             CacheDataSource.Factory().setCache(cache).setUpstreamDataSourceFactory { upstream }, executor))
         manager = DownloadManager(RuntimeEnvironment.getApplication(), index, gate)
-        manager.setRequirements(Requirements(0)) // No network requirement: nothing here touches a network.
+        manager.setRequirements(Requirements(0))
     }
 
     @After fun tearDown() {
@@ -85,8 +85,7 @@ class DownloadDrainPrototypeTest {
         try {
             gate.close()
             upstream.proceed.countDown()
-            // release() waits on the manager's internal thread; only call it once that thread has shown it
-            // runs (a read was reached), so a harness failure cannot hang teardown.
+            // release() waits on the manager's thread: call it only once a read was reached, or a harness failure hangs teardown.
             if (upstream.entered.count == 0L) {
                 managerStopped = runCatching { manager.release() }.isSuccess
             }
@@ -202,7 +201,7 @@ class DownloadDrainPrototypeTest {
     private class AdmissionClosed : CancellationException("Download admission closed")
 
     /**
-     * TEST-LOCAL proposed contract: once closed, no downloader invocation is admitted and nothing reaches
+     * The proposed contract: once closed, no downloader invocation is admitted and nothing reaches
      * the real factory or cache; every admitted invocation is counted until the real downloader returns.
      */
     private class AdmissionGate(private val delegate: DownloaderFactory) : DownloaderFactory {
