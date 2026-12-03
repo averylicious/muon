@@ -1,9 +1,8 @@
 name: Baseline Profile tools
 
-# Builds the two APKs that record Muon's Baseline Profile on a phone (#83): "Muon Benchmark", the app's
-# benchmark build in its own package, and the test APK that drives it. Nothing here
-# is published or signed with the release key. See docs/baseline-profile.md. Runs by hand, or when the
-# generator itself changes.
+# Builds the two APKs that record Muon's Baseline Profile on a phone: "Muon Benchmark", the app's
+# benchmark build in its own package, and the test APK that drives it. Nothing here is published or
+# signed with the release key. See docs/baseline-profile.md.
 on:
   workflow_dispatch:
   push:
