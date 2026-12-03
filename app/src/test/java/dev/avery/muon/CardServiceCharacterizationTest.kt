@@ -16,7 +16,6 @@ import androidx.media3.exoplayer.offline.Downloader
 import androidx.media3.exoplayer.offline.DownloaderFactory
 import androidx.media3.exoplayer.offline.DownloadService
 import androidx.media3.exoplayer.scheduler.Requirements
-import java.util.concurrent.TimeUnit
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -439,17 +438,6 @@ class CardServiceCharacterizationTest {
         storeField.set(null, store)
         awaitSettled(phone.manager)
         return phone
-    }
-
-    /** Waits until the manager has loaded its index and processed everything sent to it. */
-    private fun awaitSettled(manager: DownloadManager) {
-        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
-        while (true) {
-            shadowOf(Looper.getMainLooper()).idle()
-            if (manager.isInitialized && manager.isIdle) return
-            check(System.nanoTime() < deadline) { "The manager did not settle" }
-            Thread.sleep(5)
-        }
     }
 
     private fun request(id: String): DownloadRequest =

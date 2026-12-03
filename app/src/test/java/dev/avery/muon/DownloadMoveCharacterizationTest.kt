@@ -91,17 +91,6 @@ class DownloadMoveCharacterizationTest {
         startedCommands() // Drains unrelated setup starts.
     }
 
-    /** Bounded: pumps the main looper until the manager has loaded its index and processed every command. */
-    private fun awaitSettled(manager: androidx.media3.exoplayer.offline.DownloadManager) {
-        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
-        while (true) {
-            shadowOf(Looper.getMainLooper()).idle()
-            if (manager.isInitialized && manager.isIdle) return
-            check(System.nanoTime() < deadline) { "The manager did not settle" }
-            Thread.sleep(5) // Yields to Media3's real internal handler thread; not a timing assertion.
-        }
-    }
-
     @After fun tearDown() {
         try {
             awaitMover()
