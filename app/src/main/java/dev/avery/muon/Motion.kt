@@ -12,20 +12,42 @@ import kotlin.math.abs
 
 /**
  * Predictive Back differs by surface on purpose: the open player ([Modifier.playerBackPreview]) shrinks
- * by a fixed distance on Material's curve for a back gesture's progress, while cards ([peekCard]) shrink
- * to a fraction on the decelerating curve of Android's guidance for a detached surface. The distances,
- * scale, corners and dimming below are reached at the end of the gesture.
+ * by a fixed distance on Material's curve for a back gesture's progress, while a page ([BackPeek]) creeps
+ * with the finger until the gesture passes a threshold and then plays a whole flat step ([peekStepTransform]).
  */
 internal val PredictiveBackEasing: Easing = CubicBezierEasing(0.1f, 0.1f, 0f, 1f)
-internal val PageBackEasing: Easing = CubicBezierEasing(0f, 0f, 0f, 1f)
 
 internal val PLAYER_BACK_SHRINK: Dp = 48.dp
 internal val PLAYER_BACK_SLIDE: Dp = 24.dp
 internal val PLAYER_BACK_CORNER: Dp = 28.dp
 
-internal const val PAGE_BACK_SCALE = 0.9f
-internal val PAGE_BACK_CORNER: Dp = 32.dp
-internal const val PAGE_BACK_DIM = 0.22f
+/**
+ * Of the system's gesture progress: the step to the destination starts at the first, right after the
+ * system's chevron arms, and goes back at the second. The small gap only filters finger jitter.
+ */
+internal const val PAGE_BACK_TRIGGER = 0.05f
+internal const val PAGE_BACK_CANCEL = 0.04f
+
+/** Before the step, the origin page creeps this share of the gesture's progress toward the layout's end. */
+internal const val PAGE_BACK_CREEP = 0.6f
+
+/** Fractions of the page's width that a gesture's step moves the leaving and the entering page. */
+internal const val PAGE_BACK_LEAVE_SHIFT = 0.35f
+internal const val PAGE_BACK_ENTER_SHIFT = 0.22f
+
+/** The destination's poised spot while the gesture is held over it, settling to rest on release. */
+internal const val PAGE_BACK_HELD_ALPHA = 0.90f
+internal const val PAGE_BACK_HELD_SHIFT = 0.06f
+/** Pulling on from the trigger to the gesture's end eases the held pose this share of the way to rest. */
+internal const val PAGE_BACK_HELD_PULL = 0.8f
+
+internal const val PAGE_BACK_STEP_MILLIS = 280
+internal const val PAGE_BACK_FADE_OUT_MILLIS = 150
+internal const val PAGE_BACK_FADE_IN_MILLIS = 220
+internal const val PAGE_BACK_FADE_IN_DELAY_MILLIS = 40
+
+/** Material's standard easing: launches promptly without spending almost all of its travel on frame 1. */
+internal val PageBackEasing: Easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 
 /**
  * From −1 (up) to 1 (down) of whatever distance the surface may follow the finger: [drag] is the vertical

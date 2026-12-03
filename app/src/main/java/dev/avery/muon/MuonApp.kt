@@ -699,11 +699,43 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                             else ErrorCard(model.error.orEmpty(), "Retry", quiet = model.offline) { model.connect() }
                         }
                         BusyStrip(model.busy && connected)
-                        // Tabs are siblings, so this fades with a small lift rather than sliding sideways.
-                        AnimatedContent(if (connected) tab else null, transitionSpec = {
-                            (fadeIn(motionMedium()) + slideInVertically(motionSpatial()) { it / 24 })
+                        // Tabs are siblings, so tapping one fades with a small lift; Back from Settings or Search
+                        // plays the same predictive step back to Library as a page does.
+                        val screen = if (connected) tab else null
+                        val screenState = remember { SeekableTransitionState(screen) }
+                        val tabPeek = remember { BackPeek() }
+                        LaunchedEffect(screen) {
+                            tabPeek.navigate(screen) {
+                                if (tabPeek.active) screenState.animatePreparedTo(screen) else screenState.animateTo(screen)
+                            }
+                        }
+                        val screenTransition = rememberTransition(screenState, label = "screen")
+                        val tabPeekScope = rememberCoroutineScope()
+                        PredictiveBackHandler(target == BackTarget.Tab && !(savedOpen && tab == Tab.Settings) &&
+                            !(searchOpen && tab == Tab.Search) && !sheet.previewing) { events ->
+                            val from: Tab? = tab
+                            val gesture = tabPeek.begin(origin = from, destination = Tab.Library)
+                            val toOrigin: suspend () -> Unit = { screenState.animatePreparedTo(from) }
+                            try {
+                                events.collect { event ->
+                                    tabPeek.step(tabPeekScope, gesture, event.progress,
+                                        toDestination = { screenState.animatePreparedTo(Tab.Library) }, toOrigin = toOrigin)
+                                }
+                                if (tabPeek.owns(gesture)) { tabPeek.commit(tabPeekScope); tab = Tab.Library }
+                            } catch (cancelled: CancellationException) {
+                                tabPeek.cancelGesture(tabPeekScope, gesture, toOrigin)
+                                throw cancelled
+                            }
+                        }
+                        screenTransition.AnimatedContent(transitionSpec = {
+                            if (tabPeek.active) peekStepTransform(forward = targetState != Tab.Library)
+                            else (fadeIn(motionMedium()) + slideInVertically(motionSpatial()) { it / 24 })
                                 .togetherWith(fadeOut(motionShort()))
-                        }, label = "screen") { shown ->
+                        }) { shown ->
+                            val tabLeaving = transition.targetState != EnterExitState.Visible
+                            val tabEntering = !tabLeaving && transition.currentState != transition.targetState
+                            Box(Modifier.fillMaxSize().leaving(tabLeaving)
+                                .then(if (tabPeek.active) Modifier.peekPage(tabPeek, shown, tabEntering, direction) else Modifier)) {
                             when (shown) {
                                 null -> ConnectScreen(model, ::allowLocalNetwork)
                                 Tab.Settings -> {
@@ -711,39 +743,36 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                     val shift = with(LocalDensity.current) { LIBRARY_PAGE_SHIFT.roundToPx() }
                                     val savedState = remember { SeekableTransitionState(savedOpen) }
                                     val savedPeek = remember { BackPeek() }
-                                    LaunchedEffect(savedOpen) { savedPeek.interrupt(); savedState.animateTo(savedOpen); if (savedPeek.active) savedPeek.reset() }
+                                    LaunchedEffect(savedOpen) {
+                                        savedPeek.navigate(savedOpen) {
+                                            if (savedPeek.active) savedState.animatePreparedTo(savedOpen) else savedState.animateTo(savedOpen)
+                                        }
+                                    }
                                     val savedTransition = rememberTransition(savedState, label = "saved copies")
                                     val savedPeekScope = rememberCoroutineScope()
                                     // Registered after the app's own handlers, so it takes the gesture
                                     // over Settings' plain Back while On this device is open.
                                     PredictiveBackHandler(savedOpen && tab == Tab.Settings && !overlayOpen && !sheet.previewing) { events ->
-                                        val gesture = savedPeek.begin()
+                                        val gesture = savedPeek.begin(origin = true, destination = false)
+                                        val toSettings: suspend () -> Unit = { savedState.animatePreparedTo(true) }
                                         try {
-                                            // A Back with no progress (a button) shows no card, and the
-                                            // step's own slide plays instead (BackPeek.follow).
-                                            events.collect { event -> savedPeek.follow(event) { savedState.seekTo(0f, false) } }
-                                            if (savedPeek.active) savedPeek.commit.animateTo(1f, motionShort())
-                                            if (savedPeek.owns(gesture)) savedOpen = false
-                                        } catch (cancelled: CancellationException) {
-                                            if (savedPeek.active) savedPeek.restore(savedPeekScope, gesture) {
-                                                // Not the spatial spring's overshoot: the card's size is
-                                                // clamped at full, so it would stop dead instead of settling.
-                                                savedPeek.progress.animateTo(0f, motionSpatialFull())
-                                                savedState.snapTo(true)
-                                                savedPeek.reset()
+                                            events.collect { event ->
+                                                savedPeek.step(savedPeekScope, gesture, event.progress,
+                                                    toDestination = { savedState.animatePreparedTo(false) }, toOrigin = toSettings)
                                             }
+                                            if (savedPeek.owns(gesture)) { savedPeek.commit(savedPeekScope); savedOpen = false }
+                                        } catch (cancelled: CancellationException) {
+                                            savedPeek.cancelGesture(savedPeekScope, gesture, toSettings)
                                             throw cancelled
                                         }
                                     }
                                     savedTransition.AnimatedContent(transitionSpec = {
-                                        if (savedPeek.active) peekTransform() else stepTransform(forward = targetState, shift)
+                                        if (savedPeek.active) peekStepTransform(forward = targetState) else stepTransform(forward = targetState, shift)
                                     }) { open ->
                                         val leaving = transition.targetState != EnterExitState.Visible
-                                        Box(Modifier.fillMaxSize().leaving(leaving).then(when {
-                                            !savedPeek.active -> Modifier
-                                            leaving -> Modifier.peekCard(savedPeek, colors.background)
-                                            else -> Modifier.peekParent(savedPeek)
-                                        })) {
+                                        val entering = !leaving && transition.currentState != transition.targetState
+                                        Box(Modifier.fillMaxSize().leaving(leaving)
+                                            .then(if (savedPeek.active) Modifier.peekPage(savedPeek, open, entering, direction) else Modifier)) {
                                             if (open) SavedCopies(model.saved, ui.item?.mediaId, player != null, savedCardUnavailable,
                                                 ::playSaved, ::removeSaved, model.savedSnapshot?.count ?: 0L, model.savedOffset,
                                                 model.savedBusy, model.savedError, model::showSavedPage, model::refreshSaved, model.savedPreparing, model::cancelSavedPlayback, back = { savedOpen = false })
@@ -769,20 +798,21 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                 } else {
                                     val page = libraryPage(openList?.id, artistPage, artistKey, albumPage, albumKey)
                                     val shift = with(LocalDensity.current) { LIBRARY_PAGE_SHIFT.roundToPx() }
-                                    // Back is decided above, from the logical state, never from here. Seekable, so a held
-                                    // Back gesture can show the page it leads to underneath while the page on show shrinks.
+                                    // Back is decided above, from the logical state, never from here. Seekable, so a Back
+                                    // gesture can play the step to the page it leads to before it commits.
                                     val pageState = remember { SeekableTransitionState(page) }
                                     val peek = remember { BackPeek() }
-                                    // Keyed on the tab as well: a card that left for Search stays gone
+                                    // Keyed on the tab as well: a page that left for Search stays gone
                                     // while this tab fades out, and is put right if the tab comes back.
                                     LaunchedEffect(page, tab) {
-                                        peek.interrupt(); pageState.animateTo(page)
-                                        if (peek.active && tab == Tab.Library) peek.reset()
+                                        peek.navigate(page, putAway = tab == Tab.Library) {
+                                            if (peek.active) pageState.animatePreparedTo(page) else pageState.animateTo(page)
+                                        }
                                     }
                                     val pageTransition = rememberTransition(pageState, label = "library page")
                                     val backTo = libraryBackPage(page, fromSearch)
                                     // Back to Search has no Library page to show underneath: the page on
-                                    // show shrinks as a card over the app's ground.
+                                    // show leaves over the app's ground.
                                     val backToSearch = libraryBackLeavesForSearch(page, fromSearch)
                                     val peekScope = rememberCoroutineScope()
                                     // Registered after the app's own Back handler, so it takes the gesture
@@ -791,39 +821,33 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                     PredictiveBackHandler(target == BackTarget.Playlist && (backTo != null || backToSearch) && !sheet.previewing) { events ->
                                         val from = page
                                         val to = backTo
-                                        val gesture = peek.begin(alone = to == null)
+                                        val gesture = peek.begin(origin = from, destination = to, alone = to == null)
+                                        val toOrigin: suspend () -> Unit = {
+                                            if (to != null) pageState.animatePreparedTo(from) else peek.slideAlone(away = false)
+                                        }
                                         try {
-                                            // Let go: the card fades away, and the page it covered is already
-                                            // there. A Back with no progress (a button) shows no card, and the
-                                            // page's own transition plays instead (BackPeek.follow).
-                                            events.collect { event -> peek.follow(event) { if (to != null) pageState.seekTo(0f, to) } }
-                                            if (peek.active) peek.commit.animateTo(1f, motionShort())
-                                            if (peek.owns(gesture)) closePage()
-                                        } catch (cancelled: CancellationException) {
-                                            if (peek.active) peek.restore(peekScope, gesture) {
-                                                peek.progress.animateTo(0f, motionSpatialFull())
-                                                if (to != null) pageState.snapTo(from)
-                                                peek.reset()
+                                            events.collect { event ->
+                                                peek.step(peekScope, gesture, event.progress, toOrigin = toOrigin,
+                                                    toDestination = { if (to != null) pageState.animatePreparedTo(to) else peek.slideAlone(away = true) })
                                             }
+                                            if (peek.owns(gesture)) { peek.commit(peekScope); closePage() }
+                                        } catch (cancelled: CancellationException) {
+                                            peek.cancelGesture(peekScope, gesture, toOrigin)
                                             throw cancelled
                                         }
                                     }
                                     SharedTransitionLayout {
                                     val shared = this
                                     pageTransition.AnimatedContent(contentKey = { it.key },
-                                        transitionSpec = { if (peek.active) peekTransform() else libraryPageTransform(shift) }) { shown ->
+                                        transitionSpec = { libraryPageTransform(shift, backGesture = peek.active) }) { shown ->
                                         val leaving = transition.targetState != EnterExitState.Visible
-                                        // The pages share their pictures while one replaces another, but not while Back is
-                                        // previewing: a shared cover is drawn above the pages and would come apart from the
-                                        // card as it shrinks.
+                                        val entering = !leaving && transition.currentState != transition.targetState
+                                        val direction = LocalLayoutDirection.current
+                                        // The pages share their pictures while one replaces another, but not during a Back
+                                        // gesture (BackPeek.active).
                                         CompositionLocalProvider(LocalSharedMotion provides if (peek.active) null else SharedMotion(shared, this)) {
                                         Box(Modifier.fillMaxSize().leaving(leaving)
-                                            .then(when {
-                                                !peek.active -> Modifier
-                                                peek.alone -> Modifier.peekBackdrop(peek).peekCard(peek, colors.background)
-                                                leaving -> Modifier.peekCard(peek, colors.background)
-                                                else -> Modifier.peekParent(peek)
-                                            })) {
+                                            .then(if (peek.active) Modifier.peekPage(peek, shown, entering, direction) else Modifier)) {
                                             when (shown) {
                                                 is LibraryPage.Album -> {
                                                     val album = keptWhileLeaving(leaving,
@@ -990,6 +1014,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                         }
                                     }
                                 }
+                            }
                             }
                         }
                     }
