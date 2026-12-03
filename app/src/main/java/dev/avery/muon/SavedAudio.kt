@@ -7,7 +7,7 @@ import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.cache.Cache
 import androidx.media3.datasource.cache.ContentMetadata
 
-/** Maximum UTF-16 byte length of a saved download's cache key, URI and MIME type, each. */
+/** Maximum UTF-16 byte length for saved download keys. */
 internal const val LEGACY_FIELD_BYTES = 16 * 1024
 
 /** Suppresses THIS key only: inventory may omit it. Generic storage/read failures must still abort
@@ -51,8 +51,8 @@ internal fun savedAudioState(cache: Cache, key: String): SavedAudioState {
     return savedAudioState(bytes, metadata) { length -> cache.isCached(key, 0, length) }
 }
 
-/** Pure coverage calculation from an already observed extent/metadata snapshot; the owner still
- * validates before publishing or using it. */
+/** Pure coverage calculation from an already observed extent/metadata snapshot. The owner still
+ * validates before publishing/using it. */
 internal fun savedAudioState(bytes: Long, metadata: ContentMetadata,
     displayMetadataLimited: Boolean = false, full: (Long) -> Boolean): SavedAudioState {
     check(bytes >= 0) { "Invalid cached byte total" }

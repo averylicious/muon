@@ -10,12 +10,12 @@ import java.io.IOException
 
 internal const val SAVED_READ_AHEAD_BYTES=64*1024
 
-/** Buffers ONLY already-owned saved-copy bytes, outside OfflineDataSource's actual-I/O gate. Ogg's
+/** Buffer ONLY already-owned saved-copy bytes, outside OfflineDataSource's actual-I/O gate. Ogg's
  * last-page scan can request one byte repeatedly: each actual refill still checks card availability,
- * while tiny extractor peeks reuse the bytes already read into RAM ([SAVED_READ_AHEAD_BYTES] at most).
- * A removed card cannot be read on refill; bytes already in the buffer may still be consumed. No
- * availability caching, upstream fallback or cache writes. Live streams delegate unchanged. Seek or
- * reopen resets the buffer; range length is respected.
+ * while tiny extractor peeks reuse at most 64 KiB already read into RAM. A removed card cannot be read
+ * on refill; bytes already in this bounded buffer may still be consumed. No availability TTL, mount
+ * caching, upstream fallback or cache writes. Live streams delegate unchanged. Seek/reopen resets the
+ * buffer; range length is respected.
  */
 internal class SavedReadAheadSource(private val actual:DataSource,
     private val capacity:Int=SAVED_READ_AHEAD_BYTES):DataSource {

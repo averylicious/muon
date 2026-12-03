@@ -8,8 +8,8 @@ import java.util.concurrent.atomic.AtomicInteger
 private const val TIMING_TOKEN_ALLOWANCE = 32
 
 /** Explicit diagnostic/timing builds only. Fixed labels/times, no private text or history.
- * Production factories share [TIMING_TOKEN_ALLOWANCE] attempted operation tokens per process; once
- * exhausted, new operations call no diagnostic clock/sink. Clock/sink failure cannot affect real work. */
+ * Production factories share at most 32 attempted operation tokens per process; once exhausted,
+ * new operations call no diagnostic clock/sink. Clock/sink failure cannot affect real work. */
 internal class SavedStartupTiming(val enabled: Boolean,
     private val clock: () -> Long = SystemClock::elapsedRealtime,
     private val allowance: AtomicInteger = AtomicInteger(TIMING_TOKEN_ALLOWANCE),

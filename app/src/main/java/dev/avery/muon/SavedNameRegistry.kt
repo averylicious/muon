@@ -8,11 +8,11 @@ import java.io.Closeable
 import java.io.File
 
 /**
- * Name reservations for a new save, on private disk instead of a Java HashSet. Every ID and key from
- * all states and shelves must be added before any request is sent. Names are stored as exact UTF-16
- * BLOBs ([savedCatalogSortKey]), never clipped or normalized. Close rolls everything back, so a stale
- * census cannot be reused. Media3's getKeys snapshot still exists in memory; see [SavedCatalog] for
- * the page-cache bound.
+ * Exact operation-scoped name reservations for a new save, on private disk instead of a full Java
+ * HashSet. IDs/keys from all states/shelves must be added before any request can be sent.
+ * UTF-16 BLOBs preserve NUL/unpaired surrogates and match String equality; never clipped/normalized.
+ * Close rolls the census/reservations back, so no stale generation becomes naming authority.
+ * See [SavedCatalog]. One original name/encoding and Media3's getKeys snapshot still exist.
  */
 internal class SavedNameRegistry private constructor(private val database: SQLiteDatabase,
     private val insert: SQLiteStatement, private val exists: SQLiteStatement,

@@ -71,8 +71,8 @@ internal class Shelf(val cache: SimpleCache, val manager: DownloadManager,
     /** A failed move file close is process-local uncertainty, not permission to retry/delete. */
     internal fun retainUncertainMoveReader() { moveReaderUncertain=true }
     internal val hasUncertainMoveReader:Boolean get()=moveReaderUncertain
-    /** For a controller already holding its exclusive lease; ordinary commands use [available], which
-     * also refuses a held storage gate. See [cardPresent] for the card. */
+    /** Physical/owner availability for a controller already checking its actual exclusive lease.
+     * Ordinary commands use [available], which also refuses a held storage gate. */
     internal fun physicallyAvailable():Boolean = !moveReaderUncertain && playedSourceUncertain==null && runCatching(present).getOrDefault(false)
     override fun available(): Boolean = !storagePaused && physicallyAvailable()
 
@@ -642,8 +642,8 @@ internal object OfflineStore {
         return sortSaved(entries)
     }
 
-    /** Streams the display inventory, hydrating only entries [include] accepts. Off main. A failure
-     * propagates so a catalog rebuild or page never publishes a partial shelf as success.
+    /** Stream the current display inventory, optionally hydrating only a bounded locator set. Off main.
+     * Failure propagates so a catalog rebuild/page never publishes a partial shelf as success.
      */
     internal fun projectSavedEntries(context: Context, include: (SavedRef) -> Boolean = { true },
         checkpoint: () -> Unit = {}, emit: (SavedEntry) -> Unit) {
@@ -679,7 +679,7 @@ internal object OfflineStore {
 
     /**
      * Whether [ref] names a saved copy that is here now: a row on its shelf whose key is the one named, or
-     * a played copy in the phone's cache. Reads one index row, so call it off the main thread. Existence
+     * a played copy in the phone's cache. Reads one index row, so it is called off the main thread. Existence
      * only: it says nothing about what the audio is.
      */
     fun admitsSaved(context: Context, ref: SavedRef): Boolean = runCatching {
@@ -696,7 +696,7 @@ internal object OfflineStore {
         }
     }.getOrDefault(false)
 
-    /** Admission is not released when the UI closes: it covers the pending task and its actual exit,
+    /** Do not release admission merely because the UI closes; it covers the pending task and its actual exit,
      * before bounded service delivery.
      */
     private fun prepareRemoval(app: Context, store: Store, work: () -> Unit) {
@@ -838,11 +838,11 @@ internal object OfflineStore {
     }
 
     /**
-     * Completes only this process's byte-checked move, never an unrelated same-ID download: both rows
-     * must still be the exact published request, completed and sole owners, and every cached byte is
-     * compared again before removal. Missing evidence or any failure keeps both copies. The final command
-     * shares the receipt invalidation lock. Checks are snapshots, so supported Muon producers must never
-     * rebind or alias another entry's key.
+     * Completes only this process's byte-checked move, never an unrelated same-ID download. Source
+     * and destination rows must still be the exact published request, completed and sole owners;
+     * every cached byte is compared again before removal. Missing evidence or any failure keeps both.
+     * The final command shares the receipt invalidation lock. Cache/index checks remain snapshots;
+     * supported Muon producers must continue never rebinding or aliasing another entry's key.
      */
     internal fun completeMovedCopyNow(context: Context, store: Store, to: Shelf, completed: Download): Boolean {
         val receipt = store.moves.find(to, completed.request.id) ?: return false
@@ -1130,11 +1130,10 @@ internal object OfflineStore {
     private val moveOfferCounting = java.util.concurrent.atomic.AtomicBoolean()
 
     /**
-     * [downloadsOn] for the Settings move offer, read on IO rather than the caller's thread. A request
-     * arriving during a count is refused as [MoveOfferCount.Busy] rather than queued. Cancelling the caller
-     * cancels only its delivery: withContext does not return until a blocked read itself returns and closes
-     * its cursor, so the gate stays held until then. A count is only an observation; [move] still makes
-     * every one of its own checks.
+     * [downloadsOn] for the Settings move offer, with the index read on IO rather than the caller's thread.
+     * A request arriving during a count is refused as [MoveOfferCount.Busy] rather than queued. Cancelling
+     * the caller cancels only its delivery: withContext does not return until a blocked read itself returns
+     * and closes its cursor, so the gate stays held until then.
      */
     suspend fun moveOfferCount(card: Boolean): MoveOfferCount {
         if (!moveOfferCounting.compareAndSet(false, true)) return MoveOfferCount.Busy
@@ -1385,9 +1384,10 @@ internal object OfflineStore {
         }
 
     /**
-     * Whether [to] holds exactly [from]'s bytes for [spec], read now from both caches in bounded blocks;
-     * a missing byte fails rather than being fetched. A failed reader close refuses handover and further
-     * shelf operations. Cache reads may still touch/reconcile metadata. A snapshot, not a writer lock.
+     * Whether [to] holds exactly [from]'s bytes for [spec], read now from both caches in bounded blocks.
+     * Saved-only readers have no upstream or sink: missing bytes fail without replacement audio.
+     * Failed close refuses handover and further shelf
+     * operations. Cache reads may still touch/reconcile metadata. This is not a later writer lock.
      */
     private fun sameBytes(spec: DataSpec, from: Shelf, to: Shelf): Boolean {
         val owner=current() ?: throw IOException("Move verification owner unavailable")

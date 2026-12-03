@@ -13,14 +13,14 @@ import java.io.Closeable
 import java.io.File
 
 /**
- * Disk-backed sole-owner census for one saved projection. Every index row, including hidden, oversized,
- * removing and failed ones, contributes its exact ID and key; only one raw row at a time is in memory.
- * Removal still makes its own fresh admission checks.
+ * Operation-scoped, disk-backed sole-owner census for saved projection. Every index row,
+ * including hidden/oversized/removing/failed rows, contributes its exact ID/key. Only one raw row
+ * and its encoded names are projected at a time: no whole-index Java name/count maps.
  *
- * The private no-backup database is separate from Media3 and the saved catalog. Its uncommitted
+ * The private no-backup database is separate from Media3 and the saved catalog. An uncommitted
  * transaction serializes concurrent users and is rolled back on close, so the next operation never
- * reuses old ownership. Disk, read and cancellation failures propagate before any saved entry is
- * emitted. See [SavedCatalog] for the page-cache bound.
+ * reuses old ownership. See [SavedCatalog]. Disk/read/cancellation failures propagate before any
+ * saved entry is emitted.
  */
 internal class SavedOwnerProjection private constructor(private val database: SQLiteDatabase,
     private val query: SQLiteStatement) : Closeable {

@@ -40,8 +40,9 @@ internal fun DownloadBadge(mark: DownloadMark?) {
 
 /**
  * Save copies, for an album's, an artist's or a playlist's songs (mockup 02): a tonal button with how
- * many songs and roughly how much space. Each press saves new copies; it never reports earlier ones as
- * already saved and never removes any. Saved copies, their progress and Remove are in Saved copies.
+ * many songs and roughly how much space. Each press saves new copies: whether a copy kept
+ * earlier under the same track numbers is still these songs is not known, so this never says they are
+ * already saved and never removes anything. Saved copies, their progress and Remove are in Saved copies.
  */
 @Composable
 internal fun DownloadAll(tracks: List<TauonTrack>, endpoint: ServerEndpoint?) {

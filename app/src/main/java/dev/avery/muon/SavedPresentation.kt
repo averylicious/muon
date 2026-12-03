@@ -6,9 +6,9 @@ import androidx.media3.exoplayer.offline.Download
 
 /**
  * One displayed page of the On this device screen (saved copies), split by where each copy came from.
- * The catalog pages all copies together in its own order, so on a multi-page catalog the sections and
- * their counts describe only this page. Each row is exactly one listed copy; nothing is merged, sorted
- * across pages or dropped.
+ * The catalog still pages all copies together in its own order, so on a multi-page
+ * catalog the sections and their counts describe the page shown. Each row
+ * is still exactly one listed copy; nothing is merged, sorted across pages or dropped.
  */
 internal class SavedPageSections(val downloads: List<SavedEntry>, val listening: List<SavedEntry>)
 
@@ -21,7 +21,7 @@ internal fun savedPageSections(entries: List<SavedEntry>): SavedPageSections =
 internal fun savedPaged(count: Long, offset: Long): Boolean = offset > 0 || count > SAVED_PAGE_SIZE
 
 /**
- * Kept from listening starts collapsed, but never hides the only rows on a page or the playing copy.
+ * Kept from listening starts collapsed, but never hides the only rows on a page or the copy that is playing.
  */
 internal fun savedListeningShown(chosen: Boolean, sections: SavedPageSections, current: String?): Boolean =
     chosen || sections.downloads.isEmpty() || (current != null && sections.listening.any { it.ref.handle == current })

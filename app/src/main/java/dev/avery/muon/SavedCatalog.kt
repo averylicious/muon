@@ -14,12 +14,11 @@ internal data class SavedCatalogSnapshot(val generation: Long, val count: Long)
 internal class SavedCatalogStale : IOException("Saved copies changed; refresh this page")
 
 /**
- * Derived ordering/locator catalog in app-private no-backup storage, separate from Media3's schema.
- * Streams one entry at a time into an atomic replacement and reads one bounded locator page at a time,
- * holding no SavedEntry or raw tags between calls; [SavedPaging] hydrates pages.
- *
- * The 256 KiB SQLite page cache that this and the other saved-storage databases request is not a heap
- * bound: native row windows and one oversized name stay outside it.
+ * Derived ordering/locator catalog. Stored in app-private no-backup storage, not Media3's
+ * schema. Streams one entry at a time into an atomic replacement, then reads at most one bounded
+ * locator page. It stores neither SavedEntry nor raw tags across calls; [SavedPaging]
+ * hydrates pages. The 256 KiB SQLite cache request is not a whole-process/CursorWindow/one-name heap
+ * guarantee.
  */
 internal class SavedCatalog private constructor(private val database: SQLiteDatabase) : Closeable {
     private var rebuilding = false // Also rejects same-thread reentrant readers of a partial generation.
@@ -179,7 +178,7 @@ internal fun savedCatalogSortKey(text: String): ByteArray {
     return bytes
 }
 
-/** Inverse of [savedCatalogSortKey]. */
+/** Inverse of the exact UTF-16 BLOB encoding. */
 internal fun savedCatalogText(bytes: ByteArray): String {
     if (bytes.size % 2 != 0) throw IOException("Invalid derived saved text")
     return String(CharArray(bytes.size / 2) { i ->

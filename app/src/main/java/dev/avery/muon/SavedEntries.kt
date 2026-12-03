@@ -119,7 +119,6 @@ internal data class SavedEntry(val ref: SavedRef, val song: TauonTrack?, val fro
     val metadataTooLarge: Boolean get() = storedMetadataTooLarge || (song != null && displaySong == null)
 }
 
-/** Media3 falls back to the URI when no custom key is set. */
 internal fun keyOf(download: Download): String = download.request.customCacheKey ?: download.request.uri.toString()
 
 /**
@@ -193,10 +192,10 @@ internal class IndexCensus(val rows: List<IndexRow>) : OwnershipCensus {
 }
 
 /**
- * Ownership evidence for one candidate name, without retaining a whole-index map: every row in every
- * state is still read, but only saturated counts and the one matching ID row survive. IO is linear in
- * the full index and one raw row can still be large. The same snapshot rule as [IndexCensus]; callers
- * still make the final exact-request checks. A failed scan or close returns no probe.
+ * Complete ownership evidence for one candidate name, without retaining a whole-index map.
+ * Every row/state/hidden alias is still read; only saturated counts and the one matching ID row survive.
+ * One raw row/name can still be large, and IO remains linear in the full index. This is the same snapshot
+ * rule as [IndexCensus]. A failed scan/close returns no probe.
  */
 internal class IndexNameProbe private constructor(val row: IndexRow?, private val ids: Int, private val keys: Int) {
     val soleOwner: Boolean get() = row?.let {
@@ -233,7 +232,7 @@ internal fun forEachIndexRow(index: DownloadIndex, action: (IndexRow) -> Unit) {
     index.getDownloads().use { cursor -> while (cursor.moveToNext()) action(IndexRow.of(cursor.download)) }
 }
 
-/** The [soleOwner] rule for one inventory, without rescanning all rows for every listed copy. */
+/** Same sole-owner rule for one inventory, without rescanning all rows for every listed copy. */
 @androidx.annotation.OptIn(UnstableApi::class)
 private fun soleOwners(rows: Sequence<Download>): Set<String> {
     // Count all states/hidden rows but keep only names, never each row's raw metadata bytes.
@@ -367,8 +366,7 @@ internal fun savedInventory(shelf: SavedShelf, downloads: List<Download>, audio:
 /**
  * Inventory over one rewindable index result: raw request data is projected one row at a time rather
  * than retained as a second full collection. Every row still participates in ownership, even one that
- * cannot be shown. Native cursor windows, key names, cache metadata and the final display list are not
- * bounded by this.
+ * cannot be shown. This does not bound native cursor windows, key names, cache metadata or the final display list.
  */
 internal fun savedInventory(shelf: SavedShelf, index: DownloadIndex, audio: SavedAudio, played: PlayedClaims?,
     ownsCover: (String) -> Boolean): List<SavedEntry> = ArrayList<SavedEntry>().also { entries ->
@@ -391,9 +389,8 @@ private fun savedInventory(shelf: SavedShelf, downloads: () -> Sequence<Download
     projectSavedInventory(shelf, downloads, audio, played, ownsCover) { entries += it }
 }
 
-/** A removal disposition is not a failed scan or missing audio. Omits only the exact key the storage
- * identified; an unrelated I/O error must never become a successful partial catalog. The row still
- * counts toward ownership checks. */
+/** A removal disposition is not a failed scan or missing audio. Only omit the exact key the storage
+ * identified; never turn an unrelated I/O error into a successful partial catalog. */
 private fun inventoryAudioState(audio: SavedAudio, key: String): SavedAudioState? =
     try { audio.inspect(key) } catch (retired: SavedCopyRetired) {
         if (retired.key != key) throw retired
@@ -444,10 +441,10 @@ private fun projectSavedInventory(shelf: SavedShelf, downloads: () -> Sequence<D
 }
 
 /**
- * Counts playable copies without decoding stored song tags, building display entries, sorting or reading
- * covers. Visibility and completeness match [savedInventory]. A failed scan throws; never a partial
- * count. Production passes the complete derived disk census as [playedKeys]; the default enumeration is
- * a fixture seam.
+ * Count playable copies without decoding stored song tags, building display entries, sorting or reading
+ * covers. Visibility and completeness match [savedInventory]. A failed scan throws; never return a partial count.
+ * Production passes the complete derived disk census as [playedKeys]; the default enumeration is a
+ * fixture seam.
  */
 internal fun countCompleteSavedCopies(shelf: SavedShelf, index: DownloadIndex, audio: SavedAudio,
     includePlayed: Boolean, playedKeys: (((String) -> Boolean) -> Unit)? = null): Long {
