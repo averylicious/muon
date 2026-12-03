@@ -53,7 +53,7 @@ internal class Shelf(val cache: SimpleCache, val manager: DownloadManager,
     constructor(cache: SimpleCache, manager: DownloadManager, service: Class<out DownloadService>,
         present: () -> Boolean = { true }) : this(cache, manager, service, LegacySavedAudio(cache), present)
     /** Current-process service command/request retention; main-thread use only. */
-    internal var commands = DownloadCommandBudget()
+    internal var serviceCommandBudget = DownloadCommandBudget()
 
     /**
      * No cache is read or written at all, so no kept copy, even one whose key is exactly the live address,
@@ -71,11 +71,10 @@ internal class Shelf(val cache: SimpleCache, val manager: DownloadManager,
     /** A failed move file close is process-local uncertainty, not permission to retry/delete. */
     internal fun retainUncertainMoveReader() { moveReaderUncertain=true }
     internal val hasUncertainMoveReader:Boolean get()=moveReaderUncertain
-    /** Physical/owner availability for a controller already checking its actual exclusive lease; see
-     * [cardPresent] for the card. Ordinary commands use [available], which also refuses a held storage
-     * gate. */
-    internal fun locationAvailable():Boolean = !moveReaderUncertain && playedSourceUncertain==null && runCatching(present).getOrDefault(false)
-    override fun available(): Boolean = !storagePaused && locationAvailable()
+    /** For a controller already holding its exclusive lease; ordinary commands use [available], which
+     * also refuses a held storage gate. See [cardPresent] for the card. */
+    internal fun physicallyAvailable():Boolean = !moveReaderUncertain && playedSourceUncertain==null && runCatching(present).getOrDefault(false)
+    override fun available(): Boolean = !storagePaused && physicallyAvailable()
 
     override fun completed(id: String): Boolean =
         runCatching { manager.downloadIndex.getDownload(id)?.state == Download.STATE_COMPLETED }.getOrDefault(false)
@@ -86,8 +85,7 @@ internal class Shelf(val cache: SimpleCache, val manager: DownloadManager,
 
 /**
  * Holds no reference to the row it was read from, so a status waiting to be published does not keep the
- * row's request, URI or stored song record alive. It grants no authority over an index row or cache
- * bytes; ownership and identity checks use the actual records.
+ * row's request, URI or stored song record alive.
  */
 internal data class DownloadStatus(val id: String, val state: Int, val bytesDownloaded: Long) {
     companion object {
@@ -114,7 +112,6 @@ internal object OfflineStore {
         val record: (DownloadStatus) -> Unit, val removed: (Download) -> Unit,
         /** Fixtures leave it doing nothing. */
         val artwork: DownloadArtworkWork = DownloadArtworkWork(java.util.concurrent.Executor { it.run() }, { _, _ -> }, {}),
-        /** Played-copy keys a phone index row names, which the played cache never removes. */
         val playedClaims: PlayedClaims = PlayedClaims.none(),
         val moves: DownloadMoveReceipts = DownloadMoveReceipts(),
         val marks: DownloadMarkLedger? = null,
@@ -127,7 +124,7 @@ internal object OfflineStore {
         var bootstrapPending = 0 // Application looper only.
         var bootstrapFailed = false
         /** Also holds the played-song copies. */
-        val cache: SimpleCache get() = phone.cache
+        val phoneCache: SimpleCache get() = phone.cache
         /** Commands admitted by the services since a completion census; no snapshot survives a mutation. */
         val moveCommandEpoch = java.util.concurrent.atomic.AtomicLong()
         /** Only one bounded new-save preparation may wait on/run in the saver at a time. */
@@ -148,9 +145,8 @@ internal object OfflineStore {
     }
 
     /** Set while the library shows only what is on the phone; played songs are not copied meanwhile. */
-    @Volatile var offline = false
+    @Volatile var phoneOnlyView = false
 
-    /** Copies played songs one at a time, behind playback. */
     private val copier = Executors.newSingleThreadExecutor()
     private val copyDeadlines = ScheduledThreadPoolExecutor(1).apply { removeOnCancelPolicy = true }
     private val playedWork = PlayedCopyWork(copier, copyDeadlines, knownRejectionBeforeSubmission=true)
@@ -450,9 +446,9 @@ internal object OfflineStore {
                         return made
                     }
                 })
-                store.cache.applyContentMetadataMutations(key, ContentMetadataMutations()
+                store.phoneCache.applyContentMetadataMutations(key, ContentMetadataMutations()
                     .set(SONG_METADATA, song).set(SAVED_FROM_METADATA, id))
-                val source = CacheDataSource.Factory().setCache(store.cache)
+                val source = CacheDataSource.Factory().setCache(store.phoneCache)
                     .setUpstreamDataSourceFactory(upstream).createDataSourceForDownloading()
                 try {
                     copyPlayedWithinLimit(source, DataSpec.Builder().setUri(Uri.parse(url)).setKey(key).build(),
@@ -470,7 +466,7 @@ internal object OfflineStore {
                     }
                     // The key was made for this copy alone, on this worker, in no cache and named by no row,
                     // and no Muon writer gives a row a played-copy key, so nothing else owns it.
-                    if (store.playedClaims.removable(key)) runCatching { store.cache.removeResource(key) }
+                    if (store.playedClaims.removable(key)) runCatching { store.phoneCache.removeResource(key) }
                     throw failure
                 }
             }
@@ -485,7 +481,7 @@ internal object OfflineStore {
                 state.metadata.get(SONG_METADATA, null as ByteArray?)?.contentEquals(song) == true &&
                 state.coverage==SavedCoverage.Full
         }
-        if (store.played.hasDiskOrder) store.played.anyKey(::matches) else store.cache.keys.any(::matches)
+        if (store.played.hasDiskOrder) store.played.anyKey(::matches) else store.phoneCache.keys.any(::matches)
     }.getOrDefault(false)
 
     fun setCacheLimit(context: Context, limit: Long) {
@@ -501,7 +497,7 @@ internal object OfflineStore {
      */
     fun clearPlayed(context: Context) {
         val store = commandStore(context) ?: return
-        val cache = store.cache
+        val cache = store.phoneCache
         playedWork.clear(store.storageBarrier) {
             runCatching {
                 if (store.played.hasDiskOrder) store.played.clear()
@@ -514,7 +510,6 @@ internal object OfflineStore {
     private fun readCensus(context: Context, shelf: Shelf): DiskOwnershipCensus =
         DiskOwnershipCensus.read(context, shelf.manager.downloadIndex,shelf.storageAdmission)
 
-    /** Runs saved-copy requests and their checks off the main thread, one at a time. */
     private val saver = Executors.newSingleThreadExecutor()
 
     /**
@@ -647,9 +642,8 @@ internal object OfflineStore {
         return sortSaved(entries)
     }
 
-    /** Stream the current display inventory, optionally hydrating only a bounded locator set. Off main.
-     * Failure propagates so a catalog rebuild/page never publishes a partial shelf as success.
-     * Full hidden-owner scans remain separate from display-page residency.
+    /** Streams the display inventory, hydrating only entries [include] accepts. Off main. A failure
+     * propagates so a catalog rebuild or page never publishes a partial shelf as success.
      */
     internal fun projectSavedEntries(context: Context, include: (SavedRef) -> Boolean = { true },
         checkpoint: () -> Unit = {}, emit: (SavedEntry) -> Unit) {
@@ -685,8 +679,8 @@ internal object OfflineStore {
 
     /**
      * Whether [ref] names a saved copy that is here now: a row on its shelf whose key is the one named, or
-     * a played copy in the phone's cache. For the session's admission check; reads one index row, so it
-     * is called off the main thread. Existence only: it says nothing about what the audio is.
+     * a played copy in the phone's cache. Reads one index row, so call it off the main thread. Existence
+     * only: it says nothing about what the audio is.
      */
     fun admitsSaved(context: Context, ref: SavedRef): Boolean = runCatching {
         val store = get(context)
@@ -702,8 +696,8 @@ internal object OfflineStore {
         }
     }.getOrDefault(false)
 
-    /** The fixed saver rejects before accepting work. Do not release admission merely because the
-     * UI closes; it covers the pending task and its actual exit, before bounded service delivery.
+    /** Admission is not released when the UI closes: it covers the pending task and its actual exit,
+     * before bounded service delivery.
      */
     private fun prepareRemoval(app: Context, store: Store, work: () -> Unit) {
         // No blanket removalDelivery.busy refusal here: played copies do not need a service batch, so
@@ -772,7 +766,6 @@ internal object OfflineStore {
         } finally { if(!uncertain) permit.close() }
     }
 
-    /** The actual explicit played-cache mutation, not merely an enqueue/snapshot check. */
     internal fun removePlayedCopy(key:String,cache:androidx.media3.datasource.cache.Cache,
         barrier:SavedStorageBarrier,removable:(String)->Boolean,onUncertain:()->Unit):SavedRemoval {
         val permit=try { barrier.shared() } catch(_:java.io.IOException) { return SavedRemoval.Busy }
@@ -792,14 +785,14 @@ internal object OfflineStore {
         } finally { if(!uncertain) permit.close() }
     }
 
-    /** [removeSaved]'s checks and command, on the calling thread; reads one index row. */
+    /** Calling thread; reads one index row. */
     internal fun removeSavedNow(context: Context, ref: SavedRef): SavedRemoval {
         val store = current() ?: return SavedRemoval.Busy
         if (store.moves.removalInFlight) return SavedRemoval.Busy
         store.moves.invalidate(ref.requestId)
         if (ref.source == SavedSource.Played) {
             store.playedClaims.prepareRemoval(store.phone.manager.downloadIndex)
-            return removePlayedCopy(ref.key,store.cache,store.storageBarrier,store.playedClaims::removableForRemoval) {
+            return removePlayedCopy(ref.key,store.phoneCache,store.storageBarrier,store.playedClaims::removableForRemoval) {
                 store.played.quarantine()
             }
         }
@@ -827,7 +820,7 @@ internal object OfflineStore {
      * [removeSavedNow]'s ownership check for a download row: null only when [ref]'s own row is the sole
      * owner of its bytes. A missing, mismatched or shared row is [SavedRemoval.NotOwned]. A census that could
      * not be read or closed says nothing about ownership, so it is [SavedRemoval.Unavailable]: refused just
-     * the same, but not reported as shared bytes. Reads only; no row or byte is changed.
+     * the same, but not reported as shared bytes.
      */
     internal fun legacyRemovalRefusal(index: androidx.media3.exoplayer.offline.DownloadIndex, ref: SavedRef): SavedRemoval? {
         // One candidate, every index row: do not retain unrelated names just to remove this copy.
@@ -837,7 +830,7 @@ internal object OfflineStore {
         return if (row == null || row.key != ref.key || !owner.soleOwner) SavedRemoval.NotOwned else null
     }
 
-    /** One tagged removal for the delivery batch; true only when Android accepted the start request. */
+    /** True only when Android accepted the start request. */
     private fun sendRemoval(context: Context): (RemovalTarget, String) -> Boolean = { target, token ->
         val intent = DownloadService.buildRemoveDownloadIntent(context, target.shelf.service, target.id, false)
             .putExtra(REMOVAL_DELIVERY_TOKEN, token)
@@ -845,11 +838,11 @@ internal object OfflineStore {
     }
 
     /**
-     * Completes only this process's byte-checked move, never an unrelated same-ID download. Current
-     * source and destination rows must still be the exact published request, completed and sole owners;
-     * every cached byte is compared again before removal. Missing evidence or any failure keeps both.
-     * The final command shares the receipt invalidation lock. Cache/index checks remain snapshots;
-     * supported Muon producers must continue never rebinding or aliasing another entry's key.
+     * Completes only this process's byte-checked move, never an unrelated same-ID download: both rows
+     * must still be the exact published request, completed and sole owners, and every cached byte is
+     * compared again before removal. Missing evidence or any failure keeps both copies. The final command
+     * shares the receipt invalidation lock. Checks are snapshots, so supported Muon producers must never
+     * rebind or alias another entry's key.
      */
     internal fun completeMovedCopyNow(context: Context, store: Store, to: Shelf, completed: Download): Boolean {
         val receipt = store.moves.find(to, completed.request.id) ?: return false
@@ -888,8 +881,7 @@ internal object OfflineStore {
 
     /**
      * Starts services for current-process saves. Retained unfinished operations are stopped by
-     * RetainedDownloadIndex; they never fetch replacement audio or resume an old deletion. The service
-     * stops itself again once there is nothing to do.
+     * RetainedDownloadIndex; they never fetch replacement audio or resume an old deletion.
      */
     fun resume(context: Context) {
         // An unavailable card's service is not started here, so its queued downloads are not resumed onto
@@ -1040,7 +1032,7 @@ internal object OfflineStore {
             val admitted = shelf != null && shelf.manager.isInitialized && id != null &&
                 (action != DownloadService.ACTION_ADD_DOWNLOAD || incoming != null) && runCatching {
                     val previous = shelf.manager.downloadIndex.getDownload(id)?.request
-                    shelf.commands.admit(shelf.manager, incoming, previous)
+                    shelf.serviceCommandBudget.admit(shelf.manager, incoming, previous)
                 }.getOrDefault(false)
             if (!admitted) {
                 refusedMoveCommand(intent)
@@ -1118,11 +1110,11 @@ internal object OfflineStore {
         val store = current() ?: return null
         val shelf = (if (card) store.card else store.phone) ?: return null
         if (!shelf.available()) return null
-        return completedCount(shelf)
+        return completedCountOrNull(shelf)
     }
 
-    /** One completed-index count; the cursor always closes. A failed read is null, never zero copies. */
-    private fun completedCount(shelf: Shelf): Int? =
+    /** A failed read is null, never zero copies. */
+    private fun completedCountOrNull(shelf: Shelf): Int? =
         runCatching { shelf.manager.downloadIndex.getDownloads(Download.STATE_COMPLETED).use { it.count } }.getOrNull()
 
     /** What Settings may say after asking whether a shelf still holds copies to offer moving. */
@@ -1138,11 +1130,11 @@ internal object OfflineStore {
     private val moveOfferCounting = java.util.concurrent.atomic.AtomicBoolean()
 
     /**
-     * [downloadsOn] for the Settings move offer, with the index read on IO rather than the caller's thread.
-     * A request arriving during a count is refused as [MoveOfferCount.Busy] rather than queued. Cancelling
-     * the caller cancels only its delivery: withContext does not return until a blocked read itself returns
-     * and closes its cursor, so the gate stays held until then. A count is only an observation; [move] still
-     * makes every one of its own checks.
+     * [downloadsOn] for the Settings move offer, read on IO rather than the caller's thread. A request
+     * arriving during a count is refused as [MoveOfferCount.Busy] rather than queued. Cancelling the caller
+     * cancels only its delivery: withContext does not return until a blocked read itself returns and closes
+     * its cursor, so the gate stays held until then. A count is only an observation; [move] still makes
+     * every one of its own checks.
      */
     suspend fun moveOfferCount(card: Boolean): MoveOfferCount {
         if (!moveOfferCounting.compareAndSet(false, true)) return MoveOfferCount.Busy
@@ -1154,7 +1146,7 @@ internal object OfflineStore {
                 if (moveExclusion.held) return@withContext MoveOfferCount.Busy
                 // Availability can itself inspect storage; keep it off the caller's UI thread too.
                 if (!shelf.available() || !destination.available()) return@withContext MoveOfferCount.Unavailable
-                val count = completedCount(shelf)
+                val count = completedCountOrNull(shelf)
                 val same = current() === store && (if (card) store.card else store.phone) === shelf &&
                     (if (card) store.phone else store.card) === destination
                 if (!same || !shelf.available() || !destination.available()) return@withContext MoveOfferCount.Unavailable
@@ -1393,10 +1385,9 @@ internal object OfflineStore {
         }
 
     /**
-     * Whether [to] holds exactly [from]'s bytes for [spec], read now from both caches in bounded blocks.
-     * Saved-only readers have no upstream or sink: missing bytes fail without replacement audio.
-     * Exact readers stay owned through real close; failed close refuses handover and further shelf
-     * operations. Cache reads may still touch/reconcile metadata. This is not a later writer lock.
+     * Whether [to] holds exactly [from]'s bytes for [spec], read now from both caches in bounded blocks;
+     * a missing byte fails rather than being fetched. A failed reader close refuses handover and further
+     * shelf operations. Cache reads may still touch/reconcile metadata. A snapshot, not a writer lock.
      */
     private fun sameBytes(spec: DataSpec, from: Shelf, to: Shelf): Boolean {
         val owner=current() ?: throw IOException("Move verification owner unavailable")

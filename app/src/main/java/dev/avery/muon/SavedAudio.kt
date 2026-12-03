@@ -7,8 +7,8 @@ import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.cache.Cache
 import androidx.media3.datasource.cache.ContentMetadata
 
-/** Maximum UTF-16 byte length for saved download/cover/played keys. */
-internal const val MIGRATION_KEY_BYTES = 16 * 1024
+/** Maximum UTF-16 byte length of a saved download's cache key, URI and MIME type, each. */
+internal const val LEGACY_FIELD_BYTES = 16 * 1024
 
 /** Suppresses THIS key only: inventory may omit it. Generic storage/read failures must still abort
  * an atomic refresh. */
@@ -16,8 +16,7 @@ internal class SavedCopyRetired(val key: String) : java.io.IOException("Saved co
 
 /** Read boundary for one shelf. Callers receive one resource's state, never its native Cache/owner.
  * A leased implementation ([BarrierSavedAudio]) must hold its lease for inspection and keep a source's
- * lease until actual close. This interface grants no write, completion, removal or remote-identity
- * authority.
+ * lease until actual close.
  */
 internal interface SavedAudio {
     val source: DataSource.Factory
@@ -52,8 +51,8 @@ internal fun savedAudioState(cache: Cache, key: String): SavedAudioState {
     return savedAudioState(bytes, metadata) { length -> cache.isCached(key, 0, length) }
 }
 
-/** Pure coverage calculation from an already observed extent/metadata snapshot. It grants no
- * future read or removal authority; the owner still validates before publishing/using it. */
+/** Pure coverage calculation from an already observed extent/metadata snapshot; the owner still
+ * validates before publishing or using it. */
 internal fun savedAudioState(bytes: Long, metadata: ContentMetadata,
     displayMetadataLimited: Boolean = false, full: (Long) -> Boolean): SavedAudioState {
     check(bytes >= 0) { "Invalid cached byte total" }

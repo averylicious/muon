@@ -124,7 +124,7 @@ class DownloadRemovalDeliveryTest {
 
     @Test fun aLastingRefusalEndsAfterOneWindowKeepsEveryOriginalAndALaterRetryRemovesThem() {
         val ids = (1..6).map { "saved/refused-$it" }.onEach { complete(phone, it) }
-        phone.commands = DownloadCommandBudget(removalCapacity = 0)
+        phone.serviceCommandBudget = DownloadCommandBudget(removalCapacity = 0)
         val service = phoneService()
         drain()
         assertEquals(OfflineStore.RemoveAllPlan(6, 0), OfflineStore.removeAllNow(app))
@@ -141,7 +141,7 @@ class DownloadRemovalDeliveryTest {
             assertTrue(phone.cache.isCached(it, 0, payload.size.toLong()))
         }
 
-        phone.commands = DownloadCommandBudget()
+        phone.serviceCommandBudget = DownloadCommandBudget()
         assertEquals(OfflineStore.RemoveAllPlan(6, 0), OfflineStore.removeAllNow(app))
         deliverAll(service)
         ids.forEach { assertNull(phone.manager.downloadIndex.getDownload(it)) }
@@ -150,7 +150,7 @@ class DownloadRemovalDeliveryTest {
 
     @Test fun aPartlyRefusedWindowIsRetriedAfterTheManagerIsIdleUntilEveryRowIsRemoved() {
         val ids = (1..5).map { "saved/partial-$it" }.onEach { complete(phone, it) }
-        phone.commands = DownloadCommandBudget(removalCapacity = 2)
+        phone.serviceCommandBudget = DownloadCommandBudget(removalCapacity = 2)
         val service = phoneService()
         drain()
         assertEquals(OfflineStore.RemoveAllPlan(5, 0), OfflineStore.removeAllNow(app))

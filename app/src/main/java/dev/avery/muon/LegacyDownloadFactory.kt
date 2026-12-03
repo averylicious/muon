@@ -29,8 +29,8 @@ internal class LegacyDownloadFactory(private val cache:Cache,private val upstrea
     private val sinks:DataSink.Factory=CacheDataSink.Factory().setCache(cache)):DownloaderFactory {
     override fun createDownloader(request:DownloadRequest):Downloader {
         val key=request.customCacheKey ?: request.uri.toString()
-        if(key.length.toLong()*2>MIGRATION_KEY_BYTES || request.uri.toString().length.toLong()*2>MIGRATION_KEY_BYTES ||
-            (request.mimeType?.length ?: 0).toLong()*2>MIGRATION_KEY_BYTES)
+        if(key.length.toLong()*2>LEGACY_FIELD_BYTES || request.uri.toString().length.toLong()*2>LEGACY_FIELD_BYTES ||
+            (request.mimeType?.length ?: 0).toLong()*2>LEGACY_FIELD_BYTES)
             throw IOException("Saved download identity exceeds its budget")
         if(Util.inferContentTypeForUriAndMimeType(request.uri,request.mimeType)!=C.CONTENT_TYPE_OTHER)
             throw IOException("Saved downloads support progressive audio only")
