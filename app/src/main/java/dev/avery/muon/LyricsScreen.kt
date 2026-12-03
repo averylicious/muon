@@ -159,10 +159,9 @@ private suspend fun onlineLyrics(context: android.content.Context, item: MediaIt
 /** After a scroll by hand, the lines stop following the song for this long, so a reader is not pulled away. */
 private const val FOLLOW_PAUSE_MS = 4_000L
 
-/** The credit line is item 0, so each lyric's item index is one past its line index. */
+/** Item 0 is the credit line, so a lyric's item is one past its index. */
 private const val CREDIT_ITEMS = 1
 
-/** Lines kept visible above the sung one when following the song. */
 private const val LINES_ABOVE_NOW = 2
 
 /** Lyrics in Focus: lines blur the further they are from the sung one (Blur switch on, Android 12+). */

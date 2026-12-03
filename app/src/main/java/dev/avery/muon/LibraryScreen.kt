@@ -293,8 +293,9 @@ internal fun ArtistRows(artists: List<LibraryArtist>?, loading: Boolean, state: 
 }
 
 /**
- * Tauon has no artist photos, so this shows the artist's newest album cover (a mosaic of four from
- * 64 dp up), falling back to initials, or a generic icon for a blank name.
+ * An artist's own newest album cover, or from 64 dp up a mosaic of four if there are that many, since
+ * Tauon has no artist photos. With no covers it falls back to initials, or a generic artist icon for a
+ * blank name.
  *
  * [side] is the circle's width; only the initials' circle grows with the font scale.
  */
@@ -358,7 +359,7 @@ internal fun PlaylistBar(name: String, count: Int?, backLabel: String = "Back to
 private val ViewButtonPadding = 12.dp
 
 /**
- * The chosen button is marked by shape as well as colour. The buttons share the width while every
+ * The chosen view's button is marked by shape as well as colour. The buttons share the width while every
  * label fits; with large text they keep their own widths and the row scrolls.
  */
 @Composable

@@ -63,9 +63,8 @@ internal val Typography.screenTitle: TextStyle get() = displaySmall.copy(fontWei
 internal val Typography.barTitle: TextStyle get() = titleLarge.copy(fontWeight = FontWeight.Medium)
 
 /**
- * A collapsing bar hands its expanded slot a larger style and its collapsed slot `titleLarge`, so the
- * style it was given says which slot this is without watching the scroll position or recomposing as the
- * bar collapses. A compact bar hands `titleLarge` too.
+ * The bar hands its collapsed slot `titleLarge` and its expanded slot a larger style. Reading the style
+ * it was given, rather than the scroll position, keeps this from recomposing as the bar collapses.
  */
 @Composable
 internal fun inCollapsedBarSlot(): Boolean =

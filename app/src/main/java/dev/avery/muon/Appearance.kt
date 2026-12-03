@@ -83,10 +83,11 @@ internal fun barSurfaceLabel(choice: BarSurface): String = when (choice) {
 }
 
 /**
- * The switch for every blur Muon draws. Held here rather than in [AppearanceSettings] because
- * draw-phase blur code reads it outside composition; being snapshot state, a flip still redraws.
+ * Held here rather than in [AppearanceSettings] because draw-phase blur code reads it outside
+ * composition; being snapshot state, a flip still redraws.
  */
 internal object Expressive {
+    /** The switch for every blur Muon draws. */
     var blur by mutableStateOf(true)
 }
 
@@ -108,7 +109,7 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
     var tuckIn by mutableStateOf(prefs.getBoolean(KEY_TUCK_IN, false))
         private set
     // On by default only where one node covers both floating capsules; edge to edge, Frost is cheaper.
-    // The legacy single switch seeds edge only.
+    // One switch carries over to edge to edge only.
     private var backdropFloating by mutableStateOf(prefs.getBoolean(KEY_BACKDROP_FLOATING, true))
     private var backdropEdge by mutableStateOf(prefs.getBoolean(KEY_BACKDROP_EDGE, prefs.getBoolean(KEY_BACKDROP_BARS, false)))
     /** [backdropOnThisPhone] only: Frosted bars of the current [navBar] style blurred by the system's backdrop, not [Frost]. */

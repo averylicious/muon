@@ -114,8 +114,8 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                 duration = SnackbarDuration.Long)
             if (result == SnackbarResult.ActionPerformed) loudnessDetails = true
         }
-        // Which playlist, artist or album is open is about this sitting, not a preference. Each is saved
-        // with the server it was chosen on, so it survives rotation but never crosses servers, and a
+        // Which playlist is open is about this sitting, not a preference. It is saved with the
+        // server it was chosen on, so it survives rotation but never crosses servers, and a
         // refresh that removes or empties it forgets it rather than leaving it to reappear.
         var openOrigin by rememberSaveable { mutableStateOf<String?>(null) }
         var openId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -125,7 +125,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
         var artistName by rememberSaveable { mutableStateOf<String?>(null) }
         var albumOrigin by rememberSaveable { mutableStateOf<String?>(null) }
         var albumKey by rememberSaveable { mutableStateOf<String?>(null) }
-        // Only a title for the page while it waits; never used to find the album.
+        // Its title only names the page while it waits.
         var albumTitle by rememberSaveable { mutableStateOf<String?>(null) }
         // Where each library list was, and how far the greeting had folded, held here so they outlive an
         // open page and a trip to another tab. The views share one fold, so every list is kept: keeping only

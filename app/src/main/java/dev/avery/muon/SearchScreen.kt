@@ -113,7 +113,7 @@ private val SEARCH_EDGE_FADE = 24.dp
 private val SEARCH_EDGE_BLUR = 16.dp
 private const val SEARCH_PILL_GLASS_TINT = 0.62f
 
-/** The share of the band held at full blur before it fades out. */
+/** Full blur reaches about 73 of the band's 104 dp, past the pill, then fades. */
 private const val SEARCH_FADE_HOLD = 0.7f
 
 @Composable

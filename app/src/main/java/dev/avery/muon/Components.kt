@@ -75,12 +75,8 @@ internal fun MuonIcon(kind: String, modifier: Modifier = Modifier) {
 internal const val LARGE_BAR_HEIGHT = 152f
 
 /**
- * How tall an expanded large bar may be, or `null` when the window leaves less than [minimumBelow] for
- * the content under it.
- *
- * The bar grows with the font scale, and so does a useful stretch of content, so both sides of the
- * comparison scale together. The scale has no ceiling: reserving space for smaller text than is drawn
- * would defeat the point of asking.
+ * The header grows with the text, and so does a useful stretch of content, so both sides of the
+ * comparison scale together.
  */
 internal fun largeBarHeight(windowHeight: Float, fontScale: Float, minimumBelow: Float): Float? {
     val scale = fontScale.coerceAtLeast(1f)
@@ -88,10 +84,7 @@ internal fun largeBarHeight(windowHeight: Float, fontScale: Float, minimumBelow:
     return header.takeIf { windowHeight - it >= minimumBelow * scale }
 }
 
-/**
- * A list of one full-height item rather than a plain box: an empty library is exactly when a refresh
- * is wanted, and a pull gesture needs something scrollable to pull.
- */
+/** Full height so the list can still be pulled down to refresh. */
 @Composable
 internal fun EmptyMessageList(message: String) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LocalUnderBars.current)) {

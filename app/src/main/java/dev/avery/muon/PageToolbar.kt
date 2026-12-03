@@ -39,7 +39,7 @@ import kotlinx.coroutines.launch
 /** Room a page's list leaves at its end for [PageToolbar], so its last song can scroll clear of it. */
 internal val PAGE_TOOLBAR_ROOM: Dp = 88.dp
 
-/** Items: Back 0, header 1, then Play and Shuffle at 2, or inside the header when [sideways]. */
+/** Items: Back 0, header 1, then Play and Shuffle at 2, or inside the header sideways. */
 internal fun pageActionsIndex(sideways: Boolean): Int = if (sideways) 1 else 2
 
 /** [actionsIndex] is the list item that holds the page's own Play and Shuffle. */

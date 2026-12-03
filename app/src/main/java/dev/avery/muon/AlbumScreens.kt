@@ -135,7 +135,7 @@ internal fun AlbumPage(album: LibraryAlbum?, title: String, endpoint: ServerEndp
                     .padding(start = 16.dp, end = 0.dp, top = 8.dp, bottom = 8.dp)
                     .semantics { if (current) stateDescription = "Now playing" },
                     verticalAlignment = Alignment.CenterVertically) {
-                    // Tabular digits in a fixed slot, so 1, 10 and the playing bars share one column.
+                    // Tabular digits, so 1, 10 and the playing bars share one column.
                     Box(Modifier.width(TRACK_NUMBER_SLOT), contentAlignment = Alignment.Center) {
                         if (current) NowPlayingBars(playing)
                         // Numbered down the page: an album the library holds only part of would otherwise

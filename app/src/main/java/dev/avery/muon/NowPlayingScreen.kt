@@ -184,7 +184,7 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
                             PlayerBar(dismiss, dragHeight, collapse, actions = menu, modifier = sharedPart("bar", shared)) { away() }
                             Box((if (scrollable) Modifier.height(160.dp) else Modifier.weight(1f)).fillMaxWidth(),
                                 contentAlignment = Alignment.Center) {
-                                // The cover the mini player's cover flies to while the player grows (PlayerMorph).
+                                // The cover the mini player's flies to while the player grows (PlayerMorph).
                                 SwipeableArtwork(p, player, revision, sharedPart("cover", shared)
                                     .widthIn(max = 400.dp).aspectRatio(1f).then(morph?.coverModifier() ?: Modifier))
                             }

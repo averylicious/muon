@@ -115,7 +115,7 @@ internal fun ConnectScreen(model: LibraryModel, allowLocalNetwork: () -> Unit) {
             if(storage==StorageAvailability.Failed) "Couldn't open saved copies. Files are safe; restart Muon to retry."
             else "Opening saved copies…",style=MaterialTheme.typography.bodyMedium,
             modifier=Modifier.padding(top=12.dp))
-        // Bold, as Library's greeting is, where the app's other titles are medium.
+        // The greeting is bold, as Library's is, where the app's other titles are medium.
         Text("Bring your\nlibrary along.", style = MaterialTheme.typography.screenTitle, fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 40.dp))
         Text("Stream Tauon on your local network.",
