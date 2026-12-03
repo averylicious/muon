@@ -21,13 +21,24 @@ internal val PLAYER_BACK_SHRINK: Dp = 48.dp
 internal val PLAYER_BACK_SLIDE: Dp = 24.dp
 internal val PLAYER_BACK_CORNER: Dp = 28.dp
 
-/** Of the system's gesture progress: the step to the destination starts at the first, and goes back at the second. */
-internal const val PAGE_BACK_TRIGGER = 0.16f
-internal const val PAGE_BACK_CANCEL = 0.08f
+/**
+ * Of the system's gesture progress: the step to the destination starts at the first, right after the
+ * system's chevron arms, and goes back at the second. The small gap only filters finger jitter.
+ */
+internal const val PAGE_BACK_TRIGGER = 0.05f
+internal const val PAGE_BACK_CANCEL = 0.04f
 
 /** Fractions of the page's width that a gesture's step moves the leaving and the entering page. */
-internal const val PAGE_BACK_LEAVE_SHIFT = 0.20f
-internal const val PAGE_BACK_ENTER_SHIFT = 0.12f
+internal const val PAGE_BACK_LEAVE_SHIFT = 0.35f
+internal const val PAGE_BACK_ENTER_SHIFT = 0.22f
+
+internal const val PAGE_BACK_STEP_MILLIS = 280
+internal const val PAGE_BACK_FADE_OUT_MILLIS = 150
+internal const val PAGE_BACK_FADE_IN_MILLIS = 220
+internal const val PAGE_BACK_FADE_IN_DELAY_MILLIS = 40
+
+/** Material's standard easing: launches promptly without spending almost all of its travel on frame 1. */
+internal val PageBackEasing: Easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 
 /**
  * From −1 (up) to 1 (down) of whatever distance the surface may follow the finger: [drag] is the vertical

@@ -86,7 +86,7 @@ class PageBackOwnershipTest {
         val toDestination: suspend () -> Unit = { moves += "destination" }
         val toOrigin: suspend () -> Unit = { moves += "origin" }
         // Slow or fast, the step starts once and is never restarted while the finger moves on, or rests in the gap.
-        for (progress in listOf(0.02f, 0.1f, 0.159f, 0.16f, 0.2f, 0.12f, 0.09f, 0.15f, 0.6f, 1f)) {
+        for (progress in listOf(0.01f, 0.03f, 0.049f, 0.05f, 0.08f, 0.045f, 0.041f, 0.06f, 0.6f, 1f)) {
             peek.step(backgroundScope, gesture, progress, toDestination, toOrigin)
             runCurrent()
         }
@@ -100,7 +100,7 @@ class PageBackOwnershipTest {
         val moves = mutableListOf<String>()
         val toDestination: suspend () -> Unit = { moves += "destination" }
         val toOrigin: suspend () -> Unit = { moves += "origin" }
-        for (progress in listOf(0.3f, 0.1f, 0.08f, 0.04f, 0.12f, 0.16f)) {
+        for (progress in listOf(0.3f, 0.045f, 0.04f, 0.02f, 0.045f, 0.05f)) {
             peek.step(backgroundScope, gesture, progress, toDestination, toOrigin)
             runCurrent()
         }
@@ -121,7 +121,7 @@ class PageBackOwnershipTest {
         }
         peek.step(backgroundScope, gesture, 0.2f, move("destination 1") { awaitCancellation() }, {})
         runCurrent()
-        peek.step(backgroundScope, gesture, 0.05f, {}, move("origin") { awaitCancellation() })
+        peek.step(backgroundScope, gesture, 0.02f, {}, move("origin") { awaitCancellation() })
         runCurrent()
         peek.step(backgroundScope, gesture, 0.4f, move("destination 2") { last.await() }, {})
         runCurrent()
@@ -135,7 +135,7 @@ class PageBackOwnershipTest {
     @Test fun cancellingUnderTheTriggerResetsThePeek() = runTest {
         val peek = BackPeek()
         val gesture = peek.begin()
-        peek.step(backgroundScope, gesture, 0.05f, {}, {})
+        peek.step(backgroundScope, gesture, 0.03f, {}, {})
         assertTrue(peek.active)
         var restored = 0
         peek.cancelGesture(backgroundScope, gesture) { restored++ }
@@ -181,7 +181,7 @@ class PageBackOwnershipTest {
     @Test fun committingWithoutAStepPutsThePeekAway() = runTest {
         val peek = BackPeek()
         val gesture = peek.begin(alone = true)
-        peek.step(backgroundScope, gesture, 0.1f, {}, {})
+        peek.step(backgroundScope, gesture, 0.03f, {}, {})
         assertTrue(peek.active)
         peek.commit()
         assertFalse(peek.active)

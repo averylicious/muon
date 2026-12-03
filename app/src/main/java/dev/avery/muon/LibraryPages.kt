@@ -3,6 +3,7 @@ package dev.avery.muon
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.AnimatedContentTransitionScope.SlideDirection
 import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -13,6 +14,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -99,8 +101,13 @@ internal fun peekShift(full: Int, share: Float): Int = (full * share).roundToInt
  */
 internal fun <S> AnimatedContentTransitionScope<S>.peekStepTransform(forward: Boolean): ContentTransform {
     val towards = if (forward) SlideDirection.Start else SlideDirection.End
-    return (slideIntoContainer(towards, motionSpatial()) { peekShift(it, PAGE_BACK_ENTER_SHIFT) } + fadeIn(motionMedium()))
-        .togetherWith(slideOutOfContainer(towards, motionSpatial()) { peekShift(it, PAGE_BACK_LEAVE_SHIFT) } + fadeOut(motionShort()))
+    val slide = tween<IntOffset>(PAGE_BACK_STEP_MILLIS, easing = PageBackEasing)
+    return (slideIntoContainer(towards, slide) { peekShift(it, PAGE_BACK_ENTER_SHIFT) } +
+        fadeIn(tween(PAGE_BACK_FADE_IN_MILLIS, delayMillis = PAGE_BACK_FADE_IN_DELAY_MILLIS)))
+        .togetherWith(
+            slideOutOfContainer(towards, slide) { peekShift(it, PAGE_BACK_LEAVE_SHIFT) } +
+                fadeOut(tween(PAGE_BACK_FADE_OUT_MILLIS))
+        )
 }
 
 /**

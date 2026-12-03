@@ -4,6 +4,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.SeekableTransitionState
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -108,9 +110,8 @@ internal class BackPeek {
         }
     }
 
-    /** Not the spatial spring's overshoot back: it would take the page past its own place. */
     suspend fun slideAlone(away: Boolean) {
-        if (away) aloneProgress.animateTo(1f, motionShort()) else aloneProgress.animateTo(0f, motionSpatialFull())
+        aloneProgress.animateTo(if (away) 1f else 0f, tween(PAGE_BACK_STEP_MILLIS, easing = PageBackEasing))
     }
 
     suspend fun reset() {
@@ -119,6 +120,33 @@ internal class BackPeek {
         alone = false
         previewed = false
         unsettled = false
+    }
+}
+
+internal enum class PreparedStep { Snap, SeekThenAnimate, Animate }
+
+internal fun <S> preparedTransitionStep(current: S, target: S, fraction: Float, desired: S): PreparedStep = when {
+    current == desired && fraction == 0f && target != desired -> PreparedStep.Snap
+    current == target && target != desired -> PreparedStep.SeekThenAnimate
+    target == desired && fraction == 0f && current != desired -> PreparedStep.SeekThenAnimate
+    else -> PreparedStep.Animate
+}
+
+/**
+ * Composes [target] at fraction 0 before animating to it when this transition is at rest or still sitting at
+ * fraction 0. `SeekableTransitionState.animateTo` otherwise records its start frame time before a newly
+ * composed page finishes laying out, so cold-composing a heavy page like `LibraryPage.Top` can spend the
+ * entire slide duration before frame 1 draws. `seekTo(0f, target)` composes first and leaves the frame clock
+ * unset so `animateTo` starts from 0 on the next fresh frame.
+ */
+internal suspend fun <S> SeekableTransitionState<S>.animatePreparedTo(target: S) {
+    when (preparedTransitionStep(currentState, targetState, fraction, target)) {
+        PreparedStep.Snap -> snapTo(target)
+        PreparedStep.SeekThenAnimate -> {
+            seekTo(0f, target)
+            animateTo(target)
+        }
+        PreparedStep.Animate -> animateTo(target)
     }
 }
 

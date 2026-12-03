@@ -57,23 +57,23 @@ class PageBackPeekTest {
     }
 
     @Test fun belowTheTriggerThePageStaysStill() {
-        for (progress in listOf(0f, 0.05f, 0.08f, 0.12f, 0.15f, 0.159f)) assertFalse("$progress", peekTarget(false, progress))
+        for (progress in listOf(0f, 0.01f, 0.03f, 0.04f, 0.049f)) assertFalse("$progress", peekTarget(false, progress))
     }
 
     @Test fun atAndPastTheTriggerTheStepStarts() {
-        for (progress in listOf(PAGE_BACK_TRIGGER, 0.25f, 0.5f, 1f)) assertTrue("$progress", peekTarget(false, progress))
+        for (progress in listOf(PAGE_BACK_TRIGGER, 0.1f, 0.5f, 1f)) assertTrue("$progress", peekTarget(false, progress))
     }
 
     /** Between the two thresholds the gesture keeps what it shows, whichever way it came, so it cannot chatter. */
     @Test fun betweenTheThresholdsNothingChanges() {
-        for (progress in listOf(0.09f, 0.12f, 0.15f)) {
+        for (progress in listOf(0.041f, 0.045f, 0.049f)) {
             assertTrue("$progress", peekTarget(true, progress))
             assertFalse("$progress", peekTarget(false, progress))
         }
     }
 
     @Test fun atAndUnderTheCancelThresholdTheStepGoesBack() {
-        for (progress in listOf(PAGE_BACK_CANCEL, 0.05f, 0f)) assertFalse("$progress", peekTarget(true, progress))
+        for (progress in listOf(PAGE_BACK_CANCEL, 0.02f, 0f)) assertFalse("$progress", peekTarget(true, progress))
     }
 
     @Test fun oddProgressIsSafe() {
@@ -87,29 +87,29 @@ class PageBackPeekTest {
 
     @Test fun theThresholdsLeaveAGap() {
         assertTrue(PAGE_BACK_CANCEL < PAGE_BACK_TRIGGER)
-        assertEquals(0.16f, PAGE_BACK_TRIGGER, 0f)
-        assertEquals(0.08f, PAGE_BACK_CANCEL, 0f)
+        assertEquals(0.05f, PAGE_BACK_TRIGGER, 0f)
+        assertEquals(0.04f, PAGE_BACK_CANCEL, 0f)
     }
 
     /** The container's full slide is signed by direction; the step's share keeps that sign. */
     @Test fun theStepMovesAShareOfTheWidth() {
-        assertEquals(82, peekShift(412, PAGE_BACK_LEAVE_SHIFT))
-        assertEquals(-82, peekShift(-412, PAGE_BACK_LEAVE_SHIFT))
-        assertEquals(49, peekShift(412, PAGE_BACK_ENTER_SHIFT))
-        assertEquals(-49, peekShift(-412, PAGE_BACK_ENTER_SHIFT))
+        assertEquals(144, peekShift(412, PAGE_BACK_LEAVE_SHIFT))
+        assertEquals(-144, peekShift(-412, PAGE_BACK_LEAVE_SHIFT))
+        assertEquals(91, peekShift(412, PAGE_BACK_ENTER_SHIFT))
+        assertEquals(-91, peekShift(-412, PAGE_BACK_ENTER_SHIFT))
         assertEquals(0, peekShift(0, PAGE_BACK_LEAVE_SHIFT))
     }
 
     /** A page leaving for Search goes toward the layout's end, whichever edge the finger came from. */
     @Test fun aPageLeavingAloneGoesTowardTheEnd() {
         assertEquals(0f, peekAloneShift(0f, 400f, LayoutDirection.Ltr), 0f)
-        assertEquals(40f, peekAloneShift(0.5f, 400f, LayoutDirection.Ltr), 1e-4f)
-        assertEquals(80f, peekAloneShift(1f, 400f, LayoutDirection.Ltr), 1e-4f)
-        assertEquals(-40f, peekAloneShift(0.5f, 400f, LayoutDirection.Rtl), 1e-4f)
-        assertEquals(-80f, peekAloneShift(1f, 400f, LayoutDirection.Rtl), 1e-4f)
+        assertEquals(70f, peekAloneShift(0.5f, 400f, LayoutDirection.Ltr), 1e-4f)
+        assertEquals(140f, peekAloneShift(1f, 400f, LayoutDirection.Ltr), 1e-4f)
+        assertEquals(-70f, peekAloneShift(0.5f, 400f, LayoutDirection.Rtl), 1e-4f)
+        assertEquals(-140f, peekAloneShift(1f, 400f, LayoutDirection.Rtl), 1e-4f)
         // A spring's overshoot back past rest does not move the page the other way.
         assertEquals(0f, peekAloneShift(-0.1f, 400f, LayoutDirection.Ltr), 0f)
-        assertEquals(80f, peekAloneShift(1.2f, 400f, LayoutDirection.Ltr), 1e-4f)
+        assertEquals(140f, peekAloneShift(1.2f, 400f, LayoutDirection.Ltr), 1e-4f)
     }
 
     @Test fun aPageLeavingAloneIsSafeUnmeasured() {
@@ -151,5 +151,19 @@ class PageBackPeekTest {
         assertFalse(peek.alone)
         assertFalse(peek.previewed)
         assertEquals(0f, peek.aloneProgress.value, 0f)
+    }
+
+    @Test fun preparedTransitionPreComposesAtRestOrZeroFractionOnly() {
+        // At rest moving to a new page: compose at fraction 0 first so layout does not eat the slide.
+        assertEquals(PreparedStep.SeekThenAnimate, preparedTransitionStep("album", "album", 0f, "top"))
+        // Interrupted after seekTo(0f, target) set targetState but before animation advanced: still prepare.
+        assertEquals(PreparedStep.SeekThenAnimate, preparedTransitionStep("album", "top", 0f, "top"))
+        // Cancelled back to origin while still at fraction 0: snap cleanly without a phantom reverse.
+        assertEquals(PreparedStep.Snap, preparedTransitionStep("album", "top", 0f, "album"))
+        // Mid-flight: animate directly to continue or reverse with velocity.
+        assertEquals(PreparedStep.Animate, preparedTransitionStep("album", "top", 0.4f, "top"))
+        assertEquals(PreparedStep.Animate, preparedTransitionStep("album", "top", 0.4f, "album"))
+        // Already settled on the desired page: animateTo is a no-op.
+        assertEquals(PreparedStep.Animate, preparedTransitionStep("top", "top", 0f, "top"))
     }
 }

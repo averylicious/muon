@@ -711,18 +711,22 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                     val shift = with(LocalDensity.current) { LIBRARY_PAGE_SHIFT.roundToPx() }
                                     val savedState = remember { SeekableTransitionState(savedOpen) }
                                     val savedPeek = remember { BackPeek() }
-                                    LaunchedEffect(savedOpen) { savedPeek.interrupt(); savedState.animateTo(savedOpen); if (savedPeek.active) savedPeek.reset() }
+                                    LaunchedEffect(savedOpen) {
+                                        savedPeek.interrupt()
+                                        if (savedPeek.active) savedState.animatePreparedTo(savedOpen) else savedState.animateTo(savedOpen)
+                                        if (savedPeek.active) savedPeek.reset()
+                                    }
                                     val savedTransition = rememberTransition(savedState, label = "saved copies")
                                     val savedPeekScope = rememberCoroutineScope()
                                     // Registered after the app's own handlers, so it takes the gesture
                                     // over Settings' plain Back while On this device is open.
                                     PredictiveBackHandler(savedOpen && tab == Tab.Settings && !overlayOpen && !sheet.previewing) { events ->
                                         val gesture = savedPeek.begin()
-                                        val toSettings: suspend () -> Unit = { savedState.animateTo(true) }
+                                        val toSettings: suspend () -> Unit = { savedState.animatePreparedTo(true) }
                                         try {
                                             events.collect { event ->
                                                 savedPeek.step(savedPeekScope, gesture, event.progress,
-                                                    toDestination = { savedState.animateTo(false) }, toOrigin = toSettings)
+                                                    toDestination = { savedState.animatePreparedTo(false) }, toOrigin = toSettings)
                                             }
                                             if (savedPeek.owns(gesture)) { savedPeek.commit(); savedOpen = false }
                                         } catch (cancelled: CancellationException) {
@@ -767,7 +771,8 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                     // Keyed on the tab as well: a page that left for Search stays gone
                                     // while this tab fades out, and is put right if the tab comes back.
                                     LaunchedEffect(page, tab) {
-                                        peek.interrupt(); pageState.animateTo(page)
+                                        peek.interrupt()
+                                        if (peek.active) pageState.animatePreparedTo(page) else pageState.animateTo(page)
                                         if (peek.active && tab == Tab.Library) peek.reset()
                                     }
                                     val pageTransition = rememberTransition(pageState, label = "library page")
@@ -784,12 +789,12 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                         val to = backTo
                                         val gesture = peek.begin(alone = to == null)
                                         val toOrigin: suspend () -> Unit = {
-                                            if (to != null) pageState.animateTo(from) else peek.slideAlone(away = false)
+                                            if (to != null) pageState.animatePreparedTo(from) else peek.slideAlone(away = false)
                                         }
                                         try {
                                             events.collect { event ->
                                                 peek.step(peekScope, gesture, event.progress, toOrigin = toOrigin,
-                                                    toDestination = { if (to != null) pageState.animateTo(to) else peek.slideAlone(away = true) })
+                                                    toDestination = { if (to != null) pageState.animatePreparedTo(to) else peek.slideAlone(away = true) })
                                             }
                                             if (peek.owns(gesture)) { peek.commit(); closePage() }
                                         } catch (cancelled: CancellationException) {
