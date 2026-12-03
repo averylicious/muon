@@ -68,7 +68,6 @@ class SigningScopeTest(unittest.TestCase):
         self.assertEqual('timings', artifact_name({'diagnostic': 'false', 'storage_timings': 'true'}))
         self.assertEqual('diagnostic', artifact_name({'diagnostic': 'true', 'storage_timings': 'false'}))
         self.assertEqual('diagnostic', artifact_name({'diagnostic': 'true', 'storage_timings': 'true'}))
-        # Only ordinary artifacts are ever published; the download names are unchanged.
         publish = WORKFLOW.split('\n  publish:', 1)[1]
         self.assertIn("name: app-${{ needs.build.outputs.channel == 'canary' && 'debug' || 'release' }}"
                       "-${{ github.sha }}", publish)

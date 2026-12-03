@@ -35,7 +35,7 @@ def check_manifest(text, code):
 
 
 def main(analyzer, apk, env=os.environ):
-    if not diagnostic_mode.from_env(env) or env.get(diagnostic_mode.GRADLE) != 'true':
+    if not diagnostic_mode.from_env(env) or env.get(diagnostic_mode.DIAGNOSTIC_GRADLE_ENV) != 'true':
         raise ValueError('Helper is limited to validated diagnostic branch runs')
     text = subprocess.check_output([str(analyzer), 'manifest', 'print', str(apk)], encoding='utf-8')
     check_manifest(text, env['MUON_VERSION_CODE'])

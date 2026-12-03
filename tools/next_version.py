@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prints the versionName a CI build uses, from release-please's state (#829).
+"""Prints the versionName a CI build uses, from release-please's state.
 
 A Stable tag builds as its own version, which must match version.txt: tag only after the release PR
 has merged. Every other build is named after the release it leads up to:

@@ -25,8 +25,7 @@ def isolate_temurin_cache(tool_cache: Path, destination: Path) -> bool:
     if not source.is_dir():
         raise ValueError('Expected a Java tool-cache directory')
     destination.parent.mkdir(parents=True, exist_ok=True)
-    # Handles separate runner filesystems while preserving the existing public files.
-    # Any failure is propagated; a partial move never permits continuing to setup/signing.
+    # shutil.move spans filesystems. A partial move must never let setup or signing continue.
     shutil.move(str(source), str(destination))
     if source.exists() or source.is_symlink():
         raise ValueError('Java cache isolation did not complete')
