@@ -148,7 +148,7 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
                 } to end
             }
             try {
-                events.collect { toward(PlayerBackEasing.transform(it.progress.coerceIn(0f, 1f))) }
+                events.collect { toward(playerViewBackFraction(it.progress)) }
                 finish(1f, PlayerView.Cover)
                 setView(PlayerView.Cover)
             } catch (cancelled: CancellationException) {

@@ -28,6 +28,12 @@ internal const val PLAYER_VIEW_MILLIS = 400
  */
 internal val PlayerViewSpring: SpringSpec<Float> = spring(dampingRatio = 1f, stiffness = Spring.StiffnessMediumLow)
 
+/** Half the gesture finishes a view's change back to the cover: the whole of it read as sluggish. */
+internal const val PLAYER_VIEW_BACK_REACH = 0.5f
+
+internal fun playerViewBackFraction(progress: Float): Float =
+    PlayerBackEasing.transform((progress / PLAYER_VIEW_BACK_REACH).coerceIn(0f, 1f))
+
 /** Half, so a whole gesture already shows that letting go closes the player. */
 internal const val PLAYER_BACK_PULL = 0.5f
 
