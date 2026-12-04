@@ -21,6 +21,11 @@ class BlurBehindTest {
         assertEquals(0.5f, blurBehindAmount(sheetPosition = 0.8f, menu = 0.5f), 1e-6f)
     }
 
+    @Test fun withTheEdgeBandOnlyTheSongMenuBlursTheWholeLibrary() {
+        assertEquals(0f, blurBehindAmount(sheetPosition = 0f, menu = 0f, edgeBand = true), 0f)
+        assertEquals(0.5f, blurBehindAmount(sheetPosition = 0f, menu = 0.5f, edgeBand = true), 0f)
+    }
+
     @Test fun valuesOutsideTheRangeAreClamped() {
         assertEquals(0f, blurBehindAmount(sheetPosition = 1.2f, menu = -0.5f), 0f)
         assertEquals(1f, blurBehindAmount(sheetPosition = -0.1f, menu = 0f), 0f)

@@ -5,8 +5,12 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationEndReason
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
@@ -416,3 +420,21 @@ internal fun Modifier.dismissDrag(state: PlayerSheet?, height: Float, collapse: 
             }
         }
     }
+
+internal val PLAYER_EDGE_BLUR: Dp = 16.dp
+internal val PLAYER_EDGE_BAND: Dp = 72.dp
+
+/**
+ * The library just above a moving player, blurred most where it meets the sheet's edge and fading out
+ * upwards, like the search pill's edge. Placed rather than faded in, because an alpha would draw it
+ * offscreen, where a backdrop sees nothing; at rest it waits above the screen.
+ */
+@Composable
+internal fun PlayerEdgeBlur(sheet: PlayerSheet) {
+    val insets = WindowInsets.safeDrawing
+    Box(Modifier.fillMaxWidth().height(PLAYER_EDGE_BAND).offset {
+        val band = PLAYER_EDGE_BAND.toPx()
+        val dropped = playerSheetEdgeDrop(sheet.position.value * sheet.travel, insets.getTop(this).toFloat())
+        IntOffset(0, (if (dropped > 0f) dropped - band else -band * 2f).roundToInt())
+    }.fadedBackdropBlur(PLAYER_EDGE_BLUR, holdUntil = 0.3f, fromBottom = true))
+}
