@@ -297,9 +297,7 @@ internal fun Modifier.reclaimTopInset(state: PlayerSheet?, insets: WindowInsets)
     }
 
 /**
- * In a layer of its own: the predictive Back preview scales and drifts the surface in another
- * ([Modifier.playerBackPreview]), and neither writes what the other reads. The position is read while
- * drawing, so following a finger never recomposes the player.
+ * The position is read while drawing, so following a finger never recomposes the player.
  *
  * [edge] is the outline colour for a pure black theme, null otherwise ([playerSheetEdgeShown]).
  */
