@@ -2,7 +2,10 @@
 
 **Your Tauon library, on Android.** Stream music from [Tauon Music Box](https://tauonmusicbox.rocks/) over your home network, or save copies for offline listening. Built with Kotlin, Jetpack Compose and Media3.
 
-![The library, an artist page, and Now Playing coloured from two different covers](docs/design/current/hero.jpg)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/design/current/hero-dark.jpg">
+  <img alt="The library, an artist page, and Now Playing on its Lyrics and Up next views" src="docs/design/current/hero.jpg">
+</picture>
 
 - Browse songs, albums, artists and playlists, with search.
 - Background playback, media controls, lyrics and an editable queue.
