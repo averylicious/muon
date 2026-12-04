@@ -15,6 +15,13 @@ class PlayerBackTest {
         assertEquals(0.1875f, playerBackPulled(0f, 0.5f, pull = 0.25f), 1e-6f)
     }
 
+    @Test fun halfAGestureFinishesAViewsChangeBack() {
+        assertEquals(0f, playerViewBackFraction(0f), 0f)
+        assertEquals(0.75f, playerViewBackFraction(PLAYER_VIEW_BACK_REACH / 2f), 1e-6f)
+        assertEquals(1f, playerViewBackFraction(PLAYER_VIEW_BACK_REACH), 0f)
+        assertEquals(1f, playerViewBackFraction(1f), 0f)
+    }
+
     @Test fun aCoverKeepsTheSongRowsProportionUpToItsCorner() {
         assertEquals(12f, coverCorner(52f, largest = 24f), 1e-6f)
         assertEquals(24f, coverCorner(104f, largest = 24f), 1e-6f)
