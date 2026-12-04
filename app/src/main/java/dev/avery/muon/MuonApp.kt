@@ -37,6 +37,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.RectangleShape
@@ -680,7 +681,8 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                     val direction = LocalLayoutDirection.current
                     CompositionLocalProvider(LocalUnderBars provides if (underBars) padding.calculateBottomPadding() else 0.dp,
                         LocalBarSurface provides surface, LocalBarsDrop provides barsDrop,
-                        LocalQueueSong provides queueFromSwipe.takeIf { player != null && connected }) {
+                        LocalQueueSong provides queueFromSwipe.takeIf { player != null && connected },
+                        LocalMenuIcon provides painterResource(iconRes("more"))) {
                     Column(Modifier.frostSource(frost).nestedScroll(tuckOnScroll)
                         .then(if (underBars) Modifier.padding(start = padding.calculateStartPadding(direction),
                             top = padding.calculateTopPadding(), end = padding.calculateEndPadding(direction))
