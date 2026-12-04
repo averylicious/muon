@@ -12,6 +12,7 @@ import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.*
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.CacheDrawScope
 import androidx.compose.ui.draw.drawWithCache
@@ -228,8 +229,11 @@ fun Artwork(url: String?, modifier: Modifier = Modifier) {
     // Seeded from the cache during composition so art already decoded draws in the same frame
     // instead of flashing the placeholder every time a row scrolls back into view. Only a picture
     // that wasn't in memory fades, from whatever was showing.
+    // Unobserved: show() reads the frame on screen, and a picture arriving later must not recompose this.
     val cached = remember(request) {
-        request?.let(::cachedArtwork).also { frames.show(it?.bitmap?.asImageBitmap(), it?.size ?: 0, fade = it == null) }
+        request?.let(::cachedArtwork).also {
+            Snapshot.withoutReadObservation { frames.show(it?.bitmap?.asImageBitmap(), it?.size ?: 0, fade = it == null) }
+        }
     }
     // Read by the load alone: measuring the cover must not compose it again.
     val side = remember { mutableIntStateOf(0) }
