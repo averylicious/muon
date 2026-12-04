@@ -118,6 +118,9 @@ dependencies {
         }
     }
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+    // Bench build only (#882), never merged: per-composable sections in Canary, started with
+    // `am broadcast -a androidx.tracing.profiler.action.START` from the shell.
+    debugImplementation("androidx.compose.runtime:runtime-tracing")
     testImplementation("junit:junit:4.13.2")
     // Deterministic cancellation/replacement ordering for the production library-load owner.
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
