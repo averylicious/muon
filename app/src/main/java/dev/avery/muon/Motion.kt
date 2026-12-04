@@ -7,13 +7,20 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.spring
 
-// Predictive Back differs by surface on purpose: the player (PlayerBackPull) and its views follow the
-// gesture's progress one to one, while a page (BackPeek) creeps with the finger until the gesture passes a
-// threshold and then plays a whole flat step (peekStepTransform). Not Material's predictive Back curve: it
-// covers half its distance in the first sixth of a gesture, so a few pixels of swipe finish most of the change.
+/**
+ * Predictive Back differs by surface on purpose: the player ([PlayerBackPull]) and its views follow the
+ * gesture on this curve, while a page ([BackPeek]) creeps with the finger until the gesture passes a
+ * threshold and then plays a whole flat step ([peekStepTransform]).
+ *
+ * A quadratic ease-out, so a short swipe moves twice its share. Material's predictive Back curve covers half
+ * its distance in the first sixth of a gesture, so a few pixels of swipe finish most of the change.
+ */
+internal val PlayerBackEasing: Easing = object : Easing {
+    override fun transform(fraction: Float): Float = 1f - (1f - fraction) * (1f - fraction)
+}
 
-/** The share of the sheet's travel toward closed that a whole back gesture pulls the player. */
-internal const val PLAYER_BACK_PULL = 0.25f
+/** Half, so a whole gesture already shows that letting go closes the player. */
+internal const val PLAYER_BACK_PULL = 0.5f
 
 /**
  * Of the system's gesture progress: the step to the destination starts at the first, right after the

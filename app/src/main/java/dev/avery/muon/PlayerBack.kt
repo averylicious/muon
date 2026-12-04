@@ -9,7 +9,7 @@ import kotlinx.coroutines.CancellationException
 /** The sheet [position][PlayerSheet.position] for a gesture's [progress], from wherever it held at [baseline]. */
 internal fun playerBackPulled(baseline: Float, progress: Float, pull: Float = PLAYER_BACK_PULL): Float {
     val from = baseline.coerceIn(0f, 1f)
-    return from + (1f - from) * pull * progress.coerceIn(0f, 1f)
+    return from + (1f - from) * pull * PlayerBackEasing.transform(progress.coerceIn(0f, 1f))
 }
 
 /**

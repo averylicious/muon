@@ -13,6 +13,12 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.toRect
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import kotlinx.coroutines.CancellationException
@@ -115,7 +121,7 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
         PredictiveBackHandler(viewBack && view != PlayerView.Cover) { events ->
             val from = view
             try {
-                events.collect { layouts.seekTo(it.progress.coerceIn(0f, 1f), PlayerView.Cover) }
+                events.collect { layouts.seekTo(PlayerBackEasing.transform(it.progress.coerceIn(0f, 1f)), PlayerView.Cover) }
                 setView(PlayerView.Cover)
             } catch (cancelled: CancellationException) {
                 settle.launch {
@@ -315,7 +321,7 @@ private fun ColumnScope.PlayerControls(p: PlaybackUi, position: () -> Long, play
 private fun SongRow(p: PlaybackUi, modifier: Modifier, shared: PlayerShared?) {
     val item = p.item ?: return
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Artwork(item.mediaMetadata.artworkUri?.toString(), sharedPart("cover", shared).size(52.dp).clip(RoundedCornerShape(12.dp)))
+        Artwork(item.mediaMetadata.artworkUri?.toString(), sharedPart("cover", shared).size(52.dp).clip(CoverShape))
         Column(Modifier.weight(1f).padding(start = 14.dp)) {
             Text(item.mediaMetadata.title?.toString().orEmpty(), sharedText("title", shared),
                 style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -500,6 +506,18 @@ internal fun SwipeableArtwork(p: PlaybackUi, player: MediaController?, revision:
     key(player, shown) { ArtworkGesture(p, player, shown, revision, accessible) }
 }
 
+/** The song row's cover, 12 dp on 52 dp, keeps its proportion up to the big cover's corner. */
+internal fun coverCorner(width: Float, largest: Float): Float = minOf(largest, width * 12f / 52f).coerceAtLeast(0f)
+
+/**
+ * A view change draws the big cover at the song row's size on its way, where a fixed corner would round
+ * it into a circle.
+ */
+internal val CoverShape: Shape = object : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline =
+        Outline.Rounded(RoundRect(size.toRect(), CornerRadius(coverCorner(size.width, with(density) { NOW_PLAYING_COVER_CORNER.toPx() }))))
+}
+
 /**
  * The gesture as it exists for one snapshot of the player. [shown] is the revision these covers
  * were chosen from; [revision] is read again live, to catch an event that has not yet reached
@@ -517,7 +535,7 @@ private fun ArtworkGesture(p: PlaybackUi, player: MediaController?, shown: Int,
     val sides = remember { neighbours(player, displayed) }
     // Each cover is its own card rather than a window onto a strip: the playing one is dealt off the
     // top of the stack, and the neighbour it reveals grows into place.
-    val card = RoundedCornerShape(24.dp)
+    val card = CoverShape
     Box(modifier
         .pointerInput(Unit) {
             val minimum = SwipeMinimum.toPx()
