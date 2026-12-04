@@ -31,7 +31,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.util.lerp
 
 internal val MINI_PLAYER_CORNER: Dp = 16.dp
@@ -98,11 +97,6 @@ internal class PlayerMorph(private val sheet: PlayerSheet) {
     var coverSize by mutableStateOf(IntSize.Zero)
     /** Must be the inset [Modifier.playerSheet] is given, or the cover and the panel part. */
     var topInset = 0f
-    /**
-     * Null when the player is not on screen. The preview scales and moves the panel in a layer of its own,
-     * which the flying cover is drawn outside, so the cover is placed through it here.
-     */
-    var back: PlayerBackPreview? by mutableStateOf(null)
     /** The mini player is a capsule inset from the sides (FloatingNav.kt), and the panel grows from that. */
     var floating by mutableStateOf(false)
 
@@ -139,8 +133,6 @@ internal class PlayerMorph(private val sheet: PlayerSheet) {
 
     /** Only once the panel has been laid out, so there is never a frame with neither it nor the mini player. */
     fun covering(): Boolean = sheet.position.value < 1f && travel() != null && body.live() != null
-
-    fun backHeld(): Float = playerBackHeld(sheet.position.value, morphing = travel() != null)
 
     fun panelColor(from: Color, to: Color): Color {
         val open = growth() ?: return to
@@ -187,13 +179,7 @@ internal class PlayerMorph(private val sheet: PlayerSheet) {
         val from = root.localBoundingBoxOf(miniCover, clipBounds = false).translate(0f, -miniBox.top)
         val to = body.localBoundingBoxOf(cover, clipBounds = false)
         val bottom = lerp(miniBox.bottom, root.size.height.toFloat(), open)
-        // Placed in the panel first and moved to its edge afterwards: the Back preview's layer scales and
-        // shifts inside the sheet's own translation.
-        val held = backHeld()
-        val surface = body.size.toSize()
-        val inPanel = morphCoverRect(from, to, 0f, open)
-        val placed = back?.placed(inPanel, surface, held) ?: inPanel
-        return MorphFrame(placed.translate(0f, edge), open, edge, bottom, back?.scale(surface.width, held) ?: 1f)
+        return MorphFrame(morphCoverRect(from, to, 0f, open).translate(0f, edge), open, edge, bottom)
     }
 
     fun miniCoverModifier(): Modifier = Modifier.onGloballyPositioned { miniCover = it }
@@ -203,8 +189,7 @@ internal class PlayerMorph(private val sheet: PlayerSheet) {
         .graphicsLayer { alpha = if (frame() != null) 0f else 1f }
 }
 
-/** [shrunk] is the scale a Back preview still holds the panel at, which the cover's corners share. */
-internal class MorphFrame(val cover: Rect, val open: Float, val top: Float, val bottom: Float, val shrunk: Float = 1f)
+internal class MorphFrame(val cover: Rect, val open: Float, val top: Float, val bottom: Float)
 
 /**
  * Drawn above the player, and clipped to its top and bottom. Laid out at Now Playing's cover size, so its
@@ -229,7 +214,7 @@ internal fun MorphingCover(morph: PlayerMorph, url: String?) {
                 translationY = frame.cover.top
                 scaleX = scale
                 scaleY = frame.cover.height / laidOut.height
-                val corner = lerp(MINI_COVER_CORNER.toPx(), NOW_PLAYING_COVER_CORNER.toPx(), frame.open) * frame.shrunk
+                val corner = lerp(MINI_COVER_CORNER.toPx(), NOW_PLAYING_COVER_CORNER.toPx(), frame.open)
                 shape = RoundedCornerShape(corner / scale.coerceAtLeast(0.01f))
                 clip = true
             })

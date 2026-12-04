@@ -40,23 +40,6 @@ class PageBackPeekTest {
         assertFalse(libraryBackLeavesForSearch(LibraryPage.Top, fromSearch = false))
     }
 
-    /** Up or down with the finger, decelerating, over half the height at most. */
-    @Test fun theSurfaceFollowsTheFingerLessAndLess() {
-        assertEquals(0f, backFollow(0f, 2000f), 0f)
-        assertEquals(0.75f, backFollow(500f, 2000f), 1e-6f)
-        assertEquals(-0.75f, backFollow(-500f, 2000f), 1e-6f)
-        assertEquals(1f, backFollow(1000f, 2000f), 0f)
-        assertEquals(1f, backFollow(5000f, 2000f), 0f)
-        assertEquals(-1f, backFollow(-5000f, 2000f), 0f)
-    }
-
-    /** A button's Back reports no touch position, and a surface not yet measured has no height. */
-    @Test fun aBackWithNoFingerFollowsNothing() {
-        assertEquals(0f, backFollow(Float.NaN, 2000f), 0f)
-        assertEquals(0f, backFollow(300f, 0f), 0f)
-        assertEquals(0f, backFollow(300f, Float.NaN), 0f)
-    }
-
     @Test fun belowTheTriggerThePageStaysStill() {
         for (progress in listOf(0f, 0.01f, 0.03f, 0.04f, 0.049f)) assertFalse("$progress", peekTarget(false, progress))
     }

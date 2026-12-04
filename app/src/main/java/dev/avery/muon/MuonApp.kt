@@ -1078,9 +1078,13 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                 cover = Modifier.graphicsLayer { alpha = if (morph.frame() != null) 0f else 1f })
                         }
                     }
-                }, preview = {
-                // On a view, Back only returns to the cover, so the player does not shrink as if closing.
-                rememberPlayerBackPreview(playerShown && playerView == PlayerView.Cover) { if (playerGestureCommits(target)) goBack() }
+                }, back = {
+                // On a view, Back only returns to the cover, so the player is not pulled as if closing.
+                PlayerBackPull(sheet, playerShown && playerView == PlayerView.Cover) {
+                    val closing = target == BackTarget.Player
+                    if (playerGestureCommits(target)) goBack()
+                    closing
+                }
             }) {
                 // Only a player that is actually on screen carries the drag: an outgoing one hands
                 // nothing down, so its detector goes with it rather than moving what comes next.
@@ -1168,23 +1172,18 @@ private fun PlayerScrim(amount: () -> Float) {
 @Composable
 private fun PlayerHost(sheet: PlayerSheet, open: Boolean, backdrop: String?, morph: PlayerMorph,
     miniColor: Color, frost: Frost?, libraryGround: Color, face: @Composable () -> Unit,
-    preview: @Composable () -> PlayerBackPreview?, content: @Composable () -> Unit) {
+    back: @Composable () -> Unit, content: @Composable () -> Unit) {
     if (!playerSheetPresent(open, sheet.onScreen)) return
-    // Two layers, each owning its own properties: the sheet moves the surface, the Back preview
-    // scales and drifts it, and neither writes what the other reads. On pure black the sheet also
-    // outlines its top edge, since nothing else can show where the player ends.
+    // On pure black the sheet outlines its top edge, since nothing else can show where the player ends.
     val colors = MaterialTheme.colorScheme
     val edge = colors.outlineVariant.takeIf { colors.background == Color.Black }
     val ground = colors.background
-    // The flying cover is drawn outside this surface and has to follow the preview's layer, so the
-    // morph is told about it; and the preview lets go as the sheet closes (playerBackHeld).
-    val back = preview()
-    DisposableEffect(morph, back) { morph.back = back; onDispose { if (morph.back === back) morph.back = null } }
+    back()
     // The panel paints its own ground: Now Playing's, or, while it grows out of the mini player, the
     // mini player's [miniColor] turning into it (PlayerMorph), over the mini player's glass when the
     // bars are frosted ([frost]). Read in the draw phase.
     Surface(Modifier.fillMaxSize()
-        .playerSheet(sheet, WindowInsets.safeDrawing, edge, morph).playerBackPreview(back) { morph.backHeld() }
+        .playerSheet(sheet, WindowInsets.safeDrawing, edge, morph)
         .frostedPanel(frost, libraryGround) { morph.growing() }
         .drawBehind { drawRect(morph.panelColor(miniColor, ground)) },
         color = Color.Transparent, contentColor = colors.onBackground) {

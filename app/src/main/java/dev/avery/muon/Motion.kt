@@ -6,20 +6,16 @@ import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.spring
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
-import kotlin.math.abs
 
 /**
- * Predictive Back differs by surface on purpose: the open player ([Modifier.playerBackPreview]) shrinks
- * by a fixed distance on Material's curve for a back gesture's progress, while a page ([BackPeek]) creeps
- * with the finger until the gesture passes a threshold and then plays a whole flat step ([peekStepTransform]).
+ * Predictive Back differs by surface on purpose: the open player ([PlayerBackPull]) is pulled down on
+ * Material's curve for a back gesture's progress, while a page ([BackPeek]) creeps with the finger until
+ * the gesture passes a threshold and then plays a whole flat step ([peekStepTransform]).
  */
 internal val PredictiveBackEasing: Easing = CubicBezierEasing(0.1f, 0.1f, 0f, 1f)
 
-internal val PLAYER_BACK_SHRINK: Dp = 48.dp
-internal val PLAYER_BACK_SLIDE: Dp = 24.dp
-internal val PLAYER_BACK_CORNER: Dp = 28.dp
+/** The share of the sheet's travel toward closed that a whole back gesture pulls the player. */
+internal const val PLAYER_BACK_PULL = 0.25f
 
 /**
  * Of the system's gesture progress: the step to the destination starts at the first, right after the
@@ -48,18 +44,6 @@ internal const val PAGE_BACK_FADE_IN_DELAY_MILLIS = 40
 
 /** Material's standard easing: launches promptly without spending almost all of its travel on frame 1. */
 internal val PageBackEasing: Easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
-
-/**
- * From −1 (up) to 1 (down) of whatever distance the surface may follow the finger: [drag] is the vertical
- * travel since the gesture's first event, decelerating over half the surface's [height]. Zero for a Back
- * with no finger behind it, which reports NaN, and for an unmeasured surface.
- */
-internal fun backFollow(drag: Float, height: Float): Float {
-    if (drag.isNaN() || height.isNaN() || height <= 0f) return 0f
-    val left = 1f - (abs(drag) / (height / 2f)).coerceIn(0f, 1f)
-    val eased = 1f - left * left
-    return if (drag < 0f) -eased else eased
-}
 
 /** For what fades or changes colour: Material's fast and default effects springs, which never overshoot. */
 internal fun <T> motionShort(): FiniteAnimationSpec<T> = spring(dampingRatio = 1f, stiffness = 3800f)
