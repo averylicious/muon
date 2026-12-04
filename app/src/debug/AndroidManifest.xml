@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Bench build only (#882), never merged: composition tracing's recomposition switch is exported to every app. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <application>
+        <receiver android:name="androidx.compose.runtime.tracing.RecompositionTracingReceiver" tools:node="remove" />
+    </application>
+</manifest>

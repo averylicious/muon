@@ -15,6 +15,8 @@ EXPORTED = {
     ('activity', 'androidx.media3.session.BluetoothValidationActivity'):
         'android.permission.BLUETOOTH_PRIVILEGED',
     ('receiver', 'androidx.profileinstaller.ProfileInstallReceiver'): 'android.permission.DUMP',
+    # Bench build only (#882), never merged: composition tracing, shell-only like the profile installer.
+    ('receiver', 'androidx.tracing.profiler.ConnectedProfilerTracingReceiver'): 'android.permission.DUMP',
 }
 
 
