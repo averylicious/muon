@@ -1,6 +1,8 @@
 package dev.avery.muon
 
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.AnimationVector2D
+import androidx.compose.animation.core.TwoWayConverter
+import androidx.compose.animation.core.animateValueAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -10,6 +12,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 
 internal enum class GroupPlace { Only, First, Middle, Last }
@@ -30,12 +33,17 @@ internal val GROUP_JOIN: Dp = 6.dp
 internal val GROUP_GAP: Dp = 2.dp
 internal val GROUP_INSET: Dp = 10.dp
 
+/** Width is the top corners' radius, height the bottom's. */
+private val TopAndBottom = TwoWayConverter<DpSize, AnimationVector2D>(
+    { AnimationVector2D(it.width.value, it.height.value) }, { DpSize(it.v1.dp, it.v2.dp) })
+
+/** Top and bottom corners in one animation: every row of a long list composes one, and each costs (#882). */
 @Composable
 internal fun groupShape(place: GroupPlace, current: Boolean): RoundedCornerShape {
     fun corner(end: Boolean) = if (current || end) GROUP_END else GROUP_JOIN
-    val top by animateDpAsState(corner(place.startsGroup), motionSpatial(), label = "row top")
-    val bottom by animateDpAsState(corner(place.endsGroup), motionSpatial(), label = "row bottom")
-    return RoundedCornerShape(top, top, bottom, bottom)
+    val corners by animateValueAsState(DpSize(corner(place.startsGroup), corner(place.endsGroup)),
+        TopAndBottom, motionSpatial(), label = "row corners")
+    return RoundedCornerShape(corners.width, corners.width, corners.height, corners.height)
 }
 
 /** [weight] grows by [PRESSED_GROWTH] while pressed, and the row's other weights give way. */
