@@ -115,7 +115,7 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
         PredictiveBackHandler(viewBack && view != PlayerView.Cover) { events ->
             val from = view
             try {
-                events.collect { layouts.seekTo(PredictiveBackEasing.transform(it.progress), PlayerView.Cover) }
+                events.collect { layouts.seekTo(it.progress.coerceIn(0f, 1f), PlayerView.Cover) }
                 setView(PlayerView.Cover)
             } catch (cancelled: CancellationException) {
                 settle.launch {

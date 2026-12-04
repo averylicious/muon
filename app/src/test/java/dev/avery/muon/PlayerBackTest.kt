@@ -1,7 +1,6 @@
 package dev.avery.muon
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PlayerBackTest {
@@ -10,9 +9,10 @@ class PlayerBackTest {
         assertEquals(0.25f, playerBackPulled(0f, 1f, pull = 0.25f), 1e-6f)
     }
 
-    @Test fun theFingerPullsFartherAsItGoes() {
-        val steps = (0..10).map { playerBackPulled(0f, it / 10f, pull = 0.25f) }
-        assertTrue(steps.zipWithNext().all { (a, b) -> b >= a })
+    /** A few pixels of swipe move the player a few pixels, not most of the way. */
+    @Test fun thePullFollowsTheGestureOneToOne() {
+        assertEquals(0.025f, playerBackPulled(0f, 0.1f, pull = 0.25f), 1e-6f)
+        assertEquals(0.125f, playerBackPulled(0f, 0.5f, pull = 0.25f), 1e-6f)
     }
 
     /** A player still opening is held where it is, and the pull covers only what is left of the way. */
