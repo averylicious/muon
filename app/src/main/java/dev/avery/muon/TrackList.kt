@@ -20,7 +20,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -71,7 +77,13 @@ internal fun TrackList(tracks: List<TauonTrack>, endpoint: ServerEndpoint?, curr
     }
 }
 
-/** With a [place], the song is a row of its list's joined group. */
+/**
+ * With a [place], the song is a row of its list's joined group.
+ *
+ * The row is one accessibility node: Compose walks every node on each frame while an accessibility
+ * service is on (#882), and a row's texts and menu button would otherwise each be one.
+ * The menu button's tap stays a custom action, and a long press still opens the same panel.
+ */
 @Composable
 internal fun TrackRow(t: TauonTrack, endpoint: ServerEndpoint?, current: Boolean, playing: Boolean, ready: Boolean,
     modifier: Modifier = Modifier, subtitle: String = trackSubtitle(t.artist, t.album, t.playable),
@@ -79,7 +91,18 @@ internal fun TrackRow(t: TauonTrack, endpoint: ServerEndpoint?, current: Boolean
     val group = place?.let { groupShape(it, current) }
     // The item's own modifier (its placement animation) goes on the outermost layout, the swipe's,
     // and so does the gap above a joined row, so the swipe's action fills only the row itself.
-    val outer = if (place == null || place.startsGroup) modifier else modifier.padding(top = GROUP_GAP)
+    val outer = (if (place == null || place.startsGroup) modifier else modifier.padding(top = GROUP_GAP))
+        .clearAndSetSemantics {
+            contentDescription = trackRowLabel(t.title, subtitle, t.durationMs)
+            // A joined row also shows "Playing" or "Paused" in words, so it says that too.
+            if (current) stateDescription = listOfNotNull("Now playing",
+                if (place != null) (if (playing) "Playing" else "Paused") else null).joinToString(", ")
+            if (t.playable && ready) onClick { play(); true } else disabled()
+            actions?.let { open ->
+                onLongClick("Song actions") { open(); true }
+                customActions = listOf(CustomAccessibilityAction("More options") { open(); true })
+            }
+        }
     SwipeToQueue(t, t.playable && ready, outer, shape = group ?: RoundedCornerShape(16.dp),
         inset = if (group != null) GROUP_INSET else 12.dp) {
         ExpressiveTrackRow(t, endpoint, current, playing, ready, Modifier, subtitle, actions, group, play)
@@ -107,11 +130,7 @@ private fun TrackCover(t: TauonTrack, endpoint: ServerEndpoint?, current: Boolea
     }
 }
 
-/**
- * Uses the list item's plain click overload, which adds no semantics of its own, so a song is still
- * announced as a song ("Now playing" on the current one), not as a radio button. A row that cannot
- * play keeps its colours.
- */
+/** Its semantics are [TrackRow]'s. A row that cannot play keeps its colours. */
 @Composable
 private fun ExpressiveTrackRow(t: TauonTrack, endpoint: ServerEndpoint?, current: Boolean, playing: Boolean,
     ready: Boolean, modifier: Modifier, subtitle: String, actions: (() -> Unit)?, group: Shape?, play: () -> Unit) {
@@ -121,7 +140,6 @@ private fun ExpressiveTrackRow(t: TauonTrack, endpoint: ServerEndpoint?, current
     val ink = if (current) colors.onSecondaryContainer else colors.onSurface
     val quiet = if (current) colors.onSecondaryContainer.copy(alpha = 0.8f) else colors.onSurfaceVariant
     val rowModifier = modifier.fillMaxWidth().padding(horizontal = if (group != null) GROUP_INSET else 12.dp)
-        .then(if (current) Modifier.semantics { stateDescription = "Now playing" } else Modifier)
     val padding = PaddingValues(start = 12.dp, end = if (actions != null) 0.dp else 12.dp, top = 8.dp, bottom = 8.dp)
     val leading: @Composable () -> Unit = { TrackCover(t, endpoint, current, playing) }
     // An untagged file has nothing to say here, so the line is left out. A joined row that is the
@@ -210,5 +228,10 @@ internal fun trackSubtitle(artist: String, album: String, playable: Boolean): St
         displayCredits(artist).ifBlank { null },
         if (playable) album.trim().ifBlank { null } else null,
     ).joinToString(" · ")
+
+/** What a screen reader says for a song row: title, then the visible second line, then the length. */
+internal fun trackRowLabel(title: String, subtitle: String, durationMs: Long): String =
+    listOfNotNull(title.ifBlank { "Untitled" }, subtitle.replace(" · ", ", ").ifBlank { null }, formatTime(durationMs))
+        .joinToString(", ")
 
 internal fun formatTime(ms: Long): String = "${ms / 60000}:${(ms / 1000 % 60).toString().padStart(2, '0')}"
