@@ -4,7 +4,7 @@ These are real screenshots of **M3 Expressive (Refined)** — frozen RC `.1420` 
 
 **This folder is the single visual baseline for the current M3 Expressive app.** Outdated drawn mockups (`2.0/`, `landscape/`, `offline/`, `saved-copies-oct23/`) have been removed to avoid confusing agents about the current UI. Where anything here differs from code, trust the Compose source and retake these screenshots after major UI changes.
 
-`hero.jpg`, shown at the top of the project README, pairs four screens from this capture: Light Songs, Light Artist page, Light Now Playing, and Dark Now Playing (with the animated wavy seek bar).
+`hero.jpg`, shown at the top of the project README (`hero-dark.jpg` on a dark GitHub theme), shows Gen 4 rather than this capture: four real screens from Canary `0.3.2-canary.1912` on the same Pixel 8, captured on 2026-12-03 — Library Songs under the glass mini player, an artist page, and Now Playing on Lyrics (light, lyrics blurred) and Up next (dark). The two images differ only in the ground behind the phones.
 
 ![Light](overview-light.jpg)
 
