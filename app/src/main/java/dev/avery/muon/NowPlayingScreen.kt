@@ -42,6 +42,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -114,23 +115,44 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
         val scrollable = maxHeight < 600.dp * fontScale || narrow || p.error != null
         // Sideways, the cover takes the height on the start side.
         val side = minOf(maxHeight - 24.dp, maxWidth * 0.45f).coerceAtLeast(0.dp)
-        // Seekable, so a held Back gesture from a view scrubs the way back to the cover.
+        // Seekable, so a held Back gesture from a view scrubs the way back to the cover. Its parts are linear
+        // (PLAYER_VIEW_MILLIS), so a fraction shows as that much of the change; the fraction carries the spring.
         val layouts = remember { SeekableTransitionState(view) }
-        LaunchedEffect(view) { layouts.animateTo(view) }
+        // A gesture's own settle finishes the change it scrubbed, keeping the finger's speed. Choosing another
+        // view meanwhile takes over from it.
+        val gestureSettle = remember { mutableStateOf<Pair<Job, PlayerView>?>(null) }
+        LaunchedEffect(view) {
+            val running = gestureSettle.value
+            if (running != null && running.first.isActive) {
+                if (running.second == view) return@LaunchedEffect
+                running.first.cancel()
+            }
+            layouts.animateTo(view, PlayerViewSpring)
+        }
         val settle = rememberCoroutineScope()
+        val follow = remember { Animatable(0f) }
         PredictiveBackHandler(viewBack && view != PlayerView.Cover) { events ->
             val from = view
+            gestureSettle.value?.first?.cancel()
+            // From wherever a cancelled gesture's settle had got to on its way back.
+            follow.snapTo(if (layouts.targetState == PlayerView.Cover) layouts.fraction else 0f)
+            val seeking = settle.launch {
+                snapshotFlow { follow.value }.collect { layouts.seekTo(it.coerceIn(0f, 1f), PlayerView.Cover) }
+            }
+            // Retargeted on every event, so the change trails the finger and keeps its speed.
+            fun toward(target: Float) = settle.launch { follow.animateTo(target, PlayerViewSpring) }
+            fun finish(target: Float, end: PlayerView) {
+                gestureSettle.value = settle.launch {
+                    try { toward(target).join() } finally { seeking.cancel() }
+                    layouts.snapTo(end)
+                } to end
+            }
             try {
-                events.collect { layouts.seekTo(PlayerBackEasing.transform(it.progress.coerceIn(0f, 1f)), PlayerView.Cover) }
+                events.collect { toward(PlayerBackEasing.transform(it.progress.coerceIn(0f, 1f))) }
+                finish(1f, PlayerView.Cover)
                 setView(PlayerView.Cover)
             } catch (cancelled: CancellationException) {
-                settle.launch {
-                    val back = Animatable(layouts.fraction)
-                    val follow = launch { snapshotFlow { back.value }.collect { layouts.seekTo(it, PlayerView.Cover) } }
-                    back.animateTo(0f, motionSpatialFull())
-                    follow.cancel()
-                    layouts.snapTo(from)
-                }
+                finish(0f, from)
                 throw cancelled
             }
         }
@@ -148,7 +170,8 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
             val scope = this
             rememberTransition(layouts, label = "player view").AnimatedContent(Modifier.fillMaxSize(),
                 contentKey = { it == PlayerView.Cover },
-                transitionSpec = { fadeIn(motionMedium()) togetherWith fadeOut(motionShort()) using null },
+                transitionSpec = { fadeIn(playerViewTween(PLAYER_VIEW_MILLIS / 2, PLAYER_VIEW_MILLIS / 4)) togetherWith
+                    fadeOut(playerViewTween(PLAYER_VIEW_MILLIS / 2)) using null },
             ) { shown ->
                 val shared = PlayerShared(scope, this)
                 val body: @Composable () -> Unit = {
@@ -232,7 +255,9 @@ private fun ViewToggle(icon: String, label: String, chosen: Boolean, state: Stri
 
 private class PlayerShared(val scope: SharedTransitionScope, val visibility: AnimatedVisibilityScope)
 
-private val PlayerBounds = BoundsTransform { _, _ -> motionSpatial() }
+private val PlayerBounds = BoundsTransform { _, _ -> playerViewTween(PLAYER_VIEW_MILLIS) }
+
+private fun <T> playerViewTween(millis: Int, delay: Int = 0) = tween<T>(millis, delay, LinearEasing)
 
 @Composable
 private fun sharedPart(key: String, shared: PlayerShared?): Modifier {
@@ -248,7 +273,8 @@ private fun sharedText(key: String, shared: PlayerShared?): Modifier {
     if (shared == null) return Modifier
     return with(shared.scope) {
         Modifier.sharedBounds(rememberSharedContentState(key), shared.visibility,
-            enter = fadeIn(motionMedium()), exit = fadeOut(motionShort()), boundsTransform = PlayerBounds,
+            enter = fadeIn(playerViewTween(PLAYER_VIEW_MILLIS / 2, PLAYER_VIEW_MILLIS / 4)),
+            exit = fadeOut(playerViewTween(PLAYER_VIEW_MILLIS / 2)), boundsTransform = PlayerBounds,
             resizeMode = SharedTransitionScope.ResizeMode.scaleToBounds())
     }
 }

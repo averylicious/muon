@@ -19,6 +19,15 @@ internal val PlayerBackEasing: Easing = object : Easing {
     override fun transform(fraction: Float): Float = 1f - (1f - fraction) * (1f - fraction)
 }
 
+/** The player's views change over this long when nothing drives them faster ([PlayerViewSpring] does). */
+internal const val PLAYER_VIEW_MILLIS = 400
+
+/**
+ * Drives the fraction of a change between the player's views. Critically damped, because the transition
+ * clamps the fraction: an overshoot would stop dead at the end instead of bouncing.
+ */
+internal val PlayerViewSpring: SpringSpec<Float> = spring(dampingRatio = 1f, stiffness = Spring.StiffnessMediumLow)
+
 /** Half, so a whole gesture already shows that letting go closes the player. */
 internal const val PLAYER_BACK_PULL = 0.5f
 
