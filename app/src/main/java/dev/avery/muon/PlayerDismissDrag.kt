@@ -5,8 +5,10 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationEndReason
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
@@ -26,6 +28,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -416,3 +420,54 @@ internal fun Modifier.dismissDrag(state: PlayerSheet?, height: Float, collapse: 
             }
         }
     }
+
+internal val PLAYER_EDGE_BLUR: Dp = 16.dp
+internal val PLAYER_EDGE_BAND: Dp = 72.dp
+
+/** The band's full height is reached once the player is this share of the way open. */
+internal const val PLAYER_EDGE_BAND_GROWS = 0.25f
+
+/** In the app's root, in pixels. */
+internal data class EdgeBand(val left: Float, val right: Float, val top: Float, val bottom: Float)
+
+/**
+ * Where [PlayerEdgeBlur] goes for a sheet whose edge is drawn [dropped] below the top and is [open] of the
+ * way open, or null when there is no edge to blur above.
+ *
+ * As wide as the panel, which grows out of the floating mini player's [capsule] when there is one, and
+ * reaching [under] past the edge, behind the panel's rounded corners, so no straight line shows beside
+ * them. It shortens to nothing as the player closes, so it goes into the mini player rather than vanishing.
+ */
+internal fun playerEdgeBand(dropped: Float, open: Float, width: Float, band: Float, under: Float,
+    capsule: Rect?): EdgeBand? {
+    val shown = (open / PLAYER_EDGE_BAND_GROWS).coerceIn(0f, 1f)
+    if (dropped <= 0f || shown <= 0f || width <= 0f) return null
+    val reach = open.coerceIn(0f, 1f)
+    val left = if (capsule == null) 0f else lerp(capsule.left, 0f, reach)
+    val right = if (capsule == null) width else lerp(capsule.right, width, reach)
+    return EdgeBand(left, right, dropped - band * shown, dropped + under)
+}
+
+/**
+ * The library just above a moving player, blurred most where it meets the sheet's edge and fading out
+ * upwards, like the search pill's edge. Placed and sized rather than faded, because an alpha would draw it
+ * offscreen, where a backdrop sees nothing; at rest it waits above the screen.
+ */
+@Composable
+internal fun PlayerEdgeBlur(sheet: PlayerSheet, morph: PlayerMorph) {
+    val insets = WindowInsets.safeDrawing
+    Box(Modifier.layout { measurable, constraints ->
+        val dropped = playerSheetEdgeDrop(sheet.position.value * sheet.travel, insets.getTop(this).toFloat())
+        val capsule = if (morph.floating && morph.travel() != null) morph.miniBox() else null
+        val under = maxOf(PLAYER_SHEET_CORNER.toPx(), (capsule?.height ?: 0f) / 2f)
+        val at = playerEdgeBand(dropped, 1f - sheet.position.value, constraints.maxWidth.toFloat(),
+            PLAYER_EDGE_BAND.toPx(), under, capsule)
+        // Kept measured when hidden, so the backdrop's cached effect survives between gestures.
+        val w = at?.let { (it.right - it.left).roundToInt() } ?: constraints.maxWidth
+        val h = at?.let { (it.bottom - it.top).roundToInt() } ?: PLAYER_EDGE_BAND.roundToPx()
+        val placeable = measurable.measure(Constraints.fixed(w.coerceAtLeast(1), h.coerceAtLeast(1)))
+        layout(constraints.maxWidth, 0) {
+            if (at == null) placeable.place(0, -h * 2) else placeable.place(at.left.roundToInt(), at.top.roundToInt())
+        }
+    }.fadedBackdropBlur(PLAYER_EDGE_BLUR, holdUntil = 0.4f, fromBottom = true))
+}

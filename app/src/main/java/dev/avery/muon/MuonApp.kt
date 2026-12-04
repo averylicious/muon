@@ -1179,6 +1179,7 @@ private fun PlayerHost(sheet: PlayerSheet, open: Boolean, backdrop: String?, mor
     val edge = colors.outlineVariant.takeIf { colors.background == Color.Black }
     val ground = colors.background
     back()
+    if (playerEdgeBlurOn()) PlayerEdgeBlur(sheet, morph)
     // The panel paints its own ground: Now Playing's, or, while it grows out of the mini player, the
     // mini player's [miniColor] turning into it (PlayerMorph), over the mini player's glass when the
     // bars are frosted ([frost]). Read in the draw phase.
