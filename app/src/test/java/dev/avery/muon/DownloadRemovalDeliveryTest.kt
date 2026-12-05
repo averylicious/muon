@@ -34,7 +34,6 @@ import org.robolectric.annotation.LooperMode
 import org.robolectric.annotation.SQLiteMode
 import org.robolectric.shadows.ShadowToast
 import java.time.Duration
-import java.util.concurrent.TimeUnit
 
 /**
  * The actual OfflineStore.removeSavedNow/removeAllNow producers, with commands delivered to the actual
@@ -73,8 +72,8 @@ class DownloadRemovalDeliveryTest {
         store.card = card
         previousStore = storeField.get(null)
         storeField.set(null, store)
-        awaitSettled(phone.manager)
-        awaitSettled(card.manager)
+        awaitSettledAndDrain(phone.manager)
+        awaitSettledAndDrain(card.manager)
     }
 
     @After fun tearDown() {
@@ -109,8 +108,8 @@ class DownloadRemovalDeliveryTest {
                     cardService.get() else phoneService.get()
                 target.onStartCommand(intent, 0, i + 1)
             }
-            awaitSettled(phone.manager)
-            awaitSettled(card.manager)
+            awaitSettledAndDrain(phone.manager)
+            awaitSettledAndDrain(card.manager)
         }
         // Phone rows first (census order within a shelf is the index's), then the card's in a window of its own.
         assertEquals(listOf(4, 1, 2), windows.map { it.size })
@@ -131,7 +130,7 @@ class DownloadRemovalDeliveryTest {
         val first = drain()
         assertEquals(DOWNLOAD_REMOVAL_COUNT, first.size)
         first.forEachIndexed { i, intent -> service.get().onStartCommand(intent, 0, i + 1) }
-        awaitSettled(phone.manager)
+        awaitSettledAndDrain(phone.manager)
         assertTrue("No further window after one with nothing accepted", drain().isEmpty())
         assertFalse(store.removalDelivery.busy)
         assertEquals("No saved copies were confirmed as being removed. 6 copies weren't removed and are unchanged. " +
@@ -176,7 +175,7 @@ class DownloadRemovalDeliveryTest {
                 error("Injected failure after the actual manager call")
             }
         }
-        awaitSettled(phone.manager)
+        awaitSettledAndDrain(phone.manager)
         assertFalse(store.removalDelivery.busy)
         assertEquals(unconfirmedSingle, ShadowToast.getTextOfLatestToast())
         assertNull("The manager did remove it: reporting it unchanged would have been false",
@@ -200,12 +199,12 @@ class DownloadRemovalDeliveryTest {
         refusedCopy(Intent(intent).putExtra(REMOVAL_DELIVERY_TOKEN, "unknown"), phone)
         refusedCopy(Intent(intent).putExtra(OfflineStore.MOVE_COMMAND_TOKEN, "move"), phone)
         refusedCopy(Intent(intent).setAction(DownloadService.ACTION_ADD_DOWNLOAD), phone)
-        awaitSettled(phone.manager)
+        awaitSettledAndDrain(phone.manager)
         assertTrue("None of those consumed the real command", store.removalDelivery.busy)
         listOf(id, "saved/other").forEach { assertEquals(Download.STATE_COMPLETED, phone.manager.downloadIndex.getDownload(it)?.state) }
 
         service.get().onStartCommand(intent, 0, 1)
-        awaitSettled(phone.manager)
+        awaitSettledAndDrain(phone.manager)
         assertFalse(store.removalDelivery.busy)
         assertNull(phone.manager.downloadIndex.getDownload(id))
         assertEquals(Download.STATE_COMPLETED, card.manager.downloadIndex.getDownload(id)?.state)
@@ -214,7 +213,7 @@ class DownloadRemovalDeliveryTest {
         // The acknowledged command replayed against a new row of the same name is not a second authority.
         complete(phone, id)
         service.get().onStartCommand(intent, 0, 2)
-        awaitSettled(phone.manager)
+        awaitSettledAndDrain(phone.manager)
         assertEquals(Download.STATE_COMPLETED, phone.manager.downloadIndex.getDownload(id)?.state)
         assertTrue(phone.cache.isCached(id, 0, payload.size.toLong()))
     }
@@ -233,11 +232,11 @@ class DownloadRemovalDeliveryTest {
         assertEquals(OfflineStore.SavedRemoval.Sent, OfflineStore.removeSavedNow(app, ref(SavedShelf.Phone, id)))
         val retry = drain().single()
         service.get().onStartCommand(late, 0, 1) // A retired token: not the retry's.
-        awaitSettled(phone.manager)
+        awaitSettledAndDrain(phone.manager)
         assertEquals(Download.STATE_COMPLETED, phone.manager.downloadIndex.getDownload(id)?.state)
         assertTrue(store.removalDelivery.busy)
         service.get().onStartCommand(retry, 0, 2)
-        awaitSettled(phone.manager)
+        awaitSettledAndDrain(phone.manager)
         assertNull(phone.manager.downloadIndex.getDownload(id))
         assertFalse(store.removalDelivery.busy)
     }
@@ -253,7 +252,7 @@ class DownloadRemovalDeliveryTest {
         val intent = drain().single()
         assertEquals(MuonCardDownloadService::class.java.name, intent.component?.className)
         fallback.get().onStartCommand(intent, 0, 1)
-        awaitSettled(phone.manager)
+        awaitSettledAndDrain(phone.manager)
         assertFalse(store.removalDelivery.busy)
         assertEquals(unchangedSingle, ShadowToast.getTextOfLatestToast())
         assertEquals(Download.STATE_COMPLETED, card.manager.downloadIndex.getDownload(id)?.state)
@@ -294,8 +293,6 @@ class DownloadRemovalDeliveryTest {
         assertTrue(phone.cache.isCached(id, 0, payload.size.toLong()))
     }
 
-    // ---- fixture ----
-
     /** Delivers every captured start to its service window by window; returns how many windows there were. */
     private fun deliverAll(service: ServiceController<MuonDownloadService>): Int {
         var windows = 0
@@ -305,7 +302,7 @@ class DownloadRemovalDeliveryTest {
             check(++windows < 10) { "Windows never ended" }
             assertTrue(sent.size <= DOWNLOAD_REMOVAL_COUNT)
             sent.forEachIndexed { i, intent -> service.get().onStartCommand(intent, 0, i + 1) }
-            awaitSettled(phone.manager)
+            awaitSettledAndDrain(phone.manager)
         }
     }
 
@@ -322,16 +319,10 @@ class DownloadRemovalDeliveryTest {
         while (true) add(shadow.nextStartedService ?: break)
     }
 
-    /** Bounded: pumps the main looper until the manager has loaded its index and processed every command. */
-    private fun awaitSettled(manager: DownloadManager) {
-        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
-        while (true) {
-            shadowOf(Looper.getMainLooper()).idle()
-            if (manager.isInitialized && manager.isIdle) break
-            check(System.nanoTime() < deadline) { "The manager did not settle" }
-            Thread.sleep(5) // Yields to Media3's real internal handler thread; not a timing assertion.
-        }
-        shadowOf(Looper.getMainLooper()).idle() // Anything posted once it settled: the next window, notices.
+    /** [awaitSettled], then one more pump for work posted once it settled: the next window, notices. */
+    private fun awaitSettledAndDrain(manager: DownloadManager) {
+        awaitSettled(manager)
+        shadowOf(Looper.getMainLooper()).idle()
     }
 
     private fun shelf(name: String, service: Class<out DownloadService>): Shelf {

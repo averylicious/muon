@@ -19,8 +19,7 @@ import java.util.concurrent.atomic.AtomicInteger
 /**
  * The real pinned Media3 Loader runs on the same single-thread/shutdown executor contract as its default
  * constructor. Only the Loadable is synthetic: it deliberately remains inside load() after
- * cancellation/interrupt until permitted. This is not evidence of a blocked Muon cache/file/network read or
- * removable-card data loss.
+ * cancellation/interrupt until permitted. It shows nothing about a blocked Muon read or card data loss.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], manifest = Config.NONE)
@@ -37,8 +36,7 @@ class LoaderReleaseControlTest {
     private var releaseRequested = false
 
     @After fun tearDown() {
-        // Always release both test-owned gates, including after a failed assertion. No dependency
-        // (cache/database/source) is disposed while an invocation remains alive in this fixture.
+        // Release both gates even after a failed assertion; no dependency is disposed while an invocation is alive.
         loadable.proceed.countDown()
         unblockExecutor.countDown()
         if (!releaseRequested) requestRelease()
@@ -142,8 +140,7 @@ class LoaderReleaseControlTest {
 
     companion object {
         private fun awaitThroughInterrupt(gate: CountDownLatch, interrupted: CountDownLatch?) {
-            // Deterministic test-owned blocker. The test and teardown release it; interrupt alone
-            // intentionally does not stand in for a completed read/close acknowledgment.
+            // Interrupt alone deliberately does not stand in for a completed read/close acknowledgment.
             while (true) {
                 try { gate.await(); return }
                 catch (_: InterruptedException) { interrupted?.countDown() }

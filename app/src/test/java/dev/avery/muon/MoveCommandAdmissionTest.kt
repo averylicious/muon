@@ -489,8 +489,6 @@ class MoveCommandAdmissionTest {
         while (true) add(shadow.nextStartedService ?: break)
     }
 
-    // ---- fixture ----
-
     private fun removal() = DownloadService.buildRemoveDownloadIntent(app, MuonDownloadService::class.java, kept, false)
 
     @Test fun repeatedRemovalRequestsCannotWaitBehindTheFirstAndRunAfterItsDelivery() {
@@ -787,17 +785,6 @@ class MoveCommandAdmissionTest {
 
     private fun awaitMover() {
         (moverField.get(OfflineStore) as ExecutorService).submit {}.get(10, TimeUnit.SECONDS)
-    }
-
-    /** Bounded: pumps the main looper until the manager has loaded its index and processed every command. */
-    private fun awaitSettled(manager: DownloadManager) {
-        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
-        while (true) {
-            shadowOf(Looper.getMainLooper()).idle()
-            if (manager.isInitialized && manager.isIdle) return
-            check(System.nanoTime() < deadline) { "The manager did not settle" }
-            Thread.sleep(5) // Yields to Media3's real internal handler thread; not a timing assertion.
-        }
     }
 
     private fun shelf(name: String, service: Class<out DownloadService>,
