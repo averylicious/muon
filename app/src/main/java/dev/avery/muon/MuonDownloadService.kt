@@ -13,7 +13,7 @@ private const val DOWNLOAD_CHANNEL = "downloads"
 private const val DOWNLOAD_NOTIFICATION = 2
 
 /**
- * Foreground while any download is in progress, so leaving the app does not stop them. No scheduler.
+ * Foreground while any download is in progress, so leaving the app does not stop them.
  * After process restart, unfinished saves and pending removals are kept stopped ([RetainedDownloadIndex]);
  * new saves use fresh entries instead of resuming unverified retained bytes.
  */
@@ -48,22 +48,22 @@ class MuonCardDownloadService : InitializedDownloadService(CARD_NOTIFICATION) {
     private val notifications by lazy { DownloadNotificationHelper(this, DOWNLOAD_CHANNEL) }
 
     /** The manager this instance's commands reach, copied once Media3 has attached it. */
-    private var bound: DownloadManager? = null
+    private var attachedManager: DownloadManager? = null
 
     // Media3 asks only when it makes this class's helper, then builds the helper with this manager and
     // reuses it for every later instance without asking again.
     override fun getDownloadManager(): DownloadManager =
-        OfflineStore.get(this).let { (it.card ?: it.phone).manager }.also { helperManager = it }
+        OfflineStore.get(this).let { (it.card ?: it.phone).manager }.also { processHelperManager = it }
 
     override fun onStorageAttached() {
         // Per instance: a live instance keeps its helper even if a later instance is given a new one.
-        bound = helperManager
+        attachedManager = processHelperManager
     }
 
     override fun handleReadyCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val action = intent?.action
         // A command this binding may carry out still passes the move's admission, as the phone's does.
-        if (intent == null || action == null || action !in CHANGING_ACTIONS || isCardManager(bound))
+        if (intent == null || action == null || action !in CHANGING_ACTIONS || isCardManager(attachedManager))
             return OfflineStore.deliverCommand(this, intent, OfflineStore.current()?.card) { admitted ->
                 startAdmitted(admitted, flags, startId)
             }
@@ -84,13 +84,12 @@ class MuonCardDownloadService : InitializedDownloadService(CARD_NOTIFICATION) {
     }
 
     private companion object {
-        /** The commands that change a manager's downloads, pause state, stop reasons or requirements. */
         val CHANGING_ACTIONS = setOf(DownloadService.ACTION_ADD_DOWNLOAD, DownloadService.ACTION_REMOVE_DOWNLOAD,
             DownloadService.ACTION_REMOVE_ALL_DOWNLOADS, DownloadService.ACTION_RESUME_DOWNLOADS, DownloadService.ACTION_PAUSE_DOWNLOADS,
             DownloadService.ACTION_SET_STOP_REASON, DownloadService.ACTION_SET_REQUIREMENTS)
 
         /** The manager Media3 built this class's helper with; kept as long as its helper map, the process. */
-        @Volatile var helperManager: DownloadManager? = null
+        @Volatile var processHelperManager: DownloadManager? = null
     }
 
     override fun getScheduler(): Scheduler? = null

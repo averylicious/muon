@@ -12,7 +12,7 @@ import androidx.media3.datasource.cache.CacheSpan
 /**
  * The played-song cache: an Opus copy of each song as it plays, kept up to a limit so recent listening
  * also plays without Tauon. It shares the downloads' storage under its own keys, and only its copies are
- * ever evicted; downloads are never touched.
+ * ever evicted.
  */
 internal const val PLAYED_PREFIX = "played:"
 
@@ -107,7 +107,6 @@ internal class PlayedSongEvictor(limit: Long, private val removable: (String) ->
         }
     }
 
-    /** A lower limit makes room at once. */
     fun resize(newLimit: Long) {
         limit = newLimit
         val cache = cache ?: return

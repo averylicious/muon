@@ -156,7 +156,6 @@ class PlayedCopyCharacterizationTest {
     }
 
     @Test fun actualOptionalCopyRejectsDeclaredOversizeWithoutWaitingForBody() {
-        // Exercise production copyPlayed wiring, not just the byte-policy helper in isolation.
         OfflineStore.current()!!.prefs.edit().putLong("cacheLimit", 64).commit()
         server.allowDisconnect = true
         startGatedCopy()

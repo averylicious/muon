@@ -46,7 +46,7 @@ class PageBackPeekTest {
         assertEquals(0f, peekShiftDp(100f), 0.001f)
     }
 
-    /** Up or down with the finger, decelerating, over half the height at most. */
+    /** Decelerating, and over half the height at most. */
     @Test fun theSurfaceFollowsTheFingerLessAndLess() {
         assertEquals(0f, backFollow(0f, 2000f), 0f)
         assertEquals(0.75f, backFollow(500f, 2000f), 1e-6f)

@@ -653,7 +653,7 @@ class RetainedDownloadStartupTest {
             var after: Download? = null
             withRetainedRow("add_${if (view) "view" else "base"}", view, stored) { manager, own, _ ->
                 val again = requireNotNull(own.getDownload("kept")).request
-                manager.addDownload(again, 7) // Stopped by reason: merged and kept, no network in this fixture.
+                manager.addDownload(again, 7) // Stopped by reason: merged and kept.
                 pumpUntil { own.getDownload("kept")?.stopReason == 7 }
                 after = own.getDownload("kept")
             }

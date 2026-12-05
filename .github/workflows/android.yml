@@ -45,6 +45,9 @@ jobs:
       - name: Check CI scope and publication safeguards
         run: python3 -m unittest discover -s tools -p 'test_ci*.py' && python3 -m unittest discover -s tools -p 'test_release.py'
 
+      - name: Check comments on added lines
+        run: python3 tools/check_comments.py --github
+
       - name: Check Stable tag ancestry before signing
         run: python3 tools/check_release_policy.py
 

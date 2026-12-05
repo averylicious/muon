@@ -110,7 +110,7 @@ internal class DownloadArt(private val dir: File,
                 if(closed) temp?.let { checkCoverPath(it); it.delete() }
             }
         } catch(unknown:SavedCoverCloseUncertain) { retain(unknown.owner); throw unknown }
-        catch(_:Exception) { /* Optional cover failure; known-closed audio/index remain unaffected. */ }
+        catch(_:Exception) { /* Optional cover failure. */ }
     }
 
     /** Any other file, including an older per-track cover, stays. */

@@ -10,8 +10,7 @@ import java.nio.file.Path
 
 /** One synchronous move-copy attempt's file handles.
  * A factory must clean up its own failed creation. Unknown close keeps the actual handle, stops
- * further opens and never retries that close. The owner must retain this tracker and its native
- * cache instead of releasing the cache over possibly active file operations.
+ * further opens. The owner must retain this tracker and its native cache.
  */
 internal class MigrationIoOwnership(private val outputs:MoveFileOutputs=MoveFileOutputs.Real,
     private val inputs:(File)->RandomAccessFile={RandomAccessFile(it,"r")},
@@ -67,6 +66,6 @@ internal class MigrationIoOwnership(private val outputs:MoveFileOutputs=MoveFile
 }
 
 /** Keeps the exact unknown handles reachable. The borrowed source owner must also preserve its
- * native lifetime/barrier; this exception is not cleanup proof. */
+ * native lifetime/barrier. */
 internal class MigrationIoUncertain(val ownership:MigrationIoOwnership,cause:Throwable?):
     IOException("Migration file close remains uncertain; ownership retained",cause)
