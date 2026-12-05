@@ -64,7 +64,7 @@ class SavedLibraryModelTest {
         manager = DownloadManager(app, index, DownloaderFactory { error("This model fixture must never download audio") })
         pumpUntil { manager.isInitialized && manager.isIdle }
         val shelf = Shelf(cache, manager, MuonDownloadService::class.java)
-        previous = storeField.get(null); previousOffline = OfflineStore.offline
+        previous = storeField.get(null); previousOffline = OfflineStore.phoneOnlyView
         storeField.set(null, OfflineStore.Store(shelf, DownloadArt(folders.newFolder("art")),
             PlayedSongEvictor(DEFAULT_CACHE_LIMIT) {}, app.getSharedPreferences("fixture", 0), database, {}, {}))
         model = LibraryModel(app)
@@ -74,7 +74,7 @@ class SavedLibraryModelTest {
             val job = model.viewModelScope.coroutineContext[Job]
             model.viewModelScope.cancel()
             pumpUntil { job?.isCompleted != false }
-            storeField.set(null, previous); OfflineStore.offline = previousOffline
+            storeField.set(null, previous); OfflineStore.phoneOnlyView = previousOffline
             manager.release(); cache.release()
         } finally { database.close() }
     }
