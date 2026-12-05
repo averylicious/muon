@@ -93,10 +93,9 @@ internal class SavedRef private constructor(val shelf: SavedShelf, val source: S
     }
 }
 
-/** Whether a media ID or URI is a saved copy's handle rather than a live Tauon song. */
 internal fun isSavedHandle(text: String?): Boolean = text?.startsWith("$SAVED_SCHEME:") == true
 
-/** How much of a copy's bytes the cache holds now. A snapshot only; nothing is decoded or verified. */
+/** How much of a copy's bytes the cache holds now; nothing is decoded or verified. */
 internal enum class SavedCoverage { Full, Partial, Missing, UnknownLength }
 
 /**
@@ -120,7 +119,6 @@ internal data class SavedEntry(val ref: SavedRef, val song: TauonTrack?, val fro
     val metadataTooLarge: Boolean get() = storedMetadataTooLarge || (song != null && displaySong == null)
 }
 
-/** The cache key a row's bytes are under: its own key, or Media3's fallback to its address. */
 internal fun keyOf(download: Download): String = download.request.customCacheKey ?: download.request.uri.toString()
 
 /**
@@ -152,7 +150,7 @@ internal class IndexRow(val id: String, val key: String, val ownKey: Boolean, va
 /**
  * Every row of one index, in every state, shown or not, as an [IndexRow], with how many rows carry each ID
  * and key; two is enough to know a name is shared. The [soleOwner] rule without each row's raw request data.
- * A snapshot: the full record of a row being acted on is read again from its index.
+ * The full record of a row being acted on is read again from its index.
  */
 internal interface OwnershipCensus {
     fun soleOwner(id: String): Boolean
@@ -197,8 +195,7 @@ internal class IndexCensus(val rows: List<IndexRow>) : OwnershipCensus {
  * Complete ownership evidence for one candidate name, without retaining a whole-index map.
  * Every row/state/hidden alias is still read; only saturated counts and the one matching ID row survive.
  * One raw row/name can still be large, and IO remains linear in the full index. This is the same snapshot
- * rule as [IndexCensus], not a new authority to rebind a key or skip the final exact-request checks.
- * A failed scan/close returns no probe. No original record or audio is written.
+ * rule as [IndexCensus]. A failed scan/close returns no probe.
  */
 internal class IndexNameProbe private constructor(val row: IndexRow?, private val ids: Int, private val keys: Int) {
     val soleOwner: Boolean get() = row?.let {
@@ -369,8 +366,7 @@ internal fun savedInventory(shelf: SavedShelf, downloads: List<Download>, audio:
 /**
  * Inventory over one rewindable index result: raw request data is projected one row at a time rather
  * than retained as a second full collection. Every row still participates in ownership, even one that
- * cannot be shown. The cursor closes on either successful projection or a failed storage/index read.
- * This does not bound native cursor windows, key names, cache metadata or the final display list.
+ * cannot be shown. This does not bound native cursor windows, key names, cache metadata or the final display list.
  */
 internal fun savedInventory(shelf: SavedShelf, index: DownloadIndex, audio: SavedAudio, played: PlayedClaims?,
     ownsCover: (String) -> Boolean): List<SavedEntry> = ArrayList<SavedEntry>().also { entries ->
@@ -394,8 +390,7 @@ private fun savedInventory(shelf: SavedShelf, downloads: () -> Sequence<Download
 }
 
 /** A removal disposition is not a failed scan or missing audio. Only omit the exact key the storage
- * identified; never turn an unrelated I/O error into a successful partial catalog. Rows and bytes are
- * untouched, including their contribution to ownership checks. */
+ * identified; never turn an unrelated I/O error into a successful partial catalog. */
 private fun inventoryAudioState(audio: SavedAudio, key: String): SavedAudioState? =
     try { audio.inspect(key) } catch (retired: SavedCopyRetired) {
         if (retired.key != key) throw retired
@@ -447,8 +442,7 @@ private fun projectSavedInventory(shelf: SavedShelf, downloads: () -> Sequence<D
 
 /**
  * Count playable copies without decoding stored song tags, building display entries, sorting or reading
- * covers. Visibility and completeness match [savedInventory]. No ownership is granted by this count:
- * removal still needs a complete fresh census. A failed scan throws; never return a partial count.
+ * covers. Visibility and completeness match [savedInventory]. A failed scan throws; never return a partial count.
  * Production passes the complete derived disk census as [playedKeys]; the default enumeration is a
  * fixture seam.
  */
@@ -480,7 +474,6 @@ internal fun countCompleteSavedCopies(shelf: SavedShelf, index: DownloadIndex, a
 private fun decodeSavedSong(data: ByteArray): TauonTrack? =
     if (data.size > TRACK_METADATA_MAX_BYTES) null else decodeSong(data)
 
-/** Saved copies in a stable reading order: by title, unknown ones last, then by handle. */
 internal fun sortSaved(entries: List<SavedEntry>): List<SavedEntry> = entries.sortedWith(
     compareBy<SavedEntry>({ it.displaySong == null }, { it.displaySong?.title?.lowercase().orEmpty() }, { it.ref.handle }))
 

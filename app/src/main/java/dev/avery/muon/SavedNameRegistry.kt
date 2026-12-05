@@ -12,8 +12,7 @@ import java.io.File
  * HashSet. IDs/keys from all states/shelves must be added before any request can be sent.
  * UTF-16 BLOBs preserve NUL/unpaired surrogates and match String equality; never clipped/normalized.
  * Close rolls the census/reservations back, so no stale generation becomes naming authority.
- * The requested 256 KiB SQLite page cache is not a total native/process heap bound. One original
- * name/encoding and Media3's getKeys snapshot still exist; the native cache lifetime is separate.
+ * See [SavedCatalog]. One original name/encoding and Media3's getKeys snapshot still exist.
  */
 internal class SavedNameRegistry private constructor(private val database: SQLiteDatabase,
     private val insert: SQLiteStatement, private val exists: SQLiteStatement,

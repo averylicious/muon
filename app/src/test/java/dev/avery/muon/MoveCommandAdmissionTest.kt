@@ -350,7 +350,7 @@ class MoveCommandAdmissionTest {
     }
 
     @Test fun rapidAddsAreBoundedBeforeCallbacksAndStoppedRowsStillCountAfterIdle() {
-        phone.commands = DownloadCommandBudget(capacity = 2)
+        phone.serviceCommandBudget = DownloadCommandBudget(capacity = 2)
         val service = service()
         awaitSettled(phone.manager)
         fun add(id: String, start: Int) = service.get().onStartCommand(
@@ -384,7 +384,7 @@ class MoveCommandAdmissionTest {
         val original = Download(raw, Download.STATE_COMPLETED, 19, 23, payload.size.toLong(),
             Download.STOP_REASON_NONE, Download.FAILURE_REASON_NONE)
         (phone.manager.downloadIndex as DefaultDownloadIndex).putDownload(original)
-        phone.commands = DownloadCommandBudget(maximum = moveRequestBytes(raw) - 1)
+        phone.serviceCommandBudget = DownloadCommandBudget(maximum = moveRequestBytes(raw) - 1)
         val service = service()
         awaitSettled(phone.manager)
         service.get().onStartCommand(removal(), 0, 1)
@@ -395,7 +395,7 @@ class MoveCommandAdmissionTest {
         assertEquals(original.updateTimeMs, keptRow.updateTimeMs)
         assertEquals(Download.STATE_COMPLETED, keptRow.state)
         assertTrue(phone.cache.isCached(kept, 0, payload.size.toLong()))
-        phone.commands = DownloadCommandBudget(maximum = moveRequestBytes(raw))
+        phone.serviceCommandBudget = DownloadCommandBudget(maximum = moveRequestBytes(raw))
         service.get().onStartCommand(removal(), 0, 2)
         awaitSettled(phone.manager)
         assertNull(phone.manager.downloadIndex.getDownload(kept))
@@ -407,7 +407,7 @@ class MoveCommandAdmissionTest {
         (phone.manager.downloadIndex as DefaultDownloadIndex).putDownload(Download(raw, Download.STATE_COMPLETED,
             1, 2, payload.size.toLong(), Download.STOP_REASON_NONE, Download.FAILURE_REASON_NONE))
         val small = request(kept)
-        phone.commands = DownloadCommandBudget(maximum = moveRequestBytes(raw) + moveRequestBytes(small) - 1)
+        phone.serviceCommandBudget = DownloadCommandBudget(maximum = moveRequestBytes(raw) + moveRequestBytes(small) - 1)
         val service = service()
         awaitSettled(phone.manager)
         service.get().onStartCommand(DownloadService.buildAddDownloadIntent(app,
@@ -420,7 +420,7 @@ class MoveCommandAdmissionTest {
     }
 
     @Test fun repeatedSameIdAddsAreChargedAsCommandsBeforeTheManagerAcknowledgesThem() {
-        phone.commands = DownloadCommandBudget(capacity = 2)
+        phone.serviceCommandBudget = DownloadCommandBudget(capacity = 2)
         val service = service()
         awaitSettled(phone.manager)
         val requests = (1..3).map { request("repeat", byteArrayOf(it.toByte())) }
@@ -470,7 +470,7 @@ class MoveCommandAdmissionTest {
         val store = requireNotNull(OfflineStore.current())
         assertTrue(store.moves.remember(card, phone, request(kept)))
         val receipt = requireNotNull(store.moves.find(phone, kept))
-        phone.commands = DownloadCommandBudget(capacity = 0)
+        phone.serviceCommandBudget = DownloadCommandBudget(capacity = 0)
         val service = service()
         awaitSettled(phone.manager)
         service.get().onStartCommand(DownloadService.buildAddDownloadIntent(app,
@@ -567,7 +567,7 @@ class MoveCommandAdmissionTest {
 
     @Test fun partialRealServiceRefusalCountsOnlyAcceptedCopiesAndCovers() {
         val service = pausedSaveService()
-        phone.commands = DownloadCommandBudget(capacity = 1)
+        phone.serviceCommandBudget = DownloadCommandBudget(capacity = 1)
         val store = OfflineStore.get(app)
         val requests = listOf(request("new/one"), request("new/two"))
         val covers = ArrayList<String>()
@@ -589,7 +589,7 @@ class MoveCommandAdmissionTest {
     @Test fun timedOutAndPriorProcessTokensNeverReachTheManagerAndRetryCanBeAccepted() {
         val service = pausedSaveService()
         val store = OfflineStore.get(app)
-        phone.commands = DownloadCommandBudget(capacity = 1)
+        phone.serviceCommandBudget = DownloadCommandBudget(capacity = 1)
         val old = request("new/late")
         var result: SaveDeliveryResult? = null
         val token = requireNotNull(store.saveDelivery.begin(phone, listOf(old to "cover"),

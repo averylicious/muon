@@ -14,10 +14,9 @@ import androidx.core.content.ContextCompat
  */
 internal const val ACCESS_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
 
-/** The first API level that enforces [ACCESS_LOCAL_NETWORK]. */
-internal const val LOCAL_NETWORK_API = 37
+internal const val LOCAL_NETWORK_ENFORCED_FROM_SDK = 37
 
-internal fun localNetworkNeedsAsking(sdk: Int): Boolean = sdk >= LOCAL_NETWORK_API
+internal fun localNetworkNeedsAsking(sdk: Int): Boolean = sdk >= LOCAL_NETWORK_ENFORCED_FROM_SDK
 
 internal fun mayUseLocalNetwork(sdk: Int, granted: Boolean): Boolean = !localNetworkNeedsAsking(sdk) || granted
 

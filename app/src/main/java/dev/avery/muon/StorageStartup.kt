@@ -5,7 +5,7 @@ import java.io.IOException
 /** One process owner, in place BEFORE any shelf's native cache is opened. A failed constructor
  * must not be retried with new caches/workers over possibly live old participants. Retained handles
  * are not cleanup authority: their async work/actual close must be proved before a future shutdown
- * can release them. No reset, waiting queue, fallback storage or live service-manager replacement.
+ * can release them.
  */
 internal class StorageStartup<T : Any>(private val capacity: Int = 16) {
     init { require(capacity in 1..16) }

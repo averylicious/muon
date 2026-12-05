@@ -64,22 +64,20 @@ internal fun libraryMotion(from: LibraryPage, to: LibraryPage): LibraryMotion {
  */
 internal val LIBRARY_PAGE_SHIFT: Dp = 30.dp
 
-internal fun pageShift(full: Int, shift: Int): Int = full.sign * minOf(shift, abs(full))
+internal fun pageShift(full: Int, shiftPx: Int): Int = full.sign * minOf(shiftPx, abs(full))
 
-/** [shift] is in pixels. */
-internal fun AnimatedContentTransitionScope<LibraryPage>.libraryPageTransform(shift: Int): ContentTransform {
+internal fun AnimatedContentTransitionScope<LibraryPage>.libraryPageTransform(shiftPx: Int): ContentTransform {
     return when (libraryMotion(initialState, targetState)) {
-        LibraryMotion.Forward -> stepTransform(forward = true, shift)
-        LibraryMotion.Back -> stepTransform(forward = false, shift)
+        LibraryMotion.Forward -> stepTransform(forward = true, shiftPx)
+        LibraryMotion.Back -> stepTransform(forward = false, shiftPx)
         LibraryMotion.Across -> fadeIn(motionMedium()) togetherWith fadeOut(motionShort())
     }
 }
 
-/** [shift] is in pixels. */
-internal fun <S> AnimatedContentTransitionScope<S>.stepTransform(forward: Boolean, shift: Int): ContentTransform {
+internal fun <S> AnimatedContentTransitionScope<S>.stepTransform(forward: Boolean, shiftPx: Int): ContentTransform {
     val towards = if (forward) SlideDirection.Start else SlideDirection.End
-    return (slideIntoContainer(towards, motionSpatial()) { pageShift(it, shift) } + fadeIn(motionMedium()))
-        .togetherWith(slideOutOfContainer(towards, motionSpatial()) { pageShift(it, shift) } + fadeOut(motionShort()))
+    return (slideIntoContainer(towards, motionSpatial()) { pageShift(it, shiftPx) } + fadeIn(motionMedium()))
+        .togetherWith(slideOutOfContainer(towards, motionSpatial()) { pageShift(it, shiftPx) } + fadeOut(motionShort()))
 }
 
 /**
