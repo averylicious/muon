@@ -39,14 +39,14 @@ class LibraryConnectionCancellationTest {
     @Before fun prepare() {
         app = RuntimeEnvironment.getApplication()
         app.getSharedPreferences("connection", 0).edit().clear().commit()
-        previousOffline = OfflineStore.offline
+        previousOffline = OfflineStore.phoneOnlyView
         model = LibraryModel(app)
     }
     @After fun finish() {
         val job = model.viewModelScope.coroutineContext[Job]
         model.viewModelScope.cancel()
         pump { job?.isCompleted != false }
-        OfflineStore.offline = previousOffline
+        OfflineStore.phoneOnlyView = previousOffline
     }
 
     @Test fun cancelClosesTheInitialRequestWithoutPersistingItsAddressAndPermitsRetry() {

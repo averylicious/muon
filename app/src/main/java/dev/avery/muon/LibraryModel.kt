@@ -170,7 +170,7 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
                 ensureCurrent()
                 // Nothing to show counts as a failed connection.
                 if (lists.isNotEmpty() && load.tracks.isEmpty()) throw firstFailure ?: IllegalStateException("No playlists loaded")
-                endpoint = e; playlists = load.playlists; tracksByPlaylist = load.tracks; offline = false; OfflineStore.offline = false
+                endpoint = e; playlists = load.playlists; tracksByPlaylist = load.tracks; offline = false; OfflineStore.phoneOnlyView = false
                 address = e.origin; prefs.edit().putString("origin", e.origin).apply()
                 if (load.failed > 0) error = partialLoadMessage(load.failed, lists.size)
                 progress = "Connected · ${allTracks.size} tracks"
@@ -204,7 +204,7 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
     private fun showOffline(server: ServerEndpoint?, entries: SavedReload) {
         endpoint = server; playlists = emptyList(); tracksByPlaylist = emptyMap(); offline = true
         savedPages.clear(); savedError = null; savedBusy = false; publishSaved(entries.page)
-        OfflineStore.offline = true
+        OfflineStore.phoneOnlyView = true
         error = OFFLINE_NOTE
         progress = "Offline · ${entries.page.snapshot.count} saved ${if (entries.page.snapshot.count == 1L) "copy" else "copies"}"
     }
@@ -244,7 +244,7 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
         savedPages.clear(); saved = emptyList(); savedSnapshot = null; savedOffset = 0; savedError = null
         loads.cancel(); endpoint = null; playlists = emptyList(); tracksByPlaylist = emptyMap(); offline = false
         activeQueueOrigin = null
-        OfflineStore.offline = false
+        OfflineStore.phoneOnlyView = false
         prefs.edit().clear().apply(); address = ""; error = null; progress = ""
     }
 }
