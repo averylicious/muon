@@ -18,7 +18,6 @@ internal const val DOWNLOAD_REQUEST_BYTES = 4L * 1024 * 1024
  * Pending commands are capped separately, so removing a resident row can free a full budget.
  * Repeated Adds are charged independently; a rehydrated old request is charged as well
  * as an Add's new payload. This conservatively covers merge/Remove retention without clipping data.
- * Logical payload/count bounds, not a measured heap, Binder delivery or native-cache guarantee.
  */
 internal class DownloadCommandBudget(private val capacity: Int = DOWNLOAD_COMMAND_COUNT,
     private val maximum: Long = DOWNLOAD_REQUEST_BYTES,
