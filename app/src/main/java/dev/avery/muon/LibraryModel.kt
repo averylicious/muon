@@ -117,8 +117,6 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
         }
     }
     private val loads = LibraryLoads(viewModelScope) { busy = it }
-    // Map equality ignores iteration order: a reordered equal refresh may keep the old state map.
-    // Follow the separately published playlist order, including the first winner for duplicate IDs.
     val allTracks: List<TauonTrack> get() = libraryTracks(tracksByPlaylist,
         playlists.asSequence().map { it.id }.asIterable())
     init { if (address.isNotBlank()) connect() }
@@ -266,7 +264,7 @@ fun friendlyError(e: Throwable): String = when (e) {
     is org.json.JSONException -> INVALID_TAUON_DATA
     is androidx.media3.common.ParserException,
     is androidx.media3.exoplayer.upstream.Loader.UnexpectedLoaderException -> UNREADABLE_AUDIO_FILE
-    // Preserve useful short validation/HTTP errors without rendering arbitrary response-sized text.
+    // Short messages only: a longer one may echo the response.
     else -> e.message?.takeIf { it.length <= MAX_CONNECTION_ERROR_LENGTH && it.isNotBlank() }
         ?: CONNECTION_FAILURE
 }

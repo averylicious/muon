@@ -5,6 +5,7 @@ import java.security.MessageDigest
 
 // Queued URIs carry this marker and must still canonicalize; version the digest input instead.
 private const val ARTWORK_REVISION = "#muon-artwork-v1="
+private const val DIGEST_INPUT_VERSION: Byte = 2
 
 /**
  * Media3's session and notification caches key URI artwork by URI alone. Tauon may reuse an ID
@@ -15,7 +16,7 @@ private const val ARTWORK_REVISION = "#muon-artwork-v1="
 internal fun TauonTrack.liveArtworkUrl(endpoint: ServerEndpoint): String {
     val tagUnits = title.length + artist.length + album.length
     val input = ByteBuffer.allocate(1 + 3 * Int.SIZE_BYTES + tagUnits * Char.SIZE_BYTES)
-    input.put(2) // Digest input version.
+    input.put(DIGEST_INPUT_VERSION)
     for (field in listOf(title, artist, album)) {
         input.putInt(field.length)
         // Charset encoding can replace distinct unpaired surrogates with the same bytes.
