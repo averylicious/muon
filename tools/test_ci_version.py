@@ -1,4 +1,4 @@
-"""The versionName CI builds use, from release-please's state (#829)."""
+"""The versionName CI builds use, from release-please's state."""
 import unittest
 
 from next_version import build_version

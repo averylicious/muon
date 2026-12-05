@@ -20,6 +20,7 @@
 - Built commit: <!-- full SHA -->
 - Automated checks: <!-- Actions run link; disclose failures and unrun checks -->
 - Manual QA: Pending user testing. <!-- Docs-only: Not needed; no app behaviour changed. -->
+- Comments: <!-- new comments only for unique or non-standard logic; tools/check_comments.py passes -->
 - Limitations: <!-- unverified behaviour, or None identified within scope -->
 
 ## Test build

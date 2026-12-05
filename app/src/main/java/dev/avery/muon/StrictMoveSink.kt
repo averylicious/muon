@@ -13,9 +13,8 @@ import java.io.IOException
 /** One open destination file of a move copy: the steps [StrictMoveSink] must see succeed, one by one. */
 internal interface MoveFileOutput : Closeable {
     fun write(buffer: ByteArray, offset: Int, length: Int)
-    /** Hands buffered bytes to the file. */
     fun flush()
-    /** Asks the file system to put the file's bytes on storage (FileDescriptor.sync). */
+    /** FileDescriptor.sync. */
     fun sync()
 }
 
@@ -32,7 +31,7 @@ internal fun interface MoveFileOutputs {
                 override fun write(buffer: ByteArray, offset: Int, length: Int) = buffered.write(buffer, offset, length)
                 override fun flush() = buffered.flush()
                 override fun sync() = stream.fd.sync()
-                // Closing the buffer flushes (already done) and closes the stream; a failure is thrown, not hidden.
+                // Closing the buffer closes the stream; a failure is thrown, not hidden.
                 override fun close() = buffered.close()
             }
         }
@@ -50,27 +49,22 @@ internal fun interface MoveFileOutputs {
  * One file is open at a time, written through one bounded buffer; each open is one span file, unfragmented.
  * A file that failed before being committed is deleted only when the caller proves its closure: it was
  * reserved by this sink and never entered the cache. A file whose commit itself failed is left alone,
- * since the cache may already partly know it. Nothing else is ever deleted. A sync asks for storage, as
- * the platform allows; it is not a transaction, crash recovery or proof the bytes will survive a removed
- * card or a crash.
+ * since the cache may already partly know it. A sync asks for storage, as the platform allows; it is
+ * not a transaction or proof the bytes will survive a removed card or a crash.
  */
 @androidx.annotation.OptIn(UnstableApi::class)
 internal class StrictMoveSink(private val cache: Cache, private val outputs: MoveFileOutputs = MoveFileOutputs.Real) : DataSink {
-    // A move tracker withholds cleanup when the output's actual closure is unknown. Without a tracker,
-    // a failed file this sink reserved and never committed is deleted.
-    private var discardUncommitted: () -> Boolean = { true }
-    constructor(cache: Cache, outputs: MoveFileOutputs, discardUncommitted: () -> Boolean) : this(cache, outputs) {
-        this.discardUncommitted = discardUncommitted
+    private var closureKnown: () -> Boolean = { true }
+    constructor(cache: Cache, outputs: MoveFileOutputs, closureKnown: () -> Boolean) : this(cache, outputs) {
+        this.closureKnown = closureKnown
     }
     private var file: File? = null
     private var output: MoveFileOutput? = null
     private var written = 0L
 
-    /** The first failure this sink saw, kept even when its caller closed it quietly. */
     @Volatile var failure: IOException? = null
         private set
 
-    /** Files this sink reserved, and files it committed after every step succeeded. */
     @Volatile var opened = 0
         private set
     @Volatile var committed = 0
@@ -92,7 +86,7 @@ internal class StrictMoveSink(private val cache: Cache, private val outputs: Mov
             output = outputs.open(reserved)
             written = 0
         } catch (e: IOException) {
-            if (discardUncommitted()) file?.delete() // Only this sink's uncommitted reservation, after known cleanup.
+            if (closureKnown()) file?.delete()
             file = null
             throw record(e)
         }
@@ -115,7 +109,6 @@ internal class StrictMoveSink(private val cache: Cache, private val outputs: Mov
             val first = problem
             if (first == null) problem = e else first.addSuppressed(e)
         }
-        // A file is committed only if this one, and everything before it, went through cleanly.
         val earlier = failure
         if (problem == null && earlier == null) {
             try {
@@ -127,7 +120,7 @@ internal class StrictMoveSink(private val cache: Cache, private val outputs: Mov
                 throw record(e)
             }
         }
-        if (discardUncommitted()) reserved.delete() // Unknown actual closure preserves its owned staging file.
+        if (closureKnown()) reserved.delete()
         throw problem?.let(::record) ?: IOException("An earlier move write failed", earlier)
     }
 

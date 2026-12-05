@@ -5,6 +5,7 @@ One maintained snapshot per **open** issue, edited in place. GitHub is authorita
 | Issue | Workstream | Snapshot |
 | --- | --- | --- |
 | [#83](https://github.com/averylicious/muon/issues/83) | Measured Baseline Profile benefit (draft #683) | [83.md](83.md) |
+| [#869](https://github.com/averylicious/muon/issues/869) | Comment cleanup, second pass (batch PRs held for review) | [869.md](869.md) |
 
 Closed issue snapshots and the old audit index: [docs/archive/audits/issues/](../archive/audits/issues/README.md). Pending device checks: [phone QA queue](../phone-qa-queue.md).
 

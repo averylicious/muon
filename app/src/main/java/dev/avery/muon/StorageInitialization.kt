@@ -15,7 +15,7 @@ internal enum class StorageAvailability { NotStarted, Preparing, Binding, Ready,
 /** One process attempt: prepare native/filesystem owners off-main, bind managers on main.
  * Waiting callers own only their wait, not the startup job; cancelling a screen/service cannot
  * cancel preparation and permit a second owner. Failed/partially returned owners stay retained in
- * the supplied StorageStartup instances until process teardown. No reset or fallback API.
+ * the supplied StorageStartup instances until process teardown.
  */
 internal class StorageInitialization<P:Any,T:Any>(private val scope:CoroutineScope,
     private val main:CoroutineDispatcher,private val io:CoroutineDispatcher,

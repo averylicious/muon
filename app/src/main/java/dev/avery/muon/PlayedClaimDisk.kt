@@ -7,7 +7,7 @@ import androidx.media3.exoplayer.offline.DownloadIndex
 import java.io.Closeable
 import java.io.File
 
-/** Derived exact protection names, never audio/index authority across a restart or failed rebuild. */
+/** Derived exact protection names. */
 internal class PlayedClaimDisk(private val file: File) : Closeable {
     @Volatile var known = false
         private set

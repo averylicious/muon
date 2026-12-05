@@ -15,19 +15,19 @@ import java.io.File
  * not a lock.
  */
 internal interface ShelfState {
-    /** Whether this shelf may be used now; false, even for the phone, while its storage gate or ownership refuses. */
+    /** False, even for the phone, while its storage gate or ownership refuses. */
     fun available(): Boolean
-    /** Whether its download index records [id] as finished. Reads the index only, never the cache. */
+    /** Index only; never reads the cache. */
     fun completed(id: String): Boolean
-    /** Whether its download index has any record of [id], finished or not. */
+    /** Any record of [id], finished or not. */
     fun holds(id: String): Boolean
 }
 
 /**
- * Whether [folder], Muon's own folder on the card a shelf was made for, is present: a directory on a
- * mounted volume. The same mounted-state call [cardFolder] uses to pick the card. Read only: nothing is
- * created to find out, since a folder made on an empty mount point would prove nothing. A read-only
- * mount counts as unavailable, because the cache writes there.
+ * Whether [folder], Muon's own folder on the card a shelf was made for, is a directory on a mounted
+ * volume, by the same mounted-state call [cardFolder] uses to pick the card. Read only: a folder made on
+ * an empty mount point would prove nothing. A read-only mount counts as unavailable, because the cache
+ * writes there.
  */
 internal fun cardPresent(folder: File): Boolean = runCatching {
     Environment.getExternalStorageState(folder) == Environment.MEDIA_MOUNTED && folder.isDirectory
@@ -44,7 +44,7 @@ internal fun downloadTarget(card: ShelfState?, onCard: Boolean): DownloadTarget 
     else -> DownloadTarget.CardUnavailable
 }
 
-/** Whether a move between [from] and [to] may start or carry on to its next song. */
+/** Asked before every song of a move, not only the first. */
 internal fun canMove(from: ShelfState?, to: ShelfState?): Boolean =
     from != null && to != null && from.available() && to.available()
 

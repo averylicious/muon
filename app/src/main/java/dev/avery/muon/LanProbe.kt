@@ -98,11 +98,11 @@ internal fun probeNetworkEligible(capabilities: NetworkCapabilities?): Boolean =
 /**
  * A null [probe] is still running. A finished one settles the question as soon as it has found anyone;
  * with nothing found, discovery's own result stands, as it may reach a server the probe could not.
- * Discovery's names are kept for servers both found. [allowed] is local network access.
+ * Discovery's names are kept for servers both found.
  */
-internal fun combineDiscovery(nsd: DiscoverySnapshot, probe: List<DiscoveredServer>?, allowed: Boolean = true,
+internal fun combineDiscovery(nsd: DiscoverySnapshot, probe: List<DiscoveredServer>?, localNetworkAllowed: Boolean = true,
     networkCurrent: Boolean = true): DiscoverySnapshot {
-    if (!allowed) return DiscoverySnapshot(DiscoveryStatus.IDLE)
+    if (!localNetworkAllowed) return DiscoverySnapshot(DiscoveryStatus.IDLE)
     // Network invalidation is terminal, not an empty successful probe that can revive old NSD.
     if (!networkCurrent) return DiscoverySnapshot(DiscoveryStatus.UNAVAILABLE)
     val servers = (nsd.servers + probe.orEmpty()).distinctBy { it.origin }

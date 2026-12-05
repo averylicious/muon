@@ -1,23 +1,19 @@
 #!/usr/bin/env python3
-"""Select the opt-in diagnostic (debuggable diagnostic app) build, failing closed on anything unexpected.
+"""Select the opt-in diagnostic (debuggable) and storage-timing builds, failing closed on anything unexpected.
 
-Only a manual Actions run on a branch other than main, with diagnostic_debug explicitly true, is a
-diagnostic build. Its debug APK is debuggable for temporary device diagnosis; it never publishes and
-its release APK stays non-debuggable. A separate explicit storage_timings request enables bounded
-timing counters in non-debuggable Canary, without a package change; Release/benchmark stay off.
-Both test modes are manual non-main branch-only and cannot publish. Default runs stay standard. The workflow selects the
-mode with this module before the SDK or signing keys are touched, and tools/verify-apks.py selects
-it again from the same raw event, so a later step cannot change what the APKs are expected to be.
+Both are manual Actions runs on a branch other than main, requested by an explicit true input, and
+cannot publish. The diagnostic APK is debuggable; storage timing stays non-debuggable and keeps the
+Canary package. Release and benchmark builds are never affected. The workflow selects the mode here
+before the SDK or signing keys are touched, and tools/verify-apks.py re-selects it from the same raw
+event, so a later step cannot change what the APKs are expected to be.
 """
 import os
 from pathlib import Path
 
-# The workflow passes the raw input; push and tag events have no inputs, so it is empty there.
-REQUEST = 'MUON_DIAGNOSTIC_REQUEST'
-# What Gradle reads, only inside the debug build type (app/build.gradle.kts).
-GRADLE = 'MUON_DIAGNOSTIC_DEBUG'
-TIMING_REQUEST = 'MUON_STORAGE_TIMING_REQUEST'
-TIMING_GRADLE = 'MUON_STORAGE_TIMINGS'
+DIAGNOSTIC_REQUEST_ENV = 'MUON_DIAGNOSTIC_REQUEST'
+DIAGNOSTIC_GRADLE_ENV = 'MUON_DIAGNOSTIC_DEBUG'
+TIMING_REQUEST_ENV = 'MUON_STORAGE_TIMING_REQUEST'
+TIMING_GRADLE_ENV = 'MUON_STORAGE_TIMINGS'
 EVENTS = ('push', 'workflow_dispatch')
 
 
@@ -44,12 +40,12 @@ def select(event, ref_type, ref_name, requested, input_name="diagnostic_debug"):
 
 def from_env(env=os.environ):
     return select(env.get('GITHUB_EVENT_NAME', ''), env.get('GITHUB_REF_TYPE', ''),
-                  env.get('GITHUB_REF_NAME', ''), env.get(REQUEST, ''))
+                  env.get('GITHUB_REF_NAME', ''), env.get(DIAGNOSTIC_REQUEST_ENV, ''))
 
 
 def timing_from_env(env=os.environ):
     # Absent input remains off for older dispatch callers. Only explicit true can enable it.
-    raw = env.get(TIMING_REQUEST, '')
+    raw = env.get(TIMING_REQUEST_ENV, '')
     if env.get('GITHUB_EVENT_NAME') == 'workflow_dispatch' and raw == '':
         raw = 'false'
     return select(env.get('GITHUB_EVENT_NAME', ''), env.get('GITHUB_REF_TYPE', ''),
@@ -62,7 +58,7 @@ def main(env=os.environ):
     timing_value = 'true' if timings else 'false'
     value = 'true' if diagnostic else 'false'
     with Path(env['GITHUB_ENV']).open('a') as out:
-        out.write(f'{GRADLE}={value}\n{TIMING_GRADLE}={timing_value}\n')
+        out.write(f'{DIAGNOSTIC_GRADLE_ENV}={value}\n{TIMING_GRADLE_ENV}={timing_value}\n')
     with Path(env['GITHUB_OUTPUT']).open('a') as out:
         out.write(f'diagnostic={value}\nstorage_timings={timing_value}\n')
     if diagnostic and 'GITHUB_STEP_SUMMARY' in env:

@@ -7,7 +7,7 @@ import androidx.compose.runtime.setValue
 
 /**
  * Keyed by each copy's request ID; a live song is never matched to a copy by its number. What is kept
- * is Tauon's Opus transcode (`/api1/fileopus`, 84 kbps, fixed by Tauon for now); the lossless originals
+ * is Tauon's Opus transcode (`/api1/fileopus`, fixed by Tauon for now); the lossless originals
  * are streamed and never stored.
  */
 internal enum class DownloadMark { Queued, Downloading, Done }
@@ -54,18 +54,17 @@ internal object DownloadMarks {
     var summary by mutableStateOf(DownloadSummaryStatus.Loading)
     /** State/removal signal without copying every mark into a Compose effect key. */
     var revision by mutableLongStateOf(0L)
-    /** Bytes the finished downloads take. */
     var bytes by mutableLongStateOf(0L)
-    /** A derived tally failure hides stale sizes; original audio/index records remain available. */
+    /** A derived tally failure hides stale sizes. */
     var bytesKnown by mutableStateOf(true)
-    /** Songs moved so far and how many are moving, while downloads move between phone and card. */
+    /** Songs moved so far and how many are moving. */
     var moving by mutableStateOf<Pair<Int, Int>?>(null)
 }
 
 /**
  * Saved song metadata for the offline library. Ordinary records retain the original NUL-delimited
  * format. If a tag contains NUL, version two encodes every textual field as UTF-8 Base64 so separators
- * remain unambiguous. Audio/cache IDs are unchanged; old stored records are never rewritten.
+ * remain unambiguous. Old stored records are never rewritten.
  */
 private const val SONG_RECORD = "muon-song-1"
 private const val ESCAPED_SONG_RECORD = "muon-song-2"

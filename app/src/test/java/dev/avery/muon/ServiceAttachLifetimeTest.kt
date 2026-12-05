@@ -62,7 +62,7 @@ class ServiceAttachLifetimeTest {
         cache.checkInitialization()
         manager = DownloadManager(app, DefaultDownloadIndex(database, "attach_lifetime"), DownloaderFactory { held })
         manager.minRetryCount = 0 // A fixture timeout must fail once, never retry or silently complete.
-        manager.requirements = Requirements(0) // No network requirement to meet in the fixture
+        manager.requirements = Requirements(0)
         manager.addDownload(DownloadRequest.Builder(ID, Uri.parse("http://192.168.1.20:7814/api1/fileopus/7")).build())
         manager.resumeDownloads()
         awaitDownloading()

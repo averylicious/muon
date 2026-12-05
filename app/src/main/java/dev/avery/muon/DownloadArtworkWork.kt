@@ -13,7 +13,7 @@ internal const val DOWNLOAD_ARTWORK_TEXT_BYTES = 256L * 1024
  * per-song closures on the executor. Saturation refuses only a cover, never its audio command.
  * A removal cancels a waiting/running fetch; its final cleanup cannot be overtaken by that fetch.
  * If cleanup cannot queue, delete that one internal cover on the caller instead of retaining an
- * unlimited removal backlog. No network or audio/index operation runs in that fallback.
+ * unlimited removal backlog.
  */
 internal class DownloadArtworkWork(
     private val worker: Executor,
@@ -42,7 +42,7 @@ internal class DownloadArtworkWork(
         barrier?.invalidate()
     }
 
-    /** False means this optional cover was not queued. Existing audio and covers are untouched. */
+    /** False means this optional cover was not queued. */
     fun fetch(id: String, url: String): Boolean = synchronized(lock) {
         if(retained!=null) return@synchronized false
         val existing = active?.takeIf { it.id == id } ?: pending.firstOrNull { it.id == id }
@@ -73,7 +73,7 @@ internal class DownloadArtworkWork(
             }
             fits(job) && enqueue(job)
         }
-        if (!queued) protected { optional { removeCover(id) } }
+        if (!queued) protected { swallowKnownFailure { removeCover(id) } }
     }
 
     private fun fits(job: Job) = pending.size + (if (active == null) 0 else 1) < maxJobs &&
@@ -89,7 +89,7 @@ internal class DownloadArtworkWork(
             if(failure is RejectedExecutionException && knownRejectionBeforeSubmission) {
                 pending.remove(job); bytes -= job.bytes; scheduled = false
             } else {
-                // execute may have accepted or even run the task before throwing. No retry/delete.
+                // execute may have accepted or even run the task before throwing.
                 quarantine(job)
             }
             false
@@ -104,19 +104,19 @@ internal class DownloadArtworkWork(
             }
             try {
                 protected {
-                    if (job.url == null) optional { removeCover(job.id) }
-                    else if (!job.cancelled) optional { fetchCover(job.id, job.url) }
+                    if (job.url == null) swallowKnownFailure { removeCover(job.id) }
+                    else if (!job.cancelled) swallowKnownFailure { fetchCover(job.id, job.url) }
                     // Still under the SAME permit, after the actual fetch/close. Unknown close throws
-                    // before this cleanup; no deletion is justified by a swallowed close failure.
-                    if (job.cancelled && job.url != null) optional { removeCover(job.id) }
+                    // before this cleanup.
+                    if (job.cancelled && job.url != null) swallowKnownFailure { removeCover(job.id) }
                 }
             } finally {
                 synchronized(lock) { active = null; if(retained==null) bytes -= job.bytes else bytes=0 }
             }
         }
     }
-    /** Covers are optional. Known failures release admission; exact unknown owners stop all work. */
-    private fun optional(work:()->Unit) {
+    /** Known failures release admission; exact unknown owners stop all work. */
+    private fun swallowKnownFailure(work:()->Unit) {
         try { work() } catch(unknown:SavedCoverCloseUncertain) { throw unknown } catch(_:Exception) { }
     }
     private fun protected(work:()->Unit) {

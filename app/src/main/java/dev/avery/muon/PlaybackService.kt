@@ -46,7 +46,7 @@ class PlaybackService : MediaSessionService() {
         playbackDiagnostics = observePlaybackDiagnostics(this, player)
         player.addListener(object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                if (mediaItem == null || OfflineStore.offline || isSavedHandle(mediaItem.mediaId)) return
+                if (mediaItem == null || OfflineStore.phoneOnlyView || isSavedHandle(mediaItem.mediaId)) return
                 OfflineStore.copyPlayed(this@PlaybackService, mediaItem.mediaId, mediaItem.mediaMetadata.extras?.getByteArray(SONG_EXTRA))
             }
             override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
