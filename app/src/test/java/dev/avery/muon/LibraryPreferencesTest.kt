@@ -48,8 +48,8 @@ class LibraryPreferencesTest {
     }
 
     /**
-     * Reopened from scratch: the selection is saved but nothing has connected yet. Waiting rather
-     * than discarding is what keeps the choice alive across process death.
+     * Reopened from scratch: nothing has connected yet. Waiting, not discarding, keeps the choice
+     * alive across process death.
      */
     @Test fun aSelectionWaitsUntilAServerIsLoaded() {
         assertEquals(StoredSelection.Wait, storedSelection(here, "3", origin = null, playlists = emptyList()))
@@ -57,8 +57,8 @@ class LibraryPreferencesTest {
     }
 
     /**
-     * A server that loaded successfully and simply has no playlists is an answer, not a silence:
-     * the endpoint exists, so the selection is judged and forgotten rather than left waiting.
+     * A server that loaded and has no playlists is an answer, not a silence: the selection is
+     * judged and forgotten, not left waiting.
      */
     @Test fun aServerWithNoPlaylistsIsStillAnAnswer() {
         assertEquals(StoredSelection.Discard, storedSelection(here, "3", here, emptyList()))
@@ -75,8 +75,8 @@ class LibraryPreferencesTest {
     }
 
     /**
-     * Forgetting is what stops a reappearance from reopening the detail: once discarded there is
-     * no identifier left for a later refresh to match.
+     * Forgetting stops a reappearance from reopening the detail: no identifier is left for a later
+     * refresh to match.
      */
     @Test fun aReappearingPlaylistDoesNotReopenItself() {
         assertEquals(StoredSelection.Discard, storedSelection(here, "3", here, listOf(emptied)))

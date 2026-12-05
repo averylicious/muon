@@ -86,13 +86,11 @@ internal fun queueMove(indices: List<Int>, from: Int, to: Int): Pair<Int, Int>? 
     return indices[from] to indices[to]
 }
 
-/**
- * Pixels to scroll this frame, negative toward [start], up to [max]. [top] and [bottom] are the dragged
- * row's edges; [start] and [end] are the list's visible bounds; [edge] is the band's depth in pixels.
- */
-internal fun edgeScroll(top: Float, bottom: Float, start: Float, end: Float, edge: Float, max: Float): Float = when {
-    edge <= 0f -> 0f
-    top < start + edge -> -max * ((start + edge - top) / edge).coerceIn(0f, 1f)
-    bottom > end - edge -> max * ((bottom - (end - edge)) / edge).coerceIn(0f, 1f)
+/** Negative scrolls toward the list's start. */
+internal fun edgeScroll(rowTopPx: Float, rowBottomPx: Float, listStartPx: Float, listEndPx: Float,
+    bandPx: Float, maxStepPx: Float): Float = when {
+    bandPx <= 0f -> 0f
+    rowTopPx < listStartPx + bandPx -> -maxStepPx * ((listStartPx + bandPx - rowTopPx) / bandPx).coerceIn(0f, 1f)
+    rowBottomPx > listEndPx - bandPx -> maxStepPx * ((rowBottomPx - (listEndPx - bandPx)) / bandPx).coerceIn(0f, 1f)
     else -> 0f
 }

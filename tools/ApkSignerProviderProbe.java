@@ -120,11 +120,10 @@ public class ApkSignerProviderProbe {
     }
 
     /**
-     * For a few JCA names found in the reviewed jar's apksig SignatureAlgorithm class: which provider a
-     * FRESH Signature settles on once initialized for verification. The key is a disposable test pair made
-     * in memory here, rebuilt through KeyFactory from its X.509 encoding as apksig's verifiers do; no key,
-     * signature or certificate bytes are kept or printed. Delayed provider selection can differ by key, so
-     * this is the choice for these test keys only: not APK verification, signing, or Muon's signing keys.
+     * Which provider a fresh Signature settles on once initialized for verification with a test key
+     * rebuilt through KeyFactory, as apksig's verifiers do, for a few JCA names from the reviewed jar's
+     * apksig SignatureAlgorithm class. Delayed provider selection can differ by key,
+     * so this holds for these disposable test keys only, not for APK verification or Muon's signing keys.
      */
     private static String initializedVerification() {
         String[][] cases = {
@@ -165,7 +164,6 @@ public class ApkSignerProviderProbe {
         return out.append(']').toString();
     }
 
-    /** A disposable public key made in memory, then rebuilt from its X.509 encoding through KeyFactory. */
     private static PublicKey testPublicKey(String keyType, int keyBits) throws Exception {
         KeyPairGenerator generator = KeyPairGenerator.getInstance(keyType);
         if ("RSA".equals(keyType)) generator.initialize(keyBits);

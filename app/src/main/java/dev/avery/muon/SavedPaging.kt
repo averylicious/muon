@@ -10,7 +10,7 @@ internal sealed interface SavedPlaybackResult {
     data class TooLarge(val entry: SavedEntry) : SavedPlaybackResult
 }
 
-/** Hydrated display pages only: four × fifty rows, not a ceiling on the saved library. */
+/** Hydrated display pages only, not a ceiling on the saved library. */
 internal class SavedPageCache(private val capacity: Int = 4) {
     init { require(capacity > 0) }
     private val pages = LinkedHashMap<Long, SavedPage>(capacity, .75f, true)

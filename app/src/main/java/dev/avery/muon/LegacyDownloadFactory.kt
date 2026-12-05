@@ -21,16 +21,15 @@ import java.util.concurrent.CancellationException
 
 /** Actual DownloadManager task lifetime, not command submission or a completion callback.
  * Native CacheWriter quietly closes on some error paths; observe all three real participants and
- * retain the exact task/tracker/permit if any close or component construction is uncertain. This
- * does not authorize destructive commands before manager admission.
+ * retain the exact task/tracker/permit if any close or component construction is uncertain.
  */
 internal class LegacyDownloadFactory(private val cache:Cache,private val upstream:DataSource.Factory,
     private val barrier:SavedStorageBarrier,private val onUncertain:()->Unit={},private val files:DataSource.Factory=FileDataSource.Factory(),
     private val sinks:DataSink.Factory=CacheDataSink.Factory().setCache(cache)):DownloaderFactory {
     override fun createDownloader(request:DownloadRequest):Downloader {
         val key=request.customCacheKey ?: request.uri.toString()
-        if(key.length.toLong()*2>MIGRATION_KEY_BYTES || request.uri.toString().length.toLong()*2>MIGRATION_KEY_BYTES ||
-            (request.mimeType?.length ?: 0).toLong()*2>MIGRATION_KEY_BYTES)
+        if(key.length.toLong()*2>LEGACY_FIELD_BYTES || request.uri.toString().length.toLong()*2>LEGACY_FIELD_BYTES ||
+            (request.mimeType?.length ?: 0).toLong()*2>LEGACY_FIELD_BYTES)
             throw IOException("Saved download identity exceeds its budget")
         if(Util.inferContentTypeForUriAndMimeType(request.uri,request.mimeType)!=C.CONTENT_TYPE_OTHER)
             throw IOException("Saved downloads support progressive audio only")

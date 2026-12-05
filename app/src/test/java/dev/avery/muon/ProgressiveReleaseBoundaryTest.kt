@@ -67,19 +67,17 @@ class ProgressiveReleaseBoundaryTest {
             CacheDataSource.Factory().setCache(cache).setUpstreamDataSourceFactory { upstream }, executor)
         manager = DownloadManager(RuntimeEnvironment.getApplication(), index,
             DownloaderFactory { request -> Tracked(real.createDownloader(request)).also { tracked = it } })
-        manager.setRequirements(Requirements(0)) // No network requirement: nothing here touches a network.
+        manager.setRequirements(Requirements(0))
     }
 
     @After fun tearDown() {
         try {
             upstream.proceed.countDown()
-            // release() waits on the manager's internal thread; call it only once that thread has shown it
-            // runs (a read was reached), so a harness failure cannot hang teardown.
+            // release() waits on the manager's thread: call it only once a read was reached, or a harness failure hangs teardown.
             if (upstream.entered.count == 0L) runCatching { manager.release() }
             drain()
         } finally {
-            // Never tear down a cache beneath a worker if the bounded drain itself failed.
-            // That is a fixture failure, not permission to close a resource still in use.
+            // A failed drain is a fixture failure, never permission to close a cache beneath a worker.
             if (executor.isTerminated && tracked?.thread?.isAlive != true) {
                 try { cache.release() } finally { database.close() }
             }

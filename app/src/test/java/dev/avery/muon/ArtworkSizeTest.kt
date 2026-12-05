@@ -32,7 +32,6 @@ class ArtworkSizeTest {
         assertEquals(2, artworkSampleSize(2000, 500, 192))
     }
 
-    /** A strip-shaped picture is subsampled further, so its long side stays bounded. */
     @Test fun aVeryLongPictureIsBounded() {
         assertEquals(8, artworkSampleSize(16000, 400, 192))
     }
