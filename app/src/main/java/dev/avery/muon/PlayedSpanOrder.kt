@@ -9,7 +9,7 @@ import java.io.Closeable
 import java.io.File
 import java.util.TreeSet
 
-/** Eviction ordering only. Failure never supplies authority to remove a cached resource. */
+/** Eviction ordering only. */
 internal interface PlayedSpanOrder {
     val count: Long
     fun add(span: CacheSpan)
@@ -37,7 +37,7 @@ internal class MemoryPlayedSpanOrder : PlayedSpanOrder {
 /**
  * Private derived span order, reset from this cache's actual startup callbacks. It retains no
  * CacheSpan/file/key collection; native Cache remains the byte authority. All calls occur under
- * the cache's lock. Native page-cache request is not an exact SQLite/process heap bound.
+ * the cache's lock.
  */
 internal class DiskPlayedSpanOrder(private val file: File) : PlayedSpanOrder, Closeable {
     private var database: SQLiteDatabase? = null
