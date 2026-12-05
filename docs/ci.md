@@ -23,6 +23,15 @@ The workflow keeps the **Build, test and sign** check name; its scope summary sa
 
 Tags and **Run workflow** always take the full signed path. Avoid commit-message skip directives and top-level path filters, which can leave required checks pending ([GitHub documentation](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/skip-workflow-runs)). Fork PRs do not receive the signed build, and no secret permissions are broadened. Check live branch protection and the latest checkpoint for server-side enforcement; prose is not evidence it is enabled. The separate read-only **Branch policy / Branch direction** workflow checks branch direction and integration freshness without secrets or APKs, including for fork PRs. See [parallel tracks](parallel-tracks.md). CI also checks that the manifest and extraction rules exclude all Android storage domains from backup and device transfer.
 
+### Comment check
+
+Every push runs `tools/check_comments.py` right after the Python tool tests, before any SDK or signing step, docs-only pushes included. It checks only lines the push adds, so older comments never block:
+
+- **Long-lived branches** (`main`, `gen-4-progressive-blur`): the lines the push adds.
+- **Other branches:** the lines added relative to both `main` and `gen-4-progressive-blur`. A Gen 4 branch isn't blamed for Gen 4's own lines, and a sync branch is checked only on its conflict resolutions.
+
+It fails on issue or PR numbers in code comments and on KDoc `[Symbol]` links that name nothing in the code. It warns on dates, KDoc on private declarations, and comment-only edits that make comments longer. It reads comments with a small lexer (Kotlin strings and nested block comments; Python comments and docstrings), not a full parser, and judges no prose. Whether a comment is load-bearing stays a review question ([AGENTS.md](../AGENTS.md)). Run it locally with `python3 tools/check_comments.py --base origin/main`.
+
 ### Stable tags and release notes
 
 Stable `vMAJOR.MINOR.PATCH` tag runs check ancestry with `tools/check_release_policy.py` before restoring signing keys and again before publication: the tag must resolve to the workflow commit, and that commit must already be included in fetched `main`. Shallow history or missing refs fail closed. Branch artifacts and main Canary behaviour are unaffected. This guards accidental cross-track promotion, not trusted writers who can edit workflows or tags pointing at workflows that predate the guard. A passing check does not authorize a Stable release; the user must still request one.
