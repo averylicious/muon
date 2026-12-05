@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       diagnostic_debug:
-        # Temporary device diagnosis only: see docs/ci.md. Never publishes.
+        # Temporary device diagnosis only; see docs/ci.md.
         description: Diagnostic build (separate debuggable APK; branches other than main only, never published)
         type: boolean
         default: false
@@ -84,7 +84,7 @@ jobs:
           elif [[ "$REF_NAME" == main ]]; then
             channel=canary
           fi
-          # Named after the release it leads up to (tools/next_version.py, #829). The open release PR,
+          # Named after the release it leads up to (tools/next_version.py). The open release PR,
           # if any, says what that is; the repository is public, so the read needs no credentials.
           released=$(cat version.txt)
           released_tagged=false
@@ -96,7 +96,6 @@ jobs:
           version=$(python3 tools/next_version.py --ref-type "$REF_TYPE" --ref-name "$REF_NAME" \
             --released "$released" --released-tagged "$released_tagged" --pending "$pending")
           echo "Building as $version (version.txt $released, tagged $released_tagged, release PR ${pending:-none})"
-          # A diagnostic build never publishes, whatever the ref.
           [[ "$DIAGNOSTIC" == false ]] || channel=none
           [[ "$STORAGE_TIMINGS" == false ]] || channel=none
           echo "MUON_VERSION_NAME=$version" >> "$GITHUB_ENV"
@@ -191,7 +190,6 @@ jobs:
           echo "MUON_DEBUG_KEYSTORE=$RUNNER_TEMP/muon-signing/debug.keystore" >> "$GITHUB_ENV"
           echo "MUON_RELEASE_KEYSTORE=$RUNNER_TEMP/muon-signing/release.p12" >> "$GITHUB_ENV"
 
-      # Only packaging and signing need the keys; tests and full lint already ran above.
       - name: Build signed APKs
         if: steps.scope.outputs.build_apks == 'true'
         env:

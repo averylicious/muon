@@ -10,12 +10,12 @@ ROOT_DOCS = {'README.md', 'AGENTS.md', 'CLAUDE.md', 'CHANGELOG.md', 'CONTRIBUTIN
 DOC_SUFFIXES = {'.md', '.txt', '.png', '.jpg', '.jpeg', '.svg', '.webp', '.gif', '.pdf'}
 SHA = re.compile(r'[0-9a-f]{40}')
 CANARY = re.compile(r'\d+\.\d+\.\d+-canary\.(\d+)')
+# A verification input: never counts as prose, even under docs/. Add future ones here.
+SIGNING_CERTIFICATES = 'docs/signing-certificates.txt'
 
 
 def is_documentation(path):
-    # Keep verification inputs out of the prose allowlist, even under docs/.
-    # Add future build/verification inputs here when introducing their consumers.
-    if path == 'docs/signing-certificates.txt':
+    if path == SIGNING_CERTIFICATES:
         return False
     p = PurePosixPath(path)
     return (path in ROOT_DOCS or path == '.github/pull_request_template.md'
@@ -137,7 +137,7 @@ def check_documents(paths):
     for name in sorted(paths):
         path = Path(name)
         if path.suffix.lower() not in {'.md', '.txt'} or not path.is_file():
-            continue  # Deleted files and binary design assets need no prose check.
+            continue
         text = path.read_text(encoding='utf-8')
         if '\0' in text or re.search(r'^(?:<{7}|>{7})(?: |$)', text, re.MULTILINE):
             raise ValueError(f'Invalid text or unresolved merge marker: {name}')

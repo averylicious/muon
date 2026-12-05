@@ -49,11 +49,10 @@ android {
     buildTypes {
         getByName("debug") {
             buildConfigField("boolean", "STORAGE_TIMINGS", storageTimings.toString())
-            // Canary is built like Stable in the one way that matters for QA: not debuggable, so
-            // Compose runs at full speed and phone testing reflects real performance (#125). The
+            // Not debuggable, so Compose runs at full speed and phone QA reflects real performance;
             // package, signing key and update path are unchanged. "Muon β" fits the launcher's
-            // one-line label, where "Muon Canary" was cut to "Muon Can…" (#29). A diagnostic build
-            // is the one exception: debuggable, and named so that it cannot pass for a normal one.
+            // one-line label ("Muon Canary" truncates). A diagnostic build is the one debuggable
+            // exception, named so it cannot pass for a normal one.
             isDebuggable = diagnosticDebug
             if (diagnosticDebug) applicationIdSuffix = ".diagnostic"
             resValue("string", "app_name", if (diagnosticDebug) "Muon diag" else "Muon β")
@@ -63,7 +62,7 @@ android {
         getByName("release") {
             // Never debuggable, diagnostic build or not; the benchmark type inherits this.
             isDebuggable = false
-            // Install beside the original milestone/debug app, preserving its settings.
+            // Installs beside Canary (dev.avery.muon) with its own settings.
             applicationIdSuffix = ".release"
             resValue("string", "app_name", "Muon")
             isMinifyEnabled = true
@@ -71,7 +70,7 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             if (releaseKeystore != null) signingConfig = signingConfigs.getByName("release")
         }
-        // Only for recording the Baseline Profile (#83; docs/baseline-profile.md): Stable's code,
+        // Only for recording the Baseline Profile (docs/baseline-profile.md): Stable's code,
         // unminified so the profile names real classes (R8 rewrites them for the release build),
         // profileable, and in a package of its own ("Muon Benchmark") so Canary and Stable are
         // never touched. Signed with the debug key. Never published.
@@ -132,9 +131,8 @@ dependencies {
 // Keep a failing assertion's source line visible even if report-artifact upload is unavailable.
 tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
     testLogging.exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
-    // Fetch Robolectric Android SDK runtime jars from Google's Maven Central mirror to avoid
-    // repo1.maven.org HTTP 429 rate-limiting on shared GitHub Actions runners. The dispatch-only
-    // dependency-audit init script overrides this in gradle.projectsEvaluated when auditing upstream.
+    // Google's Maven Central mirror avoids repo1.maven.org HTTP 429s on shared Actions runners;
+    // tools/robolectric-runtime.init.gradle.kts overrides it when auditing upstream.
     systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
     systemProperty("robolectric.dependency.repo.id", "gcs-maven-central")
 }
