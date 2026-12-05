@@ -1,11 +1,23 @@
 """The comment check on added lines, against real Git histories."""
+import io
+import json
 import os
 from pathlib import Path
 import subprocess
 import tempfile
 import unittest
 
-from check_comments import DATE, ISSUE, c_like_comments, check, github_bases, python_comments
+from check_comments import (
+    DATE,
+    ISSUE,
+    c_like_comments,
+    c_like_scan,
+    check,
+    github_bases,
+    local_bases,
+    python_comments,
+    run_claude_hook,
+)
 
 
 class CommentTextTest(unittest.TestCase):
@@ -18,6 +30,12 @@ class CommentTextTest(unittest.TestCase):
     def test_raw_strings_span_lines(self):
         comments, _ = c_like_comments('val s = """\n// not a comment\n"""\n// one\n')
         self.assertEqual(comments, {4: '// one'})
+
+    def test_kdoc_is_separated_from_line_and_plain_block_comments(self):
+        text = '// [LineRef]\n/* [BlockRef] */\n/**/ val x = 1\n/** [KdocRef] */ // [TailRef]\n'
+        comments, kdoc, _ = c_like_scan(text)
+        self.assertEqual(sorted(comments), [1, 2, 3, 4])
+        self.assertEqual(kdoc, {4: '/** [KdocRef] */'})
 
     def test_python_comments_and_docstrings_but_not_other_strings(self):
         text = '"""Module #12."""\nx = "#34"  # tail\n\n\ndef f():\n    """Doc\n    more."""\n    return "#56"\n'
@@ -102,6 +120,71 @@ class RepoTest(unittest.TestCase):
         self.assertEqual([line for _, line, _ in warnings], [1])
         self.assertEqual(github_bases('push', 'refs/tags/v1.0.0', head, {}), [])
         self.assertEqual(github_bases('workflow_dispatch', 'refs/heads/main', head, {}), [])
+
+    def test_bracketed_text_outside_kdoc_is_not_a_link_error(self):
+        base = self.commit({'E.kt': 'class Existing\n'})
+        self.commit({'E.kt': 'class Existing\n'
+                             '// Maps [MissingInLine] to indices.\n'
+                             '/* Also [MissingInBlock] */\n'
+                             '/** Valid [Existing] and broken [MissingInKdoc]. */\n'
+                             'fun f() = 1\n'})
+        errors, warnings = check([base])
+        self.assertEqual([(line, msg[:35]) for _, line, msg in errors],
+                         [(4, 'KDoc link [MissingInKdoc] names not')])
+        self.assertEqual(warnings, [])
+
+    def test_working_tree_checks_modified_and_untracked_files(self):
+        self.commit({'F.kt': 'class Base\n'})
+        Path('F.kt').write_text('class Base\n/** Uses [DraftType] and [Ghost]. */\nfun g() = 1\n')
+        Path('NewFile.kt').write_text('class DraftType\n// Added for #42.\n')
+        errors, warnings = check(['HEAD'], head=None)
+        self.assertEqual(sorted((p, line, msg[:18]) for p, line, msg in errors),
+                         [('F.kt', 2, 'KDoc link [Ghost] '), ('NewFile.kt', 2, 'issue or PR number')])
+        self.assertEqual(warnings, [])
+
+        scoped_errors, _ = check(['HEAD'], head=None, paths=['F.kt'])
+        self.assertEqual([(p, line) for p, line, _ in scoped_errors], [('F.kt', 2)])
+
+    def test_claude_hook_blocks_errors_allows_warnings_and_guards_stop_loop(self):
+        self.commit({'G.kt': 'val x = 1\n'})
+        target = str(Path('G.kt').resolve())
+
+        # Non-code file exits cleanly without blocking.
+        buf = io.StringIO()
+        code = run_claude_hook(json.dumps({'tool_input': {'file_path': str(Path('README.md').resolve())}}), buf)
+        self.assertEqual(code, 0)
+        self.assertEqual(buf.getvalue(), '')
+
+        # Warning-only edit reports warning but does not block.
+        Path('G.kt').write_text('val x = 1\n/** Private doc. */\nprivate val y = 2\n')
+        buf = io.StringIO()
+        code = run_claude_hook(json.dumps({'tool_input': {'file_path': target}}), buf)
+        self.assertEqual(code, 0)
+        self.assertIn('warning:', buf.getvalue())
+
+        # Error edit blocks with exit code 2 on PostToolUse and Stop.
+        Path('G.kt').write_text('val x = 1\n// Broken (#99).\n')
+        buf = io.StringIO()
+        code = run_claude_hook(json.dumps({'tool_input': {'file_path': target}}), buf)
+        self.assertEqual(code, 2)
+        self.assertIn('error:', buf.getvalue())
+
+        buf = io.StringIO()
+        code = run_claude_hook(json.dumps({'hook_event_name': 'Stop', 'stop_hook_active': False}), buf)
+        self.assertEqual(code, 2)
+        self.assertIn('G.kt:2: error:', buf.getvalue())
+
+        # Active stop hook exits 0 to prevent infinite loops.
+        buf = io.StringIO()
+        code = run_claude_hook(json.dumps({'hook_event_name': 'Stop', 'stop_hook_active': True}), buf)
+        self.assertEqual(code, 0)
+        self.assertEqual(buf.getvalue(), '')
+
+    def test_local_bases_deduplicates_available_origin_tracks(self):
+        root = self.commit({'H.kt': 'val h = 1\n'})
+        self.git('update-ref', 'refs/remotes/origin/main', root)
+        self.git('update-ref', 'refs/remotes/origin/gen-4-progressive-blur', root)
+        self.assertEqual(local_bases('HEAD'), [root])
 
 
 if __name__ == '__main__':

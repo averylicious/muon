@@ -5,8 +5,11 @@ Errors: issue or PR numbers, and KDoc `[Symbol]` links naming nothing in the cod
 Warnings: dates (a pinned checksum's review date can be fair), KDoc on private declarations, and
 comment-only edits that make comments longer.
 
-  python3 tools/check_comments.py --base origin/main   # locally, before pushing
-  python3 tools/check_comments.py --github             # in CI; picks bases from the push event
+  python3 tools/check_comments.py --base origin/main    # locally, against committed branch diff
+  python3 tools/check_comments.py --working-tree        # locally, against uncommitted edits
+  python3 tools/check_comments.py --auto-base           # git pre-push hook against origin tracks
+  python3 tools/check_comments.py --claude-hook         # Claude Code PostToolUse / Stop hook
+  python3 tools/check_comments.py --github              # in CI; picks bases from the push event
 """
 import argparse
 import io
@@ -38,22 +41,54 @@ def git(*args):
     return subprocess.check_output(['git', *args], text=True, stderr=subprocess.PIPE)
 
 
-def c_like_comments(text):
-    """Map line number to the comment text on it, and return the text with comments blanked."""
-    comments, code = {}, []
+def repo_root():
+    return Path(git('rev-parse', '--show-toplevel').strip())
+
+
+def normalize_paths(paths, root):
+    resolved_root = root.resolve()
+    normalized = []
+    for raw in paths:
+        candidate = Path(raw)
+        try:
+            full = candidate.resolve() if candidate.is_absolute() else (Path.cwd() / candidate).resolve()
+            rel = full.relative_to(resolved_root).as_posix()
+        except ValueError:
+            continue
+        if rel not in normalized:
+            normalized.append(rel)
+    return normalized
+
+
+def c_like_scan(text):
+    """Map line number to all comment text and KDoc text on it, and return comments-blanked code."""
+    comments, kdoc_comments, code = {}, {}, []
     i, line, n = 0, 1, len(text)
     depth = 0  # Kotlin block comments nest.
+    in_kdoc = False
     while i < n:
         ch = text[i]
         if depth:
             if text.startswith('/*', i):
-                depth += 1; comments[line] = comments.get(line, '') + '/*'; i += 2; continue
+                depth += 1
+                comments[line] = comments.get(line, '') + '/*'
+                if in_kdoc:
+                    kdoc_comments[line] = kdoc_comments.get(line, '') + '/*'
+                i += 2; continue
             if text.startswith('*/', i):
-                depth -= 1; comments[line] = comments.get(line, '') + '*/'; i += 2; continue
+                depth -= 1
+                comments[line] = comments.get(line, '') + '*/'
+                if in_kdoc:
+                    kdoc_comments[line] = kdoc_comments.get(line, '') + '*/'
+                if depth == 0:
+                    in_kdoc = False
+                i += 2; continue
             if ch == '\n':
                 line += 1; code.append('\n')
             else:
                 comments[line] = comments.get(line, '') + ch
+                if in_kdoc:
+                    kdoc_comments[line] = kdoc_comments.get(line, '') + ch
             i += 1
         elif text.startswith('//', i):
             end = text.find('\n', i)
@@ -61,7 +96,12 @@ def c_like_comments(text):
             comments[line] = comments.get(line, '') + text[i:end]
             i = end
         elif text.startswith('/*', i):
-            depth = 1; comments[line] = comments.get(line, '') + '/*'; i += 2
+            depth = 1
+            in_kdoc = text.startswith('/**', i) and not text.startswith('/**/', i)
+            comments[line] = comments.get(line, '') + '/*'
+            if in_kdoc:
+                kdoc_comments[line] = kdoc_comments.get(line, '') + '/*'
+            i += 2
         elif text.startswith('"""', i):
             end = text.find('"""', i + 3)
             end = n if end < 0 else end + 3
@@ -75,7 +115,13 @@ def c_like_comments(text):
             if ch == '\n':
                 line += 1
             code.append(ch); i += 1
-    return comments, ''.join(code)
+    return comments, kdoc_comments, ''.join(code)
+
+
+def c_like_comments(text):
+    """Map line number to the comment text on it, and return the text with comments blanked."""
+    comments, _, code = c_like_scan(text)
+    return comments, code
 
 
 def python_comments(text):
@@ -100,9 +146,16 @@ def python_comments(text):
     return comments
 
 
-def added_lines(base, head, paths=None):
-    """{path: set of line numbers in head} for lines the diff from base adds."""
-    out = git('diff', '-U0', '--no-renames', '--no-color', base, head, '--', *(paths or []))
+def added_lines(base, head='HEAD', paths=None):
+    """{path: set of line numbers in head} for lines the diff from base adds; head=None checks working tree."""
+    if paths is not None and not paths:
+        return {}
+    if head is None:
+        root = repo_root()
+        out = git('-C', str(root), 'diff', '-U0', '--no-renames', '--no-color', base, '--', *(paths or []))
+    else:
+        root = None
+        out = git('diff', '-U0', '--no-renames', '--no-color', base, head, '--', *(paths or []))
     added, path = {}, None
     for line in out.splitlines():
         if line.startswith('+++ '):
@@ -111,12 +164,22 @@ def added_lines(base, head, paths=None):
             match = re.search(r'\+(\d+)(?:,(\d+))?', line)
             start, count = int(match.group(1)), int(match.group(2) or 1)
             added.setdefault(path, set()).update(range(start, start + count))
+    if head is None:
+        untracked = git('-C', str(root), 'ls-files', '--others', '--exclude-standard', '--', *(paths or []))
+        for raw_path in untracked.splitlines():
+            if Path(raw_path).suffix in SUFFIXES and (root / raw_path).is_file():
+                line_count = len((root / raw_path).read_text(encoding='utf-8', errors='replace').splitlines())
+                if line_count:
+                    added.setdefault(raw_path, set()).update(range(1, line_count + 1))
     return {p: lines for p, lines in added.items() if Path(p).suffix in SUFFIXES}
 
 
 def grown_comment_edits(base, head, path):
     """Line numbers of hunks that change only comments and leave them longer."""
-    out = git('diff', '-U0', '--no-renames', '--no-color', base, head, '--', path)
+    if head is None:
+        out = git('-C', str(repo_root()), 'diff', '-U0', '--no-renames', '--no-color', base, '--', path)
+    else:
+        out = git('diff', '-U0', '--no-renames', '--no-color', base, head, '--', path)
     grown, hunk = [], None
 
     def close():
@@ -138,17 +201,31 @@ def grown_comment_edits(base, head, path):
     return grown
 
 
-def known_identifiers(head):
+def known_identifiers(head='HEAD'):
     names = set()
+    if head is None:
+        root = repo_root()
+        for path in git('-C', str(root), 'ls-files', '--cached', '--others', '--exclude-standard').splitlines():
+            file_path = root / path
+            if Path(path).suffix in C_LIKE and file_path.is_file():
+                text = file_path.read_text(encoding='utf-8', errors='replace')
+                names.update(IDENTIFIER.findall(c_like_comments(text)[1]))
+        return names
     for path in git('ls-tree', '-r', '--full-tree', '--name-only', head).splitlines():
         if Path(path).suffix in C_LIKE:
             names.update(IDENTIFIER.findall(c_like_comments(git('show', f'{head}:{path}'))[1]))
     return names
 
 
-def check(bases, head='HEAD'):
+def check(bases, head='HEAD', paths=None):
     """Return (errors, warnings) as (path, line, message), for lines added relative to every base."""
-    per_base = [added_lines(base, head) for base in bases]
+    if not bases:
+        return [], []
+    root = repo_root() if (head is None or paths is not None) else None
+    normalized = normalize_paths(paths, root) if paths is not None else None
+    if paths is not None and not normalized:
+        return [], []
+    per_base = [added_lines(base, head, paths=normalized) for base in bases]
     added = {path: set.intersection(*(lines.get(path, set()) for lines in per_base))
              for path in set().union(*per_base)}
     errors, warnings, names = [], [], None
@@ -157,9 +234,18 @@ def check(bases, head='HEAD'):
     for path, lines in sorted(added.items()):
         if not lines:
             continue
-        text = git('show', f'{head}:{path}')
+        if head is None:
+            file_path = root / path
+            if not file_path.is_file():
+                continue
+            text = file_path.read_text(encoding='utf-8', errors='replace')
+        else:
+            text = git('show', f'{head}:{path}')
         source = text.splitlines()
-        comments = python_comments(text) if path.endswith('.py') else c_like_comments(text)[0]
+        if path.endswith('.py'):
+            comments, kdoc_comments = python_comments(text), {}
+        else:
+            comments, kdoc_comments, _ = c_like_scan(text)
         for number in sorted(lines):
             comment = comments.get(number)
             if not comment:
@@ -169,12 +255,13 @@ def check(bases, head='HEAD'):
                                              'commit or PR, or point to a docs/issues/ file'))
             if DATE.search(comment):
                 warnings.append((path, number, 'date in a comment: comments describe the code as it stands'))
-            if path.endswith(('.kt', '.kts')) and '[' in comment:
+            kdoc = kdoc_comments.get(number, '')
+            if path.endswith(('.kt', '.kts')) and '[' in kdoc:
                 names = names if names is not None else known_identifiers(head)
-                for target in LINK.findall(comment):
+                for target in LINK.findall(kdoc):
                     if target.split('.')[0] not in names:
                         errors.append((path, number, f'KDoc link [{target}] names nothing in the code'))
-            if comment.lstrip().startswith('/**') and path.endswith(('.kt', '.java')):
+            if kdoc.lstrip().startswith('/**') and path.endswith(('.kt', '.java')):
                 after = next((l for l in source[number:] if l.strip() and not COMMENT_LINE.match(l)
                               and not ANNOTATION_ONLY.match(l)), '')
                 if PRIVATE.match(after):
@@ -191,6 +278,19 @@ def ancestor(commit, head):
                           stderr=subprocess.DEVNULL).returncode == 0
 
 
+def local_bases(head='HEAD'):
+    """Merge-bases between head and each available long-lived remote track."""
+    bases = []
+    for name in LONG_LIVED:
+        try:
+            base = git('merge-base', head, f'refs/remotes/origin/{name}').strip()
+        except subprocess.CalledProcessError:
+            continue
+        if base and base not in bases:
+            bases.append(base)
+    return bases
+
+
 def github_bases(event_name, ref, head, event):
     """Bases for a push: the push itself on long-lived branches, otherwise where the branch left them."""
     if event_name != 'push' or not ref.startswith('refs/heads/') or event.get('deleted'):
@@ -201,20 +301,47 @@ def github_bases(event_name, ref, head, event):
         if SHA.fullmatch(before) and before != '0' * 40 and ancestor(before, head):
             return [before]
         return [f'{head}^'] if ancestor(f'{head}^', head) else []
-    bases = []
-    for name in LONG_LIVED:
-        try:
-            bases.append(git('merge-base', head, f'refs/remotes/origin/{name}').strip())
-        except subprocess.CalledProcessError:
-            continue
-    return bases
+    return local_bases(head)
+
+
+def run_claude_hook(raw_stdin, stream=None):
+    """Handle Claude Code PostToolUse / Stop JSON on stdin; exit 2 blocks on errors, 0 allows."""
+    out = sys.stderr if stream is None else stream
+    try:
+        payload = json.loads(raw_stdin) if raw_stdin.strip() else {}
+    except json.JSONDecodeError:
+        return 0
+    if not isinstance(payload, dict) or payload.get('stop_hook_active'):
+        return 0
+    paths = None
+    tool_input = payload.get('tool_input')
+    if isinstance(tool_input, dict):
+        file_path = tool_input.get('file_path')
+        if not isinstance(file_path, str) or Path(file_path).suffix not in SUFFIXES:
+            return 0
+        paths = [file_path]
+    errors, warnings = check(['HEAD'], head=None, paths=paths)
+    for kind, found in (('warning', warnings), ('error', errors)):
+        for path, line, message in found:
+            print(f'{path}:{line}: {kind}: {message}', file=out)
+    if errors:
+        print(f'Comment check blocked: {len(errors)} errors, {len(warnings)} warnings on added lines.', file=out)
+        return 2
+    return 0
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--base', action='append', help='compare with this commit (repeatable)')
+    parser.add_argument('--auto-base', action='store_true', help='pick merge-bases from origin tracks')
+    parser.add_argument('--working-tree', action='store_true', help='check uncommitted working-tree edits')
+    parser.add_argument('--files', nargs='+', help='limit check to specific file paths')
+    parser.add_argument('--claude-hook', action='store_true', help='read Claude Code hook payload from stdin')
     parser.add_argument('--github', action='store_true', help='pick bases from the GitHub push event')
     args = parser.parse_args()
+    if args.claude_hook:
+        sys.exit(run_claude_hook(sys.stdin.read()))
+    head = None if args.working_tree else 'HEAD'
     if args.github:
         event = json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text())
         bases = github_bases(os.environ['GITHUB_EVENT_NAME'], os.environ['GITHUB_REF'],
@@ -224,9 +351,16 @@ def main():
             return
     elif args.base:
         bases = args.base
+    elif args.auto_base:
+        bases = local_bases('HEAD')
+        if not bases:
+            print('No origin track refs found; nothing to check.')
+            return
+    elif args.working_tree:
+        bases = ['HEAD']
     else:
-        parser.error('pass --base or --github')
-    errors, warnings = check(bases)
+        parser.error('pass --base, --auto-base, --working-tree, --claude-hook, or --github')
+    errors, warnings = check(bases, head=head, paths=args.files)
     for kind, found in (('warning', warnings), ('error', errors)):
         for path, line, message in found:
             print(f'::{kind} file={path},line={line}::{message}' if args.github else f'{path}:{line}: {kind}: {message}')
