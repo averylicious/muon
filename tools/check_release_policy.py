@@ -10,9 +10,9 @@ import check_branch_policy as branches
 STABLE_TAG = re.compile(r'v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)')
 
 
-def check(ref_type, ref_name, head):
+def check_stable_tag(ref_type, ref_name, head):
     if ref_type == 'branch':
-        return None  # Branch APKs and main Canary publication keep their existing behavior.
+        return None
     if ref_type != 'tag' or not STABLE_TAG.fullmatch(ref_name):
         raise ValueError('Stable tags must be vMAJOR.MINOR.PATCH.')
     if not re.fullmatch(r'[0-9a-f]{40}', head):
@@ -30,9 +30,9 @@ def check(ref_type, ref_name, head):
 
 def main():
     try:
-        destination = check(os.environ.get('GITHUB_REF_TYPE', ''),
-                            os.environ.get('GITHUB_REF_NAME', ''),
-                            os.environ.get('GITHUB_SHA', ''))
+        destination = check_stable_tag(os.environ.get('GITHUB_REF_TYPE', ''),
+                                       os.environ.get('GITHUB_REF_NAME', ''),
+                                       os.environ.get('GITHUB_SHA', ''))
     except (ValueError, subprocess.CalledProcessError, OSError) as error:
         print(f'Release policy failed: {error}', file=sys.stderr)
         return 1

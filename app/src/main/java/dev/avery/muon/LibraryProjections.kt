@@ -26,8 +26,7 @@ internal data class SongProjectionKey(val snapshot: LibrarySnapshot, val origin:
 internal data class ArtistProjectionKey(val groups: ArtistGroups, val order: ArtistOrder, val locale: Locale)
 internal data class AlbumProjectionKey(val groups: AlbumGroups, val order: AlbumOrder, val locale: Locale)
 
-/** What Search shows before anything is typed. */
-internal class GroupBrowse(val groups: ArtistGroups, val artists: List<LibraryArtist>, val albums: List<LibraryAlbum>)
+internal class EmptyQueryBrowse(val groups: ArtistGroups, val artists: List<LibraryArtist>, val albums: List<LibraryAlbum>)
 
 internal suspend fun projectSongs(key: SongProjectionKey, worker: CoroutineContext = Dispatchers.Default) =
     withContext(worker) {

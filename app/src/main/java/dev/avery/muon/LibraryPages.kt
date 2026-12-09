@@ -67,15 +67,12 @@ internal fun libraryMotion(from: LibraryPage, to: LibraryPage): LibraryMotion {
  */
 internal val LIBRARY_PAGE_SHIFT: Dp = 30.dp
 
-internal fun pageShift(full: Int, shift: Int): Int = full.sign * minOf(shift, abs(full))
+internal fun pageShift(full: Int, shiftPx: Int): Int = full.sign * minOf(shiftPx, abs(full))
 
-/**
- * [shift] is in pixels. [backGesture]: the step is a Back gesture's ([BackPeek]), or the gesture's step
- * reversed when it is cancelled.
- */
-internal fun AnimatedContentTransitionScope<LibraryPage>.libraryPageTransform(shift: Int,
+/** [backGesture]: the step is a Back gesture's ([BackPeek]), or the gesture's step reversed when cancelled. */
+internal fun AnimatedContentTransitionScope<LibraryPage>.libraryPageTransform(shiftPx: Int,
     backGesture: Boolean = false): ContentTransform {
-    val step = { forward: Boolean -> if (backGesture) peekStepTransform(forward) else stepTransform(forward, shift) }
+    val step = { forward: Boolean -> if (backGesture) peekStepTransform(forward) else stepTransform(forward, shiftPx) }
     return when (libraryMotion(initialState, targetState)) {
         LibraryMotion.Forward -> step(true)
         LibraryMotion.Back -> step(false)
@@ -83,11 +80,10 @@ internal fun AnimatedContentTransitionScope<LibraryPage>.libraryPageTransform(sh
     }
 }
 
-/** [shift] is in pixels. */
-internal fun <S> AnimatedContentTransitionScope<S>.stepTransform(forward: Boolean, shift: Int): ContentTransform {
+internal fun <S> AnimatedContentTransitionScope<S>.stepTransform(forward: Boolean, shiftPx: Int): ContentTransform {
     val towards = if (forward) SlideDirection.Start else SlideDirection.End
-    return (slideIntoContainer(towards, motionSpatial()) { pageShift(it, shift) } + fadeIn(motionMedium()))
-        .togetherWith(slideOutOfContainer(towards, motionSpatial()) { pageShift(it, shift) } + fadeOut(motionShort()))
+    return (slideIntoContainer(towards, motionSpatial()) { pageShift(it, shiftPx) } + fadeIn(motionMedium()))
+        .togetherWith(slideOutOfContainer(towards, motionSpatial()) { pageShift(it, shiftPx) } + fadeOut(motionShort()))
 }
 
 /** [full] is the signed full-width slide the container offers; the share keeps its sign. */

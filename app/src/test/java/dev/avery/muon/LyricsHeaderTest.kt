@@ -34,7 +34,7 @@ class LyricsHeaderTest {
         assertEquals(456f, lyricsHeaderHeight(windowHeight = 1400f, fontScale = 3f)!!, 0.01f)
     }
 
-    /** A scale below one is treated as one; nothing shrinks the header below its design size. */
+    /** A scale below one is treated as one. */
     @Test fun aSmallTextSizeDoesNotShrinkTheHeader() {
         assertEquals(152f, lyricsHeaderHeight(windowHeight = 800f, fontScale = 0.85f)!!, 0.01f)
     }

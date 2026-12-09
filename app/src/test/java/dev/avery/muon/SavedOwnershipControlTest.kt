@@ -244,8 +244,6 @@ class SavedOwnershipControlTest {
         assertArrayEquals(legacyBytes, bytes(phone, plan.key))
     }
 
-    // --- Prospective ownership rule (test-local) ---
-
     private enum class Reason { MissingOwner, MalformedOwner, InFlight, Aliased, IncompleteCensus }
     private sealed interface Plan {
         data class Exact(val requestId: String, val key: String) : Plan
@@ -306,8 +304,6 @@ class SavedOwnershipControlTest {
 
     private fun sha256(text: String) =
         MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).joinToString("") { "%02x".format(it) }
-
-    // --- Real disposable fixtures ---
 
     private data class TestShelf(val location: String, val cache: SimpleCache, val index: DefaultDownloadIndex)
 

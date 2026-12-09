@@ -64,6 +64,14 @@ def parse(text, commit):
     return data
 
 
+PUBLIC_FILE_NAME = re.compile(r"[A-Za-z0-9._+-]{1,255}")
+
+
+def is_public_file_name(name):
+    """A bare file name: no directories, runner paths, whitespace or control characters."""
+    return isinstance(name, str) and PUBLIC_FILE_NAME.fullmatch(name) is not None and name not in {".", ".."}
+
+
 def validate_artifacts(artifacts, modules):
     """Resolved module files observed after configuration: names, sizes and hashes, not authentication."""
     if not isinstance(artifacts, list) or not artifacts:
@@ -75,9 +83,7 @@ def validate_artifacts(artifacts, modules):
         module, name, size, digest = artifact["module"], artifact["file"], artifact["size"], artifact["sha256"]
         if module not in modules:
             raise ValueError("Artifact of an unselected component")
-        # A bare file name: no directories, runner paths, whitespace or control characters.
-        if (not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9._+-]{1,255}", name)
-                or name in {".", ".."}):
+        if not is_public_file_name(name):
             raise ValueError("Invalid artifact file name")
         if type(size) is not int or size < 0:
             raise ValueError("Invalid artifact size")

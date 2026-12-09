@@ -54,9 +54,8 @@ class HttpSourceCancellationControlTest {
     private val readers = mutableListOf<Reader>()
 
     @After fun tearDown() {
-        // Do not infer completion from Call.cancel or source.close alone. Release the controlled peer first, then
-        // require actual owner and dispatcher termination. Only the partial-span case owns a disposable cache;
-        // its writer must terminate first.
+        // Call.cancel or source.close alone don't prove completion: release the controlled peer first, then
+        // require owner and dispatcher termination. Only the partial-span case owns a cache; its writer terminates first.
         servers.forEach { it.stop() }
         clients.forEach { it.dispatcher.cancelAll(); it.connectionPool.evictAll() }
         readers.forEach { it.owner.interrupt(); it.owner.join(5000) }

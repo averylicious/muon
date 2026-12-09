@@ -50,7 +50,7 @@ internal fun removalCost(id: String): Long = 2L * id.length + 128L
  * the last one reports idle. Each send carries a fresh single-use token bound to its exact shelf and ID.
  * A timeout, process restart or replay grants nothing: a retired token's command becomes INIT. A window in
  * which nothing was accepted ends the batch, so a lasting refusal (a move, a wrong card binding) does not
- * spin. Nothing is deleted or rewritten here; this only orders commands and reports what each came to.
+ * spin.
  */
 internal class DownloadRemovalDelivery(
     private val clock: () -> Long = SystemClock::uptimeMillis,
@@ -84,7 +84,7 @@ internal class DownloadRemovalDelivery(
 
     /**
      * The entire checked selection, or refusal (another batch pending, or over its bounds). Sends the first
-     * window on the calling thread; later windows go from the main thread. No prefix is taken here.
+     * window on the calling thread; later windows go from the main thread.
      */
     @Synchronized fun begin(targets: List<RemovalTarget>, send: (RemovalTarget, String) -> Boolean,
         finished: (RemovalDeliveryResult) -> Unit): Boolean {
@@ -153,9 +153,8 @@ internal class DownloadRemovalDelivery(
             finish(current)
             return
         }
-        // An unavailable card is not sent to; its rows are unchanged.
-        val available = shelf.available()
-        val tokens = chosen.filter { available }.map { item ->
+        val sendable = if (shelf.available()) chosen else emptyList()
+        val tokens = sendable.map { item ->
             // A fresh token per send: an earlier send's token for the same row stays retired.
             UUID.randomUUID().toString().also { current.inFlight[it] = item; item.attempts++; item.claimed = false }
         }

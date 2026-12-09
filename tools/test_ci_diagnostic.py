@@ -21,9 +21,9 @@ BUILD, PUBLISH = WORKFLOW.split('\n  publish:', 1)
 
 def env(event='workflow_dispatch', ref_type='branch', ref_name='topic', request='true', gradle=None, **extra):
     values = {'GITHUB_EVENT_NAME': event, 'GITHUB_REF_TYPE': ref_type, 'GITHUB_REF_NAME': ref_name,
-              mode.REQUEST: request, 'MUON_VERSION_CODE': '42', 'MUON_VERSION_NAME': '0.1.0', **extra}
+              mode.DIAGNOSTIC_REQUEST_ENV: request, 'MUON_VERSION_CODE': '42', 'MUON_VERSION_NAME': '0.1.0', **extra}
     if gradle is not None:
-        values[mode.GRADLE] = gradle
+        values[mode.DIAGNOSTIC_GRADLE_ENV] = gradle
     return values
 
 
@@ -66,7 +66,7 @@ class SelectionTest(unittest.TestCase):
             with self.subTest(expected=expected), tempfile.TemporaryDirectory() as temp:
                 files = {key: Path(temp, key) for key in ['GITHUB_ENV', 'GITHUB_OUTPUT', 'GITHUB_STEP_SUMMARY']}
                 mode.main({**values, 'GITHUB_SHA': 'a' * 40, **{key: str(path) for key, path in files.items()}})
-                self.assertEqual(files['GITHUB_ENV'].read_text(), f'{mode.GRADLE}={expected}\n{mode.TIMING_GRADLE}=false\n')
+                self.assertEqual(files['GITHUB_ENV'].read_text(), f'{mode.DIAGNOSTIC_GRADLE_ENV}={expected}\n{mode.TIMING_GRADLE_ENV}=false\n')
                 self.assertEqual(files['GITHUB_OUTPUT'].read_text(), f'diagnostic={expected}\nstorage_timings=false\n')
                 summary = files['GITHUB_STEP_SUMMARY']
                 if expected == 'true':
@@ -114,7 +114,6 @@ class ApkExpectationTest(unittest.TestCase):
             self.check(debug, False)
         with self.assertRaisesRegex(SystemExit, 'release: APK must not be debuggable'):
             self.check(release, True)
-        # A standard-looking Canary in a diagnostic run is not accepted either.
         with self.assertRaisesRegex(SystemExit, 'unexpected launcher label'):
             self.check(debug, True, label='Muon β')
         with self.assertRaisesRegex(SystemExit, 'unexpected versionName'):
@@ -178,7 +177,6 @@ class WorkflowTest(unittest.TestCase):
                       "steps.diagnostic.outputs.storage_timings == 'true' && 'timings' || 'debug' }}"
                       "-${{ github.sha }}", BUILD)
         self.assertIn('name: app-release-${{ github.sha }}', BUILD)
-        # The publish job still downloads only standard artifact names.
         self.assertIn("name: app-${{ needs.build.outputs.channel == 'canary' && 'debug' || 'release' }}"
                       "-${{ github.sha }}", PUBLISH)
         prepare = step('Verify APK signatures and prepare artifacts')

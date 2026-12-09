@@ -44,8 +44,8 @@ def isolate_distribution(gradle_home: Path, runner_home: Path, runner_temp: Path
         return False
     if not source.is_dir():
         raise ValueError('Expected a wrapper distribution directory')
-    # Handles separate filesystems, preserving bytes. Any failed or partial move
-    # must stop the build, even if action cache-exclusion cleanup only warned.
+    # shutil.move spans filesystems. A partial move must stop the build, even if the action's
+    # cache-exclusion cleanup only warned.
     shutil.move(str(source), str(destination))
     if source.exists() or source.is_symlink():
         raise ValueError('Restored distribution isolation did not complete')

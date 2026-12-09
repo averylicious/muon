@@ -163,9 +163,8 @@ class HttpDownloaderBoundaryTest {
     @Test fun cancelAndInterruptAfterTheFirstByteStillReturnOnlyAfterSourceAndSinkClose() {
         newCache()
         val peer = Peer(sendPartialBody = true).also { peers += it }
-        // Generous so that ordinary scheduling delay is unlikely to let the timeout win before the cancel,
-        // though nothing here guarantees that ordering; finite, so the case still ends if the read is
-        // blocked where an interrupt cannot reach it. A timeout that won first fails the case visibly.
+        // Generous, so scheduling delay is unlikely to let the timeout win before the cancel (not guaranteed);
+        // finite, so the case still ends if an interrupt cannot reach the read. A timeout that won first fails visibly.
         val client = client(readTimeoutMillis = 5000)
         val (downloader, source, sink) = downloader(peer, client)
         val caller = Caller(downloader).also { callers += it }
