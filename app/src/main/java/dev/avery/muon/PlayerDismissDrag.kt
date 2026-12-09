@@ -52,8 +52,7 @@ internal fun playerSheetDragged(baseline: Float, travel: Float, height: Float): 
 
 /** Shared by opening and closing. Starting values, not measured optima. */
 internal const val SHEET_RELEASE_FRACTION = 0.3f
-/** Per second. */
-internal val SHEET_FLICK_VELOCITY: Dp = 600.dp
+internal val SHEET_FLICK_DP_PER_SECOND: Dp = 600.dp
 internal val SHEET_FLICK_TRAVEL: Dp = 24.dp
 
 /** In pixels per second and pixels. Nothing counts as a flick for [None]. */
@@ -178,8 +177,7 @@ internal class PlayerSheet(private val scope: CoroutineScope, openAtStart: Boole
         position.updateBounds(0f, 1f)
     }
 
-    /** The running settle's target. */
-    private var heading: Float? = null
+    private var settleTarget: Float? = null
     /** Composition sees this flip, never the float itself. */
     val onScreen by derivedStateOf { position.value < 1f }
     var height = 0f
@@ -217,7 +215,7 @@ internal class PlayerSheet(private val scope: CoroutineScope, openAtStart: Boole
     fun stop() {
         settle?.cancel()
         settle = null
-        heading = null
+        settleTarget = null
     }
 
     /** Returns the job, so a detector can tell later whether its motion is still the one running. */
@@ -229,7 +227,7 @@ internal class PlayerSheet(private val scope: CoroutineScope, openAtStart: Boole
     /** [velocity] is in fractions of [travel] per second ([sheetFractionVelocity]). */
     fun settleTo(target: Float, velocity: Float = 0f): Job {
         stop()
-        heading = target
+        settleTarget = target
         return scope.launch { position.settleSheet(target, velocity) }.also { settle = it }
     }
 
@@ -243,12 +241,12 @@ internal class PlayerSheet(private val scope: CoroutineScope, openAtStart: Boole
         turn = turn.present()
         this.open = open
         val target = if (open) 0f else 1f
-        if (playerSheetKeepsSettle(heading, target, settle?.isActive == true)) return
+        if (playerSheetKeepsSettle(settleTarget, target, settle?.isActive == true)) return
         // Read before stopping: the cancelled settle only resets its velocity when it next runs, so what
         // the new settle would otherwise pick up depends on scheduling.
         val carried = position.velocity
         stop()
-        heading = target
+        settleTarget = target
         settle = scope.launch { position.settleSheet(target, carried) }
     }
 }
@@ -403,7 +401,7 @@ internal fun Modifier.dismissDrag(state: PlayerSheet?, height: Float, collapse: 
                     val speed = sheetFractionVelocity(velocity, state.travel)
                     if (playerDismissCommits(startedAt, state.generation, drag,
                             sheetReleaseDistance(state.travel, PLAYER_DISMISS_DROP.toPx()), velocity,
-                            SheetFlick(SHEET_FLICK_VELOCITY.toPx(), SHEET_FLICK_TRAVEL.toPx()))) {
+                            SheetFlick(SHEET_FLICK_DP_PER_SECOND.toPx(), SHEET_FLICK_TRAVEL.toPx()))) {
                         // The presentation keeps this settle, so this detector must not tidy it back up.
                         state.settleTo(1f, speed)
                         mine = null

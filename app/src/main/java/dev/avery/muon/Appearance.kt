@@ -46,16 +46,15 @@ internal fun navBarStyleFrom(stored: String?): NavBarStyle =
 internal const val FLOAT_WIDTH_MIN = 0.6f
 internal const val FLOAT_WIDTH_STEP = 0.05f
 
-/** In dp. */
-internal const val FLOAT_TAB_HEIGHT_MIN = 44
-internal const val FLOAT_TAB_HEIGHT_MAX = 60
-internal const val FLOAT_TAB_HEIGHT_STEP = 4
-internal const val FLOAT_TAB_HEIGHT_DEFAULT = 52
+internal const val FLOAT_TAB_HEIGHT_MIN_DP = 44
+internal const val FLOAT_TAB_HEIGHT_MAX_DP = 60
+internal const val FLOAT_TAB_HEIGHT_STEP_DP = 4
+internal const val FLOAT_TAB_HEIGHT_DEFAULT_DP = 52
 
 /** A stored width outside the range, or unreadable, must not draw a sliver. */
 internal fun floatWidthFrom(stored: Float): Float = if (stored.isNaN()) 1f else stored.coerceIn(FLOAT_WIDTH_MIN, 1f)
 
-internal fun floatTabHeightFrom(stored: Int): Int = stored.coerceIn(FLOAT_TAB_HEIGHT_MIN, FLOAT_TAB_HEIGHT_MAX)
+internal fun floatTabHeightFrom(stored: Int): Int = stored.coerceIn(FLOAT_TAB_HEIGHT_MIN_DP, FLOAT_TAB_HEIGHT_MAX_DP)
 
 internal fun navBarStyleLabel(style: NavBarStyle): String = when (style) {
     NavBarStyle.EdgeToEdge -> "Edge to edge"
@@ -110,14 +109,14 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
     var tuckIn by mutableStateOf(prefs.getBoolean(KEY_TUCK_IN, false))
         private set
     // On by default only where one node covers both floating capsules; edge to edge, Frost is cheaper.
-    // Before the split there was one switch, which now carries over to edge to edge only.
+    // One switch carries over to edge to edge only.
     private var backdropFloating by mutableStateOf(prefs.getBoolean(KEY_BACKDROP_FLOATING, true))
     private var backdropEdge by mutableStateOf(prefs.getBoolean(KEY_BACKDROP_EDGE, prefs.getBoolean(KEY_BACKDROP_BARS, false)))
     /** [backdropOnThisPhone] only: Frosted bars of the current [navBar] style blurred by the system's backdrop, not [Frost]. */
     val backdropBars: Boolean get() = if (navBar == NavBarStyle.Floating) backdropFloating else backdropEdge
     var floatWidth by mutableStateOf(floatWidthFrom(prefs.getFloat(KEY_FLOAT_WIDTH, 1f)))
         private set
-    var floatTabHeight by mutableStateOf(floatTabHeightFrom(prefs.getInt(KEY_FLOAT_TAB_HEIGHT, FLOAT_TAB_HEIGHT_DEFAULT)))
+    var floatTabHeight by mutableStateOf(floatTabHeightFrom(prefs.getInt(KEY_FLOAT_TAB_HEIGHT, FLOAT_TAB_HEIGHT_DEFAULT_DP)))
         private set
 
     init {
