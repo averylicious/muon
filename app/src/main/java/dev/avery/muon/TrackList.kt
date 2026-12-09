@@ -20,6 +20,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
@@ -90,6 +92,12 @@ internal fun TrackRow(t: TauonTrack, endpoint: ServerEndpoint?, current: Boolean
     }
 }
 
+/**
+ * The ⋮ icon, made once for the app: a painter per song row was most of the button's composition while
+ * scrolling. Compose shares a vector's rendering and tints at draw, so rows of either colour share it.
+ */
+internal val LocalMenuIcon = staticCompositionLocalOf<Painter?> { null }
+
 /** Opens the same panel as a long press, so the panel is one tap away as well as one hold. */
 @Composable
 internal fun SongMenuButton(title: String, artist: String, tint: Color, open: () -> Unit) {
@@ -97,7 +105,7 @@ internal fun SongMenuButton(title: String, artist: String, tint: Color, open: ()
     IconButton(onClick = open, colors = IconButtonDefaults.iconButtonColors(contentColor = tint),
         modifier = Modifier.size(48.dp).semantics {
             contentDescription = "More options for ${title.ifBlank { "Untitled" }}" + if (who.isNotBlank()) ", $who" else ""
-        }) { MuonIcon("more") }
+        }) { Icon(LocalMenuIcon.current ?: painterResource(iconRes("more")), contentDescription = null, Modifier.size(24.dp)) }
 }
 
 @Composable
