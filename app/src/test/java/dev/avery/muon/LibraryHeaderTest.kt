@@ -25,7 +25,6 @@ class LibraryHeaderTest {
         assertNull(libraryHeaderHeight(windowHeight = 391f, fontScale = 1f))
     }
 
-    /** At accessibility text sizes an ordinary phone window is no longer tall enough. */
     @Test fun anExtremeTextSizeFallsBackEvenInATallWindow() {
         assertNull(libraryHeaderHeight(windowHeight = 900f, fontScale = 3f))
     }

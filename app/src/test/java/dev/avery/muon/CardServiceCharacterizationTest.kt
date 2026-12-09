@@ -16,7 +16,6 @@ import androidx.media3.exoplayer.offline.Downloader
 import androidx.media3.exoplayer.offline.DownloaderFactory
 import androidx.media3.exoplayer.offline.DownloadService
 import androidx.media3.exoplayer.scheduler.Requirements
-import java.util.concurrent.TimeUnit
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -47,7 +46,6 @@ class CardServiceCharacterizationTest {
     private var previousStore: Any? = null
 
     @Before fun setUp() {
-        // Only this disposable test owns services; no production process or other live service.
         DownloadService.clearDownloadManagerHelpers()
         val app = RuntimeEnvironment.getApplication()
         database = StandaloneDatabaseProvider(app)
@@ -118,8 +116,7 @@ class CardServiceCharacterizationTest {
         val replacement = shelf("live_replacement", "live_replacement_fixture")
         store.card = replacement
 
-        // Deliberately characterize the unsafe shortcut with idle disposable managers only.
-        // Map clearing is not revocation of the helper already held by the live service.
+        // Deliberately characterizes the unsafe shortcut. Map clearing is not revocation of the helper already held by the live service.
         DownloadService.clearDownloadManagerHelpers()
         assertSame(original.manager, selected(live.get()))
         assertNotSame(replacement.manager, selected(live.get()))
@@ -134,8 +131,7 @@ class CardServiceCharacterizationTest {
         val replacement = shelf("reset_replacement", "reset_replacement_fixture")
         store.card = replacement
 
-        // Positive lookup-reset control for the existing no-reset/reuse test. No tasks are admitted;
-        // this does not establish manager release, worker/read drain or card-generation safety.
+        // Positive lookup-reset control for the no-reset/reuse test above.
         DownloadService.clearDownloadManagerHelpers()
         val restarted = service()
         assertSame(replacement.manager, selected(restarted.get()))
@@ -143,8 +139,7 @@ class CardServiceCharacterizationTest {
         assertNotSame(store.phone.manager, selected(restarted.get()))
     }
 
-    // Synthetic callbacks: the real retained helper is called directly with a constructed Download. No
-    // task, download, network or card runs, and no foreground execution is claimed.
+    // Synthetic callbacks: the real retained helper is called directly with a constructed Download.
 
     @Test fun destroyedAndClearedHelperStaysOnItsManagerAndCanRequestARestart() {
         val original = shelf("retained_original", "retained_original_fixture")
@@ -191,7 +186,7 @@ class CardServiceCharacterizationTest {
     }
 
     // These pause/resume intents carry service/action/foreground state but no shelf generation; the current helper selects the manager.
-    // Delivery here is manual (the real onStartCommand), not Android's queue scheduling. No tasks or network.
+    // Delivery here is manual (the real onStartCommand), not Android's queue scheduling.
 
     @Test fun aCommandQueuedForTheOldCardRunsAgainstTheReplacementManager() {
         val app = RuntimeEnvironment.getApplication()
@@ -249,7 +244,7 @@ class CardServiceCharacterizationTest {
     }
 
     // Changing commands reach only the card manager this instance's helper was built
-    // with, and only while that is the store's card. Delivery is still the real onStartCommand called directly.
+    // with, and only while that is the store's card.
 
     @Test fun noChangingCardCommandAltersAFallbackPhoneManager() {
         val app = RuntimeEnvironment.getApplication()
@@ -339,7 +334,7 @@ class CardServiceCharacterizationTest {
     @Test fun commandAdmissionDoesNotCreateAnAbsentStore() {
         val app = RuntimeEnvironment.getApplication()
         val fallback = service()
-        storeField.set(null, null) // Test-only disappearance, not a production retirement mechanism.
+        storeField.set(null, null) // Test-only disappearance.
         val command = DownloadService.buildPauseDownloadsIntent(app, MuonCardDownloadService::class.java, false)
         fallback.get().onStartCommand(command, 0, 1)
         assertNull("Admission must not initialize another store", OfflineStore.current())
@@ -358,8 +353,7 @@ class CardServiceCharacterizationTest {
         assertTrue(command.getBooleanExtra(DownloadService.KEY_FOREGROUND, false))
     }
 
-    // The bound card's availability is probed per command. The probe is a stand-in
-    // lambda; no volume is mounted or removed, and no card generation is adopted on recovery.
+    // The bound card's availability is probed per command by a stand-in lambda; no volume is mounted or removed.
 
     @Test fun everyChangingCommandIsRefusedWhileTheBoundCardIsUnavailable() {
         val app = RuntimeEnvironment.getApplication()
@@ -439,17 +433,6 @@ class CardServiceCharacterizationTest {
         storeField.set(null, store)
         awaitSettled(phone.manager)
         return phone
-    }
-
-    /** Waits until the manager has loaded its index and processed everything sent to it. */
-    private fun awaitSettled(manager: DownloadManager) {
-        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
-        while (true) {
-            shadowOf(Looper.getMainLooper()).idle()
-            if (manager.isInitialized && manager.isIdle) return
-            check(System.nanoTime() < deadline) { "The manager did not settle" }
-            Thread.sleep(5)
-        }
     }
 
     private fun request(id: String): DownloadRequest =

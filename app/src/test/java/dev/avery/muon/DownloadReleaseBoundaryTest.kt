@@ -44,15 +44,14 @@ class DownloadReleaseBoundaryTest {
         database = StandaloneDatabaseProvider(RuntimeEnvironment.getApplication())
         index = DefaultDownloadIndex(database, "release_boundary")
         manager = DownloadManager(RuntimeEnvironment.getApplication(), index, DownloaderFactory { downloader })
-        manager.setRequirements(Requirements(0)) // No network requirement: nothing here touches a network.
+        manager.setRequirements(Requirements(0))
     }
 
     @After fun tearDown() {
         // Always unblock and drain the worker before the database goes, even after a failed assertion.
         try {
             downloader.finish.countDown()
-            // release() waits on the manager's internal thread; only call it once that thread has shown
-            // it runs (it started the task), so a harness failure cannot hang teardown.
+            // release() waits on the manager's thread: call it only once the task started, or a harness failure hangs teardown.
             if (downloader.started.count == 0L) runCatching { manager.release() }
             downloader.worker?.join(TimeUnit.SECONDS.toMillis(5))
             assertFalse("Download thread must be drained before teardown", downloader.worker?.isAlive == true)

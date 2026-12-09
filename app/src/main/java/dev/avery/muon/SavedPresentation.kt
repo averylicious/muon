@@ -5,9 +5,9 @@ package dev.avery.muon
 import androidx.media3.exoplayer.offline.Download
 
 /**
- * One displayed page of saved copies, split by where each came from. Only this page: the catalog still
+ * One displayed page of saved copies, split by where each came from. The catalog still
  * pages all copies together in its own order, so on a multi-page catalog the sections and their counts
- * describe the page shown, never the whole catalog. Each row is still exactly one listed copy; nothing
+ * describe the page shown. Each row is still exactly one listed copy; nothing
  * is merged, sorted across pages or dropped.
  */
 internal class SavedPageSections(val downloads: List<SavedEntry>, val listening: List<SavedEntry>)
@@ -21,8 +21,7 @@ internal fun savedPageSections(entries: List<SavedEntry>): SavedPageSections =
 internal fun savedPaged(count: Long, offset: Long): Boolean = offset > 0 || count > SAVED_PAGE_SIZE
 
 /**
- * Kept from listening starts collapsed, but never hides the only rows on a page or the copy that is
- * playing, so collapsing can't make a page look empty or lose the current song.
+ * Kept from listening starts collapsed, but never hides the only rows on a page or the copy that is playing.
  */
 internal fun savedListeningShown(chosen: Boolean, sections: SavedPageSections, current: String?): Boolean =
     chosen || sections.downloads.isEmpty() || (current != null && sections.listening.any { it.ref.handle == current })

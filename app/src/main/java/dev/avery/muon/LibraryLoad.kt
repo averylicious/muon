@@ -25,7 +25,7 @@ internal fun partialLoadMessage(failed: Int, total: Int): String =
 
 /**
  * The first occurrence in [order] wins. Pass it explicitly for a state map, whose own order can be stale
- * ([LibraryModel.allTracks]). Sequences avoid an intermediate list of every playlist occurrence.
+ * ([LibraryModel.allTracks]).
  */
 internal fun libraryTracks(byPlaylist: Map<String, List<TauonTrack>>,
     order: Iterable<String> = byPlaylist.keys): List<TauonTrack> =

@@ -25,10 +25,11 @@ import java.util.concurrent.TimeUnit
 internal const val NOTIFICATION_ART_BYTES = 4 * 1024 * 1024
 internal const val NOTIFICATION_ART_SIDE = 512
 
-/** One physical worker and the newest waiting request, shared across service/loader instances.
- * A cancelled active Future may still be unwinding I/O; the worker starts nothing else until it
- * returns. Displaced pending futures finish as cancelled instead of retaining an endless backlog.
- * Caller-held futures/bitmaps and the Media3 metadata/cache wrappers are outside this queue bound.
+/**
+ * One worker and the newest waiting request, shared across service and loader instances. A cancelled
+ * active future may still be unwinding I/O, and the worker starts nothing else until it returns.
+ * Displaced futures finish cancelled, so no backlog builds. Caller-held futures and bitmaps, and
+ * Media3's own wrappers, are outside the bound.
  */
 internal class NotificationArtworkExecutor : ThreadPoolExecutor(1, 1, 0L, TimeUnit.MILLISECONDS,
     ArrayBlockingQueue<Runnable>(1), { work -> Thread(work, "muon-notification-art") }) {
@@ -77,7 +78,7 @@ internal fun notificationBitmapLoader(context: Context, upstream: DataSource.Fac
     }
 }
 
-/** Allows at most the encoded cap plus one detection byte, including responses of unknown length. */
+/** At most the encoded cap plus one detection byte, even for responses of unknown length. */
 @androidx.annotation.OptIn(UnstableApi::class)
 internal class LimitedArtworkSource(private val upstream: DataSource) : DataSource {
     private var read = 0
