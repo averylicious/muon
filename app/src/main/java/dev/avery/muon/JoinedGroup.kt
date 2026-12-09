@@ -33,11 +33,11 @@ internal val GROUP_JOIN: Dp = 6.dp
 internal val GROUP_GAP: Dp = 2.dp
 internal val GROUP_INSET: Dp = 10.dp
 
-/** Width is the top corners' radius, height the bottom's. */
+// Width is the top corners' radius, height the bottom's. Compose has no DpSize converter.
 private val TopAndBottom = TwoWayConverter<DpSize, AnimationVector2D>(
     { AnimationVector2D(it.width.value, it.height.value) }, { DpSize(it.v1.dp, it.v2.dp) })
 
-/** Top and bottom corners in one animation: every row of a long list composes one, and each costs (#882). */
+/** Top and bottom corners in one animation: every row of a long list composes one, and each costs. */
 @Composable
 internal fun groupShape(place: GroupPlace, current: Boolean): RoundedCornerShape {
     fun corner(end: Boolean) = if (current || end) GROUP_END else GROUP_JOIN

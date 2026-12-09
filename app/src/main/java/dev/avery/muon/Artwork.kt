@@ -193,24 +193,27 @@ internal fun forgetArtwork(disk: ArtworkDiskCache) {
 
 /**
  * What an [Artwork] shows, and what it is fading from. Only drawing reads it, so a picture arriving, a fade
- * or a resize redraws the cover without composing it again (#882).
+ * or a resize redraws the cover without composing it again. Generic so its transitions test without Android.
  */
 @Stable
-private class CoverFrames {
+internal class CoverFrames<T : Any> {
     /** A null picture is the placeholder. */
-    class Frame(val art: ImageBitmap?)
+    class Frame<T : Any>(val art: T?)
 
-    var shown by mutableStateOf(Frame(null))
-    var leaving by mutableStateOf<Frame?>(null)
+    var shown by mutableStateOf(Frame<T>(null))
+    var leaving by mutableStateOf<Frame<T>?>(null)
     var progress by mutableFloatStateOf(1f)
     /** The decoded size of [shown]; 0 for the placeholder. */
     var size = 0
 
-    /** With [fade], the frame on screen now fades out as [art] fades in, as a crossfade does. */
-    fun show(art: ImageBitmap?, size: Int, fade: Boolean) {
+    /**
+     * With [fade], the frame on screen now fades out as [art] fades in, as a crossfade does. Before a fade's
+     * midpoint the frame it is leaving is still the more visible one, so that one stays as the outgoing frame.
+     */
+    fun show(art: T?, size: Int, fade: Boolean) {
         this.size = size
         if (art === shown.art) return
-        leaving = if (fade) shown else null
+        leaving = if (!fade) null else if (leaving != null && progress < 0.5f) leaving else shown
         shown = Frame(art)
         progress = if (fade) 0f else 1f
     }
@@ -225,7 +228,7 @@ private class CoverFrames {
 @Composable
 fun Artwork(url: String?, modifier: Modifier = Modifier) {
     val request = url?.let { ArtworkIdentities.request(it) }
-    val frames = remember { CoverFrames() }
+    val frames = remember { CoverFrames<ImageBitmap>() }
     // Seeded from the cache during composition so art already decoded draws in the same frame
     // instead of flashing the placeholder every time a row scrolls back into view. Only a picture
     // that wasn't in memory fades, from whatever was showing.
@@ -252,10 +255,9 @@ fun Artwork(url: String?, modifier: Modifier = Modifier) {
             // A larger copy of the same picture replaces it in place.
             val fade = frames.shown.art == null
             frames.show(art.asImageBitmap(), size, fade)
-            if (fade) {
-                fading.cancel()
-                fading = effect.launch { frames.settle(motionMedium()) }
-            }
+            // A fade still running would otherwise lighten a picture that replaced it without one.
+            fading.cancel()
+            if (fade) fading = effect.launch { frames.settle(motionMedium()) }
         }
     }
     val look = placeholderLook()
@@ -284,7 +286,7 @@ private fun DrawScope.drawFrame(art: ImageBitmap?, alpha: Float, look: Placehold
         dstSize = IntSize(width, height), alpha = alpha)
 }
 
-/** The part of a [source]-sized picture that fills [dest] at one scale, centred, as `ContentScale.Crop` shows. */
+/** The part of a picture that fills the destination at one scale, centred, as `ContentScale.Crop` shows. */
 internal fun centerCrop(sourceWidth: Int, sourceHeight: Int, destWidth: Int, destHeight: Int): IntRect {
     if (sourceWidth <= 0 || sourceHeight <= 0 || destWidth <= 0 || destHeight <= 0)
         return IntRect(0, 0, sourceWidth.coerceAtLeast(0), sourceHeight.coerceAtLeast(0))
@@ -307,7 +309,7 @@ private fun placeholderLook(): PlaceholderLook {
     }
 }
 
-/** Each cover keeps its own [shape]: a material shape rewrites one shared path for every new size it outlines. */
+// Each cover keeps its own shape: a material shape rewrites one shared path for every new size it outlines.
 private fun CacheDrawScope.cookieOutline(shape: Shape?): Outline? {
     shape ?: return null
     val width = (size.width * PLACEHOLDER_COOKIE).roundToInt()
@@ -315,14 +317,14 @@ private fun CacheDrawScope.cookieOutline(shape: Shape?): Outline? {
     return shape.createOutline(Size(width.toFloat(), height.toFloat()), layoutDirection, this)
 }
 
-/** [alpha] fades each part on its own, so where they overlap a fade differs slightly from a layer's. */
+// Each part fades on its own, so where they overlap a fade differs slightly from a layer's.
 private fun DrawScope.drawCoverPlaceholder(look: PlaceholderLook, cookie: Outline?, alpha: Float) {
     drawRect(look.ground, alpha = alpha)
     if (cookie != null) centred(PLACEHOLDER_COOKIE) { drawOutline(cookie, look.cookie, alpha = alpha) }
     centred(PLACEHOLDER_NOTE) { drawNote(look.note, placeholderNoteStroke(size.minDimension.toDp().value), alpha) }
 }
 
-/** Where `Modifier.fillMaxSize([fraction])` puts a child centred in a box. */
+// Where `Modifier.fillMaxSize(fraction)` puts a child centred in a box.
 private inline fun DrawScope.centred(fraction: Float, block: DrawScope.() -> Unit) {
     val width = (size.width * fraction).roundToInt()
     val height = (size.height * fraction).roundToInt()

@@ -94,7 +94,7 @@ internal fun TrackRow(t: TauonTrack, endpoint: ServerEndpoint?, current: Boolean
 
 /**
  * The ⋮ icon, made once for the app: a painter per song row was most of the button's composition while
- * scrolling (#882). Compose shares a vector's rendering and tints at draw, so rows of either colour share it.
+ * scrolling. Compose shares a vector's rendering and tints at draw, so rows of either colour share it.
  */
 internal val LocalMenuIcon = staticCompositionLocalOf<Painter?> { null }
 
