@@ -3,6 +3,7 @@ package dev.avery.muon
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.AnimatedContentTransitionScope.SlideDirection
 import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -13,8 +14,10 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlin.math.sign
 
 /**
@@ -64,22 +67,43 @@ internal fun libraryMotion(from: LibraryPage, to: LibraryPage): LibraryMotion {
  */
 internal val LIBRARY_PAGE_SHIFT: Dp = 30.dp
 
-internal fun pageShift(full: Int, shift: Int): Int = full.sign * minOf(shift, abs(full))
+internal fun pageShift(full: Int, shiftPx: Int): Int = full.sign * minOf(shiftPx, abs(full))
 
-/** [shift] is in pixels. */
-internal fun AnimatedContentTransitionScope<LibraryPage>.libraryPageTransform(shift: Int): ContentTransform {
+/** [backGesture]: the step is a Back gesture's ([BackPeek]), or the gesture's step reversed when cancelled. */
+internal fun AnimatedContentTransitionScope<LibraryPage>.libraryPageTransform(shiftPx: Int,
+    backGesture: Boolean = false): ContentTransform {
+    val step = { forward: Boolean -> if (backGesture) peekStepTransform(forward) else stepTransform(forward, shiftPx) }
     return when (libraryMotion(initialState, targetState)) {
-        LibraryMotion.Forward -> stepTransform(forward = true, shift)
-        LibraryMotion.Back -> stepTransform(forward = false, shift)
+        LibraryMotion.Forward -> step(true)
+        LibraryMotion.Back -> step(false)
         LibraryMotion.Across -> fadeIn(motionMedium()) togetherWith fadeOut(motionShort())
     }
 }
 
-/** [shift] is in pixels. */
-internal fun <S> AnimatedContentTransitionScope<S>.stepTransform(forward: Boolean, shift: Int): ContentTransform {
+internal fun <S> AnimatedContentTransitionScope<S>.stepTransform(forward: Boolean, shiftPx: Int): ContentTransform {
     val towards = if (forward) SlideDirection.Start else SlideDirection.End
-    return (slideIntoContainer(towards, motionSpatial()) { pageShift(it, shift) } + fadeIn(motionMedium()))
-        .togetherWith(slideOutOfContainer(towards, motionSpatial()) { pageShift(it, shift) } + fadeOut(motionShort()))
+    return (slideIntoContainer(towards, motionSpatial()) { pageShift(it, shiftPx) } + fadeIn(motionMedium()))
+        .togetherWith(slideOutOfContainer(towards, motionSpatial()) { pageShift(it, shiftPx) } + fadeOut(motionShort()))
+}
+
+/** [full] is the signed full-width slide the container offers; the share keeps its sign. */
+internal fun peekShift(full: Int, share: Float): Int = (full * share).roundToInt()
+
+/**
+ * [stepTransform] for a Back gesture, which plays it whole once past its threshold: a fraction of the width
+ * rather than a fixed distance, so the leaving page is seen to go toward the layout's end (the navigation's
+ * direction, not the finger's edge), with nothing drawn behind either page but the scaffold's ground. Both
+ * pages always run to the end, so a page is never held part-faded.
+ */
+internal fun <S> AnimatedContentTransitionScope<S>.peekStepTransform(forward: Boolean): ContentTransform {
+    val towards = if (forward) SlideDirection.Start else SlideDirection.End
+    val slide = tween<IntOffset>(PAGE_BACK_STEP_MILLIS, easing = PageBackEasing)
+    return (slideIntoContainer(towards, slide) { peekShift(it, PAGE_BACK_ENTER_SHIFT) } +
+        fadeIn(tween(PAGE_BACK_FADE_IN_MILLIS, delayMillis = PAGE_BACK_FADE_IN_DELAY_MILLIS)))
+        .togetherWith(
+            slideOutOfContainer(towards, slide) { peekShift(it, PAGE_BACK_LEAVE_SHIFT) } +
+                fadeOut(tween(PAGE_BACK_FADE_OUT_MILLIS))
+        )
 }
 
 /**

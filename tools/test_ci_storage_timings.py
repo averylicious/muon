@@ -21,8 +21,8 @@ BUILD, PUBLISH = WORKFLOW.split('\n  publish:', 1)
 
 def env(request='true', event='workflow_dispatch', ref_type='branch', ref='codex/timing', **extra):
     return {'GITHUB_EVENT_NAME': event, 'GITHUB_REF_TYPE': ref_type, 'GITHUB_REF_NAME': ref,
-            mode.REQUEST: 'false' if event == 'workflow_dispatch' else '', mode.GRADLE: 'false',
-            mode.TIMING_REQUEST: request, mode.TIMING_GRADLE: 'true' if request == 'true' else 'false',
+            mode.DIAGNOSTIC_REQUEST_ENV: 'false' if event == 'workflow_dispatch' else '', mode.DIAGNOSTIC_GRADLE_ENV: 'false',
+            mode.TIMING_REQUEST_ENV: request, mode.TIMING_GRADLE_ENV: 'true' if request == 'true' else 'false',
             'MUON_VERSION_CODE': '42', 'MUON_VERSION_NAME': '0.1.0', **extra}
 
 
@@ -90,11 +90,11 @@ class StorageTimingModeTest(unittest.TestCase):
             verify.check_badging(variant, badging('0.1.0-canary.42'), package, label, '42', '0.1.0'+suffix, False)
 
     def test_late_gradle_flag_change_cannot_disagree_with_raw_request(self):
-        for values in [env(**{mode.TIMING_GRADLE: 'false'}), env(**{mode.TIMING_GRADLE: ''}),
-                       env('false', **{mode.TIMING_GRADLE: 'true'})]:
+        for values in [env(**{mode.TIMING_GRADLE_ENV: 'false'}), env(**{mode.TIMING_GRADLE_ENV: ''}),
+                       env('false', **{mode.TIMING_GRADLE_ENV: 'true'})]:
             with self.subTest(values=values), self.assertRaises(ValueError):
                 verify.expectations(values)
-        diagnostic = env(**{mode.REQUEST: 'true', mode.GRADLE: 'true'})
+        diagnostic = env(**{mode.DIAGNOSTIC_REQUEST_ENV: 'true', mode.DIAGNOSTIC_GRADLE_ENV: 'true'})
         self.assertEqual(verify.expectations(diagnostic)[0],
                          ('debug', 'dev.avery.muon.diagnostic', 'Muon diag', '-canary.42-diagnostic', True))
 
@@ -106,7 +106,7 @@ class StorageTimingModeTest(unittest.TestCase):
             with self.subTest(ref=ref_name, timing=timing), tempfile.TemporaryDirectory() as folder:
                 output, environment = Path(folder, 'output'), Path(folder, 'env')
                 # Outside any repository, with the tagged release's version.txt: the script's
-                # release-please lookups find nothing and the tag matches (#829).
+                # release-please lookups find nothing and the tag matches.
                 Path(folder, 'version.txt').write_text('1.2.3\n')
                 Path(folder, 'tools').mkdir()
                 shutil.copy(Path(__file__).with_name('next_version.py'), Path(folder, 'tools'))

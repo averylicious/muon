@@ -13,12 +13,12 @@ import androidx.media3.exoplayer.offline.WritableDownloadIndex
  * supported command starts. This view leaves STOPPED out of that one exact query, so the manager holds only
  * what this process adds or removes.
  *
- * Nothing else changes: no row is written, hidden from any other query or deleted, and all-state and single-
- * state reads stay complete. Any query of another shape (another order, duplicates, other states) passes
- * through unchanged, which keeps Media3's own retention rather than omitting more. Media3's addDownload and
- * removeDownload still read an omitted row from the index (loadFromIndex = true). The commands that would
- * treat it differently, setStopReason and removeAllDownloads, are refused before Media3 by
- * [OfflineStore.admitCommand]; see docs/archive/handoffs/2026-10-08-manager-startup-view.md.
+ * Nothing else changes: no row is written or deleted, and all-state and single-state reads stay complete.
+ * Any query of another shape (another order, duplicates, other states) passes through unchanged, which keeps
+ * Media3's own retention rather than omitting more. Media3's addDownload and removeDownload still read an
+ * omitted row from the index (loadFromIndex = true). The commands that would treat it differently,
+ * setStopReason and removeAllDownloads, are refused before Media3 by [OfflineStore.admitCommand]; see
+ * docs/archive/handoffs/2026-10-08-manager-startup-view.md.
  */
 @androidx.annotation.OptIn(UnstableApi::class)
 internal class ManagerStartupIndex(private val actual: WritableDownloadIndex) : WritableDownloadIndex by actual {

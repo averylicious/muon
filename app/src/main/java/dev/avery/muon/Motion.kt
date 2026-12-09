@@ -6,38 +6,64 @@ import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.spring
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
-import kotlin.math.abs
 
 /**
- * Predictive Back differs by surface on purpose: the open player ([Modifier.playerBackPreview]) shrinks
- * by a fixed distance on Material's curve for a back gesture's progress, while cards ([peekCard]) shrink
- * to a fraction on the decelerating curve of Android's guidance for a detached surface. The distances,
- * scale, corners and dimming below are reached at the end of the gesture.
+ * Predictive Back differs by surface on purpose: the player ([PlayerBackPull]) and its views follow the
+ * gesture on this curve, while a page ([BackPeek]) creeps with the finger until the gesture passes a
+ * threshold and then plays a whole flat step ([peekStepTransform]).
+ *
+ * A quadratic ease-out, so a short swipe moves twice its share. Material's predictive Back curve covers half
+ * its distance in the first sixth of a gesture, so a few pixels of swipe finish most of the change.
  */
-internal val PredictiveBackEasing: Easing = CubicBezierEasing(0.1f, 0.1f, 0f, 1f)
-internal val PageBackEasing: Easing = CubicBezierEasing(0f, 0f, 0f, 1f)
-
-internal val PLAYER_BACK_SHRINK: Dp = 48.dp
-internal val PLAYER_BACK_SLIDE: Dp = 24.dp
-internal val PLAYER_BACK_CORNER: Dp = 28.dp
-
-internal const val PAGE_BACK_SCALE = 0.9f
-internal val PAGE_BACK_CORNER: Dp = 32.dp
-internal const val PAGE_BACK_DIM = 0.22f
-
-/**
- * From −1 (up) to 1 (down) of whatever distance the surface may follow the finger: [drag] is the vertical
- * travel since the gesture's first event, decelerating over half the surface's [height]. Zero for a Back
- * with no finger behind it, which reports NaN, and for an unmeasured surface.
- */
-internal fun backFollow(drag: Float, height: Float): Float {
-    if (drag.isNaN() || height.isNaN() || height <= 0f) return 0f
-    val left = 1f - (abs(drag) / (height / 2f)).coerceIn(0f, 1f)
-    val eased = 1f - left * left
-    return if (drag < 0f) -eased else eased
+internal val PlayerBackEasing: Easing = object : Easing {
+    override fun transform(fraction: Float): Float = 1f - (1f - fraction) * (1f - fraction)
 }
+
+/** The player's views change over this long when nothing drives them faster ([PlayerViewSpring] does). */
+internal const val PLAYER_VIEW_MILLIS = 400
+
+/**
+ * Drives the fraction of a change between the player's views. Critically damped, because the transition
+ * clamps the fraction: an overshoot would stop dead at the end instead of bouncing.
+ */
+internal val PlayerViewSpring: SpringSpec<Float> = spring(dampingRatio = 1f, stiffness = Spring.StiffnessMediumLow)
+
+/** Half the gesture finishes a view's change back to the cover: the whole of it read as sluggish. */
+internal const val PLAYER_VIEW_BACK_REACH = 0.5f
+
+internal fun playerViewBackFraction(progress: Float): Float =
+    PlayerBackEasing.transform((progress / PLAYER_VIEW_BACK_REACH).coerceIn(0f, 1f))
+
+/** Half, so a whole gesture already shows that letting go closes the player. */
+internal const val PLAYER_BACK_PULL = 0.5f
+
+/**
+ * Of the system's gesture progress: the step to the destination starts at the first, right after the
+ * system's chevron arms, and goes back at the second. The small gap only filters finger jitter.
+ */
+internal const val PAGE_BACK_TRIGGER = 0.05f
+internal const val PAGE_BACK_CANCEL = 0.04f
+
+/** Before the step, the origin page creeps this share of the gesture's progress toward the layout's end. */
+internal const val PAGE_BACK_CREEP = 0.6f
+
+/** Fractions of the page's width that a gesture's step moves the leaving and the entering page. */
+internal const val PAGE_BACK_LEAVE_SHIFT = 0.35f
+internal const val PAGE_BACK_ENTER_SHIFT = 0.22f
+
+/** The destination's poised spot while the gesture is held over it, settling to rest on release. */
+internal const val PAGE_BACK_HELD_ALPHA = 0.90f
+internal const val PAGE_BACK_HELD_SHIFT = 0.06f
+/** Pulling on from the trigger to the gesture's end eases the held pose this share of the way to rest. */
+internal const val PAGE_BACK_HELD_PULL = 0.8f
+
+internal const val PAGE_BACK_STEP_MILLIS = 280
+internal const val PAGE_BACK_FADE_OUT_MILLIS = 150
+internal const val PAGE_BACK_FADE_IN_MILLIS = 220
+internal const val PAGE_BACK_FADE_IN_DELAY_MILLIS = 40
+
+/** Material's standard easing: launches promptly without spending almost all of its travel on frame 1. */
+internal val PageBackEasing: Easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 
 /** For what fades or changes colour: Material's fast and default effects springs, which never overshoot. */
 internal fun <T> motionShort(): FiniteAnimationSpec<T> = spring(dampingRatio = 1f, stiffness = 3800f)

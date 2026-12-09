@@ -229,8 +229,6 @@ class OfflineReaderContainmentTest {
         assertTrue(card.cache.isCached(id(onCard),0,cardBytes.size.toLong()))
     }
 
-    // ---- fixtures ----
-
     private fun offlineSource() = OfflineDataSource { request ->
         routeOfflineRequest(request, phone, card)
     }.also { sources += it }

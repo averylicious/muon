@@ -18,7 +18,7 @@ internal class PlayedCopyCloseUncertain(val owner:PlayedCopyWriter,cause:Throwab
 /** Optional fresh copy, with one observable close attempt. Media3 CacheWriter quietly closes on
  * read/callback/open errors and can retry a bounded open; neither proves a failed child closed.
  * CacheDataSource retains its final upstream/read/write participants; retain this exact writer on
- * uncertainty. No resume/fallback, second close attempt, background retry or source cleanup. */
+ * uncertainty. */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 internal class PlayedCopyWriter(private val source:CacheDataSource,private val spec:DataSpec,
     private val localSaved:Boolean=false,private val limit:()->Long) {

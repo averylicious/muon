@@ -79,7 +79,7 @@ class PublicationTest(unittest.TestCase):
         self.assertEqual(self.calls, [])
 
     def test_diagnostic_build_is_never_published(self):
-        # Even with an otherwise matching Version line, a Mode line marks a diagnostic artifact.
+        # The Mode line alone marks it; the Version line still matches.
         self.artifact()
         build = Path('release-input/BUILD.txt')
         build.write_text(build.read_text() + 'Mode: diagnostic (debuggable; temporary testing only, never published)\n')

@@ -42,8 +42,7 @@ import kotlin.concurrent.withLock
  * Actual routeOfflineRequest and OfflineDataSource over two disposable shelves (phone, card) with real
  * caches, native-SQLite DefaultDownloadIndexes and FileDataSource reads. A saved copy is routed by its own
  * handle and routing reads no index; the test-local leases still cover both generations, conservatively.
- * The admission bundle below is TEST-LOCAL and not a production design. Upstreams fail if ever reached, so
- * nothing touches a network. Injected faults are synthetic.
+ * Upstreams fail if ever reached, so nothing touches a network. Injected faults are synthetic.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], manifest = Config.NONE)
@@ -189,7 +188,7 @@ class ReaderRouteCompositionTest {
         }
         assertTrue("The worker reached the held close", closeEntered.await(5, TimeUnit.SECONDS))
         phoneGate.close(); cardGate.close()
-        // Purposeful bounded waits while the close is still held: a timeout grants no drain.
+        // Bounded waits while the close is held: a timeout grants no drain.
         assertFalse(phoneGate.awaitDrained(TimeUnit.MILLISECONDS.toNanos(50)))
         assertFalse(cardGate.awaitDrained(TimeUnit.MILLISECONDS.toNanos(50)))
         closeGate.countDown()
@@ -214,7 +213,7 @@ class ReaderRouteCompositionTest {
         phoneGate.close(); cardGate.close()
         assertFalse(phoneGate.drained())
         assertFalse(cardGate.awaitDrained(0))
-        // Test cleanup proof only, not a permission from the gates: the real file did close.
+        // Cleanup proof only; the gates grant no permission.
         assertEquals(1, wrappers.single().delegateCloses.get())
     }
 
@@ -238,7 +237,7 @@ class ReaderRouteCompositionTest {
         assertEquals(0, phoneGate.active())
     }
 
-    // ---- TEST-LOCAL conservative lease bundle (not production code or a production gate) ----
+    // ---- Test-local conservative lease bundle ----
 
     private class GenerationClosed : IOException("Reader admission closed or uncertain")
 
@@ -286,7 +285,7 @@ class ReaderRouteCompositionTest {
             val acquired = ArrayList<Generation>()
             for (generation in generations) {
                 if (!generation.acquire()) {
-                    acquired.forEach { it.release() } // Roll back before any route, index or source work.
+                    acquired.forEach { it.release() }
                     throw GenerationClosed()
                 }
                 acquired += generation
@@ -316,8 +315,6 @@ class ReaderRouteCompositionTest {
         routeCalls.incrementAndGet()
         routeOfflineRequest(request, phone, card)
     }.also { sources.add(it) }
-
-    // ---- Fixture ----
 
     /** Delegates every call to the real index; getDownload also records whether its generation was leased. */
     private inner class RecordingIndex(private val name: String, private val generation: Generation,

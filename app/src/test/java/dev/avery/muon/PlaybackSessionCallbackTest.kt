@@ -49,8 +49,7 @@ class PlaybackSessionCallbackTest {
     }
 
     @Test fun realNotificationConnectionRestrictsThePlatformBridgeWhileTheUiKeepsQueueEdits() {
-        // Command availability is intersected with the actual player state. Supply a timeline,
-        // without prepare/play/network, before comparing transport and content-edit capabilities.
+        // Command availability is intersected with the actual player state, so supply a timeline first.
         player.setMediaItems(listOf(item(1), item(2)))
         val context = RuntimeEnvironment.getApplication()
         val hints = Bundle().apply { putBoolean(MediaController.KEY_MEDIA_NOTIFICATION_CONTROLLER_FLAG, true) }
@@ -89,7 +88,7 @@ class PlaybackSessionCallbackTest {
         for (command in listOf(REMOVE_QUEUE_ITEM, RESTORE_QUEUE_REMOVAL))
             assertEquals(androidx.media3.session.SessionError.ERROR_PERMISSION_DENIED,
                 callback.onCustomCommand(session, internal, command, Bundle.EMPTY).get().resultCode)
-        // Exercise the pinned framework path after its real notification connection. Synthetic
+        // Exercises the pinned framework path after its real notification connection. Synthetic
         // ControllerInfo does NOT prove external token access, package visibility or impersonation.
         val impl = MediaSession::class.java.getDeclaredField("impl").apply { isAccessible = true }.get(session)
         val onConnect = impl.javaClass.getDeclaredMethod("onConnectOnHandler", MediaSession.ControllerInfo::class.java)
@@ -159,8 +158,8 @@ class PlaybackSessionCallbackTest {
     }
 
     @Test fun externalGrantFiltersRawTracksBeforePinnedRemoteBundlingButKeepsSongMetadata() {
-        // Pinned PlayerInfo is package-private. Reflection is test-only; connect and update both
-        // use this filter before remote bundling. No Binder transaction or phone is exercised.
+        // Pinned PlayerInfo is package-private, hence test-only reflection; connect and update both
+        // use this filter before remote bundling.
         val type = Class.forName("androidx.media3.session.PlayerInfo")
         val builderType = Class.forName("androidx.media3.session.PlayerInfo\$Builder")
         val initial = type.getDeclaredField("DEFAULT").apply { isAccessible = true }.get(null)
@@ -339,7 +338,7 @@ class PlaybackSessionCallbackTest {
             assertEquals(1, oldReads)
         } finally {
             // Cancel before draining controlled workers even on assertion failure: no fake pending
-            // task may leave the process admission held for another test. No production reset hook.
+            // task may leave the process admission held for another test.
             futures.forEach { it.cancel(false) }
             while (oldWorker.tasks.isNotEmpty()) oldWorker.next()
             while (newWorker.tasks.isNotEmpty()) newWorker.next()

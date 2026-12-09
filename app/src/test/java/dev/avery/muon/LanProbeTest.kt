@@ -70,12 +70,12 @@ class LanProbeTest {
     }
     @Test fun deniedPermissionDoesNotPretendANullProbeIsSearching() {
         assertEquals(DiscoverySnapshot(DiscoveryStatus.IDLE),
-            combineDiscovery(DiscoverySnapshot(DiscoveryStatus.IDLE), null, allowed = false))
+            combineDiscovery(DiscoverySnapshot(DiscoveryStatus.IDLE), null, localNetworkAllowed = false))
     }
 
     @Test fun deniedPermissionHidesOldCompletedOrInFlightResultsAndBlocksAutoConnect() {
         for (status in listOf(DiscoveryStatus.SEARCHING, DiscoveryStatus.COMPLETE, DiscoveryStatus.UNAVAILABLE)) {
-            val denied = combineDiscovery(DiscoverySnapshot(status, listOf(a), 2), listOf(probed), allowed = false)
+            val denied = combineDiscovery(DiscoverySnapshot(status, listOf(a), 2), listOf(probed), localNetworkAllowed = false)
             assertEquals(DiscoverySnapshot(DiscoveryStatus.IDLE), denied)
             assertNull(autoConnectTarget(denied, false, false))
         }
@@ -83,9 +83,9 @@ class LanProbeTest {
 
     @Test fun grantingPermissionAllowsTheOriginalDiscoveryRulesAgain() {
         val nsd = DiscoverySnapshot(DiscoveryStatus.COMPLETE, listOf(a))
-        assertEquals(DiscoveryStatus.IDLE, combineDiscovery(nsd, null, allowed = false).status)
-        assertEquals(DiscoveryStatus.SEARCHING, combineDiscovery(nsd, null, allowed = true).status)
-        val ready = combineDiscovery(nsd, listOf(probed), allowed = true)
+        assertEquals(DiscoveryStatus.IDLE, combineDiscovery(nsd, null, localNetworkAllowed = false).status)
+        assertEquals(DiscoveryStatus.SEARCHING, combineDiscovery(nsd, null, localNetworkAllowed = true).status)
+        val ready = combineDiscovery(nsd, listOf(probed), localNetworkAllowed = true)
         assertEquals(a, autoConnectTarget(ready, false, false))
     }
 

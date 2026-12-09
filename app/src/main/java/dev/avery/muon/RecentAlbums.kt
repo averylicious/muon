@@ -40,7 +40,7 @@ internal fun playedAlbum(recent: List<String>, key: String): List<String> =
     (listOf(key) + recent.filter { it != key }).take(RECENT_ALBUMS)
 
 /** [mediaId] is Muon's `<origin>/<id>`; null for another server's. */
-internal fun trackIdOf(mediaId: String?, origin: String?): Long? {
+internal fun trackIdFromMediaId(mediaId: String?, origin: String?): Long? {
     if (mediaId == null || origin == null || !mediaId.startsWith("$origin/")) return null
     return mediaId.substring(origin.length + 1).toLongOrNull()
 }

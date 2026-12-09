@@ -74,7 +74,7 @@ class DownloadBootstrapCharacterizationTest {
         completed(victim, 1)
         completed(control, 2)
         // Media3 owns removal and its callbacks; the downloader removes actual disposable bytes.
-        // No network/downloading is allowed. This boundary does not model codec/progressive removal.
+        // This boundary does not model codec/progressive removal.
         val removals = DownloaderFactory { request -> object : Downloader {
             override fun download(progressListener: Downloader.ProgressListener?) =
                 error("Fixture must never download or reach the network")
