@@ -177,7 +177,7 @@ class SourceCloseControlTest {
         assertEquals("A later close does not retry that source", 1, wrapper.closeCalls.get())
     }
 
-    // ---- Reader-admission prototype (test-local, not production code or a production gate) ----
+    // ---- Reader-admission prototype (test-local) ----
     // Teardown never relies on the prototype: it disposes the cache only from the wrappers' independently
     // observed real FileDataSource closes.
 
@@ -221,7 +221,6 @@ class SourceCloseControlTest {
         fault = Fault.HoldClose
         val gate = ReaderAdmission()
         val closeEntered = CountDownLatch(1)
-        // One worker owns the source; the test thread only operates the gate and watches latches.
         val lifecycle: Future<ByteArray> = worker.submit<ByteArray> {
             val source = admitted(gate)
             var read: ByteArray? = null
@@ -237,7 +236,7 @@ class SourceCloseControlTest {
         assertTrue("The worker reached the held close", closeEntered.await(5, TimeUnit.SECONDS))
         gate.close()
         assertFalse("A close in progress is not drained", gate.drained())
-        // A purposeful bounded wait while the close is still held: the timeout grants no drain.
+        // Bounded wait while the close is held: a timeout grants no drain.
         assertFalse(gate.awaitDrained(TimeUnit.MILLISECONDS.toNanos(50)))
         closeGate.countDown()
         assertArrayEquals(payload, lifecycle.get(5, TimeUnit.SECONDS))
@@ -259,7 +258,7 @@ class SourceCloseControlTest {
         gate.close()
         assertFalse("No drain while uncertain", gate.drained())
         assertFalse(gate.awaitDrained(0))
-        // Test cleanup proof only, not a permission from the prototype: the real file did close.
+        // Cleanup proof only; the prototype grants no permission.
         assertEquals(1, wrappers.single().delegateCloses.get())
     }
 
@@ -415,7 +414,7 @@ class SourceCloseControlTest {
             closeCalls.incrementAndGet()
             if (fault == Fault.HoldClose) {
                 holdHook()
-                closeGate.await() // Only the test or teardown opens it; no timeout unblocks the premise.
+                closeGate.await() // Only the test or teardown opens it.
             }
             delegate.close()
             delegateCloses.incrementAndGet()

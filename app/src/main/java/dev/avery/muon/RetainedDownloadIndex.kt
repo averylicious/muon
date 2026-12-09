@@ -25,7 +25,7 @@ internal const val RETAINED_STOP_REASON = 213
  * This is a supported index decorator, not an asynchronous listener or a throwing downloader:
  * Media3 removes the index record even when Downloader.remove throws. Subsequent operations in this
  * process delegate normally. New saves use fresh names; stopped retained entries are never resumed
- * by Muon's service startup. This does not synchronize card loss or drain pre-existing workers.
+ * by Muon's service startup.
  */
 @androidx.annotation.OptIn(UnstableApi::class)
 internal class RetainedDownloadIndex(private val actual: WritableDownloadIndex, private val startupFile: File) : WritableDownloadIndex by actual {
@@ -64,7 +64,7 @@ internal class RetainedDownloadIndex(private val actual: WritableDownloadIndex, 
                 try {
                     // A private, per-shelf scratch file instead of an in-memory pending-ID list.
                     // Length + exact UTF-16 code units: no writeUTF limit or lossy tag/ID encoding.
-                    // Truncate a previous interrupted startup's file; it is never recovery authority.
+                    // Truncate a previous interrupted startup's file.
                     var pending = 0L
                     DataOutputStream(startupFile.outputStream().buffered()).use { output ->
                         actual.getDownloads(*UNFINISHED).use { cursor ->
@@ -98,7 +98,6 @@ internal class RetainedDownloadIndex(private val actual: WritableDownloadIndex, 
                         if (input.read() != -1) throw IOException("Unexpected retained startup IDs")
                     }
                 } finally {
-                    // No scratch IDs are kept intentionally; crash leftovers are overwritten next start.
                     startupFile.delete()
                 }
                 inspected = true

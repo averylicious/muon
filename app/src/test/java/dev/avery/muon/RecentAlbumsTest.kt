@@ -19,11 +19,11 @@ class RecentAlbumsTest {
     }
 
     @Test fun theTrackComesFromThisServersMediaId() {
-        assertEquals(42L, trackIdOf("http://10.0.0.2:7814/42", "http://10.0.0.2:7814"))
-        assertNull(trackIdOf("http://10.0.0.3:7814/42", "http://10.0.0.2:7814"))
-        assertNull(trackIdOf("http://10.0.0.2:7814/x", "http://10.0.0.2:7814"))
-        assertNull(trackIdOf(null, "http://10.0.0.2:7814"))
-        assertNull(trackIdOf("http://10.0.0.2:7814/42", null))
+        assertEquals(42L, trackIdFromMediaId("http://10.0.0.2:7814/42", "http://10.0.0.2:7814"))
+        assertNull(trackIdFromMediaId("http://10.0.0.3:7814/42", "http://10.0.0.2:7814"))
+        assertNull(trackIdFromMediaId("http://10.0.0.2:7814/x", "http://10.0.0.2:7814"))
+        assertNull(trackIdFromMediaId(null, "http://10.0.0.2:7814"))
+        assertNull(trackIdFromMediaId("http://10.0.0.2:7814/42", null))
     }
 
     @Test fun albumsNoLongerInTheLibraryAreSkipped() {

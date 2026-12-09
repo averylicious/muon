@@ -28,18 +28,17 @@ internal enum class StoredSelection {
 
     Open,
 
-    /** Forget it, rather than leave it to reappear. */
     Discard,
 }
 
 /**
  * A selection is bound to the server it was made on: elsewhere its identifier could name something else.
  *
- * [origin] is the load signal as well as the identity: `LibraryModel` publishes an endpoint only once a
- * load has finished, whether from Tauon or, with no playlists, from the saved copies. An app reopened
- * from scratch has a saved selection and a null origin for a moment, and discarding then would throw away
- * a choice about to become valid again. With a non-null origin the answer is final, even with no
- * playlists: the selection must not reappear if a later refresh brings that identifier back.
+ * [origin] doubles as the load signal: `LibraryModel` publishes an endpoint only once a load has
+ * finished, from Tauon or, with no playlists, from the saved copies. A reopened app has a saved selection
+ * and a null origin for a moment, and discarding then would drop a choice about to become valid. With a
+ * non-null origin the answer is final, even with no playlists: the selection must not reappear if a later
+ * refresh brings that identifier back.
  */
 internal fun storedSelection(savedOrigin: String?, savedId: String?, origin: String?,
     playlists: List<TauonPlaylist>): StoredSelection = when {

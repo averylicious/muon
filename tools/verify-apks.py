@@ -12,14 +12,14 @@ from apk_manifest import verify_manifest
 
 def expectations(env=os.environ):
     """The identity of each APK for this run. Only a diagnostic Canary is debuggable, and it must be."""
-    # The same selection the workflow made before signing, from the same raw event; the Gradle
-    # setting must agree with it, so neither a later step nor a stray variable changes the result.
+    # Re-selected from the raw event; the Gradle setting must agree, so neither a later step nor
+    # a stray variable changes the result.
     diagnostic = diagnostic_mode.from_env(env)
-    if env.get(diagnostic_mode.GRADLE) != ('true' if diagnostic else 'false'):
-        raise ValueError(f'{diagnostic_mode.GRADLE} does not match the selected build mode')
+    if env.get(diagnostic_mode.DIAGNOSTIC_GRADLE_ENV) != ('true' if diagnostic else 'false'):
+        raise ValueError(f'{diagnostic_mode.DIAGNOSTIC_GRADLE_ENV} does not match the selected build mode')
     timings = diagnostic_mode.timing_from_env(env)
-    if env.get(diagnostic_mode.TIMING_GRADLE, 'false') != ('true' if timings else 'false'):
-        raise ValueError(f'{diagnostic_mode.TIMING_GRADLE} does not match the selected build mode')
+    if env.get(diagnostic_mode.TIMING_GRADLE_ENV, 'false') != ('true' if timings else 'false'):
+        raise ValueError(f'{diagnostic_mode.TIMING_GRADLE_ENV} does not match the selected build mode')
     canary = '-canary.' + env['MUON_VERSION_CODE']
     return [
         ('debug', 'dev.avery.muon.diagnostic' if diagnostic else 'dev.avery.muon',
@@ -36,10 +36,16 @@ def check_badging(variant, badging, package, label, version_code, version_name, 
             raise SystemExit(f'{variant}: unexpected {field}')
     if f"application-label:'{label}'" not in badging:
         raise SystemExit(f'{variant}: unexpected launcher label')
-    # A debuggable Canary misrepresented performance in QA (#125): only a diagnostic Canary is.
+    # Only a diagnostic Canary may be debuggable.
     if ('application-debuggable' in badging) != debuggable:
         raise SystemExit(f'{variant}: APK must {"" if debuggable else "not "}be debuggable')
 
+
+def signer_key(match):
+    # Unnumbered and #1 mean the same signer, so only the scheme and SDK range identify a record;
+    # distinct applicable ranges may legitimately coexist.
+    return (match[1], int(match[2]) if match[2] else None,
+            bool(match[3]), int(match[4]) if match[4] else None)
 
 
 def check_signing(variant, signing, expected):
@@ -66,10 +72,7 @@ def check_signing(variant, signing, expected):
             r' certificate SHA-256 digest: ([0-9a-fA-F]{64})', line)
         if not match or match[5].lower() != expected.lower():
             raise SystemExit(f'{variant}: unexpected signing certificate or signer record')
-        # Unnumbered and #1 mean the same signer. Normalize ranges too, rather than treating
-        # alternate renderings as separate certificates. Distinct applicable SDK ranges may exist.
-        identity = (match[1], int(match[2]) if match[2] else None,
-                    bool(match[3]), int(match[4]) if match[4] else None)
+        identity = signer_key(match)
         if identity in labels:
             raise SystemExit(f'{variant}: duplicate APK signer record')
         labels.add(identity)
@@ -88,7 +91,6 @@ def main(build_tools, env=os.environ):
         badging = subprocess.check_output([str(build_tools / 'aapt'), 'dump', 'badging', str(apk)], encoding='utf-8')
         check_badging(variant, badging, package, label, env['MUON_VERSION_CODE'],
                       env['MUON_VERSION_NAME'] + suffix, debuggable)
-        # Preserve the acceptance branch's compiled export gate in both build modes.
         analyzer = Path(env['ANDROID_HOME']) / 'cmdline-tools/latest/bin/apkanalyzer'
         manifest = subprocess.check_output([str(analyzer), 'manifest', 'print', str(apk)], encoding='utf-8')
         verify_manifest(manifest, package)

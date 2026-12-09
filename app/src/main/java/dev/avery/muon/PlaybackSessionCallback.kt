@@ -171,7 +171,7 @@ internal class PlaybackSessionCallback(
         // An allowlist keeps future Media3 commands from expanding external capabilities. Volume,
         // configuration and queue edits stay with Muon's UI; system media-volume buttons do not need these
         // session player-volume setters. COMMAND_GET_TRACKS is omitted because raw track labels/codec
-        // initialization can make remote bundles oversized (#738); GET_METADATA still supplies song text.
+        // initialization can make remote bundles oversized; GET_METADATA still supplies song text.
         val externalCommands = Player.Commands.Builder().addAll(
             Player.COMMAND_PLAY_PAUSE,
             Player.COMMAND_PREPARE,

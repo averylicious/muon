@@ -148,8 +148,6 @@ class StrictMoveSinkTest {
         assertTrue("No partial file was committed", cache.getCachedSpans(key).isEmpty())
     }
 
-    // ---- fixture ----
-
     private enum class Fault { Write, Flush, Sync, Close }
 
     /** Wraps the real file output; a step fails only where the test asks. */

@@ -152,9 +152,9 @@ class ServerDiscovery(
             else "Discovery finished. If Tauon is missing, enter its LAN address.")
     }
     fun stop() {
+        // No publish(): disposal must not invoke the caller's UI callbacks.
         scan.cancel()
         stopPlatform()
-        // Disposal must not invoke the caller's UI callbacks.
     }
     private fun stopPlatform() {
         timeout?.let(handler::removeCallbacks); timeout = null
