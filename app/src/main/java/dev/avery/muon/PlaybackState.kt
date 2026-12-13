@@ -24,7 +24,23 @@ internal data class PlaybackUi(val item: MediaItem? = null, val playing: Boolean
     val previousOrRestart: Boolean = false,
     // MediaItem.equals ignores Bundle extras; without this, switching between duplicate occurrences
     // of the same song would not recompose list highlights.
-    val occurrenceKey: String? = null)
+    val occurrenceKey: String? = null,
+    val sounding: Boolean = false,
+    val stalled: Boolean = false) {
+    val moving: Boolean get() = playing && !stalled
+}
+
+/** So the brief stall of an ordinary seek or skip does not flicker buffering UI. */
+internal const val BUFFERING_SHOW_DELAY_MS = 300L
+
+/**
+ * Play/pause intent matching Media3's `!Util.shouldShowPlayButton`: stays true through brief seeks
+ * in `STATE_BUFFERING` so transport buttons stay steady while tapping still cancels buffering.
+ */
+internal fun playbackActive(playWhenReady: Boolean, @Player.State playbackState: Int,
+    @Player.PlaybackSuppressionReason suppressionReason: Int): Boolean =
+    playWhenReady && playbackState != Player.STATE_IDLE && playbackState != Player.STATE_ENDED &&
+        suppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE
 
 @Stable
 internal class PlaybackState {
@@ -69,13 +85,16 @@ internal fun rememberPlayback(player: MediaController?): PlaybackState {
     DisposableEffect(player) {
         fun update() {
             val item = player?.currentMediaItem
-            state.ui = if (player == null) PlaybackUi() else PlaybackUi(item, player.isPlaying,
+            val buffering = player?.playbackState == Player.STATE_BUFFERING
+            val keepStalled = state.ui.stalled && buffering && item?.mediaId == state.ui.item?.mediaId
+            state.ui = if (player == null) PlaybackUi() else PlaybackUi(item,
+                playbackActive(player.playWhenReady, player.playbackState, player.playbackSuppressionReason),
                 player.duration.coerceAtLeast(0),
-                player.isCurrentMediaItemSeekable, player.playbackState == Player.STATE_BUFFERING,
+                player.isCurrentMediaItemSeekable, buffering,
                 player.playerError?.let(::playbackErrorMessage),
                 player.hasPreviousMediaItem(), player.hasNextMediaItem(), player.shuffleModeEnabled,
                 player.repeatMode, player.isCommandAvailable(Player.COMMAND_SEEK_TO_PREVIOUS),
-                item?.let(::queueOccurrenceKey))
+                item?.let(::queueOccurrenceKey), player.isPlaying, keepStalled)
             state.position = player?.currentPosition?.coerceAtLeast(0) ?: 0L
         }
         val listener = object : Player.Listener {
@@ -91,15 +110,23 @@ internal fun rememberPlayback(player: MediaController?): PlaybackState {
         player?.addListener(listener); update()
         onDispose { player?.removeListener(listener) }
     }
-    val playing = state.ui.playing
-    LaunchedEffect(player, playing) {
-        if (player == null || !playing) return@LaunchedEffect
+    val sounding = state.ui.sounding
+    LaunchedEffect(player, sounding) {
+        if (player == null || !sounding) return@LaunchedEffect
         // In the background the released controller stays published (MainActivity.onStop) and would answer
         // 0 for the position on every tick.
         while (player.isConnected) {
             state.position = player.currentPosition.coerceAtLeast(0)
             delay(POSITION_TICK_MS)
         }
+    }
+    LaunchedEffect(state.ui.item?.mediaId, state.ui.buffering) {
+        if (!state.ui.buffering) {
+            if (state.ui.stalled) state.ui = state.ui.copy(stalled = false)
+            return@LaunchedEffect
+        }
+        delay(BUFFERING_SHOW_DELAY_MS)
+        if (state.ui.buffering) state.ui = state.ui.copy(stalled = true)
     }
     return state
 }
