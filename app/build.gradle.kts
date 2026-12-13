@@ -10,7 +10,6 @@ android {
     compileSdkMinor = 2
     buildToolsVersion = "37.0.0"
     defaultConfig {
-        buildConfigField("boolean", "STORAGE_TIMINGS", "false")
         applicationId = "dev.avery.muon"
         minSdk = 28
         // At 37, reaching the LAN needs ACCESS_LOCAL_NETWORK, asked for before connecting (LocalNetwork.kt).
@@ -25,7 +24,15 @@ android {
         storeFile = file(providers.environmentVariable("MUON_DEBUG_KEYSTORE")
             .getOrElse(rootProject.file(".local/debug.keystore").path))
     }
+    // Only Stable tag builds hold the release key; every other build signs release with the debug key
+    // (docs/ci.md). Half a release configuration stops the build rather than falling back.
     val releaseKeystore = providers.environmentVariable("MUON_RELEASE_KEYSTORE").orNull
+    if (releaseKeystore == null && providers.environmentVariable("MUON_RELEASE_PASSWORD").isPresent) {
+        throw GradleException("MUON_RELEASE_PASSWORD is set without MUON_RELEASE_KEYSTORE")
+    }
+    if (releaseKeystore != null && releaseKeystore.isBlank()) {
+        throw GradleException("MUON_RELEASE_KEYSTORE is empty")
+    }
     if (releaseKeystore != null) {
         signingConfigs.create("release") {
             storeFile = file(releaseKeystore)
@@ -41,15 +48,8 @@ android {
         "false" -> false
         else -> throw GradleException("MUON_DIAGNOSTIC_DEBUG must be true or false, not \"$value\"")
     }
-    // Explicit manual test instrumentation, not debugging. Release/benchmark inherit false.
-    val storageTimings = when (val value = providers.environmentVariable("MUON_STORAGE_TIMINGS").getOrElse("false")) {
-        "true" -> true
-        "false" -> false
-        else -> throw GradleException("MUON_STORAGE_TIMINGS must be true or false")
-    }
     buildTypes {
         getByName("debug") {
-            buildConfigField("boolean", "STORAGE_TIMINGS", storageTimings.toString())
             // Not debuggable, so Compose runs at full speed and phone QA reflects real performance;
             // package, signing key and update path are unchanged. "Muon β" fits the launcher's
             // one-line label ("Muon Canary" truncates). A diagnostic build is the one debuggable
@@ -58,7 +58,7 @@ android {
             if (diagnosticDebug) applicationIdSuffix = ".diagnostic"
             resValue("string", "app_name", if (diagnosticDebug) "Muon diag" else "Muon β")
             versionNameSuffix = "-canary." + providers.environmentVariable("MUON_VERSION_CODE").getOrElse("local") +
-                if (diagnosticDebug) "-diagnostic" else if (storageTimings) "-timings" else ""
+                if (diagnosticDebug) "-diagnostic" else ""
         }
         getByName("release") {
             // Never debuggable, diagnostic build or not; the benchmark type inherits this.
@@ -69,7 +69,7 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            if (releaseKeystore != null) signingConfig = signingConfigs.getByName("release")
+            signingConfig = signingConfigs.getByName(if (releaseKeystore != null) "release" else "debug")
         }
         // Only for recording the Baseline Profile (docs/baseline-profile.md): Stable's code,
         // unminified so the profile names real classes (R8 rewrites them for the release build),
@@ -90,7 +90,6 @@ android {
         compose = true
         // The launcher labels above are resValues, which AGP 9 no longer enables by default.
         resValues = true
-        buildConfig = true
     }
     // Storage/service fixtures load real application resources.
     testOptions { unitTests.isIncludeAndroidResources = true }
@@ -130,8 +129,7 @@ dependencies {
 // Keep a failing assertion's source line visible even if report-artifact upload is unavailable.
 tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
     testLogging.exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
-    // Google's Maven Central mirror avoids repo1.maven.org HTTP 429s on shared Actions runners;
-    // tools/robolectric-runtime.init.gradle.kts overrides it when auditing upstream.
+    // Google's Maven Central mirror avoids repo1.maven.org HTTP 429s on shared Actions runners.
     systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
     systemProperty("robolectric.dependency.repo.id", "gcs-maven-central")
 }

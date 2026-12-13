@@ -7,6 +7,7 @@ import unittest
 
 import check_branch_policy as branches
 import check_release_policy as release
+from workflow_text import jobs
 
 
 class ReleasePolicyTest(unittest.TestCase):
@@ -104,8 +105,10 @@ class ReleasePolicyTest(unittest.TestCase):
 class ReleaseWorkflowPlacementTest(unittest.TestCase):
     def test_gates_precede_signing_and_publication_with_complete_history(self):
         workflow = (Path(__file__).resolve().parents[1] / '.github/workflows/android.yml').read_text()
-        build, publish = workflow.split('\n  publish:', 1)
+        all_jobs = jobs(workflow)
+        build, publish = all_jobs['build-stable'], all_jobs['publish']
         guard = 'run: python3 tools/check_release_policy.py'
+        self.assertIn(guard, all_jobs['scope'])
         self.assertLess(build.index(guard), build.index('- name: Restore signing keys'))
         self.assertLess(publish.index(guard), publish.index('- name: Download verified APK artifact'))
         self.assertIn('fetch-depth: 0', build[:build.index(guard)])

@@ -40,6 +40,9 @@ def publish():
     # Standard artifacts carry no Mode line; only a diagnostic one does.
     if any(line.startswith('Mode:') for line in build):
         raise SystemExit('Diagnostic builds are never published')
+    # Only non-Stable release artifacts, signed with the debug key, carry a Signing line.
+    if any(line.startswith('Signing:') for line in build):
+        raise SystemExit('Debug-signed release artifacts are never published')
     output = Path('release-output')
     output.mkdir(exist_ok=True)
     name = f'muon-{channel}-{display_version}.apk'

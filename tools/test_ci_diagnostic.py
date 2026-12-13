@@ -10,13 +10,16 @@ TOOLS = Path(__file__).resolve().parent
 ROOT = TOOLS.parent
 sys.path.insert(0, str(TOOLS))
 import diagnostic_mode as mode  # noqa: E402
+from workflow_text import jobs  # noqa: E402
 
 spec = importlib.util.spec_from_file_location('verify_apks', TOOLS / 'verify-apks.py')
 verify = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(verify)
 
 WORKFLOW = (ROOT / '.github/workflows/android.yml').read_text()
-BUILD, PUBLISH = WORKFLOW.split('\n  publish:', 1)
+JOBS = jobs(WORKFLOW)
+SCOPE, PUBLISH = JOBS['scope'], JOBS['publish']
+BUILDS = (JOBS['build-sign'], JOBS['build-stable'])
 
 
 def env(event='workflow_dispatch', ref_type='branch', ref_name='topic', request='true', gradle=None, **extra):
@@ -27,8 +30,8 @@ def env(event='workflow_dispatch', ref_type='branch', ref_name='topic', request=
     return values
 
 
-def step(name):
-    return next(block for block in BUILD.split('      - name: ') if block.startswith(name))
+def step(name, job=SCOPE):
+    return next(block for block in job.split('      - name: ') if block.startswith(name))
 
 
 class SelectionTest(unittest.TestCase):
@@ -66,8 +69,8 @@ class SelectionTest(unittest.TestCase):
             with self.subTest(expected=expected), tempfile.TemporaryDirectory() as temp:
                 files = {key: Path(temp, key) for key in ['GITHUB_ENV', 'GITHUB_OUTPUT', 'GITHUB_STEP_SUMMARY']}
                 mode.main({**values, 'GITHUB_SHA': 'a' * 40, **{key: str(path) for key, path in files.items()}})
-                self.assertEqual(files['GITHUB_ENV'].read_text(), f'{mode.DIAGNOSTIC_GRADLE_ENV}={expected}\n{mode.TIMING_GRADLE_ENV}=false\n')
-                self.assertEqual(files['GITHUB_OUTPUT'].read_text(), f'diagnostic={expected}\nstorage_timings=false\n')
+                self.assertEqual(files['GITHUB_ENV'].read_text(), f'{mode.DIAGNOSTIC_GRADLE_ENV}={expected}\n')
+                self.assertEqual(files['GITHUB_OUTPUT'].read_text(), f'diagnostic={expected}\n')
                 summary = files['GITHUB_STEP_SUMMARY']
                 if expected == 'true':
                     text = summary.read_text()
@@ -154,36 +157,42 @@ class WorkflowTest(unittest.TestCase):
         self.assertIn('MUON_DIAGNOSTIC_REQUEST: ${{ inputs.diagnostic_debug }}', selection)
         self.assertNotIn('secrets.', selection)
         self.assertNotIn('continue-on-error', WORKFLOW)
-        index = BUILD.index('run: python3 tools/diagnostic_mode.py')
-        for later in ['- name: Select version and publication channel', 'uses: actions/setup-java@',
-                      '- name: Install Android SDK packages', '- name: Restore signing keys', './gradlew']:
-            self.assertLess(index, BUILD.index(later), later)
-        self.assertEqual(WORKFLOW.count('${{ secrets.'), 4)
-        self.assertIn('MUON_DIAGNOSTIC_REQUEST: ${{ inputs.diagnostic_debug }}',
-                      step('Verify APK signatures and prepare artifacts'))
+        self.assertLess(SCOPE.index('run: python3 tools/diagnostic_mode.py'),
+                        SCOPE.index('- name: Select version and publication channel'))
+        for later in ['uses: actions/setup-java@', 'sdkmanager', 'secrets.', './gradlew']:
+            self.assertNotIn(later, SCOPE)
+        for name in ('test-lint', 'build-sign', 'build-stable'):
+            self.assertIn('    needs: scope\n', JOBS[name])
+            self.assertIn('MUON_DIAGNOSTIC_DEBUG: ${{ needs.scope.outputs.diagnostic }}', JOBS[name])
+        self.assertEqual(WORKFLOW.count('${{ secrets.'), 5)
+        for job in BUILDS:
+            self.assertIn('MUON_DIAGNOSTIC_REQUEST: ${{ inputs.diagnostic_debug }}',
+                          step('Verify APK signatures and prepare artifacts', job))
 
     def test_diagnostic_build_has_no_channel_and_publish_job_refuses_it(self):
         version = step('Select version and publication channel')
         self.assertIn('DIAGNOSTIC: ${{ steps.diagnostic.outputs.diagnostic }}', version)
         self.assertIn('[[ "$DIAGNOSTIC" == false ]] || channel=none', version)
         self.assertLess(version.index('channel=canary'), version.index('|| channel=none'))
-        self.assertIn('diagnostic: ${{ steps.diagnostic.outputs.diagnostic }}', BUILD)
-        self.assertIn("    if: needs.build.outputs.diagnostic == 'false' && needs.build.outputs.storage_timings == 'false' && (needs.build.outputs.channel == 'canary'"
-                      " || needs.build.outputs.channel == 'stable')\n", PUBLISH)
+        self.assertIn('diagnostic: ${{ steps.diagnostic.outputs.diagnostic }}', SCOPE)
+        self.assertIn("needs.scope.outputs.diagnostic == 'false'\n"
+                      "      && (needs.scope.outputs.channel == 'canary' || needs.scope.outputs.channel == 'stable')\n",
+                      PUBLISH)
         self.assertIn('    permissions:\n      contents: write\n', PUBLISH)
 
     def test_artifacts_and_build_metadata_identify_the_mode(self):
-        self.assertIn("name: app-${{ steps.diagnostic.outputs.diagnostic == 'true' && 'diagnostic' || "
-                      "steps.diagnostic.outputs.storage_timings == 'true' && 'timings' || 'debug' }}"
-                      "-${{ github.sha }}", BUILD)
-        self.assertIn('name: app-release-${{ github.sha }}', BUILD)
-        self.assertIn("name: app-${{ needs.build.outputs.channel == 'canary' && 'debug' || 'release' }}"
+        self.assertIn("name: app-${{ needs.scope.outputs.diagnostic == 'true' && 'diagnostic' || 'debug' }}"
+                      "-${{ github.sha }}", JOBS['build-sign'])
+        for job in BUILDS:
+            self.assertIn('name: app-release-${{ github.sha }}', job)
+        self.assertIn("name: app-${{ needs.scope.outputs.channel == 'canary' && 'debug' || 'release' }}"
                       "-${{ github.sha }}", PUBLISH)
-        prepare = step('Verify APK signatures and prepare artifacts')
+        self.assertNotIn('Mode:', JOBS['build-stable'])
+        prepare = step('Verify APK signatures and prepare artifacts', JOBS['build-sign'])
         self.assertIn('Version: %s-canary.%s-diagnostic\\nMode: diagnostic', prepare)
         self.assertIn("printf 'Commit: %s\\nRun: %s\\nVersion: %s-canary.%s\\n'", prepare)
-        self.assertIn("printf 'Commit: %s\\nRun: %s\\nVersion: %s\\n'", prepare)
-        self.assertEqual(prepare.count('Mode:'), 2)
+        self.assertIn("printf 'Commit: %s\\nRun: %s\\nVersion: %s\\nSigning: debug key", prepare)
+        self.assertEqual(prepare.count('Mode:'), 1)
 
 
 class GradleTest(unittest.TestCase):
@@ -203,6 +212,15 @@ class GradleTest(unittest.TestCase):
         self.assertEqual(gradle.count('diagnosticDebug'), 5)
         self.assertIn('if (diagnosticDebug) applicationIdSuffix = ".diagnostic"', debug)
 
+    def test_event_logger_attaches_only_in_a_debuggable_app(self):
+        source = (ROOT / 'app/src/main/java/dev/avery/muon').glob('*.kt')
+        uses = {path.name: text.count('EventLogger(') for path in source
+                if 'EventLogger(' in (text := path.read_text())}
+        self.assertEqual({'PlaybackService.kt': 1}, uses)
+        service = (ROOT / 'app/src/main/java/dev/avery/muon/PlaybackService.kt').read_text()
+        self.assertIn('if ((applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0) '
+                      'player.addAnalyticsListener(EventLogger("MuonPlayer"))', service)
+
 
 
 
@@ -220,12 +238,15 @@ class PackagedManifestIntegrationTest(unittest.TestCase):
           </application>
         </manifest>'''
 
-    def run_verifier(self, diagnostic, playback_exported=False):
+    def run_verifier(self, diagnostic, playback_exported=False, tag=False, release_cert=None):
         from unittest.mock import patch
         from contextlib import redirect_stdout
         from io import StringIO
         values = env(request='true' if diagnostic else 'false',
                      gradle='true' if diagnostic else 'false', ANDROID_HOME='/sdk')
+        if tag:
+            values = env(event='push', ref_type='tag', ref_name='v1.2.3', request='', gradle='false',
+                         ANDROID_HOME='/sdk')
         expected = {row[0]: row for row in verify.expectations(values)}
         fingerprints = (ROOT / 'docs/signing-certificates.txt').read_text().splitlines()
         manifests = []
@@ -234,8 +255,10 @@ class PackagedManifestIntegrationTest(unittest.TestCase):
             variant = 'debug' if Path(args[-1]).name == 'app-debug.apk' else 'release'
             _, package, label, suffix, debuggable = expected[variant]
             if Path(args[0]).name == 'apksigner':
+                identity = release_cert if variant == 'release' and release_cert else \
+                    verify.signing_identity(variant, values)
                 cert = next(line.split(': ', 1)[1] for line in fingerprints
-                            if line.lower().startswith(variant))
+                            if line.lower().startswith(identity))
                 self.assertIn('--verbose', args)
                 return f'Number of signers: 1\nV2 Signer: certificate SHA-256 digest: {cert}\n'
             if Path(args[0]).name == 'aapt':
@@ -255,6 +278,27 @@ class PackagedManifestIntegrationTest(unittest.TestCase):
                 self.assertEqual(self.run_verifier(diagnostic),
                                  ['dev.avery.muon.diagnostic' if diagnostic else 'dev.avery.muon',
                                   'dev.avery.muon.release'])
+
+    def test_release_apk_is_pinned_to_the_debug_key_except_on_stable_tags(self):
+        self.assertEqual('debug', verify.signing_identity('release', env(request='false', gradle='false')))
+        self.assertEqual('debug', verify.signing_identity('release', env(event='push', ref_name='main', request='')))
+        self.assertEqual('release', verify.signing_identity('release', env(event='push', ref_type='tag',
+                                                                           ref_name='v1.2.3', request='')))
+        self.assertEqual('debug', verify.signing_identity('debug', env(event='push', ref_type='tag',
+                                                                       ref_name='v1.2.3', request='')))
+        self.run_verifier(False)
+        self.run_verifier(True)
+        self.run_verifier(False, tag=True)
+
+    def test_debug_signed_release_apk_fails_on_a_stable_tag(self):
+        with self.assertRaisesRegex(SystemExit, 'release: unexpected signing certificate'):
+            self.run_verifier(False, tag=True, release_cert='debug')
+
+    def test_release_key_fails_outside_a_stable_tag(self):
+        for diagnostic in (False, True):
+            with self.subTest(diagnostic=diagnostic), \
+                    self.assertRaisesRegex(SystemExit, 'release: unexpected signing certificate'):
+                self.run_verifier(diagnostic, release_cert='release')
 
     def test_ordinary_exported_playback_service_fails_the_actual_verifier(self):
         with self.assertRaisesRegex(ValueError, 'Unapproved exported'):

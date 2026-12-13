@@ -87,6 +87,16 @@ class PublicationTest(unittest.TestCase):
             release.publish()
         self.assertEqual(self.calls, [])
 
+    def test_debug_signed_release_artifact_is_never_published_as_stable(self):
+        os.environ['CHANNEL'] = 'stable'
+        self.artifact('release', '0.1.0')
+        build = Path('release-input/BUILD.txt')
+        build.write_text(build.read_text() + 'Signing: debug key (non-Stable CI verification build; '
+                                             'Stable v* tags use muon-release)\n')
+        with patch.object(release, 'gh', self.fake_gh), self.assertRaisesRegex(SystemExit, 'never published'):
+            release.publish()
+        self.assertEqual(self.calls, [])
+
     def test_diagnostic_artifact_version_does_not_match_canary(self):
         self.artifact(version='0.1.0-canary.7-diagnostic')
         with patch.object(release, 'gh', self.fake_gh), self.assertRaises(SystemExit):

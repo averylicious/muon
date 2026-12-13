@@ -17,16 +17,26 @@ def expectations(env=os.environ):
     diagnostic = diagnostic_mode.from_env(env)
     if env.get(diagnostic_mode.DIAGNOSTIC_GRADLE_ENV) != ('true' if diagnostic else 'false'):
         raise ValueError(f'{diagnostic_mode.DIAGNOSTIC_GRADLE_ENV} does not match the selected build mode')
-    timings = diagnostic_mode.timing_from_env(env)
-    if env.get(diagnostic_mode.TIMING_GRADLE_ENV, 'false') != ('true' if timings else 'false'):
-        raise ValueError(f'{diagnostic_mode.TIMING_GRADLE_ENV} does not match the selected build mode')
     canary = '-canary.' + env['MUON_VERSION_CODE']
     return [
         ('debug', 'dev.avery.muon.diagnostic' if diagnostic else 'dev.avery.muon',
          'Muon diag' if diagnostic else 'Muon β',
-         canary + '-diagnostic' if diagnostic else canary + '-timings' if timings else canary, diagnostic),
+         canary + '-diagnostic' if diagnostic else canary, diagnostic),
         ('release', 'dev.avery.muon.release', 'Muon', '', False),
     ]
+
+
+def signing_identity(variant, env=os.environ):
+    """Which pinned certificate signs this variant: release only on a Stable tag, the debug key otherwise."""
+    # From the raw event, so a debug-signed release APK cannot pass on a tag, nor the release key
+    # appear on a branch.
+    if variant == 'release' and env.get('GITHUB_REF_TYPE') == 'tag':
+        return 'release'
+    return 'debug'
+
+
+def pinned(fingerprints, identity):
+    return next(line.split(': ', 1)[1] for line in fingerprints if line.lower().startswith(identity))
 
 
 def check_badging(variant, badging, package, label, version_code, version_name, debuggable):
@@ -84,7 +94,8 @@ def main(build_tools, env=os.environ):
     fingerprints = Path('docs/signing-certificates.txt').read_text().splitlines()
     for variant, package, label, suffix, debuggable in expectations(env):
         apk = Path(f'app/build/outputs/apk/{variant}/app-{variant}.apk')
-        cert = next(line.split(': ', 1)[1] for line in fingerprints if line.lower().startswith(variant))
+        identity = signing_identity(variant, env)
+        cert = pinned(fingerprints, identity)
         signing = subprocess.check_output([str(build_tools / 'apksigner'), 'verify', '--verbose', '--print-certs', str(apk)], text=True)
         check_signing(variant, signing, cert)
         # UTF-8 explicitly: Canary's label, "Muon β", is not ASCII, whatever the runner's locale.
@@ -94,7 +105,7 @@ def main(build_tools, env=os.environ):
         analyzer = Path(env['ANDROID_HOME']) / 'cmdline-tools/latest/bin/apkanalyzer'
         manifest = subprocess.check_output([str(analyzer), 'manifest', 'print', str(apk)], encoding='utf-8')
         verify_manifest(manifest, package)
-        print(f'{variant}: package, version, label, signing certificate, exported components and '
+        print(f'{variant}: package, version, label, {identity} signing certificate, exported components and '
               f'{"debuggable (diagnostic)" if debuggable else "non-debuggable"} flag verified')
 
 
