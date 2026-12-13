@@ -110,11 +110,3 @@ internal class BudgetedLibraryLoad(private val lists:List<TauonPlaylist>,
         return result
     }
 }
-
-/** Ignores unlisted [loaded] entries, as [combineLoad] does; [BudgetedLibraryLoad.add] would reject them. */
-internal fun combineBudgetedLoad(lists: List<TauonPlaylist>, loaded: Map<String, List<TauonTrack>>,
-    previous: Map<String, List<TauonTrack>>?, limits: LibraryLoadLimits = LIBRARY_LOAD_LIMITS): LibraryLoad {
-    val load=BudgetedLibraryLoad(lists,limits)
-    for(id in lists.map {it.id}.distinct()) loaded[id]?.let {load.add(id,it)}
-    return load.finish(previous)
-}

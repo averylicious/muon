@@ -37,7 +37,6 @@ internal fun iconRes(kind: String): Int = when (kind) {
     "info" -> R.drawable.ic_info
     "sd-card" -> R.drawable.ic_sd_card
     "history" -> R.drawable.ic_history
-    "storage-update" -> R.drawable.ic_storage_update
     "refresh" -> R.drawable.ic_refresh
     "desktop" -> R.drawable.ic_desktop
     "loudness" -> R.drawable.ic_loudness
@@ -56,6 +55,6 @@ internal val ICON_KINDS = listOf(
     "volume", "volume-low", "search", "library", "music", "check", "settings",
     "back", "collapse", "close", "queue", "lyrics",
     "play-next", "add-queue", "album", "artist", "delete", "drag-handle", "download",
-    "more", "info", "sd-card", "history", "storage-update", "refresh",
+    "more", "info", "sd-card", "history", "refresh",
     "desktop", "loudness", "phone", "palette", "motion", "blur", "forward", "contrast",
 )

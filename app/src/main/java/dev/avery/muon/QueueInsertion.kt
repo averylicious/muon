@@ -130,9 +130,6 @@ private suspend fun MediaController.confirmQueueCommand(command: SessionCommand,
     }
 
 /** False, removing nothing, when the insertion is absent or ambiguous. */
-internal fun undoQueueInsertion(player: Player, insertion: QueueInsertion): Boolean =
-    undoQueueInsertion(player, insertion.token)
-
 private fun undoQueueInsertion(player: Player, token: String): Boolean {
     if (!player.isCommandAvailable(Player.COMMAND_CHANGE_MEDIA_ITEMS)) return false
     var index = -1

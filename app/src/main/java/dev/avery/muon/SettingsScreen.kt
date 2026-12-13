@@ -592,16 +592,6 @@ private fun DisconnectDialog(address: String, dismiss: () -> Unit, confirm: () -
 }
 
 @Composable
-internal fun SettingsCard(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            content()
-        }
-    }
-}
-
-@Composable
 internal fun PrivacyNote() {
     HorizontalDivider()
     Text("Trusted networks only", style = MaterialTheme.typography.titleMedium)
