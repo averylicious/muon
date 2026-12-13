@@ -1,6 +1,5 @@
 package dev.avery.muon
 
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.fadeIn
@@ -118,7 +117,7 @@ private fun ExpressiveTrackRow(t: TauonTrack, endpoint: ServerEndpoint?, current
     ready: Boolean, modifier: Modifier, subtitle: String, actions: (() -> Unit)?, group: Shape?, play: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val rest = if (group != null) colors.surfaceContainerLow else Color.Transparent
-    val ground by animateColorAsState(if (current) colors.secondaryContainer else rest, motionMedium(), label = "row ground")
+    val ground = rowGround(current, if (current) colors.secondaryContainer else rest)
     val ink = if (current) colors.onSecondaryContainer else colors.onSurface
     val quiet = if (current) colors.onSecondaryContainer.copy(alpha = 0.8f) else colors.onSurfaceVariant
     // One accessibility node per row: Compose walks every node each frame while an accessibility service

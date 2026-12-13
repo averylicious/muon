@@ -6,7 +6,6 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.graphics.Color
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -222,7 +221,7 @@ private fun SavedRow(entry: SavedEntry, current: Boolean, ready: Boolean, place:
     val status = entry.statusText(current)
     val playable = ready && entry.complete
     val shape = groupShape(place, current)
-    val ground by animateColorAsState(if (current) colors.secondaryContainer else colors.surfaceContainerLow, motionMedium(), label = "row ground")
+    val ground = rowGround(current, if (current) colors.secondaryContainer else colors.surfaceContainerLow)
     val ink = if (current) colors.onSecondaryContainer else colors.onSurface
     val quiet = if (current) colors.onSecondaryContainer else colors.onSurfaceVariant
     Surface(shape = shape, color = ground, contentColor = ink,

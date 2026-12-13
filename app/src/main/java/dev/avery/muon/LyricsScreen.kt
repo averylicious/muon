@@ -180,11 +180,11 @@ private fun SyncedLines(lines: List<LyricLine>, position: () -> Long, seek: (Lon
     }
     val colors = MaterialTheme.colorScheme
     LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(top = top, bottom = 240.dp)) {
-        item(key = "credit") {
+        item(key = "credit", contentType = "credit") {
             Text("Synced lyrics from LRCLIB", style = MaterialTheme.typography.labelMedium, color = colors.primary,
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp))
         }
-        itemsIndexed(lines, key = { i, _ -> i }) { i, line ->
+        itemsIndexed(lines, key = { i, _ -> i }, contentType = { _, _ -> "line" }) { i, line ->
             val distance = abs(i - now)
             val blur = if (Expressive.blur && i != now && now >= 0) minOf(6f, (if (i < now) 1.2f else 0.4f) + distance * 1.1f) else 0f
             Text(line.text.ifBlank { "♪" }, style = MaterialTheme.typography.headlineSmall,

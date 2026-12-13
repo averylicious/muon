@@ -1,6 +1,5 @@
 package dev.avery.muon
 
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.combinedClickable
@@ -16,7 +15,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
@@ -123,8 +121,7 @@ internal fun AlbumPage(album: LibraryAlbum?, title: String, endpoint: ServerEndp
                 val current = i == currentIndex
                 val place = groupPlace(i, album.tracks.size)
                 val shape = groupShape(place, current)
-                val ground by animateColorAsState(if (current) colors.secondaryContainer else colors.surfaceContainerLow,
-                    motionMedium(), label = "track ground")
+                val ground = rowGround(current, if (current) colors.secondaryContainer else colors.surfaceContainerLow)
                 Row(Modifier.fillMaxWidth()
                     .padding(start = GROUP_INSET, end = GROUP_INSET, top = if (place.startsGroup) 0.dp else GROUP_GAP)
                     .heightIn(min = 56.dp)
