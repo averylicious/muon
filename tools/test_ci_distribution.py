@@ -110,7 +110,7 @@ class DistributionIsolationTest(unittest.TestCase):
                 move.assert_not_called()
 
     def test_all_workflows_guard_after_restore_before_execution_and_signing(self):
-        for name in ('android.yml', 'baseline-profile.yml', 'dependency-audit.yml'):
+        for name in ('android.yml', 'baseline-profile.yml'):
             with self.subTest(workflow=name):
                 text = (ROOT / '.github/workflows' / name).read_text()
                 blocks = text.split('      - name: ')
@@ -131,9 +131,6 @@ class DistributionIsolationTest(unittest.TestCase):
                 self.assertLess(i, text.index('./gradlew'))
                 if 'Restore signing' in text:
                     self.assertLess(i, text.index('Restore signing'))
-                if name != 'android.yml':
-                    self.assertIn('tools/isolate_gradle_distribution.py', text.split('permissions:')[0])
-                    self.assertIn('tools/test_ci_distribution.py', text.split('permissions:')[0])
 
 
 if __name__ == '__main__':

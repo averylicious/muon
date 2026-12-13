@@ -17,8 +17,8 @@ Queue.
 The profile is recorded on a real phone, against the user's real Tauon library, and re-recorded when
 those paths change a lot. Recording never touches Canary or Stable.
 
-1. Run the **Baseline Profile tools** workflow (Actions → Run workflow). It also runs on pushes that
-   change `baselineprofile/`. It uploads `baseline-profile-tools-<sha>` with two debug-signed APKs:
+1. Run the **Baseline Profile tools** workflow (Actions → Run workflow); it is manual-only, so
+   pushes never start it. It uploads `baseline-profile-tools-<sha>` with two debug-signed APKs:
    - `app-benchmark.apk`: **Muon Benchmark** (`dev.avery.muon.benchmark`), Stable's code, unminified and profileable, in its own package;
    - `baselineprofile-benchmark.apk`: the generator (`dev.avery.muon.baselineprofile`), the journeys in `BaselineProfileGenerator.kt`.
 2. On an Android 13+ phone on the same network as Tauon, with the user's go-ahead for device access.
