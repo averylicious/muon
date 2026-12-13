@@ -58,7 +58,7 @@ Saved copies (#112, #213): downloads, the played-song cache and SD card shelves.
 - **Saved copies:** `Saved*.kt` — catalog and paging for On this device, presentation, saved queue order, cover I/O and the storage barrier.
 - **Media3 storage helpers:** `LegacyDownloadFactory.kt`, `BarrierSavedAudio.kt`, `Download*.kt`, `StorageStartup.kt`, `StorageInitialization.kt`, `StorageDownloadIndex.kt` — single-`SimpleCache`-per-shelf ownership, startup initialization and bounded byte/mark ledgers. (The opt-in `PartitionV1` backend from `#253` was retired in `#836`.)
 
-These files carry ownership, journal and cancellation contracts in their doc comments; read them before editing, and see the [issue-state index](issues/README.md) for open storage work (#646, #401).
+These files carry ownership, journal and cancellation contracts in their doc comments; read them before editing, and check live GitHub issues for current storage work.
 
 ## State ownership
 

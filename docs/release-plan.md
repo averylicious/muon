@@ -1,6 +1,6 @@
 # Release plan
 
-Updated 2026-11-28. Workstream names are not version numbers ([release naming](release-naming.md)); live heads are in [STATE.md](STATE.md).
+Updated 2026-11-28. Workstream names are not version numbers ([release naming](release-naming.md)); verify live heads on GitHub and check [STATE.md](STATE.md) for standing permissions.
 
 ## Current release: v0.3.0
 
@@ -20,4 +20,4 @@ A confirmed security, privacy, data-loss or crash regression can block a release
 
 Active on `gen-4-progressive-blur` (#796, #797): Compose BOM `2026.11.01` / Compose `1.13.0`, Android SDK `37.2`, progressive/backdrop blur. It ships to `main` only through a reviewed promotion following [parallel tracks](parallel-tracks.md), with release-configuration acceptance and an explicit Stable request. Distribute candidates through existing Canary artifacts; no RC tags or new channels.
 
-Earlier gates and receipts: [v0.2.0 release](archive/handoffs/2026-10-23-stable-020-release.md), [frozen M3E RC](archive/handoffs/2026-10-24-frozen-m3e-rc.md), [issue state](issues/README.md).
+Earlier gates and receipts: [v0.2.0 release](archive/handoffs/2026-10-23-stable-020-release.md), [frozen M3E RC](archive/handoffs/2026-10-24-frozen-m3e-rc.md), [archived issue snapshots](archive/audits/issues/README.md).
