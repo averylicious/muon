@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""Select the opt-in diagnostic (debuggable) and storage-timing builds, failing closed on anything unexpected.
+"""Select the opt-in diagnostic (debuggable) build, failing closed on anything unexpected.
 
-Both are manual Actions runs on a branch other than main, requested by an explicit true input, and
-cannot publish. The diagnostic APK is debuggable; storage timing stays non-debuggable and keeps the
-Canary package. Release and benchmark builds are never affected. The workflow selects the mode here
+It is a manual Actions run on a branch other than main, requested by an explicit true input, and
+cannot publish. Release and benchmark builds are never affected. The workflow selects the mode here
 before the SDK or signing keys are touched, and tools/verify-apks.py re-selects it from the same raw
 event, so a later step cannot change what the APKs are expected to be.
 """
@@ -12,13 +11,11 @@ from pathlib import Path
 
 DIAGNOSTIC_REQUEST_ENV = 'MUON_DIAGNOSTIC_REQUEST'
 DIAGNOSTIC_GRADLE_ENV = 'MUON_DIAGNOSTIC_DEBUG'
-TIMING_REQUEST_ENV = 'MUON_STORAGE_TIMING_REQUEST'
-TIMING_GRADLE_ENV = 'MUON_STORAGE_TIMINGS'
 EVENTS = ('push', 'workflow_dispatch')
 
 
-def select(event, ref_type, ref_name, requested, input_name="diagnostic_debug"):
-    """Validate one manual branch-only test-mode input; return its boolean selection or raise."""
+def select(event, ref_type, ref_name, requested):
+    """Validate the manual branch-only diagnostic input; return its boolean selection or raise."""
     if event not in EVENTS:
         raise ValueError(f'Unexpected workflow event: {event!r}')
     if ref_type not in ('branch', 'tag') or not ref_name:
@@ -26,15 +23,15 @@ def select(event, ref_type, ref_name, requested, input_name="diagnostic_debug"):
     if event == 'push':
         # A push has no inputs; a value here means something other than the input set it.
         if requested != '':
-            raise ValueError(f'{input_name} is only accepted from a manual run')
+            raise ValueError('diagnostic_debug is only accepted from a manual run')
         return False
     if requested not in ('true', 'false'):
-        raise ValueError(f'{input_name} must be true or false, not {requested!r}')
+        raise ValueError(f'diagnostic_debug must be true or false, not {requested!r}')
     if requested == 'false':
         return False
     if ref_type != 'branch' or ref_name == 'main':
         # Refuse rather than ignore: main and tags publish, and a published APK is never debuggable.
-        raise ValueError(f'{input_name} is only allowed on a branch other than main')
+        raise ValueError('diagnostic_debug is only allowed on a branch other than main')
     return True
 
 
@@ -43,24 +40,13 @@ def from_env(env=os.environ):
                   env.get('GITHUB_REF_NAME', ''), env.get(DIAGNOSTIC_REQUEST_ENV, ''))
 
 
-def timing_from_env(env=os.environ):
-    # Absent input remains off for older dispatch callers. Only explicit true can enable it.
-    raw = env.get(TIMING_REQUEST_ENV, '')
-    if env.get('GITHUB_EVENT_NAME') == 'workflow_dispatch' and raw == '':
-        raw = 'false'
-    return select(env.get('GITHUB_EVENT_NAME', ''), env.get('GITHUB_REF_TYPE', ''),
-                  env.get('GITHUB_REF_NAME', ''), raw, input_name='storage_timings')
-
-
 def main(env=os.environ):
     diagnostic = from_env(env)
-    timings = timing_from_env(env)
-    timing_value = 'true' if timings else 'false'
     value = 'true' if diagnostic else 'false'
     with Path(env['GITHUB_ENV']).open('a') as out:
-        out.write(f'{DIAGNOSTIC_GRADLE_ENV}={value}\n{TIMING_GRADLE_ENV}={timing_value}\n')
+        out.write(f'{DIAGNOSTIC_GRADLE_ENV}={value}\n')
     with Path(env['GITHUB_OUTPUT']).open('a') as out:
-        out.write(f'diagnostic={value}\nstorage_timings={timing_value}\n')
+        out.write(f'diagnostic={value}\n')
     if diagnostic and 'GITHUB_STEP_SUMMARY' in env:
         with Path(env['GITHUB_STEP_SUMMARY']).open('a') as out:
             out.write(
@@ -72,20 +58,7 @@ def main(env=os.environ):
                 'performance is not representative. The release APK stays non-debuggable. Nothing '
                 'is published to Canary or Stable. Package `dev.avery.muon.diagnostic` installs beside '
                 'Canary and Stable, with separate settings and download indexes (see docs/ci.md).\n')
-    if timings and 'GITHUB_STEP_SUMMARY' in env:
-        sha = env.get('GITHUB_SHA', '<commit>')
-        with Path(env['GITHUB_STEP_SUMMARY']).open('a') as out:
-            out.write('## Storage timing test build\n\n'
-                      'Requested explicitly for a non-publishing branch. Normal Canary stays '
-                      'non-debuggable, retains its package/data and shows a Settings notice with a '
-                      '`-timings` version suffix (unless separate diagnostic debugging was also '
-                      'requested). Only bounded constant-label root/projection counters and durations '
-                      'are added; no song/server/path/error text. These are diagnostic observations, '
-                      'not an uninstrumented benchmark. Release/benchmark timing remains disabled.\n\n'
-                      + (f'Debugging was also requested, so the APK is in `app-diagnostic-{sha}`.\n'
-                         if diagnostic else
-                         f'The timing APK is in `app-timings-{sha}`, not the ordinary `app-debug-{sha}`.\n'))
-    print(f'Diagnostic build: {value}; storage timings: {timing_value}')
+    print(f'Diagnostic build: {value}')
 
 
 if __name__ == '__main__':

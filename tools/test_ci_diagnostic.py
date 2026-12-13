@@ -66,8 +66,8 @@ class SelectionTest(unittest.TestCase):
             with self.subTest(expected=expected), tempfile.TemporaryDirectory() as temp:
                 files = {key: Path(temp, key) for key in ['GITHUB_ENV', 'GITHUB_OUTPUT', 'GITHUB_STEP_SUMMARY']}
                 mode.main({**values, 'GITHUB_SHA': 'a' * 40, **{key: str(path) for key, path in files.items()}})
-                self.assertEqual(files['GITHUB_ENV'].read_text(), f'{mode.DIAGNOSTIC_GRADLE_ENV}={expected}\n{mode.TIMING_GRADLE_ENV}=false\n')
-                self.assertEqual(files['GITHUB_OUTPUT'].read_text(), f'diagnostic={expected}\nstorage_timings=false\n')
+                self.assertEqual(files['GITHUB_ENV'].read_text(), f'{mode.DIAGNOSTIC_GRADLE_ENV}={expected}\n')
+                self.assertEqual(files['GITHUB_OUTPUT'].read_text(), f'diagnostic={expected}\n')
                 summary = files['GITHUB_STEP_SUMMARY']
                 if expected == 'true':
                     text = summary.read_text()
@@ -144,7 +144,7 @@ class WorkflowTest(unittest.TestCase):
         block = WORKFLOW[WORKFLOW.index('      diagnostic_debug:'):WORKFLOW.index('\npermissions:')]
         self.assertIn('type: boolean', block)
         self.assertIn('default: false', block)
-        self.assertEqual(WORKFLOW.count('inputs.diagnostic_debug'), 3)
+        self.assertEqual(WORKFLOW.count('inputs.diagnostic_debug'), 2)
         self.assertNotIn('pull_request', WORKFLOW)
         self.assertIn('permissions:\n  contents: read\n', WORKFLOW)
 
@@ -168,13 +168,12 @@ class WorkflowTest(unittest.TestCase):
         self.assertIn('[[ "$DIAGNOSTIC" == false ]] || channel=none', version)
         self.assertLess(version.index('channel=canary'), version.index('|| channel=none'))
         self.assertIn('diagnostic: ${{ steps.diagnostic.outputs.diagnostic }}', BUILD)
-        self.assertIn("    if: needs.build.outputs.diagnostic == 'false' && needs.build.outputs.storage_timings == 'false' && (needs.build.outputs.channel == 'canary'"
+        self.assertIn("    if: needs.build.outputs.diagnostic == 'false' && (needs.build.outputs.channel == 'canary'"
                       " || needs.build.outputs.channel == 'stable')\n", PUBLISH)
         self.assertIn('    permissions:\n      contents: write\n', PUBLISH)
 
     def test_artifacts_and_build_metadata_identify_the_mode(self):
-        self.assertIn("name: app-${{ steps.diagnostic.outputs.diagnostic == 'true' && 'diagnostic' || "
-                      "steps.diagnostic.outputs.storage_timings == 'true' && 'timings' || 'debug' }}"
+        self.assertIn("name: app-${{ steps.diagnostic.outputs.diagnostic == 'true' && 'diagnostic' || 'debug' }}"
                       "-${{ github.sha }}", BUILD)
         self.assertIn('name: app-release-${{ github.sha }}', BUILD)
         self.assertIn("name: app-${{ needs.build.outputs.channel == 'canary' && 'debug' || 'release' }}"
@@ -183,7 +182,7 @@ class WorkflowTest(unittest.TestCase):
         self.assertIn('Version: %s-canary.%s-diagnostic\\nMode: diagnostic', prepare)
         self.assertIn("printf 'Commit: %s\\nRun: %s\\nVersion: %s-canary.%s\\n'", prepare)
         self.assertIn("printf 'Commit: %s\\nRun: %s\\nVersion: %s\\n'", prepare)
-        self.assertEqual(prepare.count('Mode:'), 2)
+        self.assertEqual(prepare.count('Mode:'), 1)
 
 
 class GradleTest(unittest.TestCase):
@@ -202,6 +201,15 @@ class GradleTest(unittest.TestCase):
         self.assertEqual(gradle.count('isDebuggable'), 2)
         self.assertEqual(gradle.count('diagnosticDebug'), 5)
         self.assertIn('if (diagnosticDebug) applicationIdSuffix = ".diagnostic"', debug)
+
+    def test_event_logger_attaches_only_in_a_debuggable_app(self):
+        source = (ROOT / 'app/src/main/java/dev/avery/muon').glob('*.kt')
+        uses = {path.name: text.count('EventLogger(') for path in source
+                if 'EventLogger(' in (text := path.read_text())}
+        self.assertEqual({'PlaybackService.kt': 1}, uses)
+        service = (ROOT / 'app/src/main/java/dev/avery/muon/PlaybackService.kt').read_text()
+        self.assertIn('if ((applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0) '
+                      'player.addAnalyticsListener(EventLogger("MuonPlayer"))', service)
 
 
 

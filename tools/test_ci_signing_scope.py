@@ -1,4 +1,4 @@
-"""Explicit tests/full lint run before signing material exists; test-mode APKs keep distinct names.
+"""Explicit tests/full lint run before signing material exists; the diagnostic APK keeps a distinct name.
 
 Reduces direct secret exposure only; not an isolation boundary (docs/ci.md).
 """
@@ -63,11 +63,9 @@ class SigningScopeTest(unittest.TestCase):
         self.assertIn("if: always() && steps.scope.outputs.build_apks == 'true'", cleanup)
         self.assertGreater(named('Remove signing files'), named('Build signed APKs'))
 
-    def test_test_mode_artifacts_have_distinct_names_and_diagnostic_wins(self):
-        self.assertEqual('debug', artifact_name({'diagnostic': 'false', 'storage_timings': 'false'}))
-        self.assertEqual('timings', artifact_name({'diagnostic': 'false', 'storage_timings': 'true'}))
-        self.assertEqual('diagnostic', artifact_name({'diagnostic': 'true', 'storage_timings': 'false'}))
-        self.assertEqual('diagnostic', artifact_name({'diagnostic': 'true', 'storage_timings': 'true'}))
+    def test_diagnostic_artifact_has_a_distinct_name(self):
+        self.assertEqual('debug', artifact_name({'diagnostic': 'false'}))
+        self.assertEqual('diagnostic', artifact_name({'diagnostic': 'true'}))
         publish = WORKFLOW.split('\n  publish:', 1)[1]
         self.assertIn("name: app-${{ needs.build.outputs.channel == 'canary' && 'debug' || 'release' }}"
                       "-${{ github.sha }}", publish)

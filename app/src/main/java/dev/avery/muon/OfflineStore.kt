@@ -413,7 +413,7 @@ internal object OfflineStore {
      * network at all ([routeOfflineRequest]).
      */
     fun playbackSource(context: Context, upstream: DataSource.Factory): DataSource.Factory =
-        DataSource.Factory { SavedReadAheadSource(OfflineDataSource(SavedStartupTiming.forContext(context),live=upstream) { spec ->
+        DataSource.Factory { SavedReadAheadSource(OfflineDataSource(live=upstream) { spec ->
             get(context).let { routeOfflineRequest(spec,it.phone,it.card) }
         }) }
 
