@@ -274,11 +274,11 @@ class ScopeTest(unittest.TestCase):
 
 
 class PublishedCanaryTest(unittest.TestCase):
-    def release(self, tag='0.1.0-canary.10'):
+    def release(self, tag='0.1.0-canary.10', assets=None):
+        names = assets if assets is not None else [f'muon-{tag}-universal-debug.apk', 'SHA256SUMS']
         return {'tag_name': tag, 'target_commitish': 'a' * 40, 'draft': False,
                 'prerelease': True, 'published_at': '2026-09-29T00:00:00Z',
-                'assets': [{'name': name, 'state': 'uploaded', 'size': 10}
-                           for name in [f'muon-canary-{tag}.apk', 'SHA256SUMS', 'BUILD.txt']]}
+                'assets': [{'name': name, 'state': 'uploaded', 'size': 10} for name in names]}
 
     def query(self, pages):
         with patch.dict(os.environ, {'GITHUB_REPOSITORY': 'owner/repo'}), \
@@ -291,6 +291,8 @@ class PublishedCanaryTest(unittest.TestCase):
 
     def test_complete_release_on_a_later_page_is_included(self):
         self.assertEqual({'0.1.0-canary.10': 'a' * 40}, self.query([[], [self.release()]]))
+        legacy = self.release(assets=['muon-canary-0.1.0-canary.10.apk', 'SHA256SUMS', 'BUILD.txt'])
+        self.assertEqual({'0.1.0-canary.10': 'a' * 40}, self.query([[legacy]]))
 
     def test_unpublished_or_unverifiable_releases_are_not_baselines(self):
         for change in [{'draft': True}, {'prerelease': False}, {'published_at': None},
@@ -302,7 +304,7 @@ class PublishedCanaryTest(unittest.TestCase):
                 self.assertEqual({}, self.query([[release]]))
 
     def test_missing_pending_empty_or_wrongly_named_assets_are_rejected(self):
-        for index in range(3):
+        for index in range(2):
             for change in [None, {'state': 'new'}, {'size': 0}, {'size': '10'},
                            {'size': True}, {'name': 'unrelated.txt'}]:
                 with self.subTest(asset=index, change=change):

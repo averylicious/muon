@@ -4,8 +4,8 @@ Muon publishes two independent apps from the same repository:
 
 | Channel | Launcher | Package ID | Release title | APK filename |
 | --- | --- | --- | --- | --- |
-| Canary | Muon β (diamond with a large C) | `dev.avery.muon.canary` | `Muon Canary …` | `muon-canary-….apk` |
-| Stable | Muon (circle with three bars) | `dev.avery.muon` | `Muon Stable …` | `muon-stable-….apk` |
+| Canary | Muon β (diamond with a large C) | `dev.avery.muon.canary` | `Muon Canary …` | `muon-…-universal-debug.apk` |
+| Stable | Muon (circle with three bars) | `dev.avery.muon` | `Muon Stable …` | `muon-…-universal-release.apk` |
 
 Canary and Stable install side-by-side with separate server settings and app data. Stable owns the primary package ID (`dev.avery.muon`) signed with the permanent `muon-release` key; Canary (`dev.avery.muon.canary`) is built from the debug build type but is not debuggable, so it performs like stable (#125); stable is also minified. Canary's launcher label is "Muon β" (#29); release titles and APK names still say Muon Canary, so the filter below is unchanged.
 
@@ -27,7 +27,7 @@ Before completing Add, set the GitHub app-specific options. Labels may vary slig
 | --- | --- |
 | Include prereleases | On |
 | Filter release titles by regular expression | `^Muon Canary ` |
-| Filter APKs by regular expression | `^muon-canary-.*\.apk$` |
+| Filter APKs by regular expression | `^muon-.*-universal-debug\.apk$` |
 | Fallback to older releases | On |
 | Sort method | Release date / Date |
 | Verify latest tag | Off (GitHub's “Latest” is the stable channel) |
@@ -45,7 +45,7 @@ Use **Add App** again with the **same URL** and these settings:
 | --- | --- |
 | Include prereleases | Off |
 | Filter release titles by regular expression | `^Muon Stable ` |
-| Filter APKs by regular expression | `^muon-stable-.*\.apk$` |
+| Filter APKs by regular expression | `^muon-.*-universal-release\.apk$` |
 | Fallback to older releases | On |
 | Sort method | Release date / Date |
 | Verify latest tag | On |
@@ -74,7 +74,7 @@ Disable source-code ID inference for both: this Gradle project derives the Canar
 - Other branch builds produce test artifacts only.
 - A pushed tag **`vMAJOR.MINOR.PATCH`**, such as `v0.1.0`, deliberately publishes a stable release and marks it Latest after checks pass. Keep stable tags on reviewed commits from `main`. Do not move or reuse published tags.
 - Both use the existing Android workflow's increasing run number for versionCode. Preserve the workflow identity/run sequence when changing CI; never reset the counter below installed builds. A rerun of the same run is the same version, not a new update.
-- Publication first uploads the verified APK, SHA256SUMS and BUILD.txt to a draft, then publishes it. Completed releases are never overwritten on reruns. A failed draft can be retried; Obtainium ignores drafts.
+- Publication first uploads the verified APK and SHA256SUMS to a draft, then publishes it. Completed releases are never overwritten on reruns. A failed draft can be retried; Obtainium ignores drafts.
 - Use GitHub's automatic token with Contents write permission in the publication job only. Signing remains in the build job with Contents read permission. The Obtainium PAT is not used by CI.
 
 For maintainers, after validating the desired commit on `main`, publish a new stable version with `git tag vMAJOR.MINOR.PATCH <commit>` followed by `git push origin vMAJOR.MINOR.PATCH` (replace the placeholders). The tag push triggers the build; a tag alone without a successful publication is not an Obtainium update.

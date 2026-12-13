@@ -45,10 +45,9 @@ def publish():
         raise SystemExit('Debug-signed release artifacts are never published')
     output = Path('release-output')
     output.mkdir(exist_ok=True)
-    name = f'muon-{channel}-{display_version}.apk'
+    name = f'muon-{display_version}-universal-{variant}.apk'
     shutil.copyfile(apk, output / name)
     (output / 'SHA256SUMS').write_text(f'{checksum}  {name}\n')
-    shutil.copyfile(source / 'BUILD.txt', output / 'BUILD.txt')
     package = 'dev.avery.muon.canary' if canary else 'dev.avery.muon'
     notes = Path('release-notes.md')
     notes.write_text(
@@ -78,7 +77,7 @@ def publish():
             args.append('--verify-tag')
         gh(*args)
     gh('release', 'upload', tag, '--repo', repo, '--clobber',
-       str(output / name), str(output / 'SHA256SUMS'), str(output / 'BUILD.txt'))
+       str(output / name), str(output / 'SHA256SUMS'))
     gh('release', 'edit', tag, '--repo', repo, '--title', title, '--notes-file', str(notes),
        '--draft=false', f'--prerelease={str(canary).lower()}', f'--latest={str(not canary).lower()}')
     print(gh('release', 'view', tag, '--repo', repo, '--json', 'url', '--jq', '.url'))

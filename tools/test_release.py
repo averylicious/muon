@@ -53,7 +53,8 @@ class PublicationTest(unittest.TestCase):
         self.assertEqual(upload[1], 'upload')
         self.assertIn('--latest=false', publish)
         self.assertIn('--draft=false', publish)
-        self.assertTrue(Path('release-output/muon-canary-0.1.0-canary.7.apk').exists())
+        self.assertTrue(Path('release-output/muon-0.1.0-canary.7-universal-debug.apk').exists())
+        self.assertFalse(any('BUILD.txt' in arg for arg in upload))
 
     def test_stable_requires_existing_tag_and_marks_latest(self):
         os.environ['CHANNEL'] = 'stable'
@@ -63,6 +64,8 @@ class PublicationTest(unittest.TestCase):
         self.assertIn('--verify-tag', self.calls[1])
         self.assertIn('--latest=true', self.calls[3])
         self.assertIn('--prerelease=false', self.calls[3])
+        self.assertTrue(Path('release-output/muon-0.1.0-universal-release.apk').exists())
+        self.assertFalse(any('BUILD.txt' in arg for arg in self.calls[2]))
 
     def test_corruption_never_calls_github(self):
         self.artifact()
