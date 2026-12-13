@@ -267,20 +267,21 @@ fun Artwork(url: String?, modifier: Modifier = Modifier) {
     val ground = MaterialTheme.colorScheme.surfaceVariant
     Box(modifier.fillMaxSize().onSizeChanged { side.intValue = minOf(it.width, it.height) }.drawWithCache {
         val outline = cookieOutline(cookie)
+        val note = placeholderNote()
         onDrawBehind {
             drawRect(ground)
             val progress = frames.progress
-            frames.leaving?.let { drawFrame(it.art, 1f - progress, look, outline) }
-            drawFrame(frames.shown.art, progress, look, outline)
+            frames.leaving?.let { drawFrame(it.art, 1f - progress, look, outline, note) }
+            drawFrame(frames.shown.art, progress, look, outline, note)
         }
     })
 }
 
 private const val ARTWORK_SETTLE_MS = 150L
 
-private fun DrawScope.drawFrame(art: ImageBitmap?, alpha: Float, look: PlaceholderLook, cookie: Outline?) {
+private fun DrawScope.drawFrame(art: ImageBitmap?, alpha: Float, look: PlaceholderLook, cookie: Outline?, note: NoteGlyph) {
     if (alpha <= 0f) return
-    if (art == null) { drawCoverPlaceholder(look, cookie, alpha); return }
+    if (art == null) { drawCoverPlaceholder(look, cookie, note, alpha); return }
     val width = size.width.roundToInt()
     val height = size.height.roundToInt()
     val crop = centerCrop(art.width, art.height, width, height)
@@ -320,10 +321,10 @@ private fun CacheDrawScope.cookieOutline(shape: Shape?): Outline? {
 }
 
 // Each part fades on its own, so where they overlap a fade differs slightly from a layer's.
-private fun DrawScope.drawCoverPlaceholder(look: PlaceholderLook, cookie: Outline?, alpha: Float) {
+private fun DrawScope.drawCoverPlaceholder(look: PlaceholderLook, cookie: Outline?, note: NoteGlyph, alpha: Float) {
     drawRect(look.ground, alpha = alpha)
     if (cookie != null) centred(PLACEHOLDER_COOKIE) { drawOutline(cookie, look.cookie, alpha = alpha) }
-    centred(PLACEHOLDER_NOTE) { drawNote(look.note, placeholderNoteStroke(size.minDimension.toDp().value), alpha) }
+    centred(PLACEHOLDER_NOTE) { note.draw(this, look.note, alpha) }
 }
 
 // Where `Modifier.fillMaxSize(fraction)` puts a child centred in a box.
@@ -342,7 +343,8 @@ internal fun CoverPlaceholder(modifier: Modifier = Modifier) {
     val cookie = MaterialShapes.Cookie9Sided.toShape()
     Box(modifier.fillMaxSize().clearAndSetSemantics {}.drawWithCache {
         val outline = cookieOutline(cookie)
-        onDrawBehind { drawCoverPlaceholder(look, outline, 1f) }
+        val note = placeholderNote()
+        onDrawBehind { drawCoverPlaceholder(look, outline, note, 1f) }
     })
 }
 
@@ -350,22 +352,35 @@ private const val PLACEHOLDER_COOKIE = 0.66f
 private const val PLACEHOLDER_NOTE = 0.36f
 
 /**
- * In [drawNote]'s grid units: the icon set's 2 while the note is about icon-sized, thinner on a large
+ * In [NoteGlyph]'s grid units: the icon set's 2 while the note is about icon-sized, thinner on a large
  * cover, so Now Playing doesn't show a blown-up icon.
  */
 internal fun placeholderNoteStroke(noteDp: Float): Float = if (noteDp > 40f) 1.5f else 2f
 
+// The same box [centred] gives the note.
+private fun CacheDrawScope.placeholderNote(): NoteGlyph {
+    val side = minOf((size.width * PLACEHOLDER_NOTE).roundToInt(), (size.height * PLACEHOLDER_NOTE).roundToInt()).toFloat()
+    return NoteGlyph(side, placeholderNoteStroke(side.toDp().value))
+}
+
 /**
- * An eighth note on a 24-unit grid; [stroke] is in grid units. At 2 the stem's outer edge is flush with the
- * head's, so they join without a bump.
+ * An eighth note on a 24-unit grid [side] wide; [stroke] is in grid units. At 2 the stem's outer edge is
+ * flush with the head's, so they join without a bump. Built on its first draw: most covers never show it.
  */
-private fun DrawScope.drawNote(color: Color, stroke: Float, alpha: Float = 1f) {
-    val u = size.minDimension / 24f
-    val stem = Path().apply {
-        moveTo(11.7f * u, 17f * u)
-        lineTo(11.7f * u, 4.8f * u)
-        cubicTo(12.4f * u, 7.2f * u, 14.4f * u, 8.4f * u, 16.9f * u, 8.6f * u)
+private class NoteGlyph(side: Float, stroke: Float) {
+    private val u = side / 24f
+    private val width = stroke * u
+    private var stem: Path? = null
+    private var line: Stroke? = null
+
+    fun draw(scope: DrawScope, color: Color, alpha: Float) {
+        val path = stem ?: Path().apply {
+            moveTo(11.7f * u, 17f * u)
+            lineTo(11.7f * u, 4.8f * u)
+            cubicTo(12.4f * u, 7.2f * u, 14.4f * u, 8.4f * u, 16.9f * u, 8.6f * u)
+        }.also { stem = it }
+        val style = line ?: Stroke(width, cap = StrokeCap.Round, join = StrokeJoin.Round).also { line = it }
+        scope.drawPath(path, color, alpha = alpha, style = style)
+        scope.drawCircle(color, 3.2f * u, Offset(9.5f * u, 17f * u), alpha = alpha)
     }
-    drawPath(stem, color, alpha = alpha, style = Stroke(stroke * u, cap = StrokeCap.Round, join = StrokeJoin.Round))
-    drawCircle(color, 3.2f * u, Offset(9.5f * u, 17f * u), alpha = alpha)
 }

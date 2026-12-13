@@ -142,6 +142,7 @@ private fun SearchBrowse(artists: List<LibraryArtist>, albums: List<LibraryAlbum
         }
         return
     }
+    val albumRows = remember(albums) { albums.chunked(3) }
     LazyColumn(modifier, contentPadding = PaddingValues(top = top, bottom = 16.dp + LocalUnderBars.current)) {
         if (recent.isNotEmpty()) item(key = "recent", contentType = "recent") { RecentSearchChips(recent, again, clearRecent) }
         if (artists.isNotEmpty()) {
@@ -150,7 +151,7 @@ private fun SearchBrowse(artists: List<LibraryArtist>, albums: List<LibraryAlbum
         }
         if (albums.isNotEmpty()) {
             item(key = "albums-label", contentType = "label") { SectionHeading("Albums") }
-            items(albums.chunked(3), key = { row -> "albums:" + row.first().key }, contentType = { "album-row" }) { row ->
+            items(albumRows, key = { row -> "albums:" + row.first().key }, contentType = { "album-row" }) { row ->
                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
                     row.forEach { album ->
                         AlbumTile(album, endpoint, subtitle = artistLabel(displayCredits(album.artist)),
@@ -175,7 +176,8 @@ private fun SearchSuggestions(artists: List<LibraryArtist>, albums: List<Library
             Text("From your library", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 4.dp))
         }
-        items(suggestions, key = { it.fold({ a -> a.key }, { a -> a.key }) }) { suggestion ->
+        items(suggestions, key = { it.fold({ a -> a.key }, { a -> a.key }) },
+            contentType = { it.fold({ "artist" }, { "album" }) }) { suggestion ->
             suggestion.fold({ artist ->
                 ListItem(headlineContent = { Text(artistLabel(artist.name), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     supportingContent = { Text("Artist") }, leadingContent = { ArtistAvatar(artist, side = 48.dp, endpoint = endpoint) },

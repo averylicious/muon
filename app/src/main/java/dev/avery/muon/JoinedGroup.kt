@@ -1,8 +1,11 @@
 package dev.avery.muon
 
+import androidx.compose.animation.VectorConverter
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.AnimationVector
 import androidx.compose.animation.core.AnimationVector2D
 import androidx.compose.animation.core.TwoWayConverter
-import androidx.compose.animation.core.animateValueAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -10,7 +13,10 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -41,9 +47,40 @@ private val TopAndBottom = TwoWayConverter<DpSize, AnimationVector2D>(
 @Composable
 internal fun groupShape(place: GroupPlace, current: Boolean): RoundedCornerShape {
     fun corner(end: Boolean) = if (current || end) GROUP_END else GROUP_JOIN
-    val corners by animateValueAsState(DpSize(corner(place.startsGroup), corner(place.endsGroup)),
-        TopAndBottom, motionSpatial(), label = "row corners")
+    val target = DpSize(corner(place.startsGroup), corner(place.endsGroup))
+    val gate = rememberChangeGate(target, target)
+    val corners = if (gate.moved) animatedFrom(gate.settled, target, TopAndBottom, motionSpatial()) else target
     return RoundedCornerShape(corners.width, corners.width, corners.height, corners.height)
+}
+
+@Composable
+internal fun rowGround(current: Boolean, ground: Color): Color {
+    val gate = rememberChangeGate(current, ground)
+    return if (gate.moved) animatedFrom(gate.settled, ground, Color.VectorConverter(ground.colorSpace), motionMedium()) else ground
+}
+
+// Plain fields: the composition that sees the change acts on it at once, and it never reverts.
+private class ChangeGate<T>(val key: Any?, var settled: T) {
+    var moved = false
+}
+
+/**
+ * Rows animate only after [key] changes while they are on screen: a row scrolling in is already settled,
+ * and an animation per row costs every fling. Until then `settled` follows [value] (a theme change), so the
+ * first animation starts from what the row showed.
+ */
+@Composable
+private fun <T> rememberChangeGate(key: Any?, value: T): ChangeGate<T> {
+    val gate = remember { ChangeGate(key, value) }
+    if (!gate.moved) { if (key == gate.key) gate.settled = value else gate.moved = true }
+    return gate
+}
+
+@Composable
+private fun <T, V : AnimationVector> animatedFrom(start: T, target: T, converter: TwoWayConverter<T, V>, spec: AnimationSpec<T>): T {
+    val animatable = remember { Animatable(start, converter) }
+    LaunchedEffect(target) { animatable.animateTo(target, spec) }
+    return animatable.value
 }
 
 /** [weight] grows by [PRESSED_GROWTH] while pressed, and the row's other weights give way. */

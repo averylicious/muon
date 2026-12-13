@@ -3,6 +3,8 @@ package dev.avery.muon
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.zIndex
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.shadow
@@ -77,6 +79,9 @@ internal fun QueueScreen(player: MediaController?, revision: () -> Int, sounding
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val notices = remember(scope, snackbar) { QueueNotices(scope, snackbar) }
+    val dragHandle = painterResource(iconRes("drag-handle"))
+    val more = LocalMenuIcon.current ?: painterResource(iconRes("more"))
+    val icons = remember(dragHandle, more) { QueueRowIcons(dragHandle, more) }
     val currentPlayer by rememberUpdatedState(player)
     val colors = MaterialTheme.colorScheme
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
@@ -225,7 +230,7 @@ internal fun QueueScreen(player: MediaController?, revision: () -> Int, sounding
             if (!embedded) item(key = "now-label", contentType = "label") { SectionLabel("Now playing") }
             if (!embedded) snapshot.current?.let { current ->
                 item(key = "now:${current.index}:${current.item.mediaId}", contentType = "now") {
-                    QueueRow(current.item, playing = true, onClick = null, sounding = sounding)
+                    QueueRow(current.item, icons, playing = true, onClick = null, sounding = sounding)
                 }
             }
             item(key = "next-label", contentType = "label") {
@@ -282,7 +287,7 @@ internal fun QueueScreen(player: MediaController?, revision: () -> Int, sounding
                     }
                     val dragBy by rememberUpdatedState { dy: Float -> dragOffset += dy; settleSwaps() }
                     val endDrag by rememberUpdatedState { drop() }
-                    QueueRow(entry.item, playing = false, shape = shape, lifted = held,
+                    QueueRow(entry.item, icons, playing = false, shape = shape, lifted = held,
                         onClick = {
                             val p = player
                             if (p != null && queueEntryCurrent(p, snapshot.stamp, revision(), entry.index, entry.item)) {
@@ -334,8 +339,11 @@ private fun SectionLabel(text: String) {
         modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 4.dp))
 }
 
+// One painter each for the whole list, as [LocalMenuIcon] explains.
+private class QueueRowIcons(val dragHandle: Painter, val more: Painter)
+
 @Composable
-private fun QueueRow(item: MediaItem, playing: Boolean, onClick: (() -> Unit)?, remove: (() -> Unit)? = null,
+private fun QueueRow(item: MediaItem, icons: QueueRowIcons, playing: Boolean, onClick: (() -> Unit)?, remove: (() -> Unit)? = null,
     moveUp: (() -> Unit)? = null, moveDown: (() -> Unit)? = null, handle: Modifier? = null, sounding: Boolean = false,
     shape: Shape? = null, lifted: Boolean = false) {
     val colors = MaterialTheme.colorScheme
@@ -367,7 +375,7 @@ private fun QueueRow(item: MediaItem, playing: Boolean, onClick: (() -> Unit)?, 
         verticalAlignment = Alignment.CenterVertically) {
         val joined = shape != null
         if (joined && handle != null) Box(handle.padding(end = 6.dp).size(40.dp), contentAlignment = Alignment.Center) {
-            CompositionLocalProvider(LocalContentColor provides colors.onSurfaceVariant) { MuonIcon("drag-handle") }
+            CompositionLocalProvider(LocalContentColor provides colors.onSurfaceVariant) { Icon(icons.dragHandle, contentDescription = null, Modifier.size(24.dp)) }
         }
         Box(Modifier.size(52.dp).clip(RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
             Artwork(meta.artworkUri?.toString(), Modifier.fillMaxSize())
@@ -391,14 +399,14 @@ private fun QueueRow(item: MediaItem, playing: Boolean, onClick: (() -> Unit)?, 
         }
         // Only the handle starts a drag, so the row still scrolls and swipes.
         if (!joined && handle != null) Box(handle.padding(start = 4.dp).size(40.dp), contentAlignment = Alignment.Center) {
-            CompositionLocalProvider(LocalContentColor provides colors.onSurfaceVariant) { MuonIcon("drag-handle") }
+            CompositionLocalProvider(LocalContentColor provides colors.onSurfaceVariant) { Icon(icons.dragHandle, contentDescription = null, Modifier.size(24.dp)) }
         }
         if (joined && remove != null) {
             var menu by remember { mutableStateOf(false) }
             Box {
                 IconButton(onClick = { menu = true }, modifier = Modifier.size(48.dp).semantics {
                     contentDescription = "More options for ${meta.title?.toString().orEmpty().ifBlank { "Untitled" }}"
-                }) { CompositionLocalProvider(LocalContentColor provides colors.onSurfaceVariant) { MuonIcon("more") } }
+                }) { CompositionLocalProvider(LocalContentColor provides colors.onSurfaceVariant) { Icon(icons.more, contentDescription = null, Modifier.size(24.dp)) } }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(text = { Text("Remove from queue") }, leadingIcon = { MuonIcon("delete") },
                         onClick = { menu = false; remove() })
