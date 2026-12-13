@@ -9,7 +9,6 @@ android {
     compileSdkMinor = 0
     buildToolsVersion = "37.0.0"
     defaultConfig {
-        buildConfigField("boolean", "STORAGE_TIMINGS", "false")
         applicationId = "dev.avery.muon"
         minSdk = 28
         // At 37, reaching the LAN needs ACCESS_LOCAL_NETWORK, asked for before connecting (LocalNetwork.kt).
@@ -40,15 +39,8 @@ android {
         "false" -> false
         else -> throw GradleException("MUON_DIAGNOSTIC_DEBUG must be true or false, not \"$value\"")
     }
-    // Explicit manual test instrumentation, not debugging. Release/benchmark inherit false.
-    val storageTimings = when (val value = providers.environmentVariable("MUON_STORAGE_TIMINGS").getOrElse("false")) {
-        "true" -> true
-        "false" -> false
-        else -> throw GradleException("MUON_STORAGE_TIMINGS must be true or false")
-    }
     buildTypes {
         getByName("debug") {
-            buildConfigField("boolean", "STORAGE_TIMINGS", storageTimings.toString())
             // Not debuggable, so Compose runs at full speed and phone QA reflects real performance;
             // package, signing key and update path are unchanged. "Muon β" fits the launcher's
             // one-line label ("Muon Canary" truncates). A diagnostic build is the one debuggable
@@ -57,7 +49,7 @@ android {
             if (diagnosticDebug) applicationIdSuffix = ".diagnostic"
             resValue("string", "app_name", if (diagnosticDebug) "Muon diag" else "Muon β")
             versionNameSuffix = "-canary." + providers.environmentVariable("MUON_VERSION_CODE").getOrElse("local") +
-                if (diagnosticDebug) "-diagnostic" else if (storageTimings) "-timings" else ""
+                if (diagnosticDebug) "-diagnostic" else ""
         }
         getByName("release") {
             // Never debuggable, diagnostic build or not; the benchmark type inherits this.
@@ -89,7 +81,6 @@ android {
         compose = true
         // The launcher labels above are resValues, which AGP 9 no longer enables by default.
         resValues = true
-        buildConfig = true
     }
     // Storage/service fixtures load real application resources.
     testOptions { unitTests.isIncludeAndroidResources = true }
@@ -131,8 +122,7 @@ dependencies {
 // Keep a failing assertion's source line visible even if report-artifact upload is unavailable.
 tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
     testLogging.exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
-    // Google's Maven Central mirror avoids repo1.maven.org HTTP 429s on shared Actions runners;
-    // tools/robolectric-runtime.init.gradle.kts overrides it when auditing upstream.
+    // Google's Maven Central mirror avoids repo1.maven.org HTTP 429s on shared Actions runners.
     systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
     systemProperty("robolectric.dependency.repo.id", "gcs-maven-central")
 }

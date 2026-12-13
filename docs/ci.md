@@ -56,7 +56,7 @@ Only then does it restore the keys and build the signed APKs:
 
 This keeps keys and the release password out of the unit tests and full lint. It reduces direct exposure; it is not an isolation boundary: earlier code on the runner can still alter the workspace or Gradle home, and the signed assemble runs AGP's implicit checks (such as release vital lint) and all plugins with the keys present.
 
-Three artifacts are retained for 14 days: `app-debug-<commit>`, `app-release-<commit>` and `reports-<commit>` (unit tests, lint, release R8 mapping). Test builds rename the Canary artifact `app-diagnostic-<commit>` or `app-timings-<commit>` (below). APK archives include SHA256SUMS and commit/run/version information; copy anything you want to keep before expiry. Actions are pinned to verified commit SHAs, the build token has only `contents: read`, a separate publishing job receives `contents: write`, and checkout credentials are not persisted. See [GitHub's artifact documentation](https://docs.github.com/en/actions/tutorials/store-and-share-data).
+Three artifacts are retained for 14 days: `app-debug-<commit>`, `app-release-<commit>` and `reports-<commit>` (unit tests, lint, release R8 mapping). A diagnostic build renames the Canary artifact `app-diagnostic-<commit>` (below). APK archives include SHA256SUMS and commit/run/version information; copy anything you want to keep before expiry. Actions are pinned to verified commit SHAs, the build token has only `contents: read`, a separate publishing job receives `contents: write`, and checkout credentials are not persisted. See [GitHub's artifact documentation](https://docs.github.com/en/actions/tutorials/store-and-share-data).
 
 The **Baseline Profile tools** workflow is manual-only (**Actions → Baseline Profile tools → Run workflow**); pushes and PRs never trigger it. It builds the Benchmark app and generator APKs with the debug key and keeps them seven days; see [Baseline Profile](baseline-profile.md). Real Tauon/device instrumentation remains a manual LAN test (`tools/device-proof.sh`); hosted runners cannot reach the user's desktop or Pixel, and CI never opens a tunnel to the LAN.
 
@@ -83,15 +83,11 @@ A diagnostic run never publishes: its channel is `none`, the publish job separat
 - `BUILD.txt` has a `-diagnostic` version suffix and a `Mode: diagnostic` line; the versionName is `<next release>-canary.<run>-diagnostic`.
 - The launcher label is **Muon diag**, and Settings shows a red **Diagnostic build — debugging enabled** banner (read from the installed app's actual debuggable flag, so any debuggable build shows it).
 
+For playback tracing, the player attaches Media3's standard `EventLogger` (logcat tag `MuonPlayer`) under the same debuggable-flag check, so Canary, Stable and Benchmark never do. Muon adds nothing to its output, which covers player state, loads, track formats, the playing song's tags (title, artist and the like) and errors with their exception text, which can include the Tauon LAN address. Read it with `adb logcat -s MuonPlayer`; it stays on the phone.
+
 `tools/verify-apks.py` makes the same selection from the same event: a diagnostic run requires the diagnostic APK to be debuggable with its label and version; every other run requires both APKs to be non-debuggable; the release APK is always non-debuggable. Package, versionCode, certificate and label are verified for both.
 
 It installs **beside** Canary and Stable and shares none of their indexes, files or settings. Connect it separately and use disposable audio for failure testing. A separate app does not isolate the physical SD card: keep regular Muon stopped during unmount tests and always remount afterward; never use existing user downloads as fault-injection fixtures. Performance is **not representative** with debugging enabled (#125). Return to ordinary Canary or Stable for listening; never uninstall them to leave diagnostic mode.
-
-## Temporary non-debuggable storage timings
-
-For the preserved Canary legacy fixture, manually dispatch **Android APKs** on an isolated non-main branch with `storage_timings=true` and `diagnostic_debug=false`. The build keeps the ordinary Canary package, signing identity and data and stays **non-debuggable**; it adds a `-timings` version suffix, a **Storage timing test build** Settings notice and a mode line in `BUILD.txt`. The artifact is `app-timings-<full SHA>` (the APK inside is still `app-debug.apk`); with `diagnostic_debug=true` too, it is `app-diagnostic-<full SHA>`, and timing never enables debugging. Installing it does not opt in, migrate, import or delete data. Return with a newer ordinary build; never uninstall or bypass version-code/signing protection.
-
-The mode is off by default and rejected on main, tags and non-manual events. Selection happens before SDK/signing and is rechecked against the raw input before APK upload; the channel and publication job both refuse timing builds, and release/benchmark keep timing disabled. What it records is listed under [diagnostic timing observers](#diagnostic-timing-observers).
 
 ## Where the originals are
 
@@ -132,10 +128,6 @@ The current repository has all three configured. GitHub secrets cannot be retrie
 
 For workstream names versus APK versions, see [workstream names and release versions](release-naming.md).
 
-### Disposable media-entry QA helper
-
-An explicit manual diagnostic branch run also builds `mediaentryprobe`, a separate ordinary-app UID fixture for private-service denial checks. It has no network/storage/elevated permissions and refuses an exported target. It is compiled before Muon signing-key restoration with its own temporary debug key, uploaded as `media-entry-probe-<full-SHA>`, and never published; normal builds do not configure it. See [the probe boundaries and operation](archive/audits/2026-10-06-media-entry-device-probe.md). It does not replace the Canary acceptance app or establish headset/controller compatibility.
-
 ## Packaged component access
 
 The APK verifier checks both variants, including the diagnostic app, after manifest merging and release shrinking. Muon's playback/download services must be private; only the launcher and the permission-protected Media3 Bluetooth/profile-installer components may be exported. `tools/apk_manifest.py` records the policy and `tools/test_ci_manifest.py` exercises failures. Manifests are decoded with the SDK command-line tools, so a missing analyzer or unexpected manifest fails CI. This is a static check; notification/headset compatibility still needs user QA.
@@ -147,12 +139,6 @@ The APK verifier checks both variants, including the diagnostic app, after manif
 
 The earlier observation-only **Dependency inventory** workflow (checksum candidates, cold Robolectric runtime and SDK tool inventories) was retired; its reviews remain under [`docs/archive/audits/`](archive/audits/).
 
-## Diagnostic timing observers
-
-Storage timing and debuggable builds may add capped, fixed-label numeric observations. Ordinary and Stable builds construct none of these observers and make no extra clock/log calls. Each observer is capped at 32 events per process, logs no identifiers, paths, song/server/error text or history, and cannot change routing, admission, cleanup or ownership when its clock or sink fails. They are diagnostic measurements, not an uninstrumented benchmark; the debug-only startup logger stays debug-only.
-
-| Observer | Enabled in | Notes |
-| --- | --- | --- |
-| `MuonSavedTiming` | Timing | Preparation/admission/route/open/first-read/ready stages, which may overlap; not host Playing latency. |
+## Move verification bounds
 
 Move verification uses two fixed 256 KiB comparison buffers per comparison, at most two comparisons (1 MiB total), and compares every byte, so cancellation can wait through one bounded refill. Ordinary playback read-ahead is unchanged. Record device results before claiming a speedup.

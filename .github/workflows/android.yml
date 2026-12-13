@@ -11,10 +11,6 @@ on:
         description: Diagnostic build (separate debuggable APK; branches other than main only, never published)
         type: boolean
         default: false
-      storage_timings:
-        description: Bounded storage timings in non-debuggable Canary (manual non-main branches only; never published)
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -32,7 +28,6 @@ jobs:
       channel: ${{ steps.version.outputs.channel }}
       version: ${{ steps.version.outputs.version }}
       diagnostic: ${{ steps.diagnostic.outputs.diagnostic }}
-      storage_timings: ${{ steps.diagnostic.outputs.storage_timings }}
     env:
       MUON_VERSION_CODE: ${{ github.run_number }}
     steps:
@@ -64,7 +59,6 @@ jobs:
         id: diagnostic
         env:
           MUON_DIAGNOSTIC_REQUEST: ${{ inputs.diagnostic_debug }}
-          MUON_STORAGE_TIMING_REQUEST: ${{ inputs.storage_timings }}
         run: python3 tools/diagnostic_mode.py
 
       - name: Select version and publication channel
@@ -74,7 +68,6 @@ jobs:
           REF_TYPE: ${{ github.ref_type }}
           REF_NAME: ${{ github.ref_name }}
           DIAGNOSTIC: ${{ steps.diagnostic.outputs.diagnostic }}
-          STORAGE_TIMINGS: ${{ steps.diagnostic.outputs.storage_timings }}
         run: |
           set -euo pipefail
           channel=none
@@ -97,7 +90,6 @@ jobs:
             --released "$released" --released-tagged "$released_tagged" --pending "$pending")
           echo "Building as $version (version.txt $released, tagged $released_tagged, release PR ${pending:-none})"
           [[ "$DIAGNOSTIC" == false ]] || channel=none
-          [[ "$STORAGE_TIMINGS" == false ]] || channel=none
           echo "MUON_VERSION_NAME=$version" >> "$GITHUB_ENV"
           echo "channel=$channel" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
@@ -128,30 +120,6 @@ jobs:
       - name: Install Android SDK packages
         if: steps.scope.outputs.build_apks == 'true'
         run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;37.0.0"'
-
-      # Separate default-key helper, built before any Muon signing material is restored.
-      - name: Build disposable media-entry QA helper
-        if: steps.diagnostic.outputs.diagnostic == 'true'
-        env:
-          MUON_DIAGNOSTIC_REQUEST: ${{ inputs.diagnostic_debug }}
-        run: |
-          set -euo pipefail
-          ./gradlew --no-daemon --console=plain :mediaentryprobe:assembleDebug :mediaentryprobe:lintDebug
-          python3 tools/verify_entryprobe.py "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" mediaentryprobe/build/outputs/apk/debug/mediaentryprobe-debug.apk
-          mkdir -p artifacts/entryprobe
-          cp mediaentryprobe/build/outputs/apk/debug/mediaentryprobe-debug.apk artifacts/entryprobe/
-          (cd artifacts/entryprobe && sha256sum mediaentryprobe-debug.apk > SHA256SUMS)
-          printf 'Commit: %s\nRun: %s\nVersion: qa.%s\nMode: disposable foreign-UID QA probe; default ephemeral debug key; never published\n' "$GITHUB_SHA" "$GITHUB_RUN_NUMBER" "$GITHUB_RUN_NUMBER" > artifacts/entryprobe/BUILD.txt
-
-      - name: Upload media-entry QA helper
-        if: steps.diagnostic.outputs.diagnostic == 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: media-entry-probe-${{ github.sha }}
-          path: artifacts/entryprobe/
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 14
 
       # Explicit unit tests and full lint run before any Muon signing material is on this runner, so
       # they never see the keys or password directly. Not an isolation boundary: earlier code can
@@ -194,7 +162,6 @@ jobs:
         if: steps.scope.outputs.build_apks == 'true'
         env:
           MUON_DIAGNOSTIC_REQUEST: ${{ inputs.diagnostic_debug }}
-          MUON_STORAGE_TIMING_REQUEST: ${{ inputs.storage_timings }}
         run: |
           set -euo pipefail
           apksigner="$ANDROID_HOME/build-tools/37.0.0/apksigner"
@@ -208,8 +175,6 @@ jobs:
           (cd artifacts/release && sha256sum app-release.apk > SHA256SUMS)
           if [[ "$MUON_DIAGNOSTIC_DEBUG" == true ]]; then
             printf 'Commit: %s\nRun: %s\nVersion: %s-canary.%s-diagnostic\nMode: diagnostic (debuggable; temporary testing only, never published)\n' "$GITHUB_SHA" "$GITHUB_RUN_NUMBER" "$MUON_VERSION_NAME" "$GITHUB_RUN_NUMBER" > artifacts/debug/BUILD.txt
-          elif [[ "$MUON_STORAGE_TIMINGS" == true ]]; then
-            printf 'Commit: %s\nRun: %s\nVersion: %s-canary.%s-timings\nMode: bounded storage timing (non-debuggable; temporary testing only, never published)\n' "$GITHUB_SHA" "$GITHUB_RUN_NUMBER" "$MUON_VERSION_NAME" "$GITHUB_RUN_NUMBER" > artifacts/debug/BUILD.txt
           else
             printf 'Commit: %s\nRun: %s\nVersion: %s-canary.%s\n' "$GITHUB_SHA" "$GITHUB_RUN_NUMBER" "$MUON_VERSION_NAME" "$GITHUB_RUN_NUMBER" > artifacts/debug/BUILD.txt
           fi
@@ -219,8 +184,7 @@ jobs:
         if: steps.scope.outputs.build_apks == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          # Diagnostic wins when both test modes were requested, as its version suffix and banner do.
-          name: app-${{ steps.diagnostic.outputs.diagnostic == 'true' && 'diagnostic' || steps.diagnostic.outputs.storage_timings == 'true' && 'timings' || 'debug' }}-${{ github.sha }}
+          name: app-${{ steps.diagnostic.outputs.diagnostic == 'true' && 'diagnostic' || 'debug' }}-${{ github.sha }}
           path: artifacts/debug/
           if-no-files-found: error
           compression-level: 0
@@ -256,7 +220,7 @@ jobs:
     name: Publish private release
     needs: build
     # The diagnostic check is separate from the channel so a diagnostic build can never publish.
-    if: needs.build.outputs.diagnostic == 'false' && needs.build.outputs.storage_timings == 'false' && (needs.build.outputs.channel == 'canary' || needs.build.outputs.channel == 'stable')
+    if: needs.build.outputs.diagnostic == 'false' && (needs.build.outputs.channel == 'canary' || needs.build.outputs.channel == 'stable')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
