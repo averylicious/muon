@@ -1,11 +1,11 @@
 # Muon contributor instructions
 
-For every coding agent in this repository. The user's explicit instructions for the current task take precedence. Current state, open work and **standing permissions** live in [`docs/STATE.md`](docs/STATE.md).
+For every coding agent in this repository. The user's explicit instructions for the current task take precedence. **Standing permissions** live in [`docs/STATE.md`](docs/STATE.md); query live GitHub (`gh`) for current branches, issues, PRs and releases.
 
 ## Project boundaries
 
 - Muon is a Kotlin / Jetpack Compose / Media3 Android client for Tauon. Keep the architecture small and dependencies minimal; follow existing code before adding abstractions.
-- **Load-bearing comments only** (fallback when the `shut-up-and-code` skill is not loaded): comment only where the logic is unique or non-standard and deleting the comment loses something the code cannot say — a why/constraint/tradeoff, landmine, deliberate omission, shape-explaining pointer, or toolchain annotation. Prefer renaming, extracting or a test over explaining. Write KDoc only when callers need units, bounds, failure modes, preconditions, concurrency, or edge cases the signature cannot express. State a shared rule once where it is defined; elsewhere point to it or say nothing. To shorten a comment, delete words; never reword or merge. No narration, restated signatures, issue numbers, dates or incident history (put those in commits, PRs, or `docs/issues/`). Fix or remove any surrounding comment your edit invalidates. Apply to new or changed lines only; do not run unrelated comment sweeps. `python3 tools/check_comments.py --working-tree` (or `--base origin/main`) checks added lines; Claude Code hooks (`.claude/settings.json`), opt-in `.githooks/pre-push` (`git config core.hooksPath .githooks`), and CI run it automatically.
+- **Load-bearing comments only** (fallback when the `shut-up-and-code` skill is not loaded): comment only where the logic is unique or non-standard and deleting the comment loses something the code cannot say — a why/constraint/tradeoff, landmine, deliberate omission, shape-explaining pointer, or toolchain annotation. Prefer renaming, extracting or a test over explaining. Write KDoc only when callers need units, bounds, failure modes, preconditions, concurrency, or edge cases the signature cannot express. State a shared rule once where it is defined; elsewhere point to it or say nothing. To shorten a comment, delete words; never reword or merge. No narration, restated signatures, issue numbers, dates or incident history (put those in commits, PRs or GitHub issues). Fix or remove any surrounding comment your edit invalidates. Apply to new or changed lines only; do not run unrelated comment sweeps. `python3 tools/check_comments.py --working-tree` (or `--base origin/main`) checks added lines; Claude Code hooks (`.claude/settings.json`), opt-in `.githooks/pre-push` (`git config core.hooksPath .githooks`), and CI run it automatically.
 - Tauon's unauthenticated HTTP API is **trusted-LAN-only**. Never expose Tauon publicly, open tunnels, or change the user's firewall/network configuration. This scope covers Tauon only: opt-in, off-by-default outbound lookups to external metadata or lyrics providers (such as synced lyrics, #797) are allowed behind a clear user toggle that discloses what metadata is sent.
 - Hostile-media container pre-parsers and Media3-internal allocation wrappers are out of scope under that model. Add format-specific parser guards only for bugs reproduced on real user files; prefer Media3's public APIs (extractor filtering, track-selection parameters).
 - Preserve package IDs, signing identities and the Stable/Canary update paths unless explicitly asked ([CI](docs/ci.md), [Obtainium](docs/obtainium.md)).
@@ -25,7 +25,7 @@ git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push ht
 ## Workflow: implement and hand off
 
 1. Confirm scope and inspect the code. Preserve unrelated changes; do not grow a small fix into a refactor.
-2. Work on a dedicated branch in its own worktree. Main fixes use `codex/<topic>` or `claude/<topic>` targeting `main`; experimental work targets `gen-4-progressive-blur`. Follow [parallel tracks](docs/parallel-tracks.md) for destination checks and forward syncs. Never push feature changes directly to `main`.
+2. Work on a dedicated branch in its own worktree. Main fixes use `codex/<topic>`, `claude/<topic>` or `gemini/<topic>` targeting `main`; experimental work targets `gen-4-progressive-blur`. Follow [parallel tracks](docs/parallel-tracks.md) for destination checks and forward syncs. Never push feature changes directly to `main`.
 3. Add meaningful tests where behaviour warrants them and update relevant docs.
 4. Push and use the **Android APKs** workflow. App/build changes build both signed variants and run unit tests, lint and publication/identity checks. Docs-only branches run lightweight checks with no APK. Manual dispatch always forces a full build. Fork PRs get no signed build; do not broaden secret access for them.
 5. Inspect the run for the **latest PR head**. Fix in-scope failures and push again. Never call an unrun or blocked check a pass.
@@ -61,13 +61,13 @@ Review the diff, surrounding code, latest-head CI and the user's QA results, and
 
 ## Continuing work
 
-- Loop: implement → verify → fix → record durable evidence → next authorized task. A merged PR, green CI or saved checkpoint does not by itself end the turn; there is no one-slice-per-turn cap.
+- Loop: implement → verify → fix → record durable evidence on GitHub → next authorized task. A merged PR or green CI does not by itself end the turn; there is no one-slice-per-turn cap.
 - Stop with a complete handoff when authorized work is done and only acceptance remains, a genuine blocker stops all useful work, remaining capacity is only enough for validation and handoff, or the user asks.
-- Check actual usage at meaningful boundaries; a missing reading is unavailable, not zero. Reloading a long session's history can cost more than the task itself.
-- Keep unanswered user questions in the current checkpoint (decision needed, why, what it blocks) and list them again at every final handoff. A missed notification or elapsed time is never approval.
+- Check actual usage at meaningful boundaries when available; a missing reading is unavailable, not zero.
+- Surface unanswered user questions clearly (decision needed, why, what it blocks) at every final handoff. A missed notification or elapsed time is never approval.
 
-## Portable issue state
+## Source of truth
 
-- Resume from [the issue-state index](docs/issues/README.md), the relevant issue file and [STATE.md](docs/STATE.md), then verify live heads and checks; GitHub is the truth. Do not load whole issue timelines.
-- Keep one maintained Markdown file per active issue under `docs/issues/`, edited in place and linked from a short issue/PR body. Comment on GitHub only for decisions, blockers, actionable review, material verification or merge/release changes. Preserve historical user decisions.
+- GitHub (live branches, issues, PRs, releases and CI checks) is the single source of truth; verify live before acting, and do not mirror volatile commit SHAs, Canary numbers or open-issue lists into repository Markdown.
+- Keep durable context in GitHub issues and PR descriptions. Comment on GitHub for decisions, blockers, actionable review, material verification or merge/release results. Preserve historical user decisions.
 - Chat history and local session IDs are conveniences, never prerequisites. Starter prompts: [agent workflow](docs/agent-workflow.md).
