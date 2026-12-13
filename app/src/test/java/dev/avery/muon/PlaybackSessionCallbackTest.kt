@@ -416,45 +416,5 @@ class PlaybackSessionCallbackTest {
         val failure = assertThrows(ExecutionException::class.java) { future.get(1, TimeUnit.SECONDS) }
         assertTrue("Expected ${cause.simpleName}, got ${failure.cause}", cause.isInstance(failure.cause))
     }
-    @Test fun diagnosticAdmissionTimesTheRealWorkerAndItsCancelledOrRefusedResult() {
-        var now = 0L
-        val events = ArrayList<SavedStartupTiming.Event>()
-        val timing = SavedStartupTiming(true, { ++now }, emit=events::add)
-        val own = controller(uid = Process.myUid())
-        val accepted = PlaybackSessionCallback({ true }, java.util.concurrent.Executor { it.run() }, timing)
-        assertEquals(1, accepted.onAddMediaItems(session, own, mutableListOf(saved())).get().size)
-        assertEquals(SavedStartupTiming.Outcome.OK, events.last().outcome)
-        val refused = PlaybackSessionCallback({ false }, java.util.concurrent.Executor { it.run() }, timing)
-        assertFailure(refused.onAddMediaItems(session, own, mutableListOf(saved())), IllegalArgumentException::class.java)
-        assertEquals(SavedStartupTiming.Outcome.FAILED, events.last().outcome)
-        val held = HeldAdmission()
-        val cancelled = PlaybackSessionCallback({ fail("Cancelled read must not run"); false }, held, timing)
-        val future = cancelled.onAddMediaItems(session, own, mutableListOf(saved()))
-        future.cancel(false); held.next()
-        assertEquals(SavedStartupTiming.Outcome.CANCELLED, events.last().outcome)
-        assertEquals(3, events.size)
-        assertTrue(events.all { it.phase == SavedStartupTiming.Phase.ADMISSION && it.milliseconds >= 0 })
-    }
-
-    @Test fun brokenDiagnosticClocksOrSinkCannotStrandActualSavedAdmission() {
-        val own=controller(uid=Process.myUid())
-        for(failure in listOf("begin","end","sink")) {
-            var clocks=0;var reads=0
-            val timing=SavedStartupTiming(true,clock={
-                clocks++
-                if(failure=="begin" || failure=="end" && clocks%2==0) throw IllegalStateException("Diagnostic clock unavailable")
-                clocks.toLong()
-            },emit={if(failure=="sink") throw IllegalStateException("Diagnostic sink unavailable")})
-            val worker=HeldAdmission()
-            val accepted=PlaybackSessionCallback({reads++;true},worker,timing)
-            repeat(2) {
-                val future=accepted.onAddMediaItems(session,own,mutableListOf(saved()))
-                worker.next() // Run outside submission: asynchronous finally failures cannot reach its catch.
-                val result=future.get(1,TimeUnit.SECONDS)
-                assertEquals(1,result.size)
-            }
-            assertEquals(2,reads) // A diagnostic failure must not leave admissionPending held.
-        }
-    }
 
 }

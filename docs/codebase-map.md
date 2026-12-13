@@ -4,7 +4,7 @@ Orientation for agents working on this repository: where behaviour lives, what m
 
 ## Shape
 
-A single-module Android app (`app/`, package `dev.avery.muon`, flat). One activity, one Compose tree, one media session. No DI framework, no navigation library, no repository layer — deliberately, per AGENTS.md. Composables called from another file are `internal`; the rest stay `private`. `baselineprofile/` generates the Baseline Profile ([notes](baseline-profile.md)); `mediaentryprobe/` is a diagnostic-only QA fixture ([CI](ci.md)).
+A single-module Android app (`app/`, package `dev.avery.muon`, flat). One activity, one Compose tree, one media session. No DI framework, no navigation library, no repository layer — deliberately, per AGENTS.md. Composables called from another file are `internal`; the rest stay `private`. `baselineprofile/` generates the Baseline Profile ([notes](baseline-profile.md)).
 
 ```
 MainActivity ──binds──▶ PlaybackService (Media3 MediaSessionService)
@@ -23,7 +23,7 @@ MainActivity ──binds──▶ PlaybackService (Media3 MediaSessionService)
 | Files | Hold |
 |---|---|
 | `MainActivity.kt`, `MuonApp.kt` | Activity lifecycle and `MediaController` binding; the shell: tabs, overlays, scaffold, queue start and Back targets |
-| `PlaybackService.kt`, `PlaybackSessionCallback.kt`, `PlaybackQueuePlayer.kt` | The Media3 session and player; owns the queue and survives the UI. Trusted system controllers operate the existing queue only |
+| `PlaybackService.kt`, `PlaybackSessionCallback.kt`, `PlaybackQueuePlayer.kt` | The Media3 session and player; owns the queue and survives the UI. Trusted system controllers operate the existing queue only. Only a debuggable app (the [Diagnostic build](ci.md#diagnostic-build-opt-in-never-published)) attaches Media3's `EventLogger` |
 | `PlaybackState.kt`, `PlaybackModes.kt`, `PlaybackModePreferences.kt`, `PlaybackProgress.kt` | `PlaybackUi`, the ticking position and listener; shuffle/repeat and their remembered choice |
 | `LiveQueue.kt`, `QueueModel.kt`, `QueueInsertion.kt`, `QueueRemovalUndo.kt`, `QueueScreen.kt` | Building, inserting into and undoing changes to the queue; the Queue overlay |
 | `ReplayGain.kt` | Volume normalization (#97) |

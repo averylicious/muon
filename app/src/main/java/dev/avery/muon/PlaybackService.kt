@@ -3,6 +3,7 @@ package dev.avery.muon
 import android.app.PendingIntent
 import android.content.Intent
 import android.content.SharedPreferences
+import android.content.pm.ApplicationInfo
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -15,6 +16,7 @@ import androidx.media3.session.CacheBitmapLoader
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.util.EventLogger
 import androidx.media3.extractor.text.SubtitleParser
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
@@ -22,7 +24,6 @@ import androidx.media3.session.MediaSessionService
 @androidx.annotation.OptIn(UnstableApi::class)
 class PlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
-    private var playbackDiagnostics: AutoCloseable? = null
     // SharedPreferences keeps its listeners only weakly.
     private var loudnessListener: SharedPreferences.OnSharedPreferenceChangeListener? = null
     override fun onCreate() {
@@ -43,7 +44,7 @@ class PlaybackService : MediaSessionService() {
         player.trackSelectionParameters = audioOnlyPlaybackParameters(player.trackSelectionParameters)
             .buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
         player.setShuffleOrder(QueueShuffleOrder())
-        playbackDiagnostics = observePlaybackDiagnostics(this, player)
+        if ((applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0) player.addAnalyticsListener(EventLogger("MuonPlayer"))
         player.addListener(object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 if (mediaItem == null || OfflineStore.phoneOnlyView || isSavedHandle(mediaItem.mediaId)) return
@@ -53,21 +54,6 @@ class PlaybackService : MediaSessionService() {
                 // From the playing song, so everything else is still to come.
                 if (shuffleModeEnabled && player.mediaItemCount > 0)
                     player.setShuffleOrder(QueueShuffleOrder.startingWith(player.mediaItemCount, player.currentMediaItemIndex))
-            }
-        })
-        val diagnosticTiming = SavedStartupTiming.forContext(this)
-        var savedReady: SavedStartupTiming.Token? = null
-        player.addListener(object : Player.Listener {
-            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                diagnosticTiming.end(savedReady, SavedStartupTiming.Outcome.CANCELLED)
-                savedReady = if (mediaItem != null && isSavedHandle(mediaItem.mediaId))
-                    diagnosticTiming.begin(SavedStartupTiming.Phase.READY) else null
-            }
-            override fun onPlaybackStateChanged(playbackState: Int) {
-                if (playbackState == Player.STATE_READY) { diagnosticTiming.end(savedReady); savedReady = null }
-            }
-            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-                diagnosticTiming.end(savedReady, SavedStartupTiming.Outcome.FAILED); savedReady = null
             }
         })
         val loudnessPrefs = getSharedPreferences(ReplayGainSettings.FILE, MODE_PRIVATE)
@@ -123,13 +109,12 @@ class PlaybackService : MediaSessionService() {
             .setSessionActivity(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
             .setCallback(PlaybackSessionCallback({ OfflineStore.admitsSaved(this, it) },
-                admission, diagnosticTiming, player, queuePlayer)).build()
+                admission, player, queuePlayer)).build()
     }
     // Admission reads an index row, so it stays off the session's main thread.
     private val admission = java.util.concurrent.Executors.newSingleThreadExecutor()
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session
     override fun onDestroy() {
-        playbackDiagnostics?.close(); playbackDiagnostics = null
         loudnessListener?.let { getSharedPreferences(ReplayGainSettings.FILE, MODE_PRIVATE)
             .unregisterOnSharedPreferenceChangeListener(it) }; loudnessListener = null
         session?.run { player.release(); release() }; session = null
