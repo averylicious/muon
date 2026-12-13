@@ -328,7 +328,7 @@ private fun ColumnScope.PlayerControls(p: PlaybackUi, position: () -> Long, play
     val item = p.item ?: return
     if (p.error != null) ErrorCard(p.error, "Retry stream", modifier = Modifier) { player?.prepare(); player?.play() }
     Column(sharedPart("controls", shared).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(gap)) {
-        SeekControls(item.mediaId, position, p.duration, p.seekable, p.buffering, player, p.playing)
+        SeekControls(item.mediaId, position, p.duration, p.seekable, p.buffering, player, p.moving)
         ExpressiveTransport(p, player, toggles = toggles && !narrow)
         if (toggles && narrow) Row(Modifier.align(Alignment.CenterHorizontally), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
             ShuffleControl(p, player)
@@ -728,9 +728,6 @@ private fun RepeatControl(p: PlaybackUi, player: MediaController?) {
         player?.repeatMode = nextRepeatMode(p.repeatMode)
     }
 }
-
-/** So the brief stall of an ordinary skip does not flicker the bar. */
-private const val BUFFERING_SHOW_DELAY_MS = 300L
 
 /**
  * Buffering shows in the seek bar's own place, so nothing around it moves. A finger on the bar brings

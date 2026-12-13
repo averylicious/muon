@@ -860,7 +860,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                                             ui.occurrenceKey, sourceKey, model.activeQueueOrigin)
                                                     }
                                                     LibraryPane(model.busy, { model.connect() }) {
-                                                        AlbumPage(album, title, model.endpoint, activeIndex, ui.playing, player != null,
+                                                        AlbumPage(album, title, model.endpoint, activeIndex, ui.moving, player != null,
                                                             backLabel = when {
                                                                 shown.fromArtist != null -> "Back to artist"
                                                                 openedFromSearch -> "Back to search"
@@ -887,7 +887,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                                             ui.occurrenceKey, sourceKey, model.activeQueueOrigin)
                                                     }
                                                     LibraryPane(model.busy, { model.connect() }) {
-                                                        ArtistPage(artist, name, appearsOn, model.endpoint, activeIndex, ui.playing,
+                                                        ArtistPage(artist, name, appearsOn, model.endpoint, activeIndex, ui.moving,
                                                             player != null, keptWhileLeaving(leaving, artistPageList),
                                                             backLabel = if (openedFromSearch) "Back to search" else "Back to artists",
                                                             actions = { actionTrack = it; actionList = artistTracks; actionSourceKey = sourceKey }, back = { closePage() },
@@ -917,7 +917,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                                                 }
                                                                 // Plays on in the order shown; an order still being sorted is
                                                                 // loading, not empty, and starts nothing.
-                                                                TrackList(songs.orEmpty(), model.endpoint, activeIndex, player != null, ui.playing, actions = { actionTrack = it; actionList = songs.orEmpty(); actionSourceKey = songsSource },
+                                                                TrackList(songs.orEmpty(), model.endpoint, activeIndex, player != null, ui.moving, actions = { actionTrack = it; actionList = songs.orEmpty(); actionSourceKey = songsSource },
                                                                     emptyText = "No music yet. Add local music in Tauon, then refresh.",
                                                                     loading = model.busy || songs == null, state = songList,
                                                                     // A–Z only: in Recently added there are no letters to jump to.
@@ -969,7 +969,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                                                 activeTrackIndex(tracks, model.endpoint, ui.item?.mediaId,
                                                                     ui.occurrenceKey, sourceKey, model.activeQueueOrigin)
                                                             }
-                                                            TrackList(tracks, model.endpoint, activeIndex, player != null, ui.playing, actions = { actionTrack = it; actionList = tracks; actionSourceKey = sourceKey },
+                                                            TrackList(tracks, model.endpoint, activeIndex, player != null, ui.moving, actions = { actionTrack = it; actionList = tracks; actionSourceKey = sourceKey },
                                                                 emptyText = "This playlist is empty. Add local music in Tauon, then refresh.",
                                                                 header = {
                                                                     item(key = "actions", contentType = "actions") {
@@ -1001,7 +1001,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                     SearchScreen(query, { query = it }, searchOpen, { searchOpen = it }, search.searching,
                                         browseArtists, browseAlbums, model.endpoint, openArtistPage, openAlbumPage,
                                         recent = recentSearches.items, submit = { recentSearches.remember(it) }, clearRecent = { recentSearches.clear() }) {
-                                        TrackList(search.tracks, model.endpoint, searchActiveIndex, player != null && songs != null, ui.playing, actions = { actionTrack = it; actionList = songs.orEmpty(); actionSourceKey = songsSource },
+                                        TrackList(search.tracks, model.endpoint, searchActiveIndex, player != null && songs != null, ui.moving, actions = { actionTrack = it; actionList = songs.orEmpty(); actionSourceKey = songsSource },
                                             emptyText = searchEmptyText(query, search.searching, search.completed), state = searchList,
                                             header = { searchCollection(foundArtists, foundAlbums, model.endpoint, openArtistPage, openAlbumPage) }) { track, _ ->
                                             // A search finds where to start, not what to play: the song plays on
@@ -1096,7 +1096,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                     morph = morph,
                     view = playerView, setView = { playerView = it }, viewBack = target == BackTarget.PlayerView,
                     lyricsBody = { LyricsScreen(ui.item, embedded = true, position = position, seek = { player?.seekTo(it) }) { playerView = PlayerView.Cover } },
-                    queueBody = { QueueScreen(player, revision, ui.playing, embedded = true) { playerView = PlayerView.Cover } })
+                    queueBody = { QueueScreen(player, revision, ui.moving, embedded = true) { playerView = PlayerView.Cover } })
             }
             }
             if (playerSheetPresent(playerShown, sheet.onScreen)) MorphingCover(morph, ui.item?.mediaMetadata?.artworkUri?.toString())

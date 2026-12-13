@@ -50,7 +50,7 @@ internal fun PlayerPanel(p: PlaybackUi, position: () -> Long, revision: () -> In
                 fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(item.mediaMetadata.artist?.toString().orEmpty(), color = colors.onSurfaceVariant,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
-            PanelProgress(position, p.duration, p.playing)
+            PanelProgress(position, p.duration, p.moving)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically) {
                 Control("previous", "Previous", p.previousOrRestart && player != null) { player?.seekToPrevious() }
