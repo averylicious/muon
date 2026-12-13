@@ -67,8 +67,8 @@ The **Baseline Profile tools** workflow is manual-only (**Actions → Baseline P
 
 | Variant | Package / launcher name | Signing | Installation behavior |
 | --- | --- | --- | --- |
-| Debug | `dev.avery.muon` / Muon β (the Canary channel) | Original milestone debug key | Updates the existing Pixel app and preserves its connection settings |
-| Release | `dev.avery.muon.release` / Muon | Dedicated RSA 4096 release key on Stable tags; the debug key in every other CI artifact | Installs alongside debug with its own settings; connect it to Tauon separately. A branch or Canary run's release APK is for verification only and cannot update a Stable install |
+| Debug | `dev.avery.muon.canary` / Muon β (the Canary channel) | Original milestone debug key | Installs alongside Stable (`dev.avery.muon`) with its own connection settings |
+| Release | `dev.avery.muon` / Muon | Dedicated RSA 4096 release key on Stable tags; the debug key in every other CI artifact | Primary Stable package; installs alongside Canary with its own settings. A branch or Canary run's release APK is for verification only and cannot update a Stable install |
 
 Release is non-debuggable, minified and resource-shrunk. Canary (the debug build type) is also non-debuggable, so phone QA reflects real performance (#125); it is not minified. `tools/verify-apks.py` rejects a debuggable APK of either variant, except the opt-in diagnostic app below. CI uses the workflow run number as Android versionCode, which alone decides updates. versionName comes from release-please's state (`tools/next_version.py`): a Stable tag builds as its own version and must match `version.txt`, so tag only after the release PR has merged. Every other build is named after the release it leads up to: `version.txt` while that release is untagged, else the open release PR's version, else the next patch. Canary appends `-canary.<run>`. Local builds use `version.txt`. Older artifacts can be rejected as downgrades; use a newer run. Local builds default to versionCode 1; set `MUON_VERSION_CODE` higher than the installed version if needed. Each app controls its own Android player; audio focus coordinates them.
 

@@ -18,8 +18,8 @@ The APK lands in `app/build/outputs/apk/debug/app-debug.apk`. The build types ar
 
 | Build type | App | Package | Signed with |
 |---|---|---|---|
-| `debug` | Muon β (Canary) | `dev.avery.muon` | the debug key |
-| `release` | Muon (Stable), minified | `dev.avery.muon.release` | the release key |
+| `debug` | Muon β (Canary) | `dev.avery.muon.canary` | the debug key |
+| `release` | Muon (Stable), minified | `dev.avery.muon` | the release key |
 | `benchmark` | Muon Benchmark, for recording the [Baseline Profile](baseline-profile.md) | `dev.avery.muon.benchmark` | the debug key |
 
 Canary is built non-debuggable on purpose, so phone testing sees real performance.

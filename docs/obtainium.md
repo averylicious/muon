@@ -4,10 +4,10 @@ Muon publishes two independent apps from the same repository:
 
 | Channel | Launcher | Package ID | Release title | APK filename |
 | --- | --- | --- | --- | --- |
-| Canary | Muon β (diamond with a large C) | `dev.avery.muon` | `Muon Canary …` | `muon-canary-….apk` |
-| Stable | Muon (circle with three bars) | `dev.avery.muon.release` | `Muon Stable …` | `muon-stable-….apk` |
+| Canary | Muon β (diamond with a large C) | `dev.avery.muon.canary` | `Muon Canary …` | `muon-canary-….apk` |
+| Stable | Muon (circle with three bars) | `dev.avery.muon` | `Muon Stable …` | `muon-stable-….apk` |
 
-Canary updates the original debug installation without uninstalling or losing settings. Stable updates previous “Muon Release” installations. Both keep their original certificates. They can coexist, but their server settings and app data are separate. Canary is built from the debug build type but is not debuggable, so it performs like stable (#125); stable is also minified. Canary's launcher label is "Muon β" (#29); release titles and APK names still say Muon Canary, so the filter below is unchanged.
+Canary and Stable install side-by-side with separate server settings and app data. Stable owns the primary package ID (`dev.avery.muon`) signed with the permanent `muon-release` key; Canary (`dev.avery.muon.canary`) is built from the debug build type but is not debuggable, so it performs like stable (#125); stable is also minified. Canary's launcher label is "Muon β" (#29); release titles and APK names still say Muon Canary, so the filter below is unchanged.
 
 ## 1. Access token (only if the repository goes private)
 
@@ -35,7 +35,7 @@ Before completing Add, set the GitHub app-specific options. Labels may vary slig
 | Use release title as version string | Off |
 | Track-only | Off |
 
-Let Obtainium inspect/download the filtered APK to identify the package. Confirm **`dev.avery.muon`**. If the UI offers an explicit **App ID**, use that exact value. Complete Add; an existing Muon debug install should be recognized. Install/update only when you are ready.
+Let Obtainium inspect/download the filtered APK to identify the package. Confirm **`dev.avery.muon.canary`**. If the UI offers an explicit **App ID**, use that exact value. Complete Add, and install/update only when you are ready.
 
 ## 3. Add Stable as a second entry
 
@@ -53,9 +53,9 @@ Use **Add App** again with the **same URL** and these settings:
 | Use release title as version string | Off |
 | Track-only | Off |
 
-Confirm the APK's package is **`dev.avery.muon.release`**. This is a second app, not a switch that overwrites Canary. A published stable release must exist before this entry can be added.
+Confirm the APK's package is **`dev.avery.muon`**. This is a second app, not a switch that overwrites Canary. A published stable release must exist before this entry can be added.
 
-Disable source-code ID inference for both: this Gradle project derives the stable ID with an application ID suffix, and a source parser can incorrectly pick the base Canary ID. The APK manifest is authoritative.
+Disable source-code ID inference for both: this Gradle project derives the Canary ID with an application ID suffix, and a source parser can incorrectly pick the base Stable ID. The APK manifest is authoritative.
 
 ## Troubleshooting
 
