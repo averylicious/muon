@@ -23,7 +23,15 @@ android {
         storeFile = file(providers.environmentVariable("MUON_DEBUG_KEYSTORE")
             .getOrElse(rootProject.file(".local/debug.keystore").path))
     }
+    // Only Stable tag builds hold the release key; every other build signs release with the debug key
+    // (docs/ci.md). Half a release configuration stops the build rather than falling back.
     val releaseKeystore = providers.environmentVariable("MUON_RELEASE_KEYSTORE").orNull
+    if (releaseKeystore == null && providers.environmentVariable("MUON_RELEASE_PASSWORD").isPresent) {
+        throw GradleException("MUON_RELEASE_PASSWORD is set without MUON_RELEASE_KEYSTORE")
+    }
+    if (releaseKeystore != null && releaseKeystore.isBlank()) {
+        throw GradleException("MUON_RELEASE_KEYSTORE is empty")
+    }
     if (releaseKeystore != null) {
         signingConfigs.create("release") {
             storeFile = file(releaseKeystore)
@@ -60,7 +68,7 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            if (releaseKeystore != null) signingConfig = signingConfigs.getByName("release")
+            signingConfig = signingConfigs.getByName(if (releaseKeystore != null) "release" else "debug")
         }
         // Only for recording the Baseline Profile (docs/baseline-profile.md): Stable's code,
         // unminified so the profile names real classes (R8 rewrites them for the release build),

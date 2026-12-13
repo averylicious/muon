@@ -6,6 +6,7 @@ import unittest
 from unittest import mock
 
 from isolate_gradle_distribution import isolate_distribution, verify_properties, QUARANTINE, main
+from workflow_text import gradle_jobs
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -110,9 +111,8 @@ class DistributionIsolationTest(unittest.TestCase):
                 move.assert_not_called()
 
     def test_all_workflows_guard_after_restore_before_execution_and_signing(self):
-        for name in ('android.yml', 'baseline-profile.yml'):
-            with self.subTest(workflow=name):
-                text = (ROOT / '.github/workflows' / name).read_text()
+        for name, text in gradle_jobs():
+            with self.subTest(job=name):
                 blocks = text.split('      - name: ')
                 setup = next(b for b in blocks if b.startswith('Set up Gradle and validate wrapper'))
                 guard = next(b for b in blocks if b.startswith('Isolate restored Gradle distributions before execution'))
@@ -122,16 +122,12 @@ class DistributionIsolationTest(unittest.TestCase):
                 self.assertIn('python3 -I tools/isolate_gradle_distribution.py', guard)
                 self.assertNotIn('continue-on-error', guard)
                 self.assertNotIn('always()', guard)
-                if name == 'android.yml':
-                    self.assertIn("if: steps.scope.outputs.build_apks == 'true'", guard)
-                else:
-                    self.assertNotIn('if:', guard)
+                self.assertNotIn('if:', guard)
                 i = text.index('python3 -I tools/isolate_gradle_distribution.py')
                 self.assertLess(text.index('uses: gradle/actions/setup-gradle@'), i)
                 self.assertLess(i, text.index('./gradlew'))
-                if 'Restore signing' in text:
-                    self.assertLess(i, text.index('Restore signing'))
-
+                if 'Restore ' in text:
+                    self.assertLess(i, text.index('- name: Restore '))
 
 if __name__ == '__main__':
     unittest.main()

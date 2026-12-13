@@ -11,7 +11,7 @@ While the repository is public, source, history, release assets and Actions logs
 
 ### Documentation-only checks
 
-The workflow keeps the **Build, test and sign** check name; its scope summary says what actually ran. Documentation-only pushes run the Python scope/publication tests and validate changed Markdown/text (UTF-8, no conflict markers, no unclosed fences). They skip Java/SDK/Gradle setup, signing-key restoration, artifacts and publication, and need no phone QA.
+The required **Build, test and sign** check is the workflow's final gate job (below); the scope job's summary says what actually ran. Documentation-only pushes run the Python scope/publication tests and validate changed Markdown/text (UTF-8, no conflict markers, no unclosed fences). The test, lint and build jobs are skipped, so there is no Java/SDK/Gradle setup, signing-key restoration, artifact or publication, and no phone QA is needed.
 
 `tools/ci_scope.py` selects the scope conservatively:
 
@@ -19,7 +19,7 @@ The workflow keeps the **Build, test and sign** check name; its scope summary sa
 - **Compared range:** main pushes compare the whole push and everything since the newest eligible published Canary; other branches also compare all unmerged changes against their merge base with main, so a README-only follow-up on a feature branch still builds the app. New branches compare against main. Missing history or an empty comparison selects a full build. Deleted-branch events build nothing; full history is checked out for the comparisons.
 - **Main publication:** a documentation push on main publishes a Canary only when app changes since the last Canary are still unpublished (for example after it cancelled an app merge's run); otherwise it publishes nothing.
 - **Refreshed documentation branches** may skip rebuilding inherited main changes only when the branch itself has no non-documentation changes, the push preserves ancestry, and those main changes already have a complete, matching Canary publication (optionally followed by documentation-only main commits). Removed feature code, force pushes, stale main integration, unpublished main code or missing evidence select a full build.
-- **Publication evidence** comes from paginated GitHub Releases metadata with the build job's existing `contents: read` token. An eligible baseline is a non-draft Canary prerelease with a publication timestamp, its APK/BUILD.txt/SHA256SUMS present and nonempty, and a reachable tag matching the target SHA our publisher recorded; the highest eligible run number wins. Tags without releases, drafts, missing assets, moved tags and unrelated histories cannot hide unpublished app changes. This is metadata validation, not a re-download of old APKs. No eligible baseline, API/authentication failure, malformed responses or a timeout select the full build. Ordinary feature-branch documentation pushes make no lookup.
+- **Publication evidence** comes from paginated GitHub Releases metadata with the scope job's `contents: read` token. An eligible baseline is a non-draft Canary prerelease with a publication timestamp, its APK/BUILD.txt/SHA256SUMS present and nonempty, and a reachable tag matching the target SHA our publisher recorded; the highest eligible run number wins. Tags without releases, drafts, missing assets, moved tags and unrelated histories cannot hide unpublished app changes. This is metadata validation, not a re-download of old APKs. No eligible baseline, API/authentication failure, malformed responses or a timeout select the full build. Ordinary feature-branch documentation pushes make no lookup.
 
 Tags and **Run workflow** always take the full signed path. Avoid commit-message skip directives and top-level path filters, which can leave required checks pending ([GitHub documentation](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/skip-workflow-runs)). Fork PRs do not receive the signed build, and no secret permissions are broadened. Check live branch protection and the latest checkpoint for server-side enforcement; prose is not evidence it is enabled. The separate read-only **Branch policy / Branch direction** workflow checks branch direction and integration freshness without secrets or APKs, including for fork PRs. See [parallel tracks](parallel-tracks.md). CI also checks that the manifest and extraction rules exclude all Android storage domains from backup and device transfer.
 
@@ -34,7 +34,7 @@ It fails on issue or PR numbers in code comments and on KDoc `[Symbol]` links th
 
 ### Stable tags and release notes
 
-Stable `vMAJOR.MINOR.PATCH` tag runs check ancestry with `tools/check_release_policy.py` before restoring signing keys and again before publication: the tag must resolve to the workflow commit, and that commit must already be included in fetched `main`. Shallow history or missing refs fail closed. Branch artifacts and main Canary behaviour are unaffected. This guards accidental cross-track promotion, not trusted writers who can edit workflows or tags pointing at workflows that predate the guard. A passing check does not authorize a Stable release; the user must still request one.
+Stable `vMAJOR.MINOR.PATCH` tag runs check ancestry with `tools/check_release_policy.py` in the scope job, again in the Stable build job before restoring signing keys, and again before publication: the tag must resolve to the workflow commit, and that commit must already be included in fetched `main`. Shallow history or missing refs fail closed. Branch artifacts and main Canary behaviour are unaffected. This guards accidental cross-track promotion, not trusted writers who can edit workflows or tags pointing at workflows that predate the guard. A passing check does not authorize a Stable release; the user must still request one.
 
 Generated release notes describe access according to the repository's current visibility and link the Obtainium guide. Published releases are never overwritten on reruns. Run numbers keep increasing on documentation-only runs, so version codes may have gaps; compare APK versions only for runs that built them.
 
@@ -42,21 +42,24 @@ Generated release notes describe access according to the repository's current vi
 
 - **JDK:** all three Java/Gradle workflows (Android APKs, Baseline Profile tools, Dependency graph) set up Temurin 17 through the pinned Java setup action with `verify-signature: true`. When the action downloads an archive, it checks the detached signature with its bundled key, and an invalid or missing signature stops setup before Gradle or signing. When the hosted image already provides a matching Temurin 17, the action uses that preinstalled JDK as part of the trusted runner image without downloading or re-verifying it; CI no longer quarantines it to force a download on every run. This does not authenticate the runner, action bundle, SDK or Gradle caches. [Earlier review and limits](archive/audits/2026-10-04-java-action-trust.md).
 - **Gradle wrapper:** restored `GRADLE_USER_HOME/wrapper/dists` is moved out of lookup before SDK setup, so the pinned wrapper reinstalls against the checked-in distribution checksum. Changed wrapper properties, unexpected paths and incomplete moves are rejected; wrapper upgrades must refresh the source-review receipt. Dependency caches remain and post-action cleanup is disabled. This does not authenticate plugins or dependencies. [Source and run evidence](archive/audits/2026-10-05-gradle-distribution-refresh.md).
-- **Build order:** the Ubuntu 24.04 runner installs JDK 17 and the Android SDK named in the workflow, validates the wrapper, and runs the explicit checks before any signing material is restored:
+- **Job layout:** `Android APKs` runs these jobs on Ubuntu 24.04:
 
-```sh
-./gradlew --no-daemon :app:testDebugUnitTest :app:testReleaseUnitTest :app:lintDebug :app:lintRelease
-```
+| Job | Runs when | Does | Secrets |
+| --- | --- | --- | --- |
+| **Scope and Python checks** (`scope`) | Every run | Python tool tests, comment check, Stable ancestry, `tools/ci_scope.py`, diagnostic mode, version and channel. No JDK or SDK. | None |
+| **Unit tests and lint** (`test-lint`) | Full builds | `./gradlew :app:testDebugUnitTest :app:testReleaseUnitTest :app:lintDebug :app:lintRelease`; uploads `reports-<commit>` | None |
+| **Build and verify APKs** (`build-sign`) | Full builds except Stable tags | `./gradlew :app:assembleDebug :app:assembleRelease`, both signed with the **debug key**; verifies and uploads the APKs | `MUON_DEBUG_KEYSTORE_BASE64` only |
+| **Build and sign Stable** (`build-stable`) | `v*` tags only, in the `release` environment | Rechecks ancestry, builds both APKs, release signed with **muon-release** | Debug key plus `MUON_RELEASE_*` |
+| **Build, test and sign** (`gate`) | Always | `tools/ci_gate.py`: fails unless every job this run needed succeeded and the others were skipped | None |
+| **Publish private release** (`publish`) | Canary on `main`, Stable on tags, after the gate | `tools/publish-release.py` | `contents: write` token |
 
-Only then does it restore the keys and build the signed APKs:
+`test-lint` and the build job run in parallel after `scope`. Each Gradle job sets up JDK 17, verifies the wrapper, isolates restored Gradle distributions and installs the SDK on its own runner. The gate always runs (`if: always()`), because GitHub treats a skipped required check as passing; a failed or cancelled job, or the wrong build job for the channel, fails it. Publication needs the gate's success.
 
-```sh
-./gradlew --no-daemon :app:assembleDebug :app:assembleRelease
-```
+- **Signing boundary:** the release key lives only in the `release` GitHub Environment, which accepts deployments from `v*` tags only, and only `build-stable` names that environment or any `MUON_RELEASE_*` secret. Every other build signs the release variant with the debug key, so R8 and resource shrinking are still built and verified on every push without the permanent key. `app/build.gradle.kts` uses the release key only when `MUON_RELEASE_KEYSTORE` is set; a password without a keystore, or an empty keystore path, stops the build instead of falling back. `tools/verify-apks.py` pins the release APK to the **release** certificate on tag runs and to the **debug** certificate everywhere else, so a debug-signed Stable or a release-signed branch build fails. A non-Stable `app-release-<commit>` artifact's `BUILD.txt` says `Signing: debug key (non-Stable CI verification build; Stable v* tags use muon-release)`, and `tools/publish-release.py` refuses any artifact with a `Signing:` line.
 
-This keeps keys and the release password out of the unit tests and full lint. It reduces direct exposure; it is not an isolation boundary: earlier code on the runner can still alter the workspace or Gradle home, and the signed assemble runs AGP's implicit checks (such as release vital lint) and all plugins with the keys present.
+Unit tests and full lint run in a job with no secrets, on a runner that never sees a key, so they also run fully on branches without secrets (such as Dependabot's). This does not isolate the build jobs: they build the same source, and the signed assemble runs AGP's implicit checks (such as release vital lint) and all plugins with the keys present.
 
-Three artifacts are retained for 14 days: `app-debug-<commit>`, `app-release-<commit>` and `reports-<commit>` (unit tests, lint, release R8 mapping). A diagnostic build renames the Canary artifact `app-diagnostic-<commit>` (below). APK archives include SHA256SUMS and commit/run/version information; copy anything you want to keep before expiry. Actions are pinned to verified commit SHAs, the build token has only `contents: read`, a separate publishing job receives `contents: write`, and checkout credentials are not persisted. See [GitHub's artifact documentation](https://docs.github.com/en/actions/tutorials/store-and-share-data).
+Four artifacts are retained for 14 days: `app-debug-<commit>`, `app-release-<commit>`, `reports-<commit>` (unit tests and lint) and `mapping-<commit>` (release R8 mapping). A diagnostic build renames the Canary artifact `app-diagnostic-<commit>` (below). APK archives include SHA256SUMS and commit/run/version information; copy anything you want to keep before expiry. Actions are pinned to verified commit SHAs, jobs get only `contents: read` except publication's `contents: write`, and checkout credentials are not persisted. See [GitHub's artifact documentation](https://docs.github.com/en/actions/tutorials/store-and-share-data).
 
 The **Baseline Profile tools** workflow is manual-only (**Actions → Baseline Profile tools → Run workflow**); pushes and PRs never trigger it. It builds the Benchmark app and generator APKs with the debug key and keeps them seven days; see [Baseline Profile](baseline-profile.md). Real Tauon/device instrumentation remains a manual LAN test (`tools/device-proof.sh`); hosted runners cannot reach the user's desktop or Pixel, and CI never opens a tunnel to the LAN.
 
@@ -65,7 +68,7 @@ The **Baseline Profile tools** workflow is manual-only (**Actions → Baseline P
 | Variant | Package / launcher name | Signing | Installation behavior |
 | --- | --- | --- | --- |
 | Debug | `dev.avery.muon` / Muon β (the Canary channel) | Original milestone debug key | Updates the existing Pixel app and preserves its connection settings |
-| Release | `dev.avery.muon.release` / Muon | Dedicated RSA 4096 release key | Installs alongside debug with its own settings; connect it to Tauon separately |
+| Release | `dev.avery.muon.release` / Muon | Dedicated RSA 4096 release key on Stable tags; the debug key in every other CI artifact | Installs alongside debug with its own settings; connect it to Tauon separately. A branch or Canary run's release APK is for verification only and cannot update a Stable install |
 
 Release is non-debuggable, minified and resource-shrunk. Canary (the debug build type) is also non-debuggable, so phone QA reflects real performance (#125); it is not minified. `tools/verify-apks.py` rejects a debuggable APK of either variant, except the opt-in diagnostic app below. CI uses the workflow run number as Android versionCode, which alone decides updates. versionName comes from release-please's state (`tools/next_version.py`): a Stable tag builds as its own version and must match `version.txt`, so tag only after the release PR has merged. Every other build is named after the release it leads up to: `version.txt` while that release is untagged, else the open release PR's version, else the next patch. Canary appends `-canary.<run>`. Local builds use `version.txt`. Older artifacts can be rejected as downgrades; use a newer run. Local builds default to versionCode 1; set `MUON_VERSION_CODE` higher than the installed version if needed. Each app controls its own Android player; audio focus coordinates them.
 
@@ -85,7 +88,7 @@ A diagnostic run never publishes: its channel is `none`, the publish job separat
 
 For playback tracing, the player attaches Media3's standard `EventLogger` (logcat tag `MuonPlayer`) under the same debuggable-flag check, so Canary, Stable and Benchmark never do. Muon adds nothing to its output, which covers player state, loads, track formats, the playing song's tags (title, artist and the like) and errors with their exception text, which can include the Tauon LAN address. Read it with `adb logcat -s MuonPlayer`; it stays on the phone.
 
-`tools/verify-apks.py` makes the same selection from the same event: a diagnostic run requires the diagnostic APK to be debuggable with its label and version; every other run requires both APKs to be non-debuggable; the release APK is always non-debuggable. Package, versionCode, certificate and label are verified for both.
+`tools/verify-apks.py` makes the same selection from the same event: a diagnostic run requires the diagnostic APK to be debuggable with its label and version; every other run requires both APKs to be non-debuggable; the release APK is always non-debuggable. Package, versionCode, certificate (debug, or release on a Stable tag) and label are verified for both.
 
 It installs **beside** Canary and Stable and shares none of their indexes, files or settings. Connect it separately and use disposable audio for failure testing. A separate app does not isolate the physical SD card: keep regular Muon stopped during unmount tests and always remount afterward; never use existing user downloads as fault-injection fixtures. Performance is **not representative** with debugging enabled (#125). Return to ordinary Canary or Stable for listening; never uninstall them to leave diagnostic mode.
 
@@ -116,15 +119,41 @@ The helper reads passwords locally and passes them as environment variables, not
 
 ## Restore GitHub Actions after repository migration
 
-Create these **repository Actions secrets** in the new private repository:
+Create these secrets:
 
-| Secret | Value |
-| --- | --- |
-| `MUON_DEBUG_KEYSTORE_BASE64` | Base64 of the original debug.keystore |
-| `MUON_RELEASE_KEYSTORE_BASE64` | Base64 of muon-release.p12 |
-| `MUON_RELEASE_PASSWORD` | Release password in credentials.json (used for store and key) |
+| Secret | Where | Value |
+| --- | --- | --- |
+| `MUON_DEBUG_KEYSTORE_BASE64` | Repository Actions secret | Base64 of the original debug.keystore |
+| `MUON_RELEASE_KEYSTORE_BASE64` | `release` environment secret | Base64 of muon-release.p12 |
+| `MUON_RELEASE_PASSWORD` | `release` environment secret | Release password in credentials.json (used for store and key) |
 
-The current repository has all three configured. GitHub secrets cannot be retrieved as a recovery backup; keep the local/1Password originals. Restored key files exist only under runner temporary storage, are removed in an always-run cleanup step, and are excluded from caches and uploaded artifacts. Missing secrets fail the build rather than silently generating new identities. Only grant repository push access to people trusted with signing; a modified workflow on a pushed branch can access repository secrets. Fork PR workflows are not enabled.
+GitHub secrets cannot be retrieved as a recovery backup; keep the local/1Password originals. Restored key files exist only under runner temporary storage, are removed in an always-run cleanup step, and are excluded from caches and uploaded artifacts. Missing secrets fail the build rather than silently generating new identities. Only grant repository push access to people trusted with signing; a modified workflow on a pushed branch can access repository secrets (the debug key), while environment secrets reach only jobs the `release` environment admits. Fork PR workflows are not enabled.
+
+## Restore repository settings
+
+On GitHub Free, switching the repository between private and public removes branch protection and rulesets. Reapply them, after checking the plan with `--dry-run`:
+
+```sh
+tools/restore_github_settings.sh --dry-run    # reads only; prints every write
+tools/restore_github_settings.sh              # default repository averylicious/muon
+tools/restore_github_settings.sh OWNER/REPO
+```
+
+It uses the signed-in `gh` (admin access needed) and stores no token. Rerunning it is safe: it updates rulesets by name rather than duplicating them, keeps reviewers already set on the `release` environment, and removes deployment policies other than `v*` tags. It sets:
+
+1. Actions: SHA pinning required, read-only default workflow token, Actions cannot approve pull requests.
+2. Vulnerability alerts and Dependabot security updates.
+3. The `release` environment, deployable only from `v*` tags.
+4. Rulesets **Protect gen-4-progressive-blur** (pull request with no required approvals, **Build, test and sign** and **Branch direction** checks, no force pushes or deletion) and **Protect Stable v\* tags** (no deletion, moving or force-updating). Neither has bypass actors.
+5. `main` branch protection: pull request with no required approvals, up-to-date **Build, test and sign** and **Branch direction** checks, no force pushes or deletion, admins not enforced.
+
+Then finish in the GitHub web interface:
+
+- [ ] **Settings → Secrets and variables → Actions:** move `MUON_RELEASE_KEYSTORE_BASE64` and `MUON_RELEASE_PASSWORD` from Repository secrets to the `release` environment's secrets (secrets cannot be read back, so re-enter them from 1Password), then delete the repository copies. Keep `MUON_DEBUG_KEYSTORE_BASE64` a repository secret.
+- [ ] **Settings → Environments → release:** optionally add yourself as a required reviewer, so each Stable build waits for approval before it can read the release key.
+- [ ] **Settings → Advanced Security:** confirm the Dependency graph is enabled.
+- [ ] **Settings → General → Releases:** enable immutable releases.
+- [ ] Push a branch and check **Build, test and sign** passes; at the next Stable tag, check `build-stable` ran in the `release` environment.
 
 For workstream names versus APK versions, see [workstream names and release versions](release-naming.md).
 
@@ -134,7 +163,7 @@ The APK verifier checks both variants, including the diagnostic app, after manif
 
 ## Dependency updates and graph
 
-- **Dependabot** (`.github/dependabot.yml`) checks the pinned GitHub Actions monthly and groups every bump into one PR, keeping the `@<commit SHA> # vX` style. Workflows on its branches get no Actions secrets, so the Android APKs run fails at signing-key restoration after unit tests and lint have run; that failure is expected. Review the new action commits like any workflow change.
+- **Dependabot** (`.github/dependabot.yml`) checks the pinned GitHub Actions monthly and groups every bump into one PR, keeping the `@<commit SHA> # vX` style. Workflows on its branches get no Actions secrets: **Unit tests and lint** runs fully, while **Build and verify APKs** fails at debug-key restoration, failing **Build, test and sign**; that failure is expected. Review the new action commits like any workflow change.
 - **Dependency graph** (`.github/workflows/dependency-graph.yml`) runs `gradle/actions/dependency-submission` on `main` pushes that change `*.gradle.kts`, `gradle/**` or the workflow itself, and on manual dispatch. It never runs for PRs, uses no secrets, and holds `contents: write` only to submit the resolved Gradle dependencies, which feed GitHub's dependency graph and Dependabot alerts. It verifies the wrapper first and disables Gradle caching, since the action restores and runs Gradle in one step that `isolate_gradle_distribution.py` cannot guard. Submission is inventory, not verification: it does not authenticate artifacts or enable Gradle dependency verification.
 
 The earlier observation-only **Dependency inventory** workflow (checksum candidates, cold Robolectric runtime and SDK tool inventories) was retired; its reviews remain under [`docs/archive/audits/`](archive/audits/).
