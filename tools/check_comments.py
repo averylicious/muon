@@ -252,7 +252,7 @@ def check(bases, head='HEAD', paths=None):
                 continue
             if ISSUE.search(comment):
                 errors.append((path, number, 'issue or PR number in a comment: put history in the '
-                                             'commit or PR, or point to a docs/issues/ file'))
+                                             'commit, PR, or GitHub issue'))
             if DATE.search(comment):
                 warnings.append((path, number, 'date in a comment: comments describe the code as it stands'))
             kdoc = kdoc_comments.get(number, '')
