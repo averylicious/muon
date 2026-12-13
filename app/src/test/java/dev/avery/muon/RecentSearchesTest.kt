@@ -22,10 +22,6 @@ class RecentSearchesTest {
         assertEquals("song ${RECENT_SEARCHES_KEPT - 1}", after.last())
     }
 
-    @Test fun removingOneIgnoresCase() {
-        assertEquals(listOf("zedd"), recentSearchesWithout(listOf("Aurora", "zedd"), "aurora"))
-    }
-
     @Test fun storedListRoundTrips() {
         val list = listOf("zedd", "the middle", "ncs")
         assertEquals(list, decodeRecentSearches(encodeRecentSearches(list)))

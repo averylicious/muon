@@ -14,6 +14,12 @@ class LibraryLoadBudgetTest {
     private fun labelBytes(lists: List<TauonPlaylist>) = lists.sumOf {
         it.id.toByteArray(Charsets.UTF_8).size.toLong() + it.name.toByteArray(Charsets.UTF_8).size
     }
+    private fun combineBudgetedLoad(lists: List<TauonPlaylist>, loaded: Map<String, List<TauonTrack>>,
+        previous: Map<String, List<TauonTrack>>?, limits: LibraryLoadLimits): LibraryLoad {
+        val load = BudgetedLibraryLoad(lists, limits)
+        for (id in lists.map { it.id }.distinct()) loaded[id]?.let { load.add(id, it) }
+        return load.finish(previous)
+    }
 
     @Test fun sharedIdsAndObjectsStillCountEveryPlaylistOccurrence() {
         val track = song()

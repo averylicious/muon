@@ -58,8 +58,6 @@ This keeps keys and the release password out of the unit tests and full lint. It
 
 Three artifacts are retained for 14 days: `app-debug-<commit>`, `app-release-<commit>` and `reports-<commit>` (unit tests, lint, release R8 mapping). Test builds rename the Canary artifact `app-diagnostic-<commit>` or `app-timings-<commit>` (below). APK archives include SHA256SUMS and commit/run/version information; copy anything you want to keep before expiry. Actions are pinned to verified commit SHAs, the build token has only `contents: read`, a separate publishing job receives `contents: write`, and checkout credentials are not persisted. See [GitHub's artifact documentation](https://docs.github.com/en/actions/tutorials/store-and-share-data).
 
-The optional **Baseline Profile tools** workflow runs two storage-gate tests in the Benchmark variant before restoring its debug key; an XML check requires both exactly once with no skips or failures (reports kept seven days). Real Tauon/device instrumentation remains a manual LAN test (`tools/device-proof.sh`); hosted runners cannot reach the user's desktop or Pixel, and CI never opens a tunnel to the LAN.
-
 ## Which APK to install
 
 | Variant | Package / launcher name | Signing | Installation behavior |
