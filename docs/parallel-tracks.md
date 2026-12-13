@@ -1,6 +1,6 @@
 # Parallel tracks
 
-Authorized by the user on 2026-09-28. Main and the experiment proceed independently, without routine live coordination. Current heads and permissions: [STATE.md](STATE.md).
+Authorized by the user on 2026-09-28. Main and the experiment proceed independently, without routine live coordination. Standing permissions: [STATE.md](STATE.md); verify live heads on GitHub.
 
 | Track | Destination | Default owner | Purpose |
 | --- | --- | --- | --- |
@@ -37,7 +37,7 @@ Before merging, refresh the head, destination and CI. **Build, test and sign** a
 gh api -X PUT repos/averylicious/muon/pulls/<n>/merge -f merge_method=merge -f sha=<CI-verified head>
 ```
 
-The check is a snapshot, not a lock, and does not catch hand-copied changes or prove semantic compatibility. Review build/dependency, settings/schema migrations, storage, playback contracts and CI/signing in every integration; never resolve a conflict by taking a whole file from one side. Server-side protection on `main` must be verified live ([STATE.md](STATE.md)).
+The check is a snapshot, not a lock, and does not catch hand-copied changes or prove semantic compatibility. Review build/dependency, settings/schema migrations, storage, playback contracts and CI/signing in every integration; never resolve a conflict by taking a whole file from one side. Server-side protection on `main` must be verified live on GitHub.
 
 ## Evidence and builds
 

@@ -52,4 +52,4 @@ release link. Flag behaviour changes that need retesting. No Stable.
 - See [CI details](ci.md). Test APKs are 14-day **Actions artifacts**, not GitHub Releases, so Obtainium does not see them. Artifact names carry the full SHA; each ZIP has `BUILD.txt` and `SHA256SUMS`.
 - Branch and main builds share the Canary signing identity. If Android rejects an older APK, rerun that branch rather than uninstalling.
 - Docs-only changes report a lightweight check with no APK: write "No APK generated; device QA not needed".
-- Another Astra taking over starts from the [resume order](STATE.md#resume-order).
+- Any contributor resuming work starts from the [resume order](STATE.md#resume-order) and live GitHub state.

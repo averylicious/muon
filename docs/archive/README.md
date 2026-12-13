@@ -1,6 +1,6 @@
 # Archive
 
-Historical evidence, kept unchanged so earlier receipts and commit-pinned links stay readable. Nothing here is current state or grants permission; start from [STATE](../STATE.md) and [open issue state](../issues/README.md).
+Historical evidence, kept unchanged so earlier receipts and commit-pinned links stay readable. Nothing here is current state or grants permission; start from [STATE](../STATE.md) and live GitHub issues/PRs.
 
 - [audits/](audits/README.md): main-track audit reports (2026-09-27 to 2026-11-10), machine-readable dependency and verification receipts in `audits/evidence/`, and [closed issue snapshots](audits/issues/README.md).
 - [handoffs/](handoffs/): dated session handoffs and release receipts, including the [2026-10-21 status archive](handoffs/2026-10-21-status-archive/STATE.md) and its [audit index](handoffs/2026-10-21-status-archive/audit-index.md).

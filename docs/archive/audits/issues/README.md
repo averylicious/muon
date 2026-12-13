@@ -1,6 +1,6 @@
 # Audit issue state (archived)
 
-> **Archived.** Closed-issue snapshots from the main-track audit. Open issue #83 and the current reporting contract live in [docs/issues/](../../../issues/README.md); the table below is the index as it stood at archival (#401, #646, and #671 were closed during spring clean on 2026-11-30 and moved back here).
+> **Archived.** Historical issue snapshots from the main-track audit (including #83 and #869, archived when `docs/issues/` mirroring was retired in favour of live GitHub issues).
 
 | Workstream | Current state | GitHub owner record |
 | --- | --- | --- |
@@ -39,7 +39,7 @@
 | Published Gradle advisories — main/experimental tool updates | [#693](693.md) | [Issue #693](https://github.com/averylicious/muon/issues/693) |
 | Selected-network discovery — post-RC acceptance | [#638](638.md) | [Issue #638](https://github.com/averylicious/muon/issues/638) |
 | Collection worker projections — post-RC acceptance | [#639](639.md) | [Issue #639](https://github.com/averylicious/muon/issues/639) |
-| Measured Baseline Profile benefit — post-RC assessment / engineering next | [#83](../../../issues/83.md) | [Issue #83](https://github.com/averylicious/muon/issues/83) |
+| Measured Baseline Profile benefit — post-RC assessment / engineering next | [#83](83.md) | [Issue #83](https://github.com/averylicious/muon/issues/83) |
 | Refined M3E candidate / finite next-RC delta audit | [#661](661.md) | [Issue #661](https://github.com/averylicious/muon/issues/661) |
 | M3E predictive Back lifecycle | [#658](658.md) | [Issue #658](https://github.com/averylicious/muon/issues/658) |
 | Intermittent M3E stream buffering — closed 2026-11-30 (spring clean) | [#671](671.md) | [Issue #671](https://github.com/averylicious/muon/issues/671) |
