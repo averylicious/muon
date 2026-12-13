@@ -5,6 +5,7 @@ import tempfile
 import unittest
 
 from verify_gradle_wrapper import verify_wrapper
+from workflow_text import gradle_jobs
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -34,29 +35,24 @@ class WrapperVerificationTest(unittest.TestCase):
                 verify_wrapper(path, expected)
 
     def test_all_gradle_workflows_check_before_cache_restore_and_gradle(self):
-        for name in ('android.yml', 'baseline-profile.yml'):
-            with self.subTest(workflow=name):
-                workflow = (ROOT / '.github/workflows' / name).read_text()
+        for name, workflow in gradle_jobs():
+            with self.subTest(job=name):
                 blocks = workflow.split('      - name: ')
                 guard = next(block for block in blocks if block.startswith('Verify wrapper before Gradle cache restore'))
                 self.assertIn('run: python3 tools/verify_gradle_wrapper.py', guard)
                 self.assertNotIn('continue-on-error', guard)
-                if name == 'android.yml':
-                    self.assertIn("if: steps.scope.outputs.build_apks == 'true'", guard)
-                else:
-                    self.assertNotIn('if:', guard)
+                self.assertNotIn('if:', guard)
                 index = workflow.index('run: python3 tools/verify_gradle_wrapper.py')
                 self.assertLess(index, workflow.index('uses: gradle/actions/setup-gradle@'))
                 self.assertLess(index, workflow.index('./gradlew'))
                 self.assertNotIn('continue-on-error', workflow)
                 self.assertNotIn('if: always()', blocks[blocks.index(guard) + 1])
-                if 'Restore signing' in workflow:
-                    self.assertLess(index, workflow.index('Restore signing'))
+                if 'Restore ' in workflow:
+                    self.assertLess(index, workflow.index('- name: Restore '))
 
     def test_all_gradle_workflows_verify_fresh_temurin_archives(self):
-        for name in ('android.yml', 'baseline-profile.yml'):
-            with self.subTest(workflow=name):
-                workflow = (ROOT / '.github/workflows' / name).read_text()
+        for name, workflow in gradle_jobs():
+            with self.subTest(job=name):
                 setup = next(block for block in workflow.split('      - name: ')
                              if block.startswith('Set up Java 17'))
                 self.assertIn('uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961', setup)
@@ -67,7 +63,6 @@ class WrapperVerificationTest(unittest.TestCase):
                 # Keep one reviewed Java setup step; do not silently add a second runtime selection.
                 self.assertEqual(workflow.count('uses: actions/setup-java@'), 1)
                 self.assertLess(workflow.index('uses: actions/setup-java@'), workflow.index('./gradlew'))
-
 
 if __name__ == '__main__':
     unittest.main()

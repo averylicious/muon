@@ -27,7 +27,7 @@ Canary is built non-debuggable on purpose, so phone testing sees real performanc
 ## Signing
 
 - **Debug key:** kept in the ignored `.local/debug.keystore`. Keep it: an APK signed with a different debug key can't update the installed Canary. A fresh checkout can generate a new one, so restore the original, or install a CI artifact instead.
-- **Signed release build:** `python3 tools/build-signed.py` reads a local signing backup (`.local/signing/`) without putting passwords on the command line. Without it, `assembleRelease` builds an unsigned APK.
+- **Signed release build:** `python3 tools/build-signed.py` reads a local signing backup (`.local/signing/`) without putting passwords on the command line. Without it, `assembleRelease` signs the release APK with the debug key, for testing only (it cannot update a Stable install).
 - **Recovery:** key recovery and the CI secrets are covered in [CI and signing](ci.md). Never commit keys or passwords.
 
 ## Tests
