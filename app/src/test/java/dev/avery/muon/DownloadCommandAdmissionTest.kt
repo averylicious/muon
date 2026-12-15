@@ -85,43 +85,16 @@ class DownloadCommandAdmissionTest {
         } finally { database.close() }
     }
 
-    @Test fun sharedStorageGateRefusesServiceRemovalBeforeMutationAndAdmitsAfterDrain() {
-        val gate=SavedStorageBarrier()
-        phone=Shelf.ownedLegacy(phone.cache,phone.manager,phone.service,gate)
-        card=Shelf.ownedLegacy(card.cache,card.manager,card.service,gate)
-        val previous=requireNotNull(OfflineStore.current())
-        val made=OfflineStore.Store(phone,previous.art,previous.played,previous.prefs,database,{}, {},storageBarrier=gate)
-        made.card=card; storeField.set(null,made)
-        val controller=service(); val held=gate.exclusive()
-        try {
-            controller.get().onStartCommand(removal(),0,1); awaitSettled(phone.manager)
-            assertEquals(Download.STATE_COMPLETED,phone.manager.downloadIndex.getDownload(kept)?.state)
-            assertTrue(phone.cache.isCached(kept,0,payload.size.toLong()))
-            assertFalse(phone.available()); assertFalse(card.available())
-        } finally { held.close() }
-        controller.get().onStartCommand(removal(),0,2); awaitSettled(phone.manager)
+    @Test fun anOrdinaryRemovalIsAdmittedAndOtherWorkCommandsPassUnchanged() {
+        val controller=service()
+        for(action in listOf(DownloadService.ACTION_RESUME_DOWNLOADS,DownloadService.ACTION_SET_REQUIREMENTS,
+            DownloadService.ACTION_PAUSE_DOWNLOADS)) {
+            val intent=android.content.Intent(action)
+            assertSame(intent,OfflineStore.admitCommand(app,intent,phone))
+        }
+        controller.get().onStartCommand(removal(),0,1); awaitSettled(phone.manager)
         assertNull(phone.manager.downloadIndex.getDownload(kept))
         assertTrue(phone.cache.getCachedSpans(kept).isEmpty())
-    }
-
-    @Test fun uncertainPlayedSourceRefusesOrdinaryPhoneRemovalBeforeActualManagerAndIndex() {
-        val controller=service()
-        val source=androidx.media3.datasource.cache.CacheDataSource.Factory().setCache(phone.cache).createDataSourceForDownloading()
-        phone.retainUncertainPlayedSource(PlayedCopyWriter(source,
-            androidx.media3.datasource.DataSpec.Builder().setUri("https://fixture.invalid/played").setKey(playedKey("fixture")).build()) { 512_000 })
-        controller.get().onStartCommand(removal(),0,1); awaitSettled(phone.manager)
-        assertEquals(Download.STATE_COMPLETED,phone.manager.downloadIndex.getDownload(kept)?.state)
-        assertTrue(phone.cache.isCached(kept,0,payload.size.toLong()))
-        assertFalse(phone.available())
-        assertEquals("Saved-copy storage is paused because a played-copy source couldn't close. " +
-            "Existing copies were kept; fully stop Muon before trying again.",ShadowToast.getTextOfLatestToast())
-        for(action in listOf(DownloadService.ACTION_RESUME_DOWNLOADS,DownloadService.ACTION_SET_REQUIREMENTS)) {
-            val intent=android.content.Intent(action)
-            assertEquals(DownloadService.ACTION_INIT,OfflineStore.admitCommand(app,intent,phone)?.action)
-        }
-        val pause=android.content.Intent(DownloadService.ACTION_PAUSE_DOWNLOADS)
-        assertSame(pause,OfflineStore.admitCommand(app,pause,phone))
-        assertNotNull(phone.manager.downloadIndex.getDownload(kept))
     }
 
     // ---- Bulk commands that would reach only the manager's in-memory rows never reach Media3 ----

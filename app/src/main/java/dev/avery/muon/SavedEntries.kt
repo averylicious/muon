@@ -107,9 +107,7 @@ internal enum class SavedCoverage { Full, Partial, Missing, UnknownLength }
 internal data class SavedEntry(val ref: SavedRef, val song: TauonTrack?, val from: String?, val state: Int?,
     val coverage: SavedCoverage, val bytes: Long, val ownCover: Boolean, val stoppedAfterRestart: Boolean = false,
     /** The retained encoded record exceeded the display budget, so it was never decoded. */
-    val storedMetadataTooLarge: Boolean = false,
-    /** Combined-shelf badge hydrated with this page, never retained for the entire library. */
-    val mark: DownloadMark? = null) {
+    val storedMetadataTooLarge: Boolean = false) {
     /** Whether every byte is held and its download, if any, finished: what can be played. */
     val complete: Boolean get() = coverage == SavedCoverage.Full && (state == null || state == Download.STATE_COMPLETED || stoppedAfterRestart)
     // Old index/cache metadata predates incoming tag limits. Keep its record, but never put unsafe
@@ -175,8 +173,10 @@ internal class IndexCensus(val rows: List<IndexRow>) : OwnershipCensus {
     override fun soleOwner(id: String): Boolean = row(id)?.let { soleOwner(it) } == true
 
     companion object {
-        /** For fixtures holding full rows; production reads [DiskOwnershipCensus]. */
         fun of(downloads: List<Download>) = IndexCensus(downloads.map(IndexRow::of))
+
+        /** Every row of [index], one full record at a time; a failed read throws, never a partial census. */
+        fun read(index: DownloadIndex) = IndexCensus(ArrayList<IndexRow>().also { rows -> forEachIndexRow(index) { rows += it } })
     }
 }
 
@@ -231,31 +231,23 @@ internal class PlayedClaimsUnavailable : java.io.IOException("Played-copy protec
  * saves use `saved/`), so this set can only shrink after it is read, and holding
  * on to it keeps every such key protected. Until it is read, no played copy is removed at all.
  */
-internal class PlayedClaims private constructor(@Volatile private var claimed: Set<String>?,
-    private val disk: PlayedClaimDisk? = null) {
+internal class PlayedClaims private constructor(@Volatile private var claimed: Set<String>?) {
     constructor() : this(null)
-    /** Runtime uses a derived private disk census; the in-memory variant remains a fixture seam. */
-    constructor(context: android.content.Context) : this(null, PlayedClaimDisk(
-        java.io.File(context.noBackupFilesDir, "played-claims-v1.db")))
 
-    val known: Boolean get() = disk?.known ?: (claimed != null)
+    val known: Boolean get() = claimed != null
 
-    fun ready(keys: Set<String>) { check(disk == null); claimed = keys }
+    fun ready(keys: Set<String>) { claimed = keys }
 
-    /** Off the main thread. On a failed read the disk claims become unknown and the in-memory ones stay as they were. */
-    fun read(index: DownloadIndex) {
-        if (disk != null) disk.read(index) else runCatching { ready(keysIn(index)) }
-    }
+    /** Off the main thread. On a failed read the claims stay as they were. */
+    fun read(index: DownloadIndex) { runCatching { ready(keysIn(index)) } }
 
     /** Whether the played cache may remove [key]: the index has been read and no row names it. */
-    fun removable(key: String): Boolean = disk?.removable(key) ?: (claimed?.let { key !in it } ?: false)
+    fun removable(key: String): Boolean = claimed?.let { key !in it } ?: false
 
     /** User removal reports an unavailable check without claiming that another row owns the copy. */
-    fun removableForRemoval(key: String): Boolean = disk?.removableForRemoval(key)
-        ?: (claimed?.let { key !in it } ?: throw PlayedClaimsUnavailable())
+    fun removableForRemoval(key: String): Boolean = claimed?.let { key !in it } ?: throw PlayedClaimsUnavailable()
 
-    /** Before exclusive deletion, retry a failed derived census through the index's own admission.
-     * The actual removal callback only queries the prepared claims; eviction never does this I/O. */
+    /** Before a user removal, retry a failed read; eviction never does this I/O. */
     fun prepareRemoval(index: DownloadIndex) { if (!known) read(index) }
 
     companion object {
@@ -300,13 +292,12 @@ internal fun savedInventory(shelf: SavedShelf, index: DownloadIndex, cache: Cach
 
 internal fun forEachSavedEntry(shelf: SavedShelf, index: DownloadIndex, cache: Cache, played: PlayedClaims?,
     ownsCover: (String) -> Boolean, include: (SavedRef) -> Boolean = { true },
-    checkpoint: () -> Unit = {}, playedKeys: (((String) -> Boolean) -> Unit)? = null,
-    emit: (SavedEntry) -> Unit) =
-    forEachSavedEntry(shelf, index, LegacySavedAudio(cache), played, ownsCover, include, checkpoint, playedKeys, emit)
+    checkpoint: () -> Unit = {}, emit: (SavedEntry) -> Unit) =
+    forEachSavedEntry(shelf, index, LegacySavedAudio(cache), played, ownsCover, include, checkpoint, emit)
 
 internal fun countCompleteSavedCopies(shelf: SavedShelf, index: DownloadIndex, cache: Cache,
-    includePlayed: Boolean, playedKeys: (((String) -> Boolean) -> Unit)? = null): Long =
-    countCompleteSavedCopies(shelf, index, LegacySavedAudio(cache), includePlayed, playedKeys)
+    includePlayed: Boolean): Long =
+    countCompleteSavedCopies(shelf, index, LegacySavedAudio(cache), includePlayed)
 
 internal fun savedInventory(shelf: SavedShelf, downloads: List<Download>, audio: SavedAudio, played: PlayedClaims?,
     ownsCover: (String) -> Boolean): List<SavedEntry> =
@@ -325,12 +316,11 @@ internal fun savedInventory(shelf: SavedShelf, index: DownloadIndex, audio: Save
 /** Streaming projection for a transactional consumer; a failed scan must never publish a prefix. */
 internal fun forEachSavedEntry(shelf: SavedShelf, index: DownloadIndex, audio: SavedAudio, played: PlayedClaims?,
     ownsCover: (String) -> Boolean, include: (SavedRef) -> Boolean = { true },
-    checkpoint: () -> Unit = {}, playedKeys: (((String) -> Boolean) -> Unit)? = null,
-    emit: (SavedEntry) -> Unit) = index.getDownloads().use { cursor ->
+    checkpoint: () -> Unit = {}, emit: (SavedEntry) -> Unit) = index.getDownloads().use { cursor ->
     projectSavedInventory(shelf, {
         cursor.moveToPosition(-1)
         sequence { while (cursor.moveToNext()) { checkpoint(); yield(cursor.download) } }
-    }, audio, played, ownsCover, include, checkpoint, playedKeys, emit)
+    }, audio, played, ownsCover, include, checkpoint, emit)
 }
 
 private fun savedInventory(shelf: SavedShelf, downloads: () -> Sequence<Download>, audio: SavedAudio, played: PlayedClaims?,
@@ -348,8 +338,7 @@ private fun inventoryAudioState(audio: SavedAudio, key: String): SavedAudioState
 
 private fun projectSavedInventory(shelf: SavedShelf, downloads: () -> Sequence<Download>, audio: SavedAudio, played: PlayedClaims?,
     ownsCover: (String) -> Boolean, include: (SavedRef) -> Boolean = { true },
-    checkpoint: () -> Unit = {}, playedKeys: (((String) -> Boolean) -> Unit)? = null,
-    emit: (SavedEntry) -> Unit) {
+    checkpoint: () -> Unit = {}, emit: (SavedEntry) -> Unit) {
     for (download in downloads()) {
         if (download.state == Download.STATE_REMOVING) continue
         val request = download.request
@@ -383,19 +372,16 @@ private fun projectSavedInventory(shelf: SavedShelf, downloads: () -> Sequence<D
                 storedMetadataTooLarge = state.displayMetadataLimited || (songData != null && songData.size > TRACK_METADATA_MAX_BYTES)))
             return true
         }
-        if (playedKeys != null) playedKeys(::projectPlayed)
-        else audio.forEachKey(::projectPlayed)
+        audio.forEachKey(::projectPlayed)
     }
 }
 
 /**
  * Count playable copies without decoding stored song tags, building display entries, sorting or reading
  * covers. Visibility and completeness match [savedInventory]. A failed scan throws; never return a partial count.
- * Production passes the complete derived disk census as [playedKeys]; the default enumeration is a
- * fixture seam.
  */
 internal fun countCompleteSavedCopies(shelf: SavedShelf, index: DownloadIndex, audio: SavedAudio,
-    includePlayed: Boolean, playedKeys: (((String) -> Boolean) -> Unit)? = null): Long {
+    includePlayed: Boolean): Long {
     var count = 0L
     index.getDownloads().use { cursor ->
         while (cursor.moveToNext()) {
@@ -413,7 +399,7 @@ internal fun countCompleteSavedCopies(shelf: SavedShelf, index: DownloadIndex, a
             if (SavedRef.played(key) != null && inventoryAudioState(audio, key)?.coverage == SavedCoverage.Full) count++
             return true
         }
-        if (playedKeys != null) playedKeys(::countPlayed) else audio.forEachKey(::countPlayed)
+        audio.forEachKey(::countPlayed)
     }
     return count
 }

@@ -10,6 +10,7 @@ import android.widget.Toast
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.cache.ContentMetadataMutations
+import androidx.media3.database.DatabaseProvider
 import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.cache.CacheDataSource
@@ -17,6 +18,7 @@ import androidx.media3.datasource.cache.NoOpCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.offline.DefaultDownloadIndex
+import androidx.media3.exoplayer.offline.DefaultDownloaderFactory
 import androidx.media3.exoplayer.offline.Download
 import androidx.media3.exoplayer.offline.DownloadManager
 import androidx.media3.exoplayer.offline.DownloadRequest
@@ -38,14 +40,6 @@ private const val BULK_REMOVAL_UNREADABLE = "Couldn't check all saved copies. Ch
 @androidx.annotation.OptIn(UnstableApi::class)
 internal class Shelf(val cache: SimpleCache, val manager: DownloadManager,
     val service: Class<out DownloadService>, val audio: SavedAudio, private val present: () -> Boolean = { true }) : ShelfState {
-    private var admission:SavedStorageBarrier?=null // Bound once by the construction factory, before exposure.
-    internal val storagePaused:Boolean get()=admission?.allowsShared==false
-    internal val storageAdmission:SavedStorageBarrier? get()=admission
-    companion object {
-        fun ownedLegacy(cache:SimpleCache,manager:DownloadManager,service:Class<out DownloadService>,
-            barrier:SavedStorageBarrier,present:()->Boolean={true},files:DataSource.Factory?=null)=
-            Shelf(cache,manager,service,BarrierSavedAudio(LegacySavedAudio(cache,files),barrier),present).also { it.admission=barrier }
-    }
     constructor(cache: SimpleCache, manager: DownloadManager, service: Class<out DownloadService>,
         present: () -> Boolean = { true }) : this(cache, manager, service, LegacySavedAudio(cache), present)
     /** Current-process service command/request retention; main-thread use only. */
@@ -60,13 +54,7 @@ internal class Shelf(val cache: SimpleCache, val manager: DownloadManager,
     /** Reads one saved copy and nothing else: no upstream and no sink, so a missing byte fails. */
     val savedSource: DataSource.Factory get() = audio.source
 
-    @Volatile private var playedSourceUncertain:PlayedCopyWriter?=null
-    internal val hasUncertainPlayedSource:Boolean get()=playedSourceUncertain!=null
-    internal fun retainUncertainPlayedSource(owner:PlayedCopyWriter) { if(playedSourceUncertain==null) playedSourceUncertain=owner }
-    /** Physical/owner availability for a controller already checking its actual exclusive lease.
-     * Ordinary commands use [available], which also refuses a held storage gate. */
-    internal fun physicallyAvailable():Boolean = playedSourceUncertain==null && runCatching(present).getOrDefault(false)
-    override fun available(): Boolean = !storagePaused && physicallyAvailable()
+    override fun available(): Boolean = runCatching(present).getOrDefault(false)
 
     override fun completed(id: String): Boolean =
         runCatching { manager.downloadIndex.getDownload(id)?.state == Download.STATE_COMPLETED }.getOrDefault(false)
@@ -104,10 +92,7 @@ internal object OfflineStore {
         val record: (DownloadStatus) -> Unit, val removed: (Download) -> Unit,
         /** Fixtures leave it doing nothing. */
         val artwork: DownloadArtworkWork = DownloadArtworkWork(java.util.concurrent.Executor { it.run() }, { _, _ -> }, {}),
-        val playedClaims: PlayedClaims = PlayedClaims.none(),
-        val marks: DownloadMarkLedger? = null,
-        /** Same process gate for phone/card saved readers and writers. */
-        val storageBarrier:SavedStorageBarrier=SavedStorageBarrier()) {
+        val playedClaims: PlayedClaims = PlayedClaims.none()) {
         var bootstrapPending = 0 // Application looper only.
         var bootstrapFailed = false
         /** Also holds the played-song copies. */
@@ -159,88 +144,98 @@ internal object OfflineStore {
     @Suppress("UNUSED_PARAMETER")
     fun get(context:Context):Store=store ?: throw initialization.unavailable()
 
-    internal class PreparedShelf(val cache:SimpleCache,val evictor:androidx.media3.datasource.cache.CacheEvictor,
-        val index:String,val service:Class<out DownloadService>,val present:()->Boolean)
+    internal class PreparedShelf(val cache:SimpleCache,val index:String,
+        val service:Class<out DownloadService>,val present:()->Boolean)
     internal class PreparedStorage(val context:Context,val prefs:android.content.SharedPreferences,
-        val barrier:SavedStorageBarrier,val database:StandaloneDatabaseProvider,val limit:Long,
-        val claims:PlayedClaims,val played:PlayedSongEvictor,val phone:PreparedShelf,val card:PreparedShelf?,
-        val cardFolder:File?,val art:DownloadArt,val artwork:DownloadArtworkWork,val sizes:DownloadByteTotals,
-        val marks:DownloadMarkLedger)
+        val database:StandaloneDatabaseProvider,val limit:Long,val claims:PlayedClaims,val played:PlayedSongEvictor,
+        val phone:PreparedShelf,val card:PreparedShelf?,val cardFolder:File?,val art:DownloadArt,
+        val artwork:DownloadArtworkWork)
 
     internal fun prepareLegacy(context:Context,owner:StorageStartup<PreparedStorage>.Opening):PreparedStorage {
         check(Looper.myLooper()!=Looper.getMainLooper()) { "Native storage preparation requires a worker" }
+        deleteRetiredStorageFiles(context.noBackupFilesDir)
         val prefs=context.getSharedPreferences("storage",Context.MODE_PRIVATE)
-        val barrier=owner.own { SavedStorageBarrier() }
         val database=owner.own { PreservingMediaDatabase(context) }
         val limit=prefs.getLong("cacheLimit",DEFAULT_CACHE_LIMIT)
         val main=Handler(Looper.getMainLooper())
-        val claims=owner.own { PlayedClaims(context) }
-        val order=owner.own { DiskPlayedSpanOrder(File(context.noBackupFilesDir,"played-span-order-v1.db")) }
-        val played=owner.own { PlayedSongEvictor(limit,claims::removable,order) { used -> main.post { PlayedCacheState.used=used } } }
-        fun native(folder:File,evictor:androidx.media3.datasource.cache.CacheEvictor,index:String,
-            service:Class<out DownloadService>,spare:(String)->Boolean,present:()->Boolean={true}):PreparedShelf {
-            val cache=owner.own { SimpleCache(folder,evictor,database) }
-            cache.checkInitialization() // Includes the real cache initializer; never wait on main.
+        // Nothing played is evicted until the phone index has been read ([PlayedClaims]).
+        val claims=PlayedClaims()
+        val played=owner.own { PlayedSongEvictor(limit,claims::removable) { used -> main.post { PlayedCacheState.used=used } } }
+        fun sweep(cache:SimpleCache,index:String,spare:(String)->Boolean) {
             // No manager, download or reader exists yet. The raw index, since RetainedDownloadIndex rewrites rows.
             runCatching { sweepOrphans(cache,DefaultDownloadIndex(database,index),spare) }
-            return PreparedShelf(cache,evictor,index,service,present)
         }
-        val phone=native(File(context.filesDir,"downloads"),played,"",MuonDownloadService::class.java,
-            spare={ it.startsWith(PLAYED_PREFIX) })
+        val phoneCache=owner.own { SimpleCache(File(context.filesDir,"downloads"),played,database) }
+        phoneCache.checkInitialization() // Includes the real cache initializer; never wait on main.
+        sweep(phoneCache,"") { it.startsWith(PLAYED_PREFIX) }
+        val phone=PreparedShelf(phoneCache,"",MuonDownloadService::class.java) { true }
         val folder=cardFolder(context)
-        // A partial card allocation is not 'no card': keep the failed startup and all actual
-        // owners. Retrying with only a phone manager would hide uncertainty over the provider.
-        val card=folder?.let { native(File(it,"downloads"),NoOpCacheEvictor(),"card",MuonCardDownloadService::class.java,
-            spare={ false }) { cardPresent(it) } }
-        val art=owner.own { DownloadArt(File(context.filesDir.canonicalFile,"downloads-art"),barrier=barrier) }
+        val card=folder?.let { dir -> openCardCache(File(dir,"downloads"),database)?.let { cache ->
+            owner.own { cache }
+            sweep(cache,"card") { false }
+            PreparedShelf(cache,"card",MuonCardDownloadService::class.java) { cardPresent(dir) }
+        } }
+        val art=owner.own { DownloadArt(File(context.filesDir.canonicalFile,"downloads-art")) }
         val workers=owner.own { Executors.newSingleThreadExecutor() }
         val artwork=owner.own { DownloadArtworkWork(workers,art::fetchEntry,art::removeEntry,
-            barrier=barrier,knownRejectionBeforeSubmission=true) }
-        val sizes=owner.own { DownloadByteTotals(context) }
-        val marks=owner.own { DownloadMarkLedger(File(context.noBackupFilesDir,"download-marks-v1.db")) {
-            main.post { DownloadMarks.countsKnown=false }
-        } }
-        return PreparedStorage(context,prefs,barrier,database,limit,claims,played,phone,card,folder,art,artwork,sizes,marks)
+            knownRejectionBeforeSubmission=true) }
+        return PreparedStorage(context,prefs,database,limit,claims,played,phone,card,folder,art,artwork)
+    }
+
+    /**
+     * The card's cache, or null when it cannot open (foreign files, I/O error): Muon then runs with no card
+     * shelf rather than losing the phone's too. A cache that failed to initialize is released, which
+     * frees its folder for a later start.
+     */
+    internal fun openCardCache(folder:File,database:DatabaseProvider):SimpleCache? {
+        var cache:SimpleCache?=null
+        return try {
+            SimpleCache(folder,NoOpCacheEvictor(),database).also { cache=it; it.checkInitialization() }
+        } catch(_:Exception) {
+            cache?.let { runCatching { it.release() } }
+            null
+        }
     }
 
     internal fun bindStorage(ready:PreparedStorage,owner:StorageStartup<Store>.Opening):Store {
         check(Looper.myLooper()==Looper.getMainLooper()) { "Download managers require main" }
         owner.own { ready } // Retain the complete prepared root even if binding fails partway.
-        val context=ready.context; val prefs=ready.prefs; val barrier=ready.barrier; val database=ready.database
+        val context=ready.context; val prefs=ready.prefs; val database=ready.database
         val limit=ready.limit; val claims=ready.claims; val played=ready.played; val art=ready.art
-        val artwork=ready.artwork; val sizes=ready.sizes; val marks=ready.marks; val main=Handler(Looper.getMainLooper())
+        val artwork=ready.artwork; val main=Handler(Looper.getMainLooper())
         PlayedCacheState.limit=limit
         fun shelf(prepared:PreparedShelf):Shelf {
-            val index=prepared.index; val evictor=prepared.evictor; val cache=prepared.cache
+            val index=prepared.index; val cache=prepared.cache
+            val downloads=CacheDataSource.Factory().setCache(cache)
+                .setUpstreamDataSourceFactory(OkHttpDataSource.Factory(Transport.client))
             val manager=owner.own { DownloadManager(context,ManagerStartupIndex(RetainedDownloadIndex(
-                StorageDownloadIndex(DefaultDownloadIndex(database,index),barrier,
-                    onUncertain={ (evictor as? PlayedSongEvictor)?.quarantine() }),
+                DefaultDownloadIndex(database,index),
                 File(context.cacheDir,"muon-retained-startup-${index.ifEmpty { "phone" }}.ids"))),
-                LegacyDownloadFactory(cache,OkHttpDataSource.Factory(Transport.client),barrier,
-                    onUncertain={ (evictor as? PlayedSongEvictor)?.quarantine() })) }
+                // Direct executor: each download runs on the manager's own task thread.
+                DefaultDownloaderFactory(downloads,java.util.concurrent.Executor { it.run() })) }
             manager.maxParallelDownloads=2
-            return Shelf.ownedLegacy(cache,manager,prepared.service,barrier,prepared.present)
+            return Shelf(cache,manager,prepared.service,prepared.present)
         }
         val phone=shelf(ready.phone)
+        // Completed request IDs and their sizes; application looper only.
+        val completed=HashMap<String,Long>()
+        fun publish() {
+            DownloadMarks.done=completed.size.toLong()
+            DownloadMarks.bytes=completed.values.sum()
+        }
         fun record(download: DownloadStatus) {
             val id = download.id
-            val mark = when (download.state) {
-                Download.STATE_COMPLETED -> DownloadMark.Done
-                Download.STATE_QUEUED, Download.STATE_RESTARTING -> DownloadMark.Queued
-                Download.STATE_DOWNLOADING -> DownloadMark.Downloading
-                else -> null
-            }
             DownloadMarks.revision++
-            // An older same-ID row on the other shelf can still hold it complete: it stays downloaded.
-            if (mark != DownloadMark.Done && listOfNotNull(phone, store?.card).any { it.completed(id) }) return
-            marks.put(id, mark)
-            DownloadMarks.done = marks.done
-            DownloadMarks.countsKnown = marks.known
-            if (mark == DownloadMark.Done) sizes.put(id, download.bytesDownloaded) else sizes.remove(id)
+            if (download.state == Download.STATE_COMPLETED) {
+                completed[id] = download.bytesDownloaded
+            } else {
+                // An older same-ID row on the other shelf can still hold it complete: it stays downloaded.
+                if (listOfNotNull(phone, store?.card).any { it.completed(id) }) return
+                completed.remove(id)
+            }
             // No cover is fetched here for an older download: one fetched now by its track number could
             // be another song's. A new save fetches its own when it is asked for (see [add]).
-            DownloadMarks.bytes = sizes.total
-            DownloadMarks.bytesKnown = sizes.known
+            publish()
         }
         fun removed(download: Download) {
             val id = download.request.id
@@ -252,41 +247,35 @@ internal object OfflineStore {
             // left where it is.
             if (id.startsWith(NEW_SAVE_PREFIX) && listOfNotNull(phone, store?.card).none { it.holds(id) })
                 artwork.remove(id)
-            marks.put(id, null)
-            DownloadMarks.done = marks.done
-            DownloadMarks.countsKnown = marks.known
-            sizes.remove(id)
-            DownloadMarks.bytes = sizes.total
-            DownloadMarks.bytesKnown = sizes.known
+            completed.remove(id)
+            publish()
         }
-        val made = Store(phone, art, played, prefs, database, ::record, ::removed, artwork, claims, marks = marks, storageBarrier = barrier)
+        val made = Store(phone, art, played, prefs, database, ::record, ::removed, artwork, claims)
         ready.card?.let { made.card=shelf(it); made.cardFolder=ready.cardFolder }
-        watch(context,phone,made,main)
-        made.card?.let { watch(context,it,made,main) }
+        watch(phone,made,main)
+        made.card?.let { watch(it,made,main) }
         saver.execute {
             claims.read(phone.manager.downloadIndex)
-            if (claims.known) playedWork.resize(barrier) { played.resize(limit) }
+            if (claims.known) playedWork.resize { played.resize(limit) }
         }
         return made
     }
 
     /** Reports one shelf's downloads to the UI. */
-    private fun watch(context: Context, shelf: Shelf, store: Store, main: Handler) {
-        // Live callbacks and publication run on the application/main looper. An index snapshot can
-        // already be obsolete when posted; retain newer events until that one bootstrap finishes.
-        val snapshot = DownloadBootstrapSnapshot(context)
+    private fun watch(shelf: Shelf, store: Store, main: Handler) {
+        // Live callbacks and publication run on the application/main looper. The index scan can already
+        // be obsolete when posted, so a row with a newer event is not overwritten by it.
         store.bootstrapPending++
         DownloadMarks.summary = DownloadSummaryStatus.Loading
-        var changed: DownloadBootstrapSnapshot? = snapshot
+        var changed: HashSet<String>? = HashSet()
         shelf.manager.addListener(object : DownloadManager.Listener {
             override fun onDownloadChanged(m: DownloadManager, download: Download, finalException: Exception?) {
-                val id = download.request.id
-                changed?.changed(id)
+                changed?.add(download.request.id)
                 store.record(DownloadStatus.of(download))
             }
             override fun onDownloadRemoved(m: DownloadManager, download: Download) {
-                changed?.changed(download.request.id)
-                confirmRemovalCallback(shelf.manager.downloadIndex,download.request.id,store.storageBarrier,{
+                changed?.add(download.request.id)
+                confirmRemovalCallback(shelf.manager.downloadIndex,download.request.id,{
                     store.removed(download)
                 }) {
                     DownloadMarks.countsKnown=false; DownloadMarks.bytesKnown=false
@@ -294,36 +283,32 @@ internal object OfflineStore {
                 }
             }
         })
+        fun finish(statuses: List<DownloadStatus>?) {
+            if (statuses != null) {
+                val newer = requireNotNull(changed)
+                for (status in statuses) if (status.id !in newer) store.record(status)
+            }
+            changed = null
+            store.bootstrapFailed = store.bootstrapFailed || statuses == null
+            store.bootstrapPending--
+            DownloadMarks.summary = when {
+                store.bootstrapPending > 0 -> DownloadSummaryStatus.Loading
+                store.bootstrapFailed -> DownloadSummaryStatus.Unavailable
+                else -> DownloadSummaryStatus.Ready
+            }
+        }
         // One-shot: shut down once the scan is submitted. An orderly shutdown still lets it run and post.
         val bootstrap = Executors.newSingleThreadExecutor()
         try {
             bootstrap.execute {
-                // A complete disk spool, then sixteen statuses per main-looper turn. Its separate
-                // live-event tombstones cannot be blocked by this worker's native-index cursor.
-                snapshot.read(shelf.manager.downloadIndex)
-                main.post {
-                    fun finish(success: Boolean) {
-                        changed = null
-                        snapshot.close()
-                        store.bootstrapFailed = store.bootstrapFailed || !success
-                        store.bootstrapPending--
-                        DownloadMarks.summary = when {
-                            store.bootstrapPending > 0 -> DownloadSummaryStatus.Loading
-                            store.bootstrapFailed -> DownloadSummaryStatus.Unavailable
-                            else -> DownloadSummaryStatus.Ready
+                val statuses = runCatching {
+                    ArrayList<DownloadStatus>().also { statuses ->
+                        shelf.manager.downloadIndex.getDownloads().use { cursor ->
+                            while (cursor.moveToNext()) statuses += DownloadStatus.of(cursor.download)
                         }
                     }
-                    fun publish(offset: Long) {
-                        try {
-                            val batch = snapshot.page(offset)
-                            if (batch.isEmpty()) { finish(true); return }
-                            for (status in batch) if (snapshot.unchanged(status.id)) store.record(status)
-                            if (offset > Long.MAX_VALUE - batch.size) { finish(false); return }
-                            main.post { publish(offset + batch.size) }
-                        } catch (_: Exception) { finish(false) }
-                    }
-                    publish(0)
-                }
+                }.getOrNull()
+                main.post { finish(statuses) }
             }
         } finally { bootstrap.shutdown() }
     }
@@ -365,7 +350,7 @@ internal object OfflineStore {
     fun copyPlayed(context: Context, id: String, song: ByteArray?) {
         if (song == null || isSavedHandle(id)) return
         val store = current() ?: return
-        playedWork.copy(id, store.storageBarrier) { owner ->
+        playedWork.copy(id) { owner ->
             runCatching {
                 // Not before the phone index has been read: a fresh key must be one no row names.
                 if (owner.isCancelled || !store.playedClaims.known || hasPlayedCopyFrom(store, id, song)) return@runCatching
@@ -397,13 +382,7 @@ internal object OfflineStore {
                             if (owner.isCancelled) copy.cancel()
                         }) { store.prefs.getLong("cacheLimit", DEFAULT_CACHE_LIMIT) }
                 } catch (failure: Throwable) {
-                    if(failure is PlayedCopyCloseUncertain) {
-                        store.storageBarrier.invalidate()
-                        store.phone.retainUncertainPlayedSource(failure.owner)
-                        store.played.quarantine()
-                        playedWork.quarantine(failure.owner)
-                        throw failure // Unknown close grants no deletion, retry or live owner swap.
-                    }
+                    if (failure is PlayedCopyCloseUncertain) throw failure // The writer may still hold the key.
                     // The key was made for this copy alone, on this worker, in no cache and named by no row,
                     // and no Muon writer gives a row a played-copy key, so nothing else owns it.
                     if (store.playedClaims.removable(key)) runCatching { store.phoneCache.removeResource(key) }
@@ -421,14 +400,14 @@ internal object OfflineStore {
                 state.metadata.get(SONG_METADATA, null as ByteArray?)?.contentEquals(song) == true &&
                 state.coverage==SavedCoverage.Full
         }
-        if (store.played.hasDiskOrder) store.played.anyKey(::matches) else store.phoneCache.keys.any(::matches)
+        store.phoneCache.keys.any(::matches)
     }.getOrDefault(false)
 
     fun setCacheLimit(context: Context, limit: Long) {
         val store = commandStore(context) ?: return
         store.prefs.edit().putLong("cacheLimit", limit).apply()
         PlayedCacheState.limit = limit
-        playedWork.resize(store.storageBarrier) { store.played.resize(limit) }
+        playedWork.resize { store.played.resize(limit) }
     }
 
     /**
@@ -437,18 +416,8 @@ internal object OfflineStore {
      */
     fun clearPlayed(context: Context) {
         val store = commandStore(context) ?: return
-        val cache = store.phoneCache
-        playedWork.clear(store.storageBarrier) {
-            runCatching {
-                if (store.played.hasDiskOrder) store.played.clear()
-                else cache.keys.filter { it.startsWith(PLAYED_PREFIX) && store.playedClaims.removable(it) }.forEach(cache::removeResource)
-            }
-        }
+        playedWork.clear { runCatching { store.played.clear() } }
     }
-
-    /** Every row, in every state, as names and states only. A failed read throws. Off the main thread. */
-    private fun readCensus(context: Context, shelf: Shelf): DiskOwnershipCensus =
-        DiskOwnershipCensus.read(context, shelf.manager.downloadIndex,shelf.storageAdmission)
 
     private val saver = Executors.newSingleThreadExecutor()
 
@@ -486,7 +455,7 @@ internal object OfflineStore {
                 try {
                     val requests = runCatching {
                         val budget = DownloadRequestBudget(DOWNLOAD_REQUEST_BYTES)
-                        takenNames(context, store).use { taken ->
+                        takenNames(store).let { taken ->
                             playable.map { track ->
                                 newSaveRequest(taken, endpoint, track).also { (request, _) ->
                                     check(budget.fits(request)) { "Save request budget exceeded" }
@@ -531,19 +500,10 @@ internal object OfflineStore {
      * card's index (both kept in the app's own database, read even while the card is out), and each key in
      * either cache. Off the main thread. A failed read fails the save rather than guessing.
      */
-    internal fun takenNames(context: Context, store: Store): SavedNameRegistry {
-        val taken = SavedNameRegistry.open(context,store.storageBarrier)
-        try {
-            for (shelf in store.shelves) {
-                forEachIndexRow(shelf.manager.downloadIndex) { taken.add(it.id); taken.add(it.key) }
-                // Media3 copies its native key set here. Insert one name at a time rather than
-                // unioning that snapshot with every other shelf's names in a second Java HashSet.
-                for (key in shelf.cache.keys) taken.add(key)
-            }
-            return taken
-        } catch (failure: Throwable) {
-            taken.close()
-            throw failure
+    internal fun takenNames(store: Store): MutableSet<String> = HashSet<String>().also { taken ->
+        for (shelf in store.shelves) {
+            forEachIndexRow(shelf.manager.downloadIndex) { taken.add(it.id); taken.add(it.key) }
+            taken.addAll(shelf.cache.keys)
         }
     }
 
@@ -551,7 +511,7 @@ internal object OfflineStore {
      * The request, under a fresh name not in [taken] (then added to it), and the cover address it is saved
      * from. The name says nothing about the audio.
      */
-    internal fun newSaveRequest(taken: SavedNameRegistry, endpoint: ServerEndpoint, track: TauonTrack): Pair<DownloadRequest, String> {
+    internal fun newSaveRequest(taken: MutableSet<String>, endpoint: ServerEndpoint, track: TauonTrack): Pair<DownloadRequest, String> {
         val id = newSaveId { it in taken }
         taken.add(id)
         val request = DownloadRequest.Builder(id, Uri.parse(endpoint.url("/api1/fileopus/${track.id}")))
@@ -589,10 +549,7 @@ internal object OfflineStore {
             checkpoint()
             forEachSavedEntry(name, shelf.manager.downloadIndex, shelf.audio,
                 if (name == SavedShelf.Phone) store.playedClaims else null,
-                { store.art.hasEntry(it) }, include, checkpoint,
-                playedKeys = if (name == SavedShelf.Phone && store.played.hasDiskOrder) store.played::forEachKey else null,
-                emit = { entry -> emit(if (entry.ref.source == SavedSource.Download)
-                    entry.copy(mark = store.marks?.get(entry.ref.requestId)) else entry) })
+                { store.art.hasEntry(it) }, include, checkpoint, emit)
             if (!shelf.available()) throw java.io.IOException("Saved storage changed; refresh your copies")
         }
     }
@@ -605,8 +562,7 @@ internal object OfflineStore {
         return shelves.sumOf { (name, shelf) ->
             // Match savedEntries: a failed shelf contributes nothing, never its partial scan.
             runCatching { countCompleteSavedCopies(name, shelf.manager.downloadIndex, shelf.audio,
-                includePlayed = name == SavedShelf.Phone,
-                playedKeys = if (name == SavedShelf.Phone && store.played.hasDiskOrder) store.played::forEachKey else null) }.getOrDefault(0L)
+                includePlayed = name == SavedShelf.Phone) }.getOrDefault(0L)
         }
     }
 
@@ -684,38 +640,18 @@ internal object OfflineStore {
     internal enum class SavedRemoval { Sent, Unavailable, NotOwned, Busy, Waiting, Failed }
 
     /** Media3 emits onDownloadRemoved even after an index-removal failure. Verify the actual
-     * source row is gone before erasing app-owned marks/cover decisions. */
+     * source row is gone before erasing app-owned state. */
     internal fun confirmRemovalCallback(index:androidx.media3.exoplayer.offline.DownloadIndex,id:String,
-        barrier:SavedStorageBarrier,confirmed:()->Unit,unavailable:()->Unit) {
-        val permit=try { barrier.shared() } catch(_:java.io.IOException) { unavailable(); return }
-        var uncertain=false
-        try {
-            permit.check()
-            if(index.getDownload(id)!=null) { unavailable(); return }
-            permit.check(); confirmed(); permit.check()
-        } catch(failure:Throwable) {
-            uncertain=true; permit.quarantine(arrayOf(index,id,confirmed,failure))
-            unavailable()
-        } finally { if(!uncertain) permit.close() }
+        confirmed:()->Unit,unavailable:()->Unit) {
+        val gone=try { index.getDownload(id)==null } catch(_:Exception) { false }
+        if(gone) confirmed() else unavailable()
     }
 
     internal fun removePlayedCopy(key:String,cache:androidx.media3.datasource.cache.Cache,
-        barrier:SavedStorageBarrier,removable:(String)->Boolean,onUncertain:()->Unit):SavedRemoval {
-        val permit=try { barrier.shared() } catch(_:java.io.IOException) { return SavedRemoval.Busy }
-        var uncertain=false
-        try {
-            permit.check()
-            val allowed=try { removable(key) } catch(_:PlayedClaimsUnavailable) { return SavedRemoval.Unavailable }
-            if(!allowed) return SavedRemoval.NotOwned
-            cache.removeResource(key)
-            permit.check()
-            return SavedRemoval.Sent
-        } catch(failure:Throwable) {
-            uncertain=true
-            permit.quarantine(arrayOf(cache,key,failure))
-            try { onUncertain() } catch(callback:Throwable) { if(callback!==failure) failure.addSuppressed(callback) }
-            return SavedRemoval.Failed
-        } finally { if(!uncertain) permit.close() }
+        removable:(String)->Boolean):SavedRemoval {
+        val allowed=try { removable(key) } catch(_:PlayedClaimsUnavailable) { return SavedRemoval.Unavailable }
+        if(!allowed) return SavedRemoval.NotOwned
+        return try { cache.removeResource(key); SavedRemoval.Sent } catch(_:Exception) { SavedRemoval.Failed }
     }
 
     /** Calling thread; reads one index row. */
@@ -723,9 +659,7 @@ internal object OfflineStore {
         val store = current() ?: return SavedRemoval.Busy
         if (ref.source == SavedSource.Played) {
             store.playedClaims.prepareRemoval(store.phone.manager.downloadIndex)
-            return removePlayedCopy(ref.key,store.phoneCache,store.storageBarrier,store.playedClaims::removableForRemoval) {
-                store.played.quarantine()
-            }
+            return removePlayedCopy(ref.key,store.phoneCache,store.playedClaims::removableForRemoval)
         }
         val shelf = (if (ref.shelf == SavedShelf.Card) store.card else store.phone)
             ?.takeIf { it.available() } ?: return SavedRemoval.Unavailable
@@ -769,11 +703,6 @@ internal object OfflineStore {
         availableShelves((current() ?: return).shelves).forEach { runCatching { DownloadService.start(context, it.service) } }
     }
 
-    /** Every service command that can add, remove, start or restart work. */
-    private val changingActions = setOf(DownloadService.ACTION_ADD_DOWNLOAD, DownloadService.ACTION_REMOVE_DOWNLOAD,
-        DownloadService.ACTION_REMOVE_ALL_DOWNLOADS, DownloadService.ACTION_RESUME_DOWNLOADS,
-        DownloadService.ACTION_SET_STOP_REASON, DownloadService.ACTION_SET_REQUIREMENTS)
-
     /** Media3 commands Muon never passes on: they would reach only the rows the manager holds. */
     private val unsupportedActions = setOf(DownloadService.ACTION_REMOVE_ALL_DOWNLOADS, DownloadService.ACTION_SET_STOP_REASON)
 
@@ -812,7 +741,7 @@ internal object OfflineStore {
 
     /**
      * A checked removal from [DownloadRemovalDelivery]: the token must name this exact shelf and ID, once,
-     * before admission. It then passes the same admission as any removal (storage gate and budget).
+     * before admission. It then passes the same admission as any removal (budget).
      * Acknowledged only after the real Media3 onStartCommand returned with the removal admitted.
      */
     private fun deliverRemoval(context: Context, intent: Intent, shelf: Shelf?, start: (Intent?) -> Int): Int {
@@ -849,12 +778,11 @@ internal object OfflineStore {
     }
 
     /**
-     * The command a download service may pass on to Media3 now. While a shelf's storage gate or played-copy
-     * source refuses, a command that could add, remove, start or restart a download becomes a copy that
+     * The command a download service may pass on to Media3 now. A refused command becomes a copy that
      * changes nothing, with the same extras (so a foreground start still shows its notification), and the
      * refusal is said; it is not kept to run later. Called on the main thread, before
-     * DownloadService.onStartCommand; never makes a store. Pausing passes unchanged; Add/Remove also
-     * require initialized, bounded manager admission.
+     * DownloadService.onStartCommand; never makes a store. Add/Remove require initialized, bounded
+     * manager admission.
      */
     @Suppress("DEPRECATION")
     internal fun admitCommand(context: Context, intent: Intent?, shelf: Shelf? = null): Intent? {
@@ -869,15 +797,6 @@ internal object OfflineStore {
         // neither; its Remove all sends a checked removal per row.
         if (action in unsupportedActions)
             return refused("Muon doesn't support that download command, so nothing was changed.")
-        // Refuse before manager budgets are touched.
-        if(shelf?.storagePaused==true && action in changingActions) {
-            return refused("Saved-copy storage is draining or unavailable, so nothing was changed. " +
-                "Existing copies were kept; retry after work finishes or fully restart Muon.")
-        }
-        if(shelf?.hasUncertainPlayedSource==true && action in changingActions) {
-            return refused("Saved-copy storage is paused because a played-copy source couldn't close. " +
-                "Existing copies were kept; fully stop Muon before trying again.")
-        }
         // Read the old row as well: Media3 Add/Remove can hydrate a row omitted at startup. Failure
         // refuses the command, rather than accounting only the small new Add or the Remove's ID.
         if (action == DownloadService.ACTION_ADD_DOWNLOAD || action == DownloadService.ACTION_REMOVE_DOWNLOAD) {
@@ -943,19 +862,16 @@ internal object OfflineStore {
         var later = 0
         var unreadable = 0
         for (shelf in availableShelves(store.shelves)) {
-            // A whole, closed disk census is required; a partial read/close sends nothing from this shelf.
+            // A whole census is required; a partial read sends nothing from this shelf.
             val local = RemovalSelection()
             var localKept = 0
             var localLater = 0
             val complete = runCatching {
-                readCensus(context, shelf).use { census ->
-                    census.forEachRow { row ->
-                        if (row.state != Download.STATE_REMOVING) {
-                            if (!census.soleOwner(row.id)) localKept++
-                            else if (!local.take(shelf, row.id)) localLater++
-                        }
-                        true
-                    }
+                val census = IndexCensus.read(shelf.manager.downloadIndex)
+                for (row in census.rows) {
+                    if (row.state == Download.STATE_REMOVING) continue
+                    if (!census.soleOwner(row.id)) localKept++
+                    else if (!local.take(shelf, row.id)) localLater++
                 }
             }.isSuccess
             if (!complete) { unreadable++; continue }

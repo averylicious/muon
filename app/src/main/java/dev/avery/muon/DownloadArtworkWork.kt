@@ -3,7 +3,6 @@ package dev.avery.muon
 import java.util.ArrayDeque
 import java.util.concurrent.Executor
 import java.util.concurrent.RejectedExecutionException
-import java.io.IOException
 
 internal const val DOWNLOAD_ARTWORK_JOBS = 128
 internal const val DOWNLOAD_ARTWORK_TEXT_BYTES = 256L * 1024
@@ -21,7 +20,6 @@ internal class DownloadArtworkWork(
     private val removeCover: (String) -> Unit,
     private val maxJobs: Int = DOWNLOAD_ARTWORK_JOBS,
     private val maxTextBytes: Long = DOWNLOAD_ARTWORK_TEXT_BYTES,
-    private val barrier:SavedStorageBarrier?=null,
     /** True only for a known executor whose rejection proves execute did not accept this task. */
     private val knownRejectionBeforeSubmission:Boolean=false,
 ) {
@@ -39,7 +37,6 @@ internal class DownloadArtworkWork(
     private fun quarantine(owner:Any)=synchronized(lock) {
         if(retained==null) retained=owner
         pending.clear(); bytes=active?.bytes ?: 0L
-        barrier?.invalidate()
     }
 
     /** False means this optional cover was not queued. */
@@ -106,8 +103,7 @@ internal class DownloadArtworkWork(
                 protected {
                     if (job.url == null) swallowKnownFailure { removeCover(job.id) }
                     else if (!job.cancelled) swallowKnownFailure { fetchCover(job.id, job.url) }
-                    // Still under the SAME permit, after the actual fetch/close. Unknown close throws
-                    // before this cleanup.
+                    // After the actual fetch/close. Unknown close throws before this cleanup.
                     if (job.cancelled && job.url != null) swallowKnownFailure { removeCover(job.id) }
                 }
             } finally {
@@ -115,21 +111,14 @@ internal class DownloadArtworkWork(
             }
         }
     }
-    /** Known failures release admission; exact unknown owners stop all work. */
+    // Exact unknown owners stop all work.
     private fun swallowKnownFailure(work:()->Unit) {
         try { work() } catch(unknown:SavedCoverCloseUncertain) { throw unknown } catch(_:Exception) { }
     }
     private fun protected(work:()->Unit) {
         if(synchronized(lock) { retained!=null }) return
-        val permit=try { barrier?.shared() } catch(_:IOException) { return }
-        var unknown=false
-        try { permit?.check(); work(); permit?.check() }
-        catch(failure:SavedCoverCloseUncertain) {
-            unknown=true; permit?.quarantine(failure.owner); quarantine(failure.owner)
-        } catch(_:IOException) { /* Admission lost; refuse without retaining another task. */ }
-        catch(failure:Throwable) {
-            unknown=true; permit?.quarantine(failure); quarantine(failure)
-        }
-        finally { if(!unknown) permit?.close() }
+        try { work() }
+        catch(failure:SavedCoverCloseUncertain) { quarantine(failure.owner) }
+        catch(failure:Throwable) { quarantine(failure) }
     }
 }

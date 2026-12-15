@@ -58,7 +58,7 @@ class DownloadBootstrapCharacterizationTest {
     private var watching = false
 
     private data class Event(val id: String, val state: Int?) // null means removed.
-    /** Every status the store recorded, in order: what reached the marks, bytes included. */
+    // Every status the store recorded, in order, bytes included.
     private val statuses = ArrayList<DownloadStatus>()
 
     /** A disposable, non-empty stored song record per row, so the index carries real metadata bytes. */
@@ -171,11 +171,11 @@ class DownloadBootstrapCharacterizationTest {
             PlayedSongEvictor(DEFAULT_CACHE_LIMIT) {},
             app.getSharedPreferences("bootstrap-fixture", Context.MODE_PRIVATE), database,
             { statuses += it; events += Event(it.id, it.state) }, { events += Event(it.request.id, null) })
-        val watch = OfflineStore::class.java.getDeclaredMethod("watch", Context::class.java,
+        val watch = OfflineStore::class.java.getDeclaredMethod("watch",
             Shelf::class.java, OfflineStore.Store::class.java, Handler::class.java).apply { isAccessible = true }
         index.arm.set(true)
         watching = true
-        watch.invoke(OfflineStore, app, shelf, fixture, Handler(Looper.getMainLooper()))
+        watch.invoke(OfflineStore, shelf, fixture, Handler(Looper.getMainLooper()))
         assertTrue("Production bootstrap must capture/close its real index cursor",
             index.captured.await(5, TimeUnit.SECONDS))
     }
@@ -206,7 +206,7 @@ class DownloadBootstrapCharacterizationTest {
         } finally { cache.releaseHoleSpan(hole) }
         cache.applyContentMetadataMutations(id,
             ContentMetadataMutations.setContentLength(ContentMetadataMutations(), payload.size.toLong()))
-        // A recorded byte count, as a finished download has, so the marks' byte total is checkable.
+        // A recorded byte count, as a finished download has, so the byte total is checkable.
         val progress = androidx.media3.exoplayer.offline.DownloadProgress().apply {
             bytesDownloaded = payload.size.toLong(); percentDownloaded = 100f
         }
