@@ -109,7 +109,7 @@ class SavedAudioBoundaryTest {
         assertEquals(2, entries.size)
         assertTrue(entries.all { it.complete })
         inspected.clear()
-        assertEquals(3L, countCompleteSavedCopies(SavedShelf.Phone, index, audio, true))
+        assertEquals(3, savedLibraryReady(savedInventory(SavedShelf.Phone, index, audio, PlayedClaims.none()) { false }).completeCount)
         assertEquals(setOf("saved/one", "saved/two", "played:one"), inspected.toSet())
         assertEquals(Download.STATE_REMOVING, index.getDownload("saved/removing")?.state)
     }
@@ -126,7 +126,7 @@ class SavedAudioBoundaryTest {
         val rows=mutableListOf<SavedEntry>()
         forEachSavedEntry(SavedShelf.Phone,index,audio,PlayedClaims.none(),{false},emit=rows::add)
         assertEquals(listOf("saved/two","played:two"),rows.map {it.ref.key})
-        assertEquals(2L,countCompleteSavedCopies(SavedShelf.Phone,index,audio,true))
+        assertEquals(2,savedLibraryReady(rows).completeCount)
         assertNotNull(index.getDownload("saved/one"));assertArrayEquals(payload,requireNotNull(cache.getCachedSpans("saved/one").single().file).readBytes())
     }
 
@@ -136,7 +136,6 @@ class SavedAudioBoundaryTest {
             override fun inspect(key:String):SavedAudioState=throw SavedCopyRetired("different-key")
         }
         assertThrows(SavedCopyRetired::class.java) {savedInventory(SavedShelf.Phone,index,audio,null) {false}}
-        assertThrows(SavedCopyRetired::class.java) {countCompleteSavedCopies(SavedShelf.Phone,index,audio,false)}
         assertNotNull(index.getDownload("saved/one"))
     }
 
@@ -155,9 +154,6 @@ class SavedAudioBoundaryTest {
             override fun inspect(key: String): SavedAudioState = throw IOException("Injected backend refusal")
         }
         assertThrows(IOException::class.java) { savedInventory(SavedShelf.Phone, tracking, audio, null) { false } }
-        assertTrue(closed)
-        closed = false
-        assertThrows(IOException::class.java) { countCompleteSavedCopies(SavedShelf.Phone, tracking, audio, false) }
         assertTrue(closed)
         assertNotNull(index.getDownload("saved/one"))
         assertEquals(4L, savedCoverage(cache, "saved/one").second)

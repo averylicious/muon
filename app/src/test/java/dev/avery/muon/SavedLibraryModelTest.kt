@@ -16,7 +16,6 @@ import androidx.media3.exoplayer.offline.DownloadRequest
 import androidx.media3.exoplayer.offline.DownloaderFactory
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.sync.Mutex
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -86,7 +85,7 @@ class SavedLibraryModelTest {
         assertNull(model.endpoint)
         assertEquals("", model.address)
         assertTrue(model.allTracks.isEmpty())
-        val first = model.saved.single()
+        val first = saved().single()
         assertNull(first.song)
         assertTrue(first.complete)
         assertEquals("Unknown saved song", first.title())
@@ -96,7 +95,7 @@ class SavedLibraryModelTest {
         assertFalse(model.offline)
         model.listenOffline()
         pumpUntil { !model.busy && model.offline }
-        assertEquals(handle, model.saved.single().ref.handle)
+        assertEquals(handle, saved().single().ref.handle)
         assertEquals(request, index.getDownload(request.id)?.request)
         assertTrue(cache.isCached(request.customCacheKey!!, 0, bytes.size.toLong()))
         assertFalse(app.getSharedPreferences("connection", 0).contains("origin"))
@@ -110,7 +109,7 @@ class SavedLibraryModelTest {
             .set(SAVED_FROM_METADATA, "opaque"))
         model.listenOffline()
         pumpUntil { !model.busy && model.offline }
-        val entry = model.saved.single()
+        val entry = saved().single()
         assertEquals(SavedSource.Played, entry.ref.source)
         assertTrue(entry.complete)
         assertNull(model.endpoint)
@@ -146,103 +145,56 @@ class SavedLibraryModelTest {
             pumpUntil { !model.busy && model.offline }
             assertTrue(model.error.orEmpty().contains("16 KiB"))
             assertTrue(model.error.orEmpty().contains("saved copies still play"))
-            assertEquals(1, model.saved.size)
-            assertTrue(model.saved.single().complete)
+            assertEquals(1, saved().size)
+            assertTrue(saved().single().complete)
             assertTrue(model.allTracks.isEmpty())
             serving.get(5, TimeUnit.SECONDS)
         } finally { socket.close(); worker.shutdownNow(); worker.awaitTermination(5, TimeUnit.SECONDS) }
     }
 
-    @Test fun offlineModelPublishesBoundedPagesAndClampsAfterRefreshWithoutLosingSavedRows() {
+    @Test fun theWholeLibraryLoadsWithHonestCountsAndFollowsRemovals() {
         for (i in 0..74) {
             val id = "saved/page_$i"
             val request = DownloadRequest.Builder(id, Uri.parse("opaque:old-source")).setCustomCacheKey(id)
                 .setData(encodeSong(TauonTrack(i.toLong(), "Song ${i.toString().padStart(3, '0')}", "Artist", "Album", 1000, true, false))).build()
             seed(id)
-            index.putDownload(Download(request, Download.STATE_COMPLETED, 1, 1, bytes.size.toLong(), 0, 0))
+            index.putDownload(Download(request, Download.STATE_COMPLETED, 1_000L + i, 1, bytes.size.toLong(), 0, 0))
         }
+        val playedKey = "played:saved/fixture"
+        seed(playedKey)
         model.listenOffline(); pumpUntil { !model.busy && model.offline }
-        assertEquals(75L, model.savedSnapshot?.count)
-        assertEquals(50, model.saved.size)
-        model.showSavedPage(50); pumpUntil { !model.savedBusy && model.savedOffset == 50L }
-        assertEquals(25, model.saved.size)
-        assertTrue(model.saved.first().title().contains("050"))
+        val ready = model.savedLibrary.state.value as SavedLibraryState.Ready
+        assertEquals(76, ready.items.size)
+        assertEquals(75, ready.downloadCount)
+        assertEquals(1, ready.playedCount)
+        assertEquals(76, ready.completeCount)
+        assertEquals(75L * bytes.size, ready.downloadBytes)
+        assertEquals(bytes.size.toLong(), ready.playedBytes)
+        assertEquals(1_074L, ready.items.single { it.ref.requestId == "saved/page_74" }.addedMs)
+        assertTrue(ready.items.single { it.ref.source == SavedSource.Played }.addedMs > 0)
+        val newest = filterAndSortSaved(ready.items, "", SavedFilter.Downloads, SavedSort.Recent)
+        assertEquals("Song 074", newest.first().title())
         for (i in 0..39) index.removeDownload("saved/page_$i") // Fixture alters rows, not production deletion.
-        model.refreshSaved(); pumpUntil { !model.savedBusy }
-        assertNull(model.savedError)
-        assertEquals(35L, model.savedSnapshot?.count)
-        assertEquals(0L, model.savedOffset)
-        assertEquals(35, model.saved.size)
-        assertTrue(model.saved.first().title().contains("040"))
+        model.refreshSaved()
+        pumpUntil { (model.savedLibrary.state.value as? SavedLibraryState.Ready)?.items?.size == 36 }
+        assertEquals(35, (model.savedLibrary.state.value as SavedLibraryState.Ready).downloadCount)
         index.getDownloads().use { assertEquals(35, it.count) }
         assertTrue(cache.isCached("saved/page_0", 0, bytes.size.toLong()))
     }
 
-    @Test fun newerPlaybackRequestsAndRefreshRevokePendingSavedQueueCallbacks() {
+    @Test fun aTapQueuesTheShownCopiesSynchronouslyInScreenOrder() {
         unknownCopy()
+        val id = "saved/known"
+        val request = DownloadRequest.Builder(id, Uri.parse("opaque:old-source")).setCustomCacheKey(id)
+            .setData(encodeSong(TauonTrack(1, "Known", "Artist", "Album", 1000, true, false))).build()
+        seed(id)
+        index.putDownload(Download(request, Download.STATE_COMPLETED, 1, 1, bytes.size.toLong(), 0, 0))
         model.listenOffline(); pumpUntil { !model.busy && model.offline }
-        val ref = model.saved.single().ref
-        var applied = 0
-        // The case is revocation of PENDING work. A fast real IO worker can otherwise finish
-        // before the next test-thread command, legitimately applying an already-complete result.
-        val gate = LibraryModel::class.java.getDeclaredField("savedMutex").apply { isAccessible = true }.get(model) as Mutex
-        // Cancelled IO work may still be unwinding its real mutex after the UI result.
-        // Wait for actual ownership, rather than treating a transient occupied mutex as failure.
-        pumpUntil { gate.tryLock() }
-        try {
-            model.prepareSavedPlayback(ref) { applied++; assertTrue(it is SavedPlaybackResult.Ready) }
-            model.cancelSavedPlayback()
-            model.prepareSavedPlayback(ref) { applied++; assertTrue(it is SavedPlaybackResult.Ready) }
-        } finally { gate.unlock() }
-        pumpUntil { !model.savedPreparing }
-        assertEquals(1, applied)
-        pumpUntil { gate.tryLock() }
-        try {
-            model.prepareSavedPlayback(ref) { applied++ }
-            model.refreshSaved()
-        } finally { gate.unlock() }
-        pumpUntil { !model.savedBusy }
-        assertFalse(model.savedPreparing)
-        assertEquals(1, applied)
-        assertNull(model.savedError)
-    }
-
-    @Test fun aQuietRefreshNeitherBlocksNorRevokesAPendingTapAndRunsAfterIt() {
-        unknownCopy()
-        model.listenOffline(); pumpUntil { !model.busy && model.offline }
-        val before = model.savedSnapshot
-        val ref = model.saved.single().ref
-        var applied = 0
-        val gate = LibraryModel::class.java.getDeclaredField("savedMutex").apply { isAccessible = true }.get(model) as Mutex
-        pumpUntil { gate.tryLock() }
-        try {
-            model.prepareSavedPlayback(ref) { applied++; assertTrue(it is SavedPlaybackResult.Ready) }
-            model.refreshSaved(quiet = true)
-            assertFalse("Loaded rows stay playable", model.savedBusy)
-            assertTrue(model.savedPreparing)
-        } finally { gate.unlock() }
-        pumpUntil { !model.savedPreparing && model.savedSnapshot != before && !model.savedBusy }
-        assertEquals(1, applied)
-        assertNull(model.savedError)
-        assertEquals(ref, model.saved.single().ref)
-    }
-
-    @Test fun aTapOnACatalogRebuiltSinceItLoadedPlaysFromTheRebuiltOne() {
-        unknownCopy()
-        model.listenOffline(); pumpUntil { !model.busy && model.offline }
-        val before = requireNotNull(model.savedSnapshot)
-        val ref = model.saved.single().ref
-        val worker = Executors.newSingleThreadExecutor()
-        try {
-            val rebuilt = worker.submit<SavedCatalogSnapshot> { SavedPaging(app).reload(0) {}.page.snapshot }.get(10, TimeUnit.SECONDS)
-            assertNotEquals(before, rebuilt)
-        } finally { worker.shutdownNow() }
-        var result: SavedPlaybackResult? = null
-        model.prepareSavedPlayback(ref) { result = it }
-        pumpUntil { !model.savedPreparing }
-        assertTrue(result is SavedPlaybackResult.Ready)
-        assertNull(model.savedError)
-        assertNotEquals(before, model.savedSnapshot)
+        val shown = filterAndSortSaved(saved(), "", SavedFilter.All, SavedSort.Title)
+        assertEquals(listOf("Known", "Unknown saved song"), shown.map { it.title() })
+        val plan = requireNotNull(prepareSavedQueue(shown, shown[1].ref))
+        assertEquals(shown.map { it.ref.handle }, plan.items.map { it.mediaId })
+        assertEquals(1, plan.startIndex)
     }
 
     private fun unknownCopy(): DownloadRequest {
@@ -262,6 +214,7 @@ class SavedLibraryModelTest {
                 ContentMetadataMutations.setContentLength(ContentMetadataMutations(), bytes.size.toLong()))
         } finally { cache.releaseHoleSpan(hole) }
     }
+    private fun saved(): List<SavedEntry> = (model.savedLibrary.state.value as SavedLibraryState.Ready).items
     private fun pumpUntil(done: () -> Boolean) {
         val until = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
         do {

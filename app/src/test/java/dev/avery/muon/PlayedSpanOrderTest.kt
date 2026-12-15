@@ -112,7 +112,7 @@ class PlayedSpanOrderTest {
         val streamed = ArrayList<SavedEntry>()
         forEachSavedEntry(SavedShelf.Phone,index,cache,claims,{false}) { streamed += it }
         assertEquals(expected,streamed)
-        assertEquals(5L,countCompleteSavedCopies(SavedShelf.Phone,index,cache,true))
+        assertEquals(5,savedLibraryReady(expected).completeCount)
         evictor.clear()
         assertTrue(keys.all { !cache.isCached(it,0,1) })
     }
