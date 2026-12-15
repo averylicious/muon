@@ -5,7 +5,8 @@ import java.io.File
 import java.nio.file.Files
 
 private val RETIRED_DATABASES = listOf("download-byte-totals-v1.db", "download-marks-v1.db", "played-claims-v1.db",
-    "played-span-order-v1.db", "saved-save-names-v1.db", "saved-projection-owners-v1.db")
+    "played-span-order-v1.db", "saved-save-names-v1.db", "saved-projection-owners-v1.db", "saved-catalog-v1.db",
+    "saved-playback-projection-v1.db")
 private const val RETIRED_SCRATCH = "ownership-scratch"
 private val RETIRED_BOOTSTRAP = Regex("download-bootstrap-[0-9a-f-]+-(records|changed)\\.db(-journal|-wal|-shm)?")
 

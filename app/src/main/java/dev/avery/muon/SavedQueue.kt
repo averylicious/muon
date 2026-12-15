@@ -4,34 +4,19 @@ package dev.avery.muon
 
 import androidx.media3.common.MediaItem
 
-internal class SavedQueueLimit : IllegalArgumentException("Too many saved copies or too much metadata to queue at once")
 internal data class SavedQueuePlan(val items: List<MediaItem>, val startIndex: Int,
     val sourceRows: List<Int> = emptyList())
 
-/** Full complete-copy order, never a prefix/window. Null when [selected] is not among the complete copies. */
+/** Every complete copy in [entries]' order, never a window. Null when [selected] is not among them. */
 internal fun prepareSavedQueue(entries: Iterable<SavedEntry>, selected: SavedRef): SavedQueuePlan? {
-    val preparation=SavedQueuePreparation()
-    var order=0L
-    for(entry in entries) {
-        preparation.add(entry,order)
-        if(order==Long.MAX_VALUE) throw SavedQueueLimit()
-        order++
-    }
-    return preparation.build(selected)
+    val complete = entries.filter { it.complete }
+    val start = complete.indexOfFirst { it.ref == selected }
+    return if (start < 0) null else SavedQueuePlan(complete.map { it.mediaItem() }, start)
 }
 
-/** No MediaItems until [build]; native projection order need not equal catalog order. */
-internal class SavedQueuePreparation {
-    private data class Kept(val order:Long,val entry:SavedEntry)
-    private val kept=ArrayList<Kept>()
-    fun add(entry:SavedEntry,order:Long) {
-        require(order>=0)
-        if(entry.complete) kept+=Kept(order,entry)
-    }
-    fun build(selected:SavedRef):SavedQueuePlan? {
-        kept.sortBy {it.order}
-        val start=kept.indexOfFirst {it.entry.ref==selected}
-        if(start<0) return null
-        return SavedQueuePlan(kept.map {it.entry.mediaItem()},start)
-    }
+/** Play all: every complete copy in [entries]' order, starting at [start] of their count. Null when none can play. */
+internal fun prepareSavedPlayAll(entries: Iterable<SavedEntry>, start: (Int) -> Int = { 0 }): SavedQueuePlan? {
+    val complete = entries.filter { it.complete }
+    if (complete.isEmpty()) return null
+    return SavedQueuePlan(complete.map { it.mediaItem() }, start(complete.size).coerceIn(0, complete.lastIndex))
 }

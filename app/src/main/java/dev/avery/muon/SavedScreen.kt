@@ -5,7 +5,6 @@ import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.togetherWith
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.graphics.Color
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -17,6 +16,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -27,67 +29,81 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private class SavedView(val source: List<SavedEntry>, val entries: List<SavedEntry>, val complete: Int)
 
 /**
  * Every copy plays only from here, with no network: Muon can't tell whether a copy is still the song
  * Tauon has under the number it was saved from. Each is its own row, however many share a song's
- * details. Downloads and the played-song cache are shown apart, on the page shown only (see
- * [savedPageSections]); the catalog's own order and paging are unchanged, so playing a row still
- * queues in that order.
+ * details. Search, filter and sort pick the rows shown; a tap, Play and Shuffle queue exactly those rows.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun SavedCopies(entries: List<SavedEntry>, current: String?, playing: Boolean, ready: Boolean, offline: Boolean,
-    cardUnavailable: Boolean, play: (SavedEntry) -> Unit, remove: (SavedEntry) -> Unit, count: Long, offset: Long, busy: Boolean,
-    error: String?, page: (Long) -> Unit, refresh: () -> Unit, preparing: Boolean, cancelPlayback: () -> Unit, back: (() -> Unit)? = null) {
+internal fun SavedCopies(library: SavedLibraryState, current: String?, playing: Boolean, ready: Boolean, offline: Boolean,
+    cardUnavailable: Boolean, play: (shown: List<SavedEntry>, SavedEntry) -> Unit,
+    playAll: (shown: List<SavedEntry>, shuffle: Boolean) -> Unit, remove: (SavedEntry) -> Unit, refresh: () -> Unit,
+    back: (() -> Unit)? = null) {
     val colors = MaterialTheme.colorScheme
     val scroll = rememberLazyListState()
-    LaunchedEffect(offset) { scroll.scrollToItem(0) }
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
     // The expanded title grows with the user's font scale, as in Settings.
     val fontScale = LocalDensity.current.fontScale.coerceIn(1f, 2f)
     var confirm by remember { mutableStateOf<SavedEntry?>(null) }
     var details by remember { mutableStateOf<SavedEntry?>(null) }
     var explain by remember { mutableStateOf(false) }
-    var listeningChosen by rememberSaveable { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var filter by rememberSaveable { mutableStateOf(SavedFilter.All) }
+    var sort by rememberSaveable { mutableStateOf(SavedSort.Title) }
     val store = OfflineStore.current()
-    // Preparing never blocks a tap: a newer one replaces the pending one.
-    val playable = ready && !busy && error == null
-    val deletable = !busy && error == null
-    val sections = remember(entries) { savedPageSections(entries) }
-    val paged = savedPaged(count, offset)
-    val listeningForced = savedListeningShown(false, sections, current)
-    val listeningShown = savedListeningShown(listeningChosen, sections, current)
-    val end = minOf(count, offset + SAVED_PAGE_SIZE)
+    val loaded = library as? SavedLibraryState.Ready
+    val items = loaded?.items.orEmpty()
+    val busy = library is SavedLibraryState.Loading
+    val error = (library as? SavedLibraryState.Failed)?.message
+    var view by remember { mutableStateOf<SavedView?>(null) }
+    LaunchedEffect(items, query, filter, sort) {
+        if (view != null && query.isNotBlank()) delay(SEARCH_DEBOUNCE_MS)
+        view = withContext(Dispatchers.Default) {
+            val job = currentCoroutineContext()
+            val entries = filterAndSortSaved(items, query, filter, sort) { job.ensureActive() }
+            SavedView(items, entries, entries.count { it.complete })
+        }
+    }
+    val shown = view?.entries.orEmpty()
     @Composable
     fun LazyItemScope.row(entry: SavedEntry, index: Int, size: Int) {
-        SavedRow(entry, current == entry.ref.handle, playing, playable, groupPlace(index, size),
-            open = { details = entry }, play = { play(entry) },
+        SavedRow(entry, current == entry.ref.handle, playing, ready, groupPlace(index, size),
+            open = { details = entry }, play = { play(shown, entry) },
             modifier = Modifier.animateItem(fadeInSpec = motionMedium(), placementSpec = motionSpatial(), fadeOutSpec = motionShort()))
     }
     Column(Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection)) {
         LargeFlexibleTopAppBar(
             title = { CollapsingTitle("On this device") },
             subtitle = {
-                RollingText(savedSummary(count, DownloadMarks.bytes.takeIf { DownloadMarks.bytesKnown }, PlayedCacheState.used,
-                    onCard = store?.card != null), LocalTextStyle.current, LocalContentColor.current)
+                RollingText(loaded?.let { savedSummary(it.items.size.toLong(), it.downloadBytes, it.playedBytes, onCard = store?.card != null) }
+                    ?: if (busy) "Loading…" else "Unavailable", LocalTextStyle.current, LocalContentColor.current)
             },
             navigationIcon = {
                 if (back != null) IconButton(onClick = back, modifier = Modifier.semantics { contentDescription = "Back" }) {
@@ -95,7 +111,7 @@ internal fun SavedCopies(entries: List<SavedEntry>, current: String?, playing: B
                 }
             },
             actions = {
-                if (error != null) IconButton(enabled = !busy, onClick = refresh, modifier = Modifier.semantics { contentDescription = "Refresh list" }) {
+                if (error != null) IconButton(onClick = refresh, modifier = Modifier.semantics { contentDescription = "Refresh list" }) {
                     MuonIcon("refresh")
                 }
             },
@@ -107,7 +123,6 @@ internal fun SavedCopies(entries: List<SavedEntry>, current: String?, playing: B
             scrollBehavior = scrollBehavior,
         )
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().semantics { contentDescription = "Loading" })
-        Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), state = scroll, contentPadding = PaddingValues(bottom = 24.dp + LocalUnderBars.current)) {
             if (cardUnavailable) item(key = "card") {
                 Notice("sd-card", "SD card unavailable", "Copies on it are hidden until reconnected.")
@@ -116,42 +131,31 @@ internal fun SavedCopies(entries: List<SavedEntry>, current: String?, playing: B
                 Text(error, color = colors.error, style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
             }
-            if (entries.isEmpty()) {
+            if (items.isEmpty()) {
                 item(key = "empty") { SavedEmpty(busy, error != null, offline) }
                 return@LazyColumn
             }
             item(key = "storage") { StorageCard { explain = true } }
-            if (paged) item(key = "page-top") { SavedPageBar(offset, end, count, busy, page) }
-            if (sections.downloads.isNotEmpty()) {
-                item(key = "downloads") { SectionHeading("Downloads", sections.downloads.size) }
-                itemsIndexed(sections.downloads, key = { _, it -> it.ref.handle }, contentType = { _, _ -> "saved" }) { i, it ->
-                    row(it, i, sections.downloads.size)
-                }
+            item(key = "search") { SavedSearchField(query) { query = it } }
+            item(key = "filter") { SavedFilterBar(filter) { filter = it } }
+            item(key = "play") { PlayAllButtons(ready && (view?.complete ?: 0) > 0, { shuffle -> playAll(shown, shuffle) }) }
+            item(key = "sort") {
+                SortBar(view?.let { savedCountLine(it.entries.size, items.size) }, SavedSort.entries, sort, { it.label }) { sort = it }
             }
-            if (sections.listening.isNotEmpty()) {
-                item(key = "listening") {
-                    ListeningHeading(sections.listening.size, listeningShown,
-                        toggle = if (listeningForced) null else ({ listeningChosen = !listeningChosen }))
-                }
-                if (listeningShown) itemsIndexed(sections.listening, key = { _, it -> it.ref.handle }, contentType = { _, _ -> "saved" }) { i, it ->
-                    row(it, i, sections.listening.size)
-                }
+            // Not while the list is still being worked out for newly loaded copies.
+            if (view?.source === items && shown.isEmpty()) item(key = "no-match") {
+                SavedNoMatch(filtered = filter != SavedFilter.All) { query = ""; filter = SavedFilter.All }
             }
-            if (paged) item(key = "page-bottom") { SavedPageBar(offset, end, count, busy, page) }
-            else item(key = "total") {
-                Text("$count on this device", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
-                    textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp))
+            else itemsIndexed(shown, key = { _, it -> it.ref.handle }, contentType = { _, _ -> "saved" }) { i, it ->
+                row(it, i, shown.size)
             }
-        }
-        PreparingPill(preparing, cancelPlayback, Modifier.align(Alignment.BottomCenter)
-            .padding(start = 16.dp, end = 16.dp, bottom = 12.dp + LocalUnderBars.current))
         }
     }
     if (explain) ExplainSheet { explain = false }
     details?.let { entry ->
         val isCurrent = current == entry.ref.handle
-        SavedDetailsSheet(entry, if (isCurrent) playing else null, canPlay = playable && entry.complete, canDelete = deletable,
-            dismiss = { details = null }, play = { play(entry) }, delete = { if (!busy && error == null) confirm = entry })
+        SavedDetailsSheet(entry, if (isCurrent) playing else null, canPlay = ready && entry.complete, canDelete = error == null,
+            dismiss = { details = null }, play = { play(shown, entry) }, delete = { if (error == null) confirm = entry })
     }
     confirm?.let { entry ->
         val played = entry.ref.source == SavedSource.Played
@@ -166,30 +170,57 @@ internal fun SavedCopies(entries: List<SavedEntry>, current: String?, playing: B
     }
 }
 
-/** Floats above the bars: as a row in the list it would push every copy down and back up on each tap. */
+@Composable
+private fun SavedSearchField(query: String, change: (String) -> Unit) {
+    val keyboard = LocalSoftwareKeyboardController.current
+    val colors = MaterialTheme.colorScheme
+    TextField(query, change, singleLine = true,
+        placeholder = { Text("Search saved songs", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        leadingIcon = { MuonIcon("search") },
+        trailingIcon = if (query.isEmpty()) null else ({
+            IconButton(onClick = { change("") }, modifier = Modifier.semantics { contentDescription = "Clear search" }) {
+                MuonIcon("close")
+            }
+        }),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
+        shape = RoundedCornerShape(50),
+        colors = TextFieldDefaults.colors(focusedContainerColor = colors.surfaceContainerHigh,
+            unfocusedContainerColor = colors.surfaceContainerHigh, focusedIndicatorColor = Color.Transparent,
+            unfocusedIndicatorColor = Color.Transparent),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp))
+}
+
+// Three short labels share the width, so none is cut short on a narrow phone.
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun PreparingPill(preparing: Boolean, cancel: () -> Unit, modifier: Modifier) {
-    var shown by remember { mutableStateOf(false) }
-    LaunchedEffect(preparing) {
-        if (!preparing) { shown = false; return@LaunchedEffect }
-        delay(PREPARING_SHOWN_AFTER_MS)
-        shown = true
-    }
-    val colors = MaterialTheme.colorScheme
-    AnimatedVisibility(shown, modifier,
-        enter = fadeIn(motionShort()) + slideInVertically(motionSpatial()) { it / 2 },
-        exit = fadeOut(motionShort()) + slideOutVertically(motionSpatial()) { it / 2 }) {
-        Surface(shape = RoundedCornerShape(50), color = colors.inverseSurface, contentColor = colors.inverseOnSurface,
-            shadowElevation = 6.dp) {
-            Row(Modifier.padding(start = 14.dp, end = 4.dp).heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
-                LoadingIndicator(Modifier.size(28.dp), color = colors.inversePrimary)
-                Spacer(Modifier.width(10.dp))
-                Text("Preparing playback…", style = MaterialTheme.typography.bodyMedium)
-                Spacer(Modifier.width(4.dp))
-                TextButton(onClick = cancel, colors = ButtonDefaults.textButtonColors(contentColor = colors.inversePrimary)) { Text("Cancel") }
+private fun SavedFilterBar(chosen: SavedFilter, choose: (SavedFilter) -> Unit) {
+    val options = SavedFilter.entries
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
+        options.forEachIndexed { index, option ->
+            ToggleButton(checked = option == chosen, onCheckedChange = { choose(option) },
+                shapes = when (index) {
+                    0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                    options.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                    else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                },
+                contentPadding = PaddingValues(horizontal = 8.dp),
+                // One choice of several, so it reads as a radio button.
+                modifier = Modifier.weight(1f).semantics { role = Role.RadioButton }) {
+                Text(option.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
+    }
+}
+
+@Composable
+private fun SavedNoMatch(filtered: Boolean, clear: () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text("No matching copies", style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(8.dp))
+        TextButton(onClick = clear) { Text(if (filtered) "Clear filters" else "Clear search") }
     }
 }
 
@@ -214,12 +245,6 @@ internal fun songSize(bytes: Long): String = when {
     bytes >= 1_000_000 -> String.format(java.util.Locale.ROOT, "%.1f MB", bytes / 1e6)
     else -> formatBytes(bytes)
 }
-
-/** So a quick start doesn't flash the pill. */
-internal const val PREPARING_SHOWN_AFTER_MS = 300L
-
-/** How long kept copies must stop changing before the list reloads in the background. */
-internal const val SAVED_CHANGES_SETTLE_MS = 1_500L
 
 /**
  * The ⋮ and a long press open the same details sheet; a tap plays, or opens the sheet for a copy that
@@ -362,42 +387,6 @@ private fun Notice(icon: String, title: String, body: String) {
                 Text(body, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
             }
         }
-    }
-}
-
-@Composable
-private fun SectionHeading(label: String, size: Int) {
-    Text("$label · $size", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 4.dp).semantics { heading() })
-}
-
-/** [toggle] is null while the section must stay open. */
-@Composable
-private fun ListeningHeading(size: Int, shown: Boolean, toggle: (() -> Unit)?) {
-    val colors = MaterialTheme.colorScheme
-    val turn by animateFloatAsState(if (shown) 180f else 0f, motionSpatial(), label = "chevron")
-    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 16.dp, bottom = 8.dp).heightIn(min = 40.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        Text("Played-song cache · $size", style = MaterialTheme.typography.titleSmall, color = colors.primary,
-            modifier = Modifier.weight(1f).semantics { heading() })
-        if (toggle != null) Surface(onClick = toggle, shape = RoundedCornerShape(50), color = colors.secondaryContainer,
-            contentColor = colors.onSecondaryContainer, modifier = Modifier.semantics { contentDescription = if (shown) "Hide" else "Show" }) {
-            Row(Modifier.padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(if (shown) "Hide" else "Show", style = MaterialTheme.typography.labelLarge)
-                Icon(painterResource(R.drawable.ic_collapse), contentDescription = null,
-                    modifier = Modifier.padding(start = 2.dp).size(18.dp).rotate(turn))
-            }
-        }
-    }
-}
-
-@Composable
-private fun SavedPageBar(offset: Long, end: Long, count: Long, busy: Boolean, page: (Long) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        TextButton(enabled = !busy && offset > 0, onClick = { page(maxOf(0, offset - SAVED_PAGE_SIZE)) }) { Text("Previous") }
-        Text("${offset + 1}–$end of $count", style = MaterialTheme.typography.bodySmall,
-            textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
-        TextButton(enabled = !busy && offset + SAVED_PAGE_SIZE < count, onClick = { page(offset + SAVED_PAGE_SIZE) }) { Text("Next") }
     }
 }
 

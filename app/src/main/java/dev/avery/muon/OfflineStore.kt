@@ -523,47 +523,21 @@ internal object OfflineStore {
      * The download rows on the phone and on the card while it is available, and the complete played
      * copies, each as its own entry however many share a track number or tags. Unknown or unreadable tags
      * are kept, not dropped. An unavailable card's copies are not listed: they could not play from it.
-     * A shelf that fails to read is left out. Reads the indexes: call it off the main thread.
+     * A shelf that fails to read throws. Reads the indexes: call it off the main thread.
      */
-    fun savedEntries(context: Context): List<SavedEntry> {
+    fun savedEntries(context: Context, checkpoint: () -> Unit = {}): List<SavedEntry> {
         val store = get(context)
+        val shelves = listOfNotNull(SavedShelf.Phone to store.phone,
+            store.card?.takeIf { it.available() }?.let { SavedShelf.Card to it })
         val entries = ArrayList<SavedEntry>()
-        val shelves = listOfNotNull(SavedShelf.Phone to store.phone,
-            store.card?.takeIf { it.available() }?.let { SavedShelf.Card to it })
-        for ((name, shelf) in shelves) runCatching {
-            entries += savedInventory(name, shelf.manager.downloadIndex, shelf.audio,
-                played = store.playedClaims.takeIf { name == SavedShelf.Phone }) { store.art.hasEntry(it) }
-        }
-        return sortSaved(entries)
-    }
-
-    /** Stream the current display inventory, optionally hydrating only a bounded locator set. Off main.
-     * Failure propagates so a catalog rebuild/page never publishes a partial shelf as success.
-     */
-    internal fun projectSavedEntries(context: Context, include: (SavedRef) -> Boolean = { true },
-        checkpoint: () -> Unit = {}, emit: (SavedEntry) -> Unit) {
-        val store = get(context)
-        val shelves = listOfNotNull(SavedShelf.Phone to store.phone,
-            store.card?.takeIf { it.available() }?.let { SavedShelf.Card to it })
         for ((name, shelf) in shelves) {
             checkpoint()
             forEachSavedEntry(name, shelf.manager.downloadIndex, shelf.audio,
                 if (name == SavedShelf.Phone) store.playedClaims else null,
-                { store.art.hasEntry(it) }, include, checkpoint, emit)
+                { store.art.hasEntry(it) }, checkpoint = checkpoint) { entries += it }
             if (!shelf.available()) throw java.io.IOException("Saved storage changed; refresh your copies")
         }
-    }
-
-    /** Connect's playable-copy count, without constructing a sorted saved library. Off main. */
-    fun savedCompleteCount(context: Context): Long {
-        val store = get(context)
-        val shelves = listOfNotNull(SavedShelf.Phone to store.phone,
-            store.card?.takeIf { it.available() }?.let { SavedShelf.Card to it })
-        return shelves.sumOf { (name, shelf) ->
-            // Match savedEntries: a failed shelf contributes nothing, never its partial scan.
-            runCatching { countCompleteSavedCopies(name, shelf.manager.downloadIndex, shelf.audio,
-                includePlayed = name == SavedShelf.Phone) }.getOrDefault(0L)
-        }
+        return entries
     }
 
     /**

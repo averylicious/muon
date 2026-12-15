@@ -19,8 +19,9 @@ internal interface SavedAudio {
     fun forEachKey(visit: (String) -> Boolean)
 }
 
+/** [touchedMs] is the latest last-touch time of the key's spans, 0 when unknown. */
 internal data class SavedAudioState(val coverage: SavedCoverage, val bytes: Long,
-    val metadata: ContentMetadata, val displayMetadataLimited: Boolean = false)
+    val metadata: ContentMetadata, val displayMetadataLimited: Boolean = false, val touchedMs: Long = 0L)
 
 /** Reads an already-open native cache, whose index and keys remain unbounded.
  * CacheDataSource is read-only: missing bytes cannot reach Tauon or create replacement cache files.
@@ -42,7 +43,8 @@ internal fun savedAudioState(cache: Cache, key: String): SavedAudioState {
     val bytes = cache.getCachedBytes(key, 0, Long.MAX_VALUE)
     check(bytes >= 0) { "Invalid cached byte total" }
     val metadata = cache.getContentMetadata(key)
-    return savedAudioState(bytes, metadata) { length -> cache.isCached(key, 0, length) }
+    val touched = cache.getCachedSpans(key).maxOfOrNull { it.lastTouchTimestamp } ?: 0L
+    return savedAudioState(bytes, metadata) { length -> cache.isCached(key, 0, length) }.copy(touchedMs = touched)
 }
 
 /** Pure coverage calculation from an already observed extent/metadata snapshot. The owner still

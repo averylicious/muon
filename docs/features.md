@@ -42,7 +42,7 @@ At rest, Search shows your recent searches, top artists and recent albums. Typin
 
 - **Saved copies:** save a song from its menu, or a whole album, artist or playlist with **Save copies**. Saved songs show a check, play with no network, and stay until you delete them. They are Opus copies at 84 kbps, made by Tauon.
 - **Played-song cache:** songs you play are also kept automatically, up to a limit you choose in Settings (1, 2, 5 or 10 GB; 2 GB by default). When it's full, the oldest go first.
-- **On this device:** opened from Settings, it lists every copy on the phone or its SD card, downloads and copies kept from listening apart, with each copy's details and Delete.
+- **On this device:** opened from Settings, it lists every copy on the phone or its SD card in one list, with search (title, artist, album), an **All · Downloads · Cached** filter, A–Z, Artist or Recently added order, and **Play** and **Shuffle** for the copies shown. A tap plays the shown list from that copy. Each copy has its details and Delete.
 - **When Tauon can't be reached:** Muon shows only what's on the phone, and Retry reconnects.
 - **Lossless streams:** these play from memory and are never written to storage.
 - **SD card:** on phones with a card slot, **Store on SD card** sends new copies to the card. Changing it affects only new copies; copies already saved stay where they are, and play and delete from there. Taking the card out hides its copies until it's back.

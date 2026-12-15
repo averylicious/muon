@@ -107,7 +107,9 @@ internal enum class SavedCoverage { Full, Partial, Missing, UnknownLength }
 internal data class SavedEntry(val ref: SavedRef, val song: TauonTrack?, val from: String?, val state: Int?,
     val coverage: SavedCoverage, val bytes: Long, val ownCover: Boolean, val stoppedAfterRestart: Boolean = false,
     /** The retained encoded record exceeded the display budget, so it was never decoded. */
-    val storedMetadataTooLarge: Boolean = false) {
+    val storedMetadataTooLarge: Boolean = false,
+    /** Orders Recently added: a download's start time, or a played copy's last play; 0 when unknown. */
+    val addedMs: Long = 0L) {
     /** Whether every byte is held and its download, if any, finished: what can be played. */
     val complete: Boolean get() = coverage == SavedCoverage.Full && (state == null || state == Download.STATE_COMPLETED || stoppedAfterRestart)
     // Old index/cache metadata predates incoming tag limits. Keep its record, but never put unsafe
@@ -295,10 +297,6 @@ internal fun forEachSavedEntry(shelf: SavedShelf, index: DownloadIndex, cache: C
     checkpoint: () -> Unit = {}, emit: (SavedEntry) -> Unit) =
     forEachSavedEntry(shelf, index, LegacySavedAudio(cache), played, ownsCover, include, checkpoint, emit)
 
-internal fun countCompleteSavedCopies(shelf: SavedShelf, index: DownloadIndex, cache: Cache,
-    includePlayed: Boolean): Long =
-    countCompleteSavedCopies(shelf, index, LegacySavedAudio(cache), includePlayed)
-
 internal fun savedInventory(shelf: SavedShelf, downloads: List<Download>, audio: SavedAudio, played: PlayedClaims?,
     ownsCover: (String) -> Boolean): List<SavedEntry> =
     savedInventory(shelf, { downloads.asSequence() }, audio, played, ownsCover)
@@ -352,7 +350,7 @@ private fun projectSavedInventory(shelf: SavedShelf, downloads: () -> Sequence<D
         emit(SavedEntry(ref, decodeSavedSong(request.data), savedOrigin(request.uri.toString()), download.state,
             coverage, bytes, newSave && ownsCover(request.id),
             stoppedAfterRestart = download.state == Download.STATE_STOPPED && download.stopReason == RETAINED_STOP_REASON,
-            storedMetadataTooLarge = request.data.size > TRACK_METADATA_MAX_BYTES))
+            storedMetadataTooLarge = request.data.size > TRACK_METADATA_MAX_BYTES, addedMs = download.startTimeMs))
     }
     // Played copies live only in the phone's storage; [played] is null for any other shelf.
     if (played != null) {
@@ -369,47 +367,17 @@ private fun projectSavedInventory(shelf: SavedShelf, downloads: () -> Sequence<D
             val songData = metadata.get(SONG_METADATA, null as ByteArray?)
             emit(SavedEntry(ref, songData?.let(::decodeSavedSong),
                 savedOrigin(from), null, coverage, bytes, ownCover = false,
-                storedMetadataTooLarge = state.displayMetadataLimited || (songData != null && songData.size > TRACK_METADATA_MAX_BYTES)))
+                storedMetadataTooLarge = state.displayMetadataLimited || (songData != null && songData.size > TRACK_METADATA_MAX_BYTES),
+                addedMs = state.touchedMs))
             return true
         }
         audio.forEachKey(::projectPlayed)
     }
 }
 
-/**
- * Count playable copies without decoding stored song tags, building display entries, sorting or reading
- * covers. Visibility and completeness match [savedInventory]. A failed scan throws; never return a partial count.
- */
-internal fun countCompleteSavedCopies(shelf: SavedShelf, index: DownloadIndex, audio: SavedAudio,
-    includePlayed: Boolean): Long {
-    var count = 0L
-    index.getDownloads().use { cursor ->
-        while (cursor.moveToNext()) {
-            val download = cursor.download
-            if (download.state == Download.STATE_REMOVING ||
-                SavedRef.download(shelf, download.request.id, keyOf(download)) == null) continue
-            val canPlay = download.state == Download.STATE_COMPLETED ||
-                (download.state == Download.STATE_STOPPED && download.stopReason == RETAINED_STOP_REASON)
-            val coverage = (inventoryAudioState(audio, keyOf(download)) ?: continue).coverage
-            if (canPlay && coverage == SavedCoverage.Full) count++
-        }
-    }
-    if (includePlayed && shelf == SavedShelf.Phone) {
-        fun countPlayed(key: String): Boolean {
-            if (SavedRef.played(key) != null && inventoryAudioState(audio, key)?.coverage == SavedCoverage.Full) count++
-            return true
-        }
-        audio.forEachKey(::countPlayed)
-    }
-    return count
-}
-
 /** Refuse oversized retained tags before String/split/Base64 expansion; never change stored data. */
 private fun decodeSavedSong(data: ByteArray): TauonTrack? =
     if (data.size > TRACK_METADATA_MAX_BYTES) null else decodeSong(data)
-
-internal fun sortSaved(entries: List<SavedEntry>): List<SavedEntry> = entries.sortedWith(
-    compareBy<SavedEntry>({ it.displaySong == null }, { it.displaySong?.title?.lowercase().orEmpty() }, { it.ref.handle }))
 
 /** A fresh request ID and key for a new save that no row and no cached resource already uses. */
 internal fun newSaveId(taken: (String) -> Boolean): String {

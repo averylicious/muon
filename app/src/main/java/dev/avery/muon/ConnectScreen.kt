@@ -41,12 +41,8 @@ internal fun ConnectScreen(model: LibraryModel, allowLocalNetwork: () -> Unit) {
         catch(_:Exception) { /* Failed state is shown below; live server connection stays usable. */ }
     }
     // Every playable saved copy counts, played copies and ones from an unknown server included.
-    var downloaded by remember { mutableStateOf(0L) }
-    LaunchedEffect(storage, DownloadMarks.revision, PlayedCacheState.used) {
-        downloaded = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            runCatching { OfflineStore.savedCompleteCount(context) }.getOrDefault(0L)
-        }
-    }
+    val saved by model.savedLibrary.state.collectAsState()
+    val downloaded = (saved as? SavedLibraryState.Ready)?.completeCount?.toLong() ?: 0L
     // Looks for Tauon as soon as there is nothing to show: first run, after Disconnect, or when the
     // saved address stopped answering. Exactly one answer is connected to without asking, once per
     // visit, and not over an address the user is typing; several are listed to choose from.
