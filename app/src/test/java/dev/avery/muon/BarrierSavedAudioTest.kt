@@ -145,15 +145,15 @@ class BarrierSavedAudioTest {
         exclusive.close(); reader.open(spec); reader.close()
         assertEquals(1,made); assertTrue(barrier.quiescent); assertTrue(barrier.allowsShared)
     }
-    @Test fun typedReadUncertaintyRetainsTheActualChildAlongsideThePartialOwner() {
-        val barrier=SavedStorageBarrier(1); val partial=Any(); val failure=PartitionOwnershipUncertain(partial,IOException("Unknown child"))
+    @Test fun typedReadUncertaintyRetainsTheActualChild() {
+        val barrier=SavedStorageBarrier(1); val failure=MigrationIoUncertain(MigrationIoOwnership(),IOException("Unknown child"))
         val raw=ByteArrayDataSource(byteArrayOf(1)); var closes=0
         val exact=object:DataSource by raw {
             override fun read(buffer:ByteArray,offset:Int,length:Int):Int=throw failure
             override fun close() { closes++; raw.close() }
         }
         val reader=BarrierSavedAudio(saved(DataSource.Factory { exact }),barrier).source.createDataSource()
-        reader.open(spec); assertSame(failure,assertThrows(PartitionOwnershipUncertain::class.java) { reader.read(ByteArray(1),0,1) })
+        reader.open(spec); assertSame(failure,assertThrows(MigrationIoUncertain::class.java) { reader.read(ByteArray(1),0,1) })
         assertSame(exact,reader.javaClass.getDeclaredField("child").apply { isAccessible=true }.get(reader))
         assertSame(failure,reader.javaClass.getDeclaredField("uncertainty").apply { isAccessible=true }.get(reader))
         assertEquals(1,barrier.active); assertFalse(barrier.allowsShared)

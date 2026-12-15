@@ -11,8 +11,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.background
@@ -30,10 +28,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -44,23 +48,28 @@ import kotlinx.coroutines.launch
 /**
  * Every copy plays only from here, with no network: Muon can't tell whether a copy is still the song
  * Tauon has under the number it was saved from. Each is its own row, however many share a song's
- * details. Downloads and copies kept from listening are shown apart, on the page shown only (see
+ * details. Downloads and the played-song cache are shown apart, on the page shown only (see
  * [savedPageSections]); the catalog's own order and paging are unchanged, so playing a row still
  * queues in that order.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun SavedCopies(entries: List<SavedEntry>, current: String?, ready: Boolean, cardUnavailable: Boolean,
-    play: (SavedEntry) -> Unit, remove: (SavedEntry) -> Unit, count: Long, offset: Long, busy: Boolean,
+internal fun SavedCopies(entries: List<SavedEntry>, current: String?, playing: Boolean, ready: Boolean, offline: Boolean,
+    cardUnavailable: Boolean, play: (SavedEntry) -> Unit, remove: (SavedEntry) -> Unit, count: Long, offset: Long, busy: Boolean,
     error: String?, page: (Long) -> Unit, refresh: () -> Unit, preparing: Boolean, cancelPlayback: () -> Unit, back: (() -> Unit)? = null) {
     val colors = MaterialTheme.colorScheme
     val scroll = rememberLazyListState()
     LaunchedEffect(offset) { scroll.scrollToItem(0) }
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
+    // The expanded title grows with the user's font scale, as in Settings.
+    val fontScale = LocalDensity.current.fontScale.coerceIn(1f, 2f)
     var confirm by remember { mutableStateOf<SavedEntry?>(null) }
     var details by remember { mutableStateOf<SavedEntry?>(null) }
     var explain by remember { mutableStateOf(false) }
     var listeningChosen by rememberSaveable { mutableStateOf(false) }
     val store = OfflineStore.current()
-    val playable = ready && !busy && !preparing && error == null
+    // Preparing never blocks a tap: a newer one replaces the pending one.
+    val playable = ready && !busy && error == null
     val deletable = !busy && error == null
     val sections = remember(entries) { savedPageSections(entries) }
     val paged = savedPaged(count, offset)
@@ -69,28 +78,37 @@ internal fun SavedCopies(entries: List<SavedEntry>, current: String?, ready: Boo
     val end = minOf(count, offset + SAVED_PAGE_SIZE)
     @Composable
     fun LazyItemScope.row(entry: SavedEntry, index: Int, size: Int) {
-        SavedRow(entry, current == entry.ref.handle, playable, groupPlace(index, size),
+        SavedRow(entry, current == entry.ref.handle, playing, playable, groupPlace(index, size),
             open = { details = entry }, play = { play(entry) },
             modifier = Modifier.animateItem(fadeInSpec = motionMedium(), placementSpec = motionSpatial(), fadeOutSpec = motionShort()))
     }
-    Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(start = if (back != null) 4.dp else 20.dp, end = 4.dp, top = 8.dp, bottom = 4.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            if (back != null) IconButton(onClick = back, modifier = Modifier.semantics { contentDescription = "Back" }) {
-                MuonIcon("back")
-            }
-            Spacer(Modifier.weight(1f))
-            IconButton(enabled = !busy, onClick = refresh, modifier = Modifier.semantics { contentDescription = "Refresh list" }) {
-                MuonIcon("refresh")
-            }
-        }
+    Column(Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection)) {
+        LargeFlexibleTopAppBar(
+            title = { CollapsingTitle("On this device") },
+            subtitle = {
+                RollingText(savedSummary(count, DownloadMarks.bytes.takeIf { DownloadMarks.bytesKnown }, PlayedCacheState.used,
+                    onCard = store?.card != null), LocalTextStyle.current, LocalContentColor.current)
+            },
+            navigationIcon = {
+                if (back != null) IconButton(onClick = back, modifier = Modifier.semantics { contentDescription = "Back" }) {
+                    MuonIcon("back")
+                }
+            },
+            actions = {
+                if (error != null) IconButton(enabled = !busy, onClick = refresh, modifier = Modifier.semantics { contentDescription = "Refresh list" }) {
+                    MuonIcon("refresh")
+                }
+            },
+            colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.background,
+                scrolledContainerColor = colors.background),
+            expandedHeight = TopAppBarDefaults.LargeFlexibleAppBarWithSubtitleExpandedHeight * fontScale,
+            // The scaffold already applied the status bar inset to this content.
+            windowInsets = WindowInsets(0, 0, 0, 0),
+            scrollBehavior = scrollBehavior,
+        )
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().semantics { contentDescription = "Loading" })
         Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), state = scroll, contentPadding = PaddingValues(bottom = 24.dp + LocalUnderBars.current)) {
-            item(key = "title") {
-                SavedTitle(savedSummary(count, DownloadMarks.bytes.takeIf { DownloadMarks.bytesKnown }, PlayedCacheState.used,
-                    onCard = store?.card != null))
-            }
             if (cardUnavailable) item(key = "card") {
                 Notice("sd-card", "SD card unavailable", "Copies on it are hidden until reconnected.")
             }
@@ -99,7 +117,7 @@ internal fun SavedCopies(entries: List<SavedEntry>, current: String?, ready: Boo
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
             }
             if (entries.isEmpty()) {
-                item(key = "empty") { SavedEmpty(busy, error != null) }
+                item(key = "empty") { SavedEmpty(busy, error != null, offline) }
                 return@LazyColumn
             }
             item(key = "storage") { StorageCard { explain = true } }
@@ -131,14 +149,15 @@ internal fun SavedCopies(entries: List<SavedEntry>, current: String?, ready: Boo
     }
     if (explain) ExplainSheet { explain = false }
     details?.let { entry ->
-        SavedDetailsSheet(entry, current == entry.ref.handle, canPlay = playable && entry.complete, canDelete = deletable,
+        val isCurrent = current == entry.ref.handle
+        SavedDetailsSheet(entry, if (isCurrent) playing else null, canPlay = playable && entry.complete, canDelete = deletable,
             dismiss = { details = null }, play = { play(entry) }, delete = { if (!busy && error == null) confirm = entry })
     }
     confirm?.let { entry ->
         val played = entry.ref.source == SavedSource.Played
         val where = if (entry.ref.shelf == SavedShelf.Card) "SD card" else "phone"
         AlertDialog(onDismissRequest = { confirm = null },
-            title = { Text(if (played) "Delete saved copy?" else "Delete download?") },
+            title = { Text(if (played) "Delete cached copy?" else "Delete download?") },
             text = {
                 Text("Deletes “${entry.title()}” from this $where. Your Tauon library isn't changed.")
             },
@@ -180,15 +199,7 @@ private fun RollingText(text: String, style: TextStyle, color: Color) {
         (slideInVertically(motionSpatial()) { it / 2 } + fadeIn(motionMedium()))
             .togetherWith(slideOutVertically(motionSpatial()) { -it / 2 } + fadeOut(motionShort()))
             .using(SizeTransform(clip = false))
-    }, label = "rolling text") { shown -> Text(shown, style = style, color = color) }
-}
-
-@Composable
-private fun SavedTitle(summary: String) {
-    Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 14.dp)) {
-        Text("On this device", style = MaterialTheme.typography.headlineLarge, modifier = Modifier.semantics { heading() })
-        RollingText(summary, MaterialTheme.typography.bodyMedium, MaterialTheme.colorScheme.onSurfaceVariant)
-    }
+    }, label = "rolling text") { shown -> Text(shown, style = style, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis) }
 }
 
 internal fun savedSummary(count: Long, downloadBytes: Long?, cacheBytes: Long, onCard: Boolean): String {
@@ -207,49 +218,64 @@ internal fun songSize(bytes: Long): String = when {
 /** So a quick start doesn't flash the pill. */
 internal const val PREPARING_SHOWN_AFTER_MS = 300L
 
+/** How long kept copies must stop changing before the list reloads in the background. */
+internal const val SAVED_CHANGES_SETTLE_MS = 1_500L
+
 /**
  * The ⋮ and a long press open the same details sheet; a tap plays, or opens the sheet for a copy that
  * can't play yet.
  */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun SavedRow(entry: SavedEntry, current: Boolean, ready: Boolean, place: GroupPlace,
+private fun SavedRow(entry: SavedEntry, current: Boolean, playing: Boolean, ready: Boolean, place: GroupPlace,
     open: () -> Unit, play: () -> Unit, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
     val title = entry.title()
     val artist = entry.artistLine()
-    val status = entry.statusText(current)
+    val state = if (current) playing else null
+    val status = entry.statusText(state)
+    val duration = entry.displaySong?.durationMs?.takeIf { it > 0 }
     val playable = ready && entry.complete
+    val tap = if (playable) play else open
     val shape = groupShape(place, current)
     val ground = rowGround(current, if (current) colors.secondaryContainer else colors.surfaceContainerLow)
     val ink = if (current) colors.onSecondaryContainer else colors.onSurface
-    val quiet = if (current) colors.onSecondaryContainer else colors.onSurfaceVariant
-    Surface(shape = shape, color = ground, contentColor = ink,
-        modifier = modifier.fillMaxWidth().padding(start = GROUP_INSET, end = GROUP_INSET,
-            top = if (place.startsGroup) 0.dp else GROUP_GAP)) {
-        Row(Modifier.combinedClickable(onClickLabel = if (playable) "Play" else "Song options", onClick = if (playable) play else open,
-                onLongClickLabel = "Song options", onLongClick = open)
-            .heightIn(min = 72.dp).padding(start = 12.dp, top = 10.dp, bottom = 10.dp, end = 4.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            SavedCover(entry, Modifier.size(52.dp))
-            Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
-                Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = if (current) FontWeight.SemiBold else FontWeight.Medium)
-                Text(artist, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = quiet)
-                status?.let { StatusLine(statusIcon(entry, current), it, strong = current || !entry.complete) }
+    val quiet = if (current) colors.onSecondaryContainer.copy(alpha = 0.8f) else colors.onSurfaceVariant
+    val outer = if (place.startsGroup) modifier else modifier.padding(top = GROUP_GAP)
+    // One accessibility node per row, as in TrackRow.
+    SegmentedListItem(onClick = tap, shapes = ListItemDefaults.shapes(shape = shape),
+        modifier = outer.fillMaxWidth().padding(horizontal = GROUP_INSET).clearAndSetSemantics {
+            contentDescription = listOfNotNull(title, artist, duration?.let(::formatTime)).joinToString(", ")
+            status?.let { stateDescription = it }
+            onClick(if (playable) "Play" else "Song options") { tap(); true }
+            onLongClick("More options") { open(); true }
+        },
+        onLongClick = open,
+        colors = ListItemDefaults.segmentedColors(containerColor = ground, contentColor = ink,
+            supportingContentColor = quiet, trailingContentColor = quiet),
+        contentPadding = PaddingValues(start = 12.dp, end = 0.dp, top = 8.dp, bottom = 8.dp),
+        leadingContent = { SavedCover(entry, Modifier.size(52.dp), current, playing) },
+        supportingContent = {
+            Column {
+                Text(artist, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+                status?.let { StatusLine(statusIcon(entry, state), it, strong = current || !entry.complete) }
             }
-            if (entry.bytes > 0) Text(songSize(entry.bytes), style = MaterialTheme.typography.labelSmall,
-                color = quiet, maxLines = 1, softWrap = false, modifier = Modifier.padding(start = 4.dp))
-            IconButton(onClick = open, modifier = Modifier.size(48.dp).semantics { contentDescription = "More options for $title, $artist" }) {
-                MuonIcon("more")
+        },
+        trailingContent = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (duration != null) Text(formatTime(duration), style = MaterialTheme.typography.labelSmall,
+                    textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.widthIn(min = 44.dp))
+                SongMenuButton(title, artist, quiet, open)
             }
-        }
+        },
+        verticalAlignment = Alignment.CenterVertically) {
+        Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            fontWeight = if (current) FontWeight.SemiBold else FontWeight.Medium)
     }
 }
 
-private fun statusIcon(entry: SavedEntry, current: Boolean): String = when {
+private fun statusIcon(entry: SavedEntry, playing: Boolean?): String = when {
     !entry.complete || entry.stoppedAfterRestart -> if (entry.state != null && entry.complete) "info" else "download"
-    current -> "play"
+    playing != null -> if (playing) "pause" else "play"
     entry.ref.shelf == SavedShelf.Card -> "sd-card"
     else -> "info"
 }
@@ -258,19 +284,24 @@ private fun statusIcon(entry: SavedEntry, current: Boolean): String = when {
 @Composable
 private fun StatusLine(icon: String, text: String, strong: Boolean) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
-        MuonIcon(icon, Modifier.size(16.dp))
+        MuonIcon(icon, Modifier.size(14.dp))
         Spacer(Modifier.width(4.dp))
         Text(text, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
             fontWeight = if (strong) FontWeight.Medium else FontWeight.Normal,
-            color = if (strong) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
+            color = if (strong) LocalContentColor.current else MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
 @Composable
-private fun SavedCover(entry: SavedEntry, modifier: Modifier) {
-    val shape = RoundedCornerShape(12.dp)
-    if (entry.ownCover) Artwork(savedArtUrl(entry.ref.requestId), modifier.clip(shape))
-    else CoverPlaceholder(modifier.clip(shape))
+private fun SavedCover(entry: SavedEntry, modifier: Modifier, current: Boolean = false, playing: Boolean = false) {
+    Box(modifier.clip(RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
+        if (entry.ownCover) Artwork(savedArtUrl(entry.ref.requestId), Modifier.fillMaxSize())
+        else CoverPlaceholder(Modifier.fillMaxSize())
+        if (current) {
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)))
+            NowPlayingBars(playing, color = Color.White)
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -287,7 +318,7 @@ private fun StorageCard(why: () -> Unit) {
             CardLine("download", downloads?.let { "Downloads · $it" } ?: "Downloads",
                 if (DownloadMarks.bytesKnown && DownloadMarks.bytes > 0) "${formatBytes(DownloadMarks.bytes)} · kept until deleted"
                 else "Kept until deleted")
-            CardLine("history", "Kept from listening",
+            CardLine("history", "Played-song cache",
                 "${formatBytes(used)} of ${formatBytes(limit)} · oldest removed when full") {
                 // Still: the wave shows the fill, and nothing on this page moves on its own.
                 LinearWavyProgressIndicator(progress = { share }, waveSpeed = 0.dp,
@@ -347,7 +378,7 @@ private fun ListeningHeading(size: Int, shown: Boolean, toggle: (() -> Unit)?) {
     val turn by animateFloatAsState(if (shown) 180f else 0f, motionSpatial(), label = "chevron")
     Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 16.dp, bottom = 8.dp).heightIn(min = 40.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Text("Kept from listening · $size", style = MaterialTheme.typography.titleSmall, color = colors.primary,
+        Text("Played-song cache · $size", style = MaterialTheme.typography.titleSmall, color = colors.primary,
             modifier = Modifier.weight(1f).semantics { heading() })
         if (toggle != null) Surface(onClick = toggle, shape = RoundedCornerShape(50), color = colors.secondaryContainer,
             contentColor = colors.onSecondaryContainer, modifier = Modifier.semantics { contentDescription = if (shown) "Hide" else "Show" }) {
@@ -370,8 +401,9 @@ private fun SavedPageBar(offset: Long, end: Long, count: Long, busy: Boolean, pa
     }
 }
 
+// Offline, nothing new can be saved, so it says where copies come from instead of how to save one.
 @Composable
-private fun SavedEmpty(busy: Boolean, failed: Boolean) {
+private fun SavedEmpty(busy: Boolean, failed: Boolean, offline: Boolean) {
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         if (busy) { Text("Loading…", style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant); return@Column }
@@ -380,7 +412,8 @@ private fun SavedEmpty(busy: Boolean, failed: Boolean) {
         Spacer(Modifier.height(20.dp))
         Text("Nothing on this device yet", style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
         Spacer(Modifier.height(8.dp))
-        Text("Long-press any song to save a copy.", style = MaterialTheme.typography.bodyMedium,
+        Text(if (offline) "Songs you save or play while connected to Tauon appear here."
+            else "Long-press any song to save a copy.", style = MaterialTheme.typography.bodyMedium,
             color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
     }
 }
@@ -404,7 +437,7 @@ private fun ExplainSheet(dismiss: () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SavedDetailsSheet(entry: SavedEntry, current: Boolean, canPlay: Boolean, canDelete: Boolean,
+private fun SavedDetailsSheet(entry: SavedEntry, playing: Boolean?, canPlay: Boolean, canDelete: Boolean,
     dismiss: () -> Unit, play: () -> Unit, delete: () -> Unit) {
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
@@ -424,12 +457,12 @@ private fun SavedDetailsSheet(entry: SavedEntry, current: Boolean, canPlay: Bool
             }
             HorizontalDivider(Modifier.padding(horizontal = 24.dp))
             Column(Modifier.padding(horizontal = 24.dp, vertical = 8.dp)) {
-                Fact(if (played) "history" else "download", "Kept as", if (played) "Kept from listening" else "Download",
-                    if (played) "Removed when cache is full" else null)
-                Fact(if (entry.ref.shelf == SavedShelf.Card) "sd-card" else "download", "Stored on",
-                    (if (entry.ref.shelf == SavedShelf.Card) "SD card" else "Phone") + " · " + formatBytes(entry.bytes), null)
+                Fact(if (played) "history" else "download", "Kept as", if (played) "Played-song cache" else "Download",
+                    if (played) "Removed when the cache is full" else "Kept until deleted")
+                Fact(if (entry.ref.shelf == SavedShelf.Card) "sd-card" else "phone", "Stored on",
+                    (if (entry.ref.shelf == SavedShelf.Card) "SD card" else "Phone") + " · " + songSize(entry.bytes), null)
                 Fact("info", "Plays from", "This device only", "Not matched to Tauon's live library")
-                entry.statusText(current)?.let { Fact(statusIcon(entry, current), "Status", it, null) }
+                entry.statusText(playing)?.let { Fact(statusIcon(entry, playing), "Status", it, null) }
             }
             Row(Modifier.padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 24.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(enabled = canPlay, onClick = { choose(play) }) {

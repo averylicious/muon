@@ -166,7 +166,6 @@ class SavedCatalogTest {
                 forEachSavedEntry(SavedShelf.Card, cardIndex, card, null, { false }, emit = emit)
             })
             assertEquals(expected.map { it.ref }, catalog.page(generation, 0))
-            assertFalse(expected.single { it.ref.requestId == "saved/complete" && it.ref.shelf == SavedShelf.Phone }.removable)
             assertTrue(expected.any { it.storedMetadataTooLarge && it.displaySong == null })
             assertEquals(original.request, index.getDownload(original.request.id)?.request)
             assertTrue(phone.isCached(original.request.id, 0, 4))
@@ -333,5 +332,5 @@ class SavedCatalogTest {
     private fun entry(id: String, title: String, shelf: SavedShelf = SavedShelf.Phone): SavedEntry =
         SavedEntry(requireNotNull(SavedRef.download(shelf, id, id)),
             TauonTrack(42, title, "Artist", "Album", 1000, true, false), "http://127.0.0.1:7814",
-            Download.STATE_COMPLETED, SavedCoverage.Full, 4, false, true)
+            Download.STATE_COMPLETED, SavedCoverage.Full, 4, false)
 }

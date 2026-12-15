@@ -3,6 +3,7 @@
 package dev.avery.muon
 
 import android.net.Uri
+import android.os.Bundle
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -18,7 +19,7 @@ import java.util.UUID
  * card is named by where its bytes are (shelf, download row or played copy, request ID and cache key),
  * never by a Tauon track number, which the server may reuse for a different song. Nothing here proves a
  * copy is the song Tauon now has under any number: equal tags, IDs and keys are not audio identity, so
- * every saved copy is shown as Unverified and the live library always streams.
+ * no saved copy stands in for a live song, which always streams.
  */
 internal enum class SavedShelf(val token: String) { Phone("phone"), Card("card") }
 
@@ -104,9 +105,7 @@ internal enum class SavedCoverage { Full, Partial, Missing, UnknownLength }
  * row's state, null for a played copy.
  */
 internal data class SavedEntry(val ref: SavedRef, val song: TauonTrack?, val from: String?, val state: Int?,
-    val coverage: SavedCoverage, val bytes: Long, val ownCover: Boolean,
-    /** Whether Remove may delete its bytes now: they are claimed by it alone ([soleOwner], [PlayedClaims]). */
-    val removable: Boolean, val stoppedAfterRestart: Boolean = false,
+    val coverage: SavedCoverage, val bytes: Long, val ownCover: Boolean, val stoppedAfterRestart: Boolean = false,
     /** The retained encoded record exceeded the display budget, so it was never decoded. */
     val storedMetadataTooLarge: Boolean = false,
     /** Combined-shelf badge hydrated with this page, never retained for the entire library. */
@@ -232,24 +231,6 @@ internal fun forEachIndexRow(index: DownloadIndex, action: (IndexRow) -> Unit) {
     index.getDownloads().use { cursor -> while (cursor.moveToNext()) action(IndexRow.of(cursor.download)) }
 }
 
-/** Same sole-owner rule for one inventory, without rescanning all rows for every listed copy. */
-@androidx.annotation.OptIn(UnstableApi::class)
-private fun soleOwners(rows: Sequence<Download>): Set<String> {
-    // Count all states/hidden rows but keep only names, never each row's raw metadata bytes.
-    // Two is enough to establish that ownership is not sole, avoiding counter overflow.
-    val ids = HashMap<String, Int>()
-    val keys = HashMap<String, Int>()
-    val candidates = HashSet<String>()
-    for (row in rows) {
-        val id = row.request.id
-        val key = keyOf(row)
-        ids[id] = minOf(2, (ids[id] ?: 0) + 1)
-        keys[key] = minOf(2, (keys[key] ?: 0) + 1)
-        if (row.request.customCacheKey == id && !id.startsWith(PLAYED_PREFIX)) candidates += id
-    }
-    return candidates.filterTo(HashSet()) { ids[it] == 1 && keys[it] == 1 }
-}
-
 /**
  * Whether a move may hand [download] from a shelf whose index holds [sourceRows] to one whose index holds
  * [targetRows] without making a second row name its key, or rebinding a row already there: it must solely
@@ -350,10 +331,9 @@ internal fun savedInventory(shelf: SavedShelf, index: DownloadIndex, cache: Cach
 
 internal fun forEachSavedEntry(shelf: SavedShelf, index: DownloadIndex, cache: Cache, played: PlayedClaims?,
     ownsCover: (String) -> Boolean, include: (SavedRef) -> Boolean = { true },
-    checkpoint: () -> Unit = {}, ownership: ((Download) -> Boolean)? = null,
-    playedKeys: (((String) -> Boolean) -> Unit)? = null, emit: (SavedEntry) -> Unit) =
-    forEachSavedEntry(shelf, index, LegacySavedAudio(cache), played, ownsCover, include, checkpoint,
-        ownership, playedKeys, emit)
+    checkpoint: () -> Unit = {}, playedKeys: (((String) -> Boolean) -> Unit)? = null,
+    emit: (SavedEntry) -> Unit) =
+    forEachSavedEntry(shelf, index, LegacySavedAudio(cache), played, ownsCover, include, checkpoint, playedKeys, emit)
 
 internal fun countCompleteSavedCopies(shelf: SavedShelf, index: DownloadIndex, cache: Cache,
     includePlayed: Boolean, playedKeys: (((String) -> Boolean) -> Unit)? = null): Long =
@@ -364,9 +344,9 @@ internal fun savedInventory(shelf: SavedShelf, downloads: List<Download>, audio:
     savedInventory(shelf, { downloads.asSequence() }, audio, played, ownsCover)
 
 /**
- * Inventory over one rewindable index result: raw request data is projected one row at a time rather
- * than retained as a second full collection. Every row still participates in ownership, even one that
- * cannot be shown. This does not bound native cursor windows, key names, cache metadata or the final display list.
+ * Inventory over one index result: raw request data is projected one row at a time rather than retained
+ * as a second full collection. This does not bound native cursor windows, key names, cache metadata or
+ * the final display list.
  */
 internal fun savedInventory(shelf: SavedShelf, index: DownloadIndex, audio: SavedAudio, played: PlayedClaims?,
     ownsCover: (String) -> Boolean): List<SavedEntry> = ArrayList<SavedEntry>().also { entries ->
@@ -376,12 +356,12 @@ internal fun savedInventory(shelf: SavedShelf, index: DownloadIndex, audio: Save
 /** Streaming projection for a transactional consumer; a failed scan must never publish a prefix. */
 internal fun forEachSavedEntry(shelf: SavedShelf, index: DownloadIndex, audio: SavedAudio, played: PlayedClaims?,
     ownsCover: (String) -> Boolean, include: (SavedRef) -> Boolean = { true },
-    checkpoint: () -> Unit = {}, ownership: ((Download) -> Boolean)? = null,
-    playedKeys: (((String) -> Boolean) -> Unit)? = null, emit: (SavedEntry) -> Unit) = index.getDownloads().use { cursor ->
+    checkpoint: () -> Unit = {}, playedKeys: (((String) -> Boolean) -> Unit)? = null,
+    emit: (SavedEntry) -> Unit) = index.getDownloads().use { cursor ->
     projectSavedInventory(shelf, {
         cursor.moveToPosition(-1)
         sequence { while (cursor.moveToNext()) { checkpoint(); yield(cursor.download) } }
-    }, audio, played, ownsCover, include, checkpoint, ownership, playedKeys, emit)
+    }, audio, played, ownsCover, include, checkpoint, playedKeys, emit)
 }
 
 private fun savedInventory(shelf: SavedShelf, downloads: () -> Sequence<Download>, audio: SavedAudio, played: PlayedClaims?,
@@ -399,9 +379,8 @@ private fun inventoryAudioState(audio: SavedAudio, key: String): SavedAudioState
 
 private fun projectSavedInventory(shelf: SavedShelf, downloads: () -> Sequence<Download>, audio: SavedAudio, played: PlayedClaims?,
     ownsCover: (String) -> Boolean, include: (SavedRef) -> Boolean = { true },
-    checkpoint: () -> Unit = {}, ownership: ((Download) -> Boolean)? = null,
-    playedKeys: (((String) -> Boolean) -> Unit)? = null, emit: (SavedEntry) -> Unit) {
-    val removableIds = if (ownership == null) soleOwners(downloads()) else emptySet()
+    checkpoint: () -> Unit = {}, playedKeys: (((String) -> Boolean) -> Unit)? = null,
+    emit: (SavedEntry) -> Unit) {
     for (download in downloads()) {
         if (download.state == Download.STATE_REMOVING) continue
         val request = download.request
@@ -413,7 +392,7 @@ private fun projectSavedInventory(shelf: SavedShelf, downloads: () -> Sequence<D
         // Only a new save's own cover is shown, and only for the row it was fetched for (see DownloadArt).
         val newSave = request.id.startsWith(NEW_SAVE_PREFIX) && request.customCacheKey == request.id
         emit(SavedEntry(ref, decodeSavedSong(request.data), savedOrigin(request.uri.toString()), download.state,
-            coverage, bytes, newSave && ownsCover(request.id), ownership?.invoke(download) ?: (request.id in removableIds),
+            coverage, bytes, newSave && ownsCover(request.id),
             stoppedAfterRestart = download.state == Download.STATE_STOPPED && download.stopReason == RETAINED_STOP_REASON,
             storedMetadataTooLarge = request.data.size > TRACK_METADATA_MAX_BYTES))
     }
@@ -431,7 +410,7 @@ private fun projectSavedInventory(shelf: SavedShelf, downloads: () -> Sequence<D
             val from = metadata.get(SAVED_FROM_METADATA, null as String?) ?: key.removePrefix(PLAYED_PREFIX)
             val songData = metadata.get(SONG_METADATA, null as ByteArray?)
             emit(SavedEntry(ref, songData?.let(::decodeSavedSong),
-                savedOrigin(from), null, coverage, bytes, ownCover = false, removable = played.removable(key),
+                savedOrigin(from), null, coverage, bytes, ownCover = false,
                 storedMetadataTooLarge = state.displayMetadataLimited || (songData != null && songData.size > TRACK_METADATA_MAX_BYTES)))
             return true
         }
@@ -500,18 +479,12 @@ internal fun savedArtRequest(url: String): String? {
     } catch (_: IllegalArgumentException) { null }
 }
 
-/** Shown as a word wherever a saved copy is, so the warning never depends on colour. */
-internal const val UNVERIFIED = "Unverified"
-
 internal fun SavedEntry.title(): String = displaySong?.title?.takeIf { it.isNotBlank() }
     ?: if (metadataTooLarge) "Saved song (metadata too large)" else "Unknown saved song"
 
-internal fun SavedEntry.subtitle(): String = listOfNotNull(
-    displaySong?.artist?.takeIf { it.isNotBlank() }?.let(::displayCredits),
-    UNVERIFIED + " " + if (ref.source == SavedSource.Played) "played copy" else "saved copy",
-    if (ref.shelf == SavedShelf.Card) "SD card" else null,
-    if (metadataTooLarge) "Metadata too large to display" else null,
-).joinToString(" · ")
+/** [SavedSource.token] and [SavedShelf.token] of a queued copy, for in-app UI only. */
+internal const val SAVED_SOURCE_EXTRA = "muon.saved.source"
+internal const val SAVED_SHELF_EXTRA = "muon.saved.shelf"
 
 /**
  * The queue item for a saved copy: its handle as media ID and URI, so the player reads only that copy,
@@ -521,9 +494,16 @@ internal fun SavedEntry.subtitle(): String = listOfNotNull(
 internal fun SavedEntry.mediaItem(): MediaItem = MediaItem.Builder()
     .setMediaId(ref.handle)
     .setUri(ref.handle)
-    .setMediaMetadata(MediaMetadata.Builder().setTitle(title()).setArtist(subtitle())
+    .setMediaMetadata(MediaMetadata.Builder().setTitle(title())
+        // Plain credits, as live: notifications, car displays, scrobblers and lyrics keys read them.
+        .setArtist(displaySong?.artist?.takeIf { it.isNotBlank() }?.let(::displayCredits))
         .setAlbumTitle(displaySong?.album?.takeIf { it.isNotBlank() })
+        .setAlbumArtist(displaySong?.albumArtist?.takeIf { it.isNotBlank() }?.let(::displayCredits))
         .setDurationMs(displaySong?.durationMs?.takeIf { it > 0 })
         .apply { if (ownCover) setArtworkUri(Uri.parse(savedArtUrl(ref.requestId))) }
+        .setExtras(Bundle().apply {
+            putString(SAVED_SOURCE_EXTRA, ref.source.token)
+            putString(SAVED_SHELF_EXTRA, ref.shelf.token)
+        })
         .build())
     .build().let(::queueOccurrence)

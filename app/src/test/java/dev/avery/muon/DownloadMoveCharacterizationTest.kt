@@ -232,7 +232,7 @@ class DownloadMoveCharacterizationTest {
         shadowOf(Looper.getMainLooper()).idle()
         assertTrue(startedCommands().none { it.action == DownloadService.ACTION_ADD_DOWNLOAD })
         assertEquals("A move is under way, so nothing was removed, and nothing more will be moved. " +
-            "Remove all again when the move finishes.", ShadowToast.getTextOfLatestToast())
+            "Clear downloads again when the move finishes.", ShadowToast.getTextOfLatestToast())
         OfflineStore.removeAll(app)
         awaitSaver()
         val removals = startedCommands()

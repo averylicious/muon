@@ -60,7 +60,7 @@ internal class MoveByteComparison(private val capacity:Int=2,private val barrier
             if(!keepGoing()) matches=false
         } catch(caught:Throwable) {
             failure=caught
-            entry.uncertain=entry.construction!=null || caught is MigrationIoUncertain || caught is PartitionOwnershipUncertain
+            entry.uncertain=entry.construction!=null || caught is MigrationIoUncertain
         }
         finally {
             // Attempt each real child exactly once, even failed-open/mismatch paths. Never let the

@@ -134,7 +134,7 @@ class DownloadRemovalDeliveryTest {
         assertTrue("No further window after one with nothing accepted", drain().isEmpty())
         assertFalse(store.removalDelivery.busy)
         assertEquals("No saved copies were confirmed as being removed. 6 copies weren't removed and are unchanged. " +
-            "Remove all again when current work finishes.", ShadowToast.getTextOfLatestToast())
+            "Clear downloads again when current work finishes.", ShadowToast.getTextOfLatestToast())
         ids.forEach {
             assertEquals(Download.STATE_COMPLETED, phone.manager.downloadIndex.getDownload(it)?.state)
             assertTrue(phone.cache.isCached(it, 0, payload.size.toLong()))

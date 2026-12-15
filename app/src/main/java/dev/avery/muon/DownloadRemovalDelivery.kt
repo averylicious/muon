@@ -229,12 +229,12 @@ internal fun removalDeliveryMessage(result: RemovalDeliveryResult, single: Boole
     }
     val unchanged = if (result.unchanged == 0) "" else
         " ${result.unchanged} ${if (result.unchanged == 1) "copy wasn't" else "copies weren't"} removed and " +
-            "${if (result.unchanged == 1) "is" else "are"} unchanged. Remove all again when current work finishes."
+            "${if (result.unchanged == 1) "is" else "are"} unchanged. Clear downloads again when current work finishes."
     val uncertain = if (result.unconfirmed == 0) "" else
         " ${result.unconfirmed} ${if (result.unconfirmed == 1) "removal" else "removals"} couldn't be confirmed. " +
             "Check Saved copies before retrying."
     val rest = if (later == 0) "" else
         " $later more ${if (later == 1) "copy wasn't" else "copies weren't"} included in this pass. " +
-            "Remove all again when it finishes."
+            "Clear downloads again when it finishes."
     return queued + unchanged + uncertain + rest
 }

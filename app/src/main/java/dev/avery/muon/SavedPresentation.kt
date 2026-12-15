@@ -21,7 +21,7 @@ internal fun savedPageSections(entries: List<SavedEntry>): SavedPageSections =
 internal fun savedPaged(count: Long, offset: Long): Boolean = offset > 0 || count > SAVED_PAGE_SIZE
 
 /**
- * Kept from listening starts collapsed, but never hides the only rows on a page or the copy that is playing.
+ * Played-song cache starts collapsed, but never hides the only rows on a page or the copy that is playing.
  */
 internal fun savedListeningShown(chosen: Boolean, sections: SavedPageSections, current: String?): Boolean =
     chosen || sections.downloads.isEmpty() || (current != null && sections.listening.any { it.ref.handle == current })
@@ -31,14 +31,14 @@ internal fun SavedEntry.artistLine(): String = when {
     else -> displaySong?.artist?.takeIf { it.isNotBlank() }?.let(::displayCredits) ?: "Unknown artist"
 }
 
-/** Null when the row needs no status. */
-internal fun SavedEntry.statusText(current: Boolean): String? = when {
+/** Null when the row needs no status. [playing] is null for a copy that isn't the current one. */
+internal fun SavedEntry.statusText(playing: Boolean?): String? = when {
     stoppedAfterRestart -> if (complete) "Kept after restart" else "Incomplete · save again from Tauon"
     state == Download.STATE_QUEUED || state == Download.STATE_RESTARTING -> "Waiting to save"
     state == Download.STATE_DOWNLOADING -> "Saving…"
     state == Download.STATE_FAILED -> "Saving failed · can't play"
     !complete -> "Incomplete · can't play"
-    current -> "Now playing"
+    playing != null -> if (playing) "Playing" else "Paused"
     ref.shelf == SavedShelf.Card -> "SD card"
     else -> null
 }

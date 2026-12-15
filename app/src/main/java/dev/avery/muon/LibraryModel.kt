@@ -40,6 +40,8 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
     private var savedQueue: kotlinx.coroutines.Job? = null
     private var savedRevision = 0L
     private var savedQueueRevision = 0L
+    // A quiet refresh skipped while other saved work ran; it runs once that work ends.
+    private var savedStale = false
 
     private fun publishSaved(page: SavedPage) {
         savedPages.put(page)
@@ -54,21 +56,29 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Keeps the last good page on failure. */
-    fun refreshSaved() {
+    /**
+     * Keeps the last good page on failure. A [quiet] refresh is for background changes: it never sets
+     * [savedBusy] or cancels a pending tap, so loaded rows stay playable, and it waits for a page load
+     * or tap already in flight.
+     */
+    fun refreshSaved(quiet: Boolean = false) {
         if (busy) return
-        savedLoad?.cancel(); cancelSavedPlayback(); val revision = ++savedRevision
-        savedBusy = true; savedError = null
+        if (quiet && (savedBusy || savedPreparing)) { savedStale = true; return }
+        savedStale = false
+        savedLoad?.cancel(); val revision = ++savedRevision
+        if (!quiet) { cancelSavedPlayback(); savedBusy = true; savedError = null }
         savedLoad = viewModelScope.launch {
             try {
                 val found = reloadSaved()
                 if (revision != savedRevision) return@launch
-                savedPages.clear(); publishSaved(found.page)
+                savedPages.clear(); publishSaved(found.page); savedError = null
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { if (revision == savedRevision) savedError = "Saved copies changed or couldn't be read. Refresh to try again." }
-            finally { if (revision == savedRevision) savedBusy = false }
+            finally { if (revision == savedRevision) { savedBusy = false; refreshIfStale() } }
         }
     }
+
+    private fun refreshIfStale() { if (savedStale) refreshSaved(quiet = true) }
 
     internal fun showSavedPage(offset: Long) {
         val snapshot = savedSnapshot ?: return
@@ -76,6 +86,8 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
         cancelSavedPlayback()
         val wanted = savedPageOffset(offset, snapshot.count)
         savedPages.get(snapshot, wanted)?.let { publishSaved(it); return }
+        // Only a quiet refresh can be running here; it runs again after this page.
+        if (savedLoad?.isActive == true) savedStale = true
         savedLoad?.cancel(); val revision = ++savedRevision
         savedBusy = true; savedError = null
         savedLoad = viewModelScope.launch {
@@ -87,7 +99,7 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
                 if (revision == savedRevision) publishSaved(page)
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { if (revision == savedRevision) savedError = "Saved copies changed or couldn't be read. Refresh to try again." }
-            finally { if (revision == savedRevision) savedBusy = false }
+            finally { if (revision == savedRevision) { savedBusy = false; refreshIfStale() } }
         }
     }
 
@@ -100,16 +112,26 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
         if (savedBusy || savedError != null) return
         cancelSavedPlayback()
         val revision = savedQueueRevision; savedPreparing = true
+        val offset = savedOffset
         savedQueue = viewModelScope.launch {
             try {
-                val result = withContext(Dispatchers.IO) {
+                val (result, fresh) = withContext(Dispatchers.IO) {
                     val job = currentCoroutineContext()
-                    savedMutex.withLock { savedRepository.playback(snapshot, ref, single) { job.ensureActive() } }
+                    savedMutex.withLock {
+                        try { savedRepository.playback(snapshot, ref, single) { job.ensureActive() } to null }
+                        catch (_: SavedCatalogStale) {
+                            // A quiet refresh rebuilt the catalog after this tap: play from the rebuilt one.
+                            val reload = savedRepository.reload(offset) { job.ensureActive() }
+                            savedRepository.playback(reload.page.snapshot, ref, single) { job.ensureActive() } to reload
+                        }
+                    }
                 }
-                if (revision == savedQueueRevision && savedSnapshot == snapshot) ready(result)
+                if (revision != savedQueueRevision) return@launch
+                if (fresh != null && fresh.page.snapshot != savedSnapshot) { savedPages.clear(); publishSaved(fresh.page) }
+                ready(result)
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { if (revision == savedQueueRevision) savedError = "This saved copy changed or couldn't be queued. Refresh to try again." }
-            finally { if (revision == savedQueueRevision) savedPreparing = false }
+            finally { if (revision == savedQueueRevision) { savedPreparing = false; refreshIfStale() } }
         }
     }
     private val loads = LibraryLoads(viewModelScope) { busy = it }
@@ -178,7 +200,7 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
     }
     /**
      * No live song is listed: none could be streamed, and a copy kept under a track number is not shown
-     * as that song. Each copy is its own Unverified entry.
+     * as that song. Each copy is its own entry.
      */
     private fun showOffline(server: ServerEndpoint?, entries: SavedReload) {
         endpoint = server; playlists = emptyList(); tracksByPlaylist = emptyMap(); offline = true

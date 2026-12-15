@@ -17,7 +17,7 @@ internal class BarrierSavedAudio(private val audio:SavedAudio,private val barrie
         var quarantined=false
         try { permit.check(); return work(permit).also { permit.check() } }
         catch(failure:Throwable) {
-            if(failure is MigrationIoUncertain || failure is PartitionOwnershipUncertain) {
+            if(failure is MigrationIoUncertain) {
                 permit.quarantine(failure); quarantined=true
             }
             throw failure
@@ -61,7 +61,7 @@ internal class BarrierSavedAudio(private val audio:SavedAudio,private val barrie
             permit?.quarantine(this) // Keep actual child/factory and typed partial owner together.
         }
         private fun retainUnknown(failure:Throwable) {
-            if(failure is MigrationIoUncertain || failure is PartitionOwnershipUncertain) {
+            if(failure is MigrationIoUncertain) {
                 quarantine(failure)
             }
         }
@@ -82,7 +82,7 @@ internal class BarrierSavedAudio(private val audio:SavedAudio,private val barrie
                 checked(); val length=child!!.open(spec); checked()
                 phase=Phase.Open; return length
             } catch(failure:Throwable) {
-                if(constructing || failure is MigrationIoUncertain || failure is PartitionOwnershipUncertain) {
+                if(constructing || failure is MigrationIoUncertain) {
                     quarantine(failure)
                 } else try { finish() } catch(cleanup:Throwable) { if(cleanup!==failure) failure.addSuppressed(cleanup) }
                 throw failure

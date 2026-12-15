@@ -146,7 +146,9 @@ class RetainedIdentityCharacterizationTest {
         assertNull("No song record travels, so it is never copied again as a played song",
             item.mediaMetadata.extras?.getByteArray(SONG_EXTRA))
         assertNull("No live cover address", item.mediaMetadata.artworkUri)
-        assertTrue(item.mediaMetadata.artist.toString().contains(UNVERIFIED))
+        assertEquals("Provenance travels in extras, never in the artist line",
+            entry.displaySong?.artist?.let(::displayCredits), item.mediaMetadata.artist?.toString())
+        assertEquals(SavedSource.Download.token, item.mediaMetadata.extras?.getString(SAVED_SOURCE_EXTRA))
         val withLocal = androidx.media3.common.MediaItem.fromBundle(item.toBundleIncludeLocalConfiguration())
         val timelineForm = androidx.media3.common.MediaItem.fromBundle(item.toBundle())
         assertEquals(entry.ref.handle, requireNotNull(withLocal.localConfiguration).uri.toString())

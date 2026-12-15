@@ -48,7 +48,7 @@ class StorageIndependentPlaybackTest {
         OfflineStore.setStoreOnCard(app,true)
         OfflineStore.copyPlayed(app,"http://127.0.0.1:7814/1",byteArrayOf(1))
         OfflineStore.resume(app)
-        assertNull(OfflineStore.downloadsOn(app,true)); assertFalse(OfflineStore.cardAvailable(app))
+        assertNull(OfflineStore.downloadsOn(true)); assertFalse(OfflineStore.cardAvailable())
         assertFalse(folder.exists()); assertNull(OfflineStore.current())
         assertEquals(StorageAvailability.NotStarted,OfflineStore.availability.value)
     }
