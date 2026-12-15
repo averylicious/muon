@@ -196,7 +196,7 @@ class SavedCatalogTest {
                     var reads = 0
                     return object : DownloadCursor by actual {
                         override fun getDownload(): Download {
-                            if (++reads == 5) throw IOException("Fixture projection failed after a row")
+                            if (++reads == 2) throw IOException("Fixture projection failed after a row")
                             return actual.download
                         }
                     }
@@ -207,7 +207,7 @@ class SavedCatalogTest {
                     projected++; emit(it)
                 } })
             }
-            assertEquals(1, projected) // First three reads build ownership, fourth projects, fifth fails.
+            assertEquals(1, projected)
             assertTrue(opened.single().isClosed)
             assertEquals(good, catalog.snapshot())
             assertEquals(listOf(entry("saved/kept", "Kept").ref), catalog.page(good, 0))
