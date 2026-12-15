@@ -4,13 +4,18 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/design/current/hero-dark.jpg">
-  <img alt="The library, an artist page, and Now Playing on its Lyrics and Up next views" src="docs/design/current/hero.jpg">
+  <img alt="Muon on Android: Library Songs with floating glass bars, Now Playing with progressive cover blur, and On this device offline storage" src="docs/design/current/hero.jpg">
 </picture>
 
 - Browse songs, albums, artists and playlists, with search.
 - Background playback, media controls, lyrics and an editable queue.
 - Offline copies on the phone or SD card, plus optional ReplayGain loudness matching.
 - Material You colours, dark mode and landscape layouts.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/design/current/features-bento-dark.jpg">
+  <img alt="Feature overview: Now Playing with cover blur, side-by-side landscape player, floating frosted glass bars and live Up next queue, and On this device offline library" src="docs/design/current/features-bento.jpg">
+</picture>
 
 ## Install
 

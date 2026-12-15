@@ -10,8 +10,8 @@ Name redesigns **`Gen N`** or **`Gen N - <descriptor>`**, never release-like num
 | --- | --- | --- | --- | --- | --- |
 | Gen 1 | Initial | MVP, v0.1 | `main` (`v0.1.0`) | Shipped, superseded | none |
 | Gen 2 | Collection redesign | "Muon 2.0", "UI 2.0" | `main` (`v0.2.0`) | Shipped, mockups retired | none |
-| Gen 3 | M3 Expressive (Refined) | "M3E", "Expressive alpha" | `main` (`v0.3.0`; retired `claude/m3-expressive-alpha`) | Current shipped baseline | `docs/design/current/` |
-| Gen 4 | Progressive Blur | — | `gen-4-progressive-blur` (from `v0.3.0`) | Proposal mockups, active branch | `docs/design/gen-4-progressive-blur/` |
+| Gen 3 | M3 Expressive (Refined) | "M3E", "Expressive alpha" | `main` (`v0.3.0`; retired `claude/m3-expressive-alpha`) | Shipped, superseded by Gen 4 | none |
+| Gen 4 | Progressive Blur | — | `gen-4-progressive-blur` (ready for `main`) | Current baseline, mockups retired | `docs/design/current/` |
 | Gen 5+ | `Gen N` / `Gen N - <descriptor>` | — | Dedicated branch off `main` | Future | `docs/design/gen-N*/` |
 
 - `docs/design/current/` holds **only real device screenshots** of what the app draws today, never proposals.
