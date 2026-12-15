@@ -32,65 +32,49 @@ class PlayedRemovalAdmissionTest {
         finally { c.releaseHoleSpan(span) }
     }
     @After fun close() { try { caches.asReversed().forEach { it.release() } } finally { db.close() } }
-    @Test fun actualRemovalOwnsPermitUntilNativeMutationReturns() {
-        val actual=cache(); val gate=SavedStorageBarrier(); var calls=0
-        val observed=object:Cache by actual {
-            override fun removeResource(key:String) {
-                calls++; assertEquals(1,gate.active); assertThrows(IOException::class.java) { gate.exclusive() }
-                actual.removeResource(key)
-            }
-        }
-        assertEquals(OfflineStore.SavedRemoval.Sent,OfflineStore.removePlayedCopy("played:test",observed,gate,{true},{fail("Known mutation")}))
-        assertEquals(1,calls); assertEquals(0L,actual.cacheSpace); assertTrue(gate.quiescent)
-    }
-    @Test fun exclusiveAdmissionRefusesBeforeAnyClaimOrNativeMutation() {
-        val actual=cache(); val gate=SavedStorageBarrier(); val lock=gate.exclusive(); var calls=0
+    @Test fun anOwnedCopyIsRemovedOnce() {
+        val actual=cache(); var calls=0
         val observed=object:Cache by actual { override fun removeResource(key:String) { calls++; actual.removeResource(key) } }
-        try {
-            assertEquals(OfflineStore.SavedRemoval.Busy,OfflineStore.removePlayedCopy("played:test",observed,gate,{fail("Claim consulted before admission");true},{}))
-            assertEquals(0,calls); assertEquals(3L,actual.cacheSpace)
-        } finally { lock.close() }
+        assertEquals(OfflineStore.SavedRemoval.Sent,OfflineStore.removePlayedCopy("played:test",observed) { true })
+        assertEquals(1,calls); assertEquals(0L,actual.cacheSpace)
     }
-    @Test fun aProtectedCopyIsNotRemovedAndKnownRefusalDrainsPermit() {
-        val actual=cache(); val gate=SavedStorageBarrier()
-        assertEquals(OfflineStore.SavedRemoval.NotOwned,OfflineStore.removePlayedCopy("played:test",actual,gate,{false},{}))
-        assertEquals(3L,actual.cacheSpace); assertTrue(gate.quiescent)
+    @Test fun aProtectedCopyIsNotRemoved() {
+        val actual=cache()
+        assertEquals(OfflineStore.SavedRemoval.NotOwned,OfflineStore.removePlayedCopy("played:test",actual) { false })
+        assertEquals(3L,actual.cacheSpace)
     }
-    @Test fun failedRealClaimCensusPreservesAudioAndRetryDistinguishesProtectionFromDeletion() {
-        val actual=cache(); val gate=SavedStorageBarrier()
+    @Test fun failedClaimReadPreservesAudioAndRetryDistinguishesProtectionFromDeletion() {
+        val actual=cache()
         val index=androidx.media3.exoplayer.offline.DefaultDownloadIndex(db,"played_removal_claims")
         val request=androidx.media3.exoplayer.offline.DownloadRequest.Builder("hidden-owner",android.net.Uri.parse("http://h/api1/file/1"))
             .setCustomCacheKey("played:test").build()
         index.putDownload(androidx.media3.exoplayer.offline.Download(request,
             androidx.media3.exoplayer.offline.Download.STATE_COMPLETED,1,2,3,0,0))
-        PlayedClaimDisk(folders.newFile()).use { claims ->
-            val failure=object:androidx.media3.exoplayer.offline.DownloadIndex by index {
-                override fun getDownloads(vararg states:Int):androidx.media3.exoplayer.offline.DownloadCursor =
-                    throw IOException("Unavailable census")
-            }
-            claims.read(failure)
-            assertFalse(claims.known)
-            assertEquals(OfflineStore.SavedRemoval.Unavailable,
-                OfflineStore.removePlayedCopy("played:test",actual,gate,claims::removableForRemoval) { fail("No mutation attempted") })
-            assertEquals(3L,actual.cacheSpace); assertTrue(gate.quiescent)
-            assertEquals(request,index.getDownload("hidden-owner")!!.request)
-            assertFalse(claims.removable("played:test")) // Automatic eviction remains fail-closed.
-            claims.read(index)
-            assertEquals(OfflineStore.SavedRemoval.NotOwned,
-                OfflineStore.removePlayedCopy("played:test",actual,gate,claims::removableForRemoval) { fail("Protected copy") })
-            assertEquals(3L,actual.cacheSpace); assertTrue(gate.quiescent)
-            index.removeDownload("hidden-owner"); claims.read(index)
-            assertEquals(OfflineStore.SavedRemoval.Sent,
-                OfflineStore.removePlayedCopy("played:test",actual,gate,claims::removableForRemoval) { fail("Known deletion") })
-            assertEquals(0L,actual.cacheSpace); assertTrue(gate.quiescent)
+        val claims=PlayedClaims()
+        val failure=object:androidx.media3.exoplayer.offline.DownloadIndex by index {
+            override fun getDownloads(vararg states:Int):androidx.media3.exoplayer.offline.DownloadCursor =
+                throw IOException("Unavailable index")
         }
+        claims.read(failure)
+        assertFalse(claims.known)
+        assertEquals(OfflineStore.SavedRemoval.Unavailable,
+            OfflineStore.removePlayedCopy("played:test",actual,claims::removableForRemoval))
+        assertEquals(3L,actual.cacheSpace)
+        assertEquals(request,index.getDownload("hidden-owner")!!.request)
+        assertFalse(claims.removable("played:test")) // Automatic eviction remains fail-closed.
+        claims.prepareRemoval(index)
+        assertEquals(OfflineStore.SavedRemoval.NotOwned,
+            OfflineStore.removePlayedCopy("played:test",actual,claims::removableForRemoval))
+        assertEquals(3L,actual.cacheSpace)
+        index.removeDownload("hidden-owner"); claims.read(index)
+        assertEquals(OfflineStore.SavedRemoval.Sent,
+            OfflineStore.removePlayedCopy("played:test",actual,claims::removableForRemoval))
+        assertEquals(0L,actual.cacheSpace)
     }
-    @Test fun thrownNativeMutationNeverReportsSuccessOrAllowsReplacement() {
-        val actual=cache(); val gate=SavedStorageBarrier(); var calls=0; var notices=0
-        val observed=object:Cache by actual { override fun removeResource(key:String) { calls++; throw IOException("Unknown actual mutation outcome") } }
-        assertEquals(OfflineStore.SavedRemoval.Failed,OfflineStore.removePlayedCopy("played:test",observed,gate,{true},{notices++}))
-        assertEquals(1,calls); assertEquals(1,notices); assertEquals(1,gate.active)
-        assertEquals(OfflineStore.SavedRemoval.Busy,OfflineStore.removePlayedCopy("played:test",observed,gate,{true},{}))
-        assertEquals(1,calls); assertEquals(3L,actual.cacheSpace); assertFalse(gate.allowsShared)
+    @Test fun aThrownNativeMutationIsReportedAsFailed() {
+        val actual=cache()
+        val observed=object:Cache by actual { override fun removeResource(key:String) { throw IllegalStateException("Injected") } }
+        assertEquals(OfflineStore.SavedRemoval.Failed,OfflineStore.removePlayedCopy("played:test",observed) { true })
+        assertEquals(3L,actual.cacheSpace)
     }
 }

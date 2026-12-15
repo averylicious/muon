@@ -3,42 +3,44 @@
 package dev.avery.muon
 
 import androidx.media3.exoplayer.offline.Download
-
-/**
- * One displayed page of saved copies, split by where each came from. The catalog still
- * pages all copies together in its own order, so on a multi-page catalog the sections and their counts
- * describe the page shown. Each row is still exactly one listed copy; nothing
- * is merged, sorted across pages or dropped.
- */
-internal class SavedPageSections(val downloads: List<SavedEntry>, val listening: List<SavedEntry>)
-
-internal fun savedPageSections(entries: List<SavedEntry>): SavedPageSections =
-    entries.partition { it.ref.source == SavedSource.Download }.let { (downloads, listening) ->
-        SavedPageSections(downloads, listening)
-    }
-
-/** When true, sections and counts describe one page of several. */
-internal fun savedPaged(count: Long, offset: Long): Boolean = offset > 0 || count > SAVED_PAGE_SIZE
-
-/**
- * Kept from listening starts collapsed, but never hides the only rows on a page or the copy that is playing.
- */
-internal fun savedListeningShown(chosen: Boolean, sections: SavedPageSections, current: String?): Boolean =
-    chosen || sections.downloads.isEmpty() || (current != null && sections.listening.any { it.ref.handle == current })
+import kotlin.math.roundToInt
 
 internal fun SavedEntry.artistLine(): String = when {
     metadataTooLarge -> "Details too large to show"
     else -> displaySong?.artist?.takeIf { it.isNotBlank() }?.let(::displayCredits) ?: "Unknown artist"
 }
 
-/** Null when the row needs no status. */
-internal fun SavedEntry.statusText(current: Boolean): String? = when {
-    stoppedAfterRestart -> if (complete) "Kept after restart" else "Incomplete · save again from Tauon"
+/** A download Media3 is fetching now. [percentDownloaded] is negative when the length is unknown. */
+internal data class ActiveDownloadProgress(val percentDownloaded: Float, val bytesDownloaded: Long)
+
+/**
+ * Whether this copy is being saved now. [progress] comes from the manager, which is ahead of the listed
+ * state while the list waits for a batch's changes to settle.
+ */
+internal fun SavedEntry.savingNow(progress: ActiveDownloadProgress?): Boolean = !stoppedAfterRestart &&
+    (state == Download.STATE_DOWNLOADING ||
+        (progress != null && (state == Download.STATE_QUEUED || state == Download.STATE_RESTARTING)))
+
+/** Kept short: on a narrow phone it shares the row with the Retry button. */
+internal fun savingText(progress: ActiveDownloadProgress?): String = when {
+    progress == null -> "Saving…"
+    progress.percentDownloaded >= 0f -> "Saving · ${progress.percentDownloaded.coerceIn(0f, 100f).roundToInt()}%"
+    progress.bytesDownloaded > 0 -> "Saving · ${songSize(progress.bytesDownloaded)}"
+    else -> "Saving…"
+}
+
+/** Null when the row needs no status. [playing] is null for a copy that isn't the current one. */
+internal fun SavedEntry.statusText(playing: Boolean?, progress: ActiveDownloadProgress? = null): String? = when {
+    stoppedAfterRestart -> if (complete) "Kept after restart" else "Interrupted"
+    state == Download.STATE_FAILED -> "Saving failed"
+    savingNow(progress) -> savingText(progress)
     state == Download.STATE_QUEUED || state == Download.STATE_RESTARTING -> "Waiting to save"
-    state == Download.STATE_DOWNLOADING -> "Saving…"
-    state == Download.STATE_FAILED -> "Saving failed · can't play"
     !complete -> "Incomplete · can't play"
-    current -> "Now playing"
+    playing != null -> if (playing) "Playing" else "Paused"
     ref.shelf == SavedShelf.Card -> "SD card"
     else -> null
 }
+
+/** Waiting for or in a download this process may still run; what [OfflineStore.activeDownloadProgress] is polled for. */
+internal val SavedEntry.mightBeSaving: Boolean get() = ref.source == SavedSource.Download && !stoppedAfterRestart &&
+    (state == Download.STATE_QUEUED || state == Download.STATE_DOWNLOADING || state == Download.STATE_RESTARTING)

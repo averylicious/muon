@@ -49,8 +49,7 @@ internal fun removalCost(id: String): Long = 2L * id.length + 128L
  * so the batch sends at most that many at once and sends the next window only after the manager that ran
  * the last one reports idle. Each send carries a fresh single-use token bound to its exact shelf and ID.
  * A timeout, process restart or replay grants nothing: a retired token's command becomes INIT. A window in
- * which nothing was accepted ends the batch, so a lasting refusal (a move, a wrong card binding) does not
- * spin.
+ * which nothing was accepted ends the batch, so a lasting refusal (a wrong card binding) does not spin.
  */
 internal class DownloadRemovalDelivery(
     private val clock: () -> Long = SystemClock::uptimeMillis,
@@ -229,12 +228,12 @@ internal fun removalDeliveryMessage(result: RemovalDeliveryResult, single: Boole
     }
     val unchanged = if (result.unchanged == 0) "" else
         " ${result.unchanged} ${if (result.unchanged == 1) "copy wasn't" else "copies weren't"} removed and " +
-            "${if (result.unchanged == 1) "is" else "are"} unchanged. Remove all again when current work finishes."
+            "${if (result.unchanged == 1) "is" else "are"} unchanged. Clear downloads again when current work finishes."
     val uncertain = if (result.unconfirmed == 0) "" else
         " ${result.unconfirmed} ${if (result.unconfirmed == 1) "removal" else "removals"} couldn't be confirmed. " +
             "Check Saved copies before retrying."
     val rest = if (later == 0) "" else
         " $later more ${if (later == 1) "copy wasn't" else "copies weren't"} included in this pass. " +
-            "Remove all again when it finishes."
+            "Clear downloads again when it finishes."
     return queued + unchanged + uncertain + rest
 }

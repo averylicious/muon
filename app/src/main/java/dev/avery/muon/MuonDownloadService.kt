@@ -23,7 +23,6 @@ class MuonDownloadService : InitializedDownloadService(DOWNLOAD_NOTIFICATION) {
 
     override fun getDownloadManager(): DownloadManager = OfflineStore.get(this).phone.manager
 
-    // A command that could change downloads is refused while a move is in flight, before Media3 sees it.
     override fun handleReadyCommand(intent: Intent?, flags: Int, startId: Int): Int =
         OfflineStore.deliverCommand(this, intent, OfflineStore.get(this).phone) { admitted ->
             startAdmitted(admitted, flags, startId)
@@ -62,13 +61,11 @@ class MuonCardDownloadService : InitializedDownloadService(CARD_NOTIFICATION) {
 
     override fun handleReadyCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val action = intent?.action
-        // A command this binding may carry out still passes the move's admission, as the phone's does.
+        // A command this binding may carry out still passes the same admission as the phone's.
         if (intent == null || action == null || action !in CHANGING_ACTIONS || isCardManager(attachedManager))
             return OfflineStore.deliverCommand(this, intent, OfflineStore.current()?.card) { admitted ->
                 startAdmitted(admitted, flags, startId)
             }
-        // A refused owned move must not leave a pending receipt blocking every later retry.
-        OfflineStore.refusedMoveCommand(intent)
         OfflineStore.refusedSaveCommand(intent)
         OfflineStore.refusedRemovalCommand(intent, OfflineStore.current()?.card)
         // A copy that changes nothing, with the same extras, so a foreground start still shows its notification.

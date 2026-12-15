@@ -40,32 +40,6 @@ class CardAvailabilityTest {
 
     // Removal with the card away is refused per saved copy, against real indexes, in CardAvailabilityRouteTest.
 
-    @Test fun aMoveNeedsBothShelvesAndStopsWhenOneGoes() {
-        assertTrue(canMove(phone, card))
-        assertFalse(canMove(phone, null))
-        card.present = false
-        assertFalse(canMove(phone, card))
-        assertFalse(canMove(card, phone))
-    }
-
-    @Test fun aCopyFinishedJustBeforeTheDestinationWentIsNotHandedOver() {
-        // The stale callback: phone to card copied, then the card went before the main thread ran.
-        var sent = 0
-        assertTrue(deliverMovedCopy(phone, card) { sent++ })
-        card.present = false
-        assertFalse(deliverMovedCopy(phone, card) { sent++ })
-        assertEquals(1, sent)
-    }
-
-    @Test fun aCopyFinishedJustBeforeTheSourceWentIsNotHandedOver() {
-        // Card to phone copied, then the card went: handing it over would make the phone's completion
-        // remove the source copy on a card that isn't there.
-        var sent = 0
-        card.present = false
-        assertFalse(deliverMovedCopy(card, phone) { sent++ })
-        assertEquals(0, sent)
-    }
-
     @Test fun anAbsentFolderIsNotCreatedToFindOut() {
         // Plain JVM: android.os.Environment is a stub that throws, so this only shows the check fails
         // closed and creates nothing. Mount states are checked in CardAvailabilityRouteTest.

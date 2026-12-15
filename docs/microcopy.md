@@ -6,7 +6,7 @@ Rules for user-facing text in Muon: settings rows, options, dialogs, bottom shee
 
 - Use short, sentence-case noun or verb phrases: `Bar width`, `Even out volume`, `Pure black`, `Disconnect`.
 - No trailing punctuation on labels, buttons or section headings.
-- Action buttons name the action (`Disconnect`, `Remove`, `Move`, `Delete`, `Got it`), not generic `OK` or `Yes`.
+- Action buttons name the action (`Disconnect`, `Remove`, `Delete`, `Got it`), not generic `OK` or `Yes`.
 
 ## Supporting text
 
@@ -27,4 +27,5 @@ Rules for user-facing text in Muon: settings rows, options, dialogs, bottom shee
 
 - **No internal jargon.** Keep slice numbers, API levels, class names, and implementation terms out of user-facing copy. Temporary experimental or Canary toggles may say `Experimental` or `Canary`.
 - **Consistent nouns.** Reuse the same words across screens: `songs` (or `copies` when referring to offline files), `downloads`, `played-song cache`, `SD card`, `Tauon`.
+- **Consistent verbs.** `Clear` empties a whole store (`Clear all downloads?`, `Clear played-song cache?`); `Delete` removes one copy (`Delete download?`, `Delete cached copy?`). Both ask first.
 - **Periods.** Omit trailing periods on single-clause row subtitles and short status fragments. Use periods for full sentences in dialogs, sheets, notices, banners and footers.

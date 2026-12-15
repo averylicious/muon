@@ -40,18 +40,18 @@ internal class DownloadCommandBudget(private val capacity: Int = DOWNLOAD_COMMAN
                 count = (count + 1).coerceAtMost(capacity)
                 if (download.state == Download.STATE_REMOVING || download.state == Download.STATE_RESTARTING)
                     removals = (removals + 1).coerceAtMost(removalCapacity)
-                bytes = (bytes + moveRequestBytes(download.request)).coerceAtMost(maximum)
+                bytes = (bytes + requestBytes(download.request)).coerceAtMost(maximum)
             }
             seeded = true
         }
-        if (commands >= capacity || (incoming != null && !moveCommandFits(incoming))) return false
+        if (commands >= capacity || (incoming != null && !commandFits(incoming))) return false
         if (incoming == null && removals >= removalCapacity) return false
         val id = incoming?.id ?: previous?.id
         val resident = manager.currentDownloads.any { it.request.id == id }
         val newRow = !resident && (incoming != null || previous != null)
         if (newRow && count >= capacity) return false
-        val cost = (incoming?.let(::moveRequestBytes) ?: 0L) +
-            (if (!resident) previous?.let(::moveRequestBytes) ?: 0L else 0L)
+        val cost = (incoming?.let(::requestBytes) ?: 0L) +
+            (if (!resident) previous?.let(::requestBytes) ?: 0L else 0L)
         if (cost > maximum - bytes) return false
         if (newRow) count++
         commands++

@@ -31,7 +31,6 @@ import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 private val GroupOuterCorner = 20.dp
@@ -44,6 +43,7 @@ internal fun SettingsScreen(model: LibraryModel, appearance: AppearanceSettings,
     // Survives rotation and process death: a half-answered destructive question should not vanish.
     var confirmDisconnect by rememberSaveable { mutableStateOf(false) }
     var confirmClear by rememberSaveable { mutableStateOf(false) }
+    var confirmClearPlayed by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
     // Flattening every playlist is O(library). Do it when the library changes, never while scrolling.
     val trackCount = remember(model.playlists, model.tracksByPlaylist) { model.allTracks.size }
@@ -93,7 +93,7 @@ internal fun SettingsScreen(model: LibraryModel, appearance: AppearanceSettings,
             LyricsGroup()
 
             GroupLabel("Storage")
-            StorageGroup(openSaved) { confirmClear = true }
+            StorageGroup(openSaved, clearPlayed = { confirmClearPlayed = true }) { confirmClear = true }
 
             GroupLabel("Appearance")
             AppearanceGroup(appearance)
@@ -102,10 +102,15 @@ internal fun SettingsScreen(model: LibraryModel, appearance: AppearanceSettings,
         }
     }
     if (confirmClear) AlertDialog(onDismissRequest = { confirmClear = false },
-        title = { Text("Remove all saved copies?") },
-        text = { Text("Deletes all saved copies on this phone and SD card. Tauon songs still stream.") },
-        confirmButton = { TextButton(onClick = { confirmClear = false; OfflineStore.removeAll(context) }) { Text("Remove") } },
+        title = { Text("Clear all downloads?") },
+        text = { Text("Deletes every download on this device. Your Tauon library isn't changed.") },
+        confirmButton = { TextButton(onClick = { confirmClear = false; OfflineStore.removeAll(context) }) { Text("Clear") } },
         dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } })
+    if (confirmClearPlayed) AlertDialog(onDismissRequest = { confirmClearPlayed = false },
+        title = { Text("Clear played-song cache?") },
+        text = { Text("Deletes ${formatBytes(PlayedCacheState.used)} of songs cached while listening. Your Tauon library isn't changed.") },
+        confirmButton = { TextButton(onClick = { confirmClearPlayed = false; OfflineStore.clearPlayed(context) }) { Text("Clear") } },
+        dismissButton = { TextButton(onClick = { confirmClearPlayed = false }) { Text("Cancel") } })
     if (confirmDisconnect) DisconnectDialog(model.address, dismiss = { confirmDisconnect = false }) {
         confirmDisconnect = false
         disconnect()
@@ -114,7 +119,7 @@ internal fun SettingsScreen(model: LibraryModel, appearance: AppearanceSettings,
 
 /** Downloads are kept across disconnecting, since offline is exactly when they are wanted. */
 @Composable
-private fun StorageGroup(openSaved: () -> Unit, clear: () -> Unit) {
+private fun StorageGroup(openSaved: () -> Unit, clearPlayed: () -> Unit, clear: () -> Unit) {
     val context = LocalContext.current
     val availability by OfflineStore.availability.collectAsState()
     if(availability!=StorageAvailability.Ready || OfflineStore.current()==null) {
@@ -132,34 +137,23 @@ private fun StorageGroup(openSaved: () -> Unit, clear: () -> Unit) {
     // Read once per visit; it changes slowly.
     val free = remember { runCatching { android.os.StatFs(context.filesDir.path).availableBytes }.getOrDefault(0L) }
     // Offered only while the card found when the store opened is still there; with no card at all, the
-    // row is simply not there. Refresh again at each storage-work boundary.
+    // row is simply not there.
     val store = remember { OfflineStore.get(context) }
-    val moving = DownloadMarks.moving
-    // An exclusive operation also refuses ordinary availability. Do not remember that busy
-    // observation forever or describe it as physical card loss; recheck when work drains.
-    val card = remember(store, moving != null) { store.cardFolder?.takeIf { OfflineStore.cardAvailable(context) } }
-    var onCard by remember { mutableStateOf(OfflineStore.storeOnCard(context)) }
+    val card = remember(store) { store.cardFolder?.takeIf { OfflineStore.cardAvailable() } }
+    var onCard by remember { mutableStateOf(OfflineStore.storeOnCard()) }
     // That card gone, or the card chosen with none found: unavailable, not empty. The row stays so the
-    // choice can be turned off, and nothing is offered to move.
+    // choice can be turned off.
     val cardUnavailable = card == null && (store.card != null || onCard)
-    // Where to move, and how many: offered when the switch leaves downloads on the other side.
-    var offerMove by remember { mutableStateOf<Pair<Boolean, Int>?>(null) }
-    // The count behind that offer is read off main. Leaving the screen cancels only its delivery here;
-    // the store's gate refuses a second count until the first read has actually returned.
-    val countScope = rememberCoroutineScope()
-    var counting by remember { mutableStateOf(false) }
-    var countNotice by remember { mutableStateOf<String?>(null) }
     val rows = if (card != null || cardUnavailable) 5 else 4
     // Free space where new downloads go: the card's when they go there.
     val cardFreeSpace = remember(card) { card?.let { runCatching { android.os.StatFs(it.path).availableBytes }.getOrNull() } }
     StorageBar(if (DownloadMarks.bytesKnown && DownloadMarks.countsKnown && DownloadMarks.summary == DownloadSummaryStatus.Ready) DownloadMarks.bytes else 0L, used, if (onCard && cardFreeSpace != null) cardFreeSpace else free)
     SettingsGroup {
         SettingsRow(index = 0, count = rows, headline = "On this device",
-            supporting = if (moving != null) "Updating ${moving.first} of ${moving.second}…"
-                else if (DownloadMarks.summary == DownloadSummaryStatus.Loading) "Loading totals…"
+            supporting = if (DownloadMarks.summary == DownloadSummaryStatus.Loading) "Loading totals…"
                 else if (DownloadMarks.summary == DownloadSummaryStatus.Unavailable || !DownloadMarks.countsKnown) "Totals unavailable"
                 else if (songs == 0L) "No downloads yet"
-                else "$songs ${if (songs == 1L) "copy" else "copies"} · ${if (DownloadMarks.bytesKnown) formatBytes(DownloadMarks.bytes) else "Size unavailable"}",
+                else "$songs ${if (songs == 1L) "download" else "downloads"} · ${if (DownloadMarks.bytesKnown) formatBytes(DownloadMarks.bytes) else "Size unavailable"}",
             leading = rowIcon("phone"),
             trailing = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -172,7 +166,7 @@ private fun StorageGroup(openSaved: () -> Unit, clear: () -> Unit) {
         SettingsRow(index = 1, count = rows, headline = "Played-song cache", leading = rowIcon("history"),
             supporting = (if (used == 0L) "Empty" else "${formatBytes(used)} of ${formatBytes(limit)}") +
                 if (full) " · full, oldest removed" else "",
-            trailing = { if (used > 0) TextButton(onClick = { OfflineStore.clearPlayed(context) }) { Text("Clear") } },
+            trailing = { if (used > 0) TextButton(onClick = clearPlayed) { Text("Clear") } },
             below = { CacheMeter(used, limit) })
         ChoiceRow(index = 2, count = rows, headline = "Cache limit",
             headlineColor = if (full) colors.primary else colors.onSurface,
@@ -184,59 +178,16 @@ private fun StorageGroup(openSaved: () -> Unit, clear: () -> Unit) {
             val cardFree = remember(card) { runCatching { android.os.StatFs(card.path).availableBytes }.getOrDefault(0L) }
             SettingsRow(index = 4, count = rows, headline = "Store on SD card", leading = rowIcon("sd-card"),
                 supporting = "$cardName · ${formatBytes(cardFree)} free",
-                enabled = moving == null && !counting,
-                trailing = { Switch(checked = onCard, onCheckedChange = null, enabled = moving == null && !counting) },
-                toggled = onCard, onToggle = {
-                    onCard = it; OfflineStore.setStoreOnCard(context, it)
-                    countNotice = null
-                    val target = it
-                    val shelf = store.card
-                    counting = true
-                    countScope.launch {
-                        try {
-                            val left = OfflineStore.moveOfferCount(card = !target)
-                            // A changed choice, store or card, or a move begun meanwhile: nothing is offered.
-                            val current = onCard == target && DownloadMarks.moving == null &&
-                                OfflineStore.current() === store && store.card === shelf
-                            if (!current) return@launch
-                            if (left is OfflineStore.MoveOfferCount.Counted && left.count > 0) offerMove = target to left.count
-                            countNotice = when (left) {
-                                is OfflineStore.MoveOfferCount.Counted -> null
-                                OfflineStore.MoveOfferCount.Busy ->
-                                    "Storage busy; choice saved."
-                                OfflineStore.MoveOfferCount.Unavailable ->
-                                    "Couldn't check existing copies; choice saved."
-                            }
-                        } finally { counting = false }
-                    }
-                })
+                trailing = { Switch(checked = onCard, onCheckedChange = null) },
+                toggled = onCard, onToggle = { onCard = it; OfflineStore.setStoreOnCard(context, it) })
         } else if (cardUnavailable) {
             SettingsRow(index = 4, count = rows, headline = "Store on SD card", leading = rowIcon("sd-card"),
-                supporting = if (moving != null) "Storage busy; will recheck when done"
-                    else "Card unavailable · its downloads are hidden",
-                enabled = moving == null,
-                trailing = { Switch(checked = onCard, onCheckedChange = null, enabled = moving == null) },
-                toggled = onCard, onToggle = {
-                    onCard = it; OfflineStore.setStoreOnCard(context, it)
-                })
+                supporting = "Card unavailable · its downloads are hidden",
+                trailing = { Switch(checked = onCard, onCheckedChange = null) },
+                toggled = onCard, onToggle = { onCard = it; OfflineStore.setStoreOnCard(context, it) })
         }
     }
-    if (card != null && (counting || countNotice != null)) Text(if (counting) "Checking for copies to move…" else countNotice.orEmpty(),
-        style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
-        modifier = Modifier.padding(horizontal = 16.dp))
-    offerMove?.let { (toCard, count) ->
-        val what = "$count ${if (count == 1) "download" else "downloads"}"
-        AlertDialog(onDismissRequest = { offerMove = null },
-            title = { Text(if (toCard) "Move $what to the SD card?" else "Move $what to this phone?") },
-            text = { Text(if (toCard) "Moves existing downloads to the SD card on this device to free phone space."
-                else "Moves existing downloads to this phone so they play without the SD card.") },
-            confirmButton = { TextButton(onClick = { offerMove = null; OfflineStore.move(context, toCard) }) { Text("Move") } },
-            dismissButton = { TextButton(onClick = { offerMove = null }) { Text("Not now") } })
-    }
-    if (moving != null && (card != null || cardUnavailable)) Text("Wait for storage work to finish before changing locations.",
-        style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
-        modifier = Modifier.padding(horizontal = 16.dp))
-    else if (card != null) Text(if (onCard) "New downloads go to the SD card."
+    if (card != null) Text(if (onCard) "New downloads go to the SD card."
         else "New downloads go to this phone.",
         style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
         modifier = Modifier.padding(horizontal = 16.dp))
@@ -317,7 +268,7 @@ private fun DiagnosticBuildBanner() {
 }
 
 @Composable
-private fun CollapsingTitle(text: String) {
+internal fun CollapsingTitle(text: String) {
     val collapsed = inCollapsedBarSlot()
     Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis,
         style = if (collapsed) MaterialTheme.typography.barTitle else MaterialTheme.typography.screenTitle)

@@ -20,7 +20,9 @@ class SavedQueueTest {
         for ((copy, item) in listOf(first, second).zip(queue.items)) {
             assertEquals(copy.ref.handle, item.localConfiguration?.uri.toString())
             assertEquals(copy.title(), item.mediaMetadata.title.toString())
-            assertEquals(copy.subtitle(), item.mediaMetadata.artist.toString())
+            assertEquals("Artist", item.mediaMetadata.artist.toString())
+            assertEquals(copy.ref.source.token, item.mediaMetadata.extras?.getString(SAVED_SOURCE_EXTRA))
+            assertEquals(copy.ref.shelf.token, item.mediaMetadata.extras?.getString(SAVED_SHELF_EXTRA))
             assertEquals(copy.displaySong?.album, item.mediaMetadata.albumTitle.toString())
         }
         assertEquals(savedArtUrl(second.ref.requestId), queue.items[1].mediaMetadata.artworkUri.toString())
@@ -51,5 +53,5 @@ class SavedQueueTest {
 
     private fun entry(id: String, title: String = "Same song", shelf: SavedShelf = SavedShelf.Phone, cover: Boolean = false): SavedEntry =
         SavedEntry(requireNotNull(SavedRef.download(shelf, id, id)), TauonTrack(42, title, "Artist", "Album", 1000, true, false),
-            "http://127.0.0.1:7814", androidx.media3.exoplayer.offline.Download.STATE_COMPLETED, SavedCoverage.Full, 4, cover, true)
+            "http://127.0.0.1:7814", androidx.media3.exoplayer.offline.Download.STATE_COMPLETED, SavedCoverage.Full, 4, cover)
 }

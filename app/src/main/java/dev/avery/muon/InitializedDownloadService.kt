@@ -69,7 +69,6 @@ abstract class InitializedDownloadService(private val notificationId:Int):Downlo
         if(destroyed) return START_NOT_STICKY
         pendingStartId=startId
         if(intent!=null) {
-            OfflineStore.refusedMoveCommand(intent)
             OfflineStore.refusedSaveCommand(intent)
             OfflineStore.refusedRemovalCommand(intent,OfflineStore.current()?.let { ready ->
                 if(this is MuonCardDownloadService) ready.card else ready.phone

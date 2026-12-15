@@ -67,6 +67,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
@@ -89,10 +90,6 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
         LaunchedEffect(playerOpen) { if (!playerOpen) playerView = PlayerView.Cover }
         // Opened from Settings while Tauon is reachable; offline, the saved copies are the library.
         var savedOpen by rememberSaveable { mutableStateOf(false) }
-        var savedQueueTooLarge by remember { mutableStateOf<SavedEntry?>(null) }
-        var savedQueueStamp by remember { mutableStateOf<QueueActionStamp?>(null) }
-        val latestPlayer by rememberUpdatedState(player)
-        val savedScreenCurrent by rememberUpdatedState((model.offline && tab == Tab.Library) || (savedOpen && tab == Tab.Settings))
         val library = rememberLibrarySettings()
         val context = LocalContext.current
         // Saved storage opens at launch; saves left unfinished by an earlier process stay stopped (RetainedDownloadIndex).
@@ -231,7 +228,16 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
         val playingId = trackIdFromMediaId(ui.item?.mediaId, origin)
         // Read from the library: the player's item doesn't say whether Tauon has lyrics.
         val playingTrack = remember(playingId, snapshot) { playingId?.let { id -> snapshot.tracks.firstOrNull { it.id == id } } }
-        val playingLyrics = playingTrack?.hasLyrics == true
+        // A saved copy has no library row; its lyrics are the ones kept with it.
+        val playingMediaId = ui.item?.mediaId
+        val savedLyricsKept by produceState(false, playingMediaId) {
+            value = false
+            val id = playingMediaId?.takeIf { isSavedHandle(it) } ?: return@produceState
+            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { OfflineStore.hasSavedLyrics(id) }.getOrDefault(false)
+            }
+        }
+        val playingLyrics = playingTrack?.hasLyrics == true || savedLyricsKept
         // Jump back in: each album is remembered as a song from it starts, for the server it came from.
         LaunchedEffect(playingId, origin, snapshot) {
             val server = origin ?: return@LaunchedEffect
@@ -369,45 +375,41 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
             player.setMediaItems(plan.items, plan.startIndex, 0L)
             player.prepare(); player.play()
         }
-        // Preparing an ordered saved queue reads bounded catalog pages off main. Never replace a
-        // queue changed while this request/dialog was pending, or after this screen disappears.
-        fun savedQueueCurrent(stamp: QueueActionStamp?, original: MediaController?): Boolean =
-            original != null && savedScreenCurrent && latestPlayer === original && stamp != null &&
-                original.currentTimeline === stamp.timeline && original.currentMediaItemIndex == stamp.current &&
-                original.shuffleModeEnabled == stamp.shuffle
-        fun playSaved(entry: SavedEntry) {
-            val original = player ?: return
-            val stamp = QueueActionStamp(0, original.currentTimeline, original.currentMediaItemIndex, original.shuffleModeEnabled)
-            savedQueueTooLarge = null; savedQueueStamp = null
-            model.prepareSavedPlayback(entry.ref) { result ->
-                if (savedQueueCurrent(stamp, original)) when (result) {
-                    is SavedPlaybackResult.Ready -> applySavedQueue(result.plan)
-                    is SavedPlaybackResult.TooLarge -> { savedQueueStamp = stamp; savedQueueTooLarge = result.entry }
-                }
-            }
+        fun playSaved(shown: List<SavedEntry>, entry: SavedEntry) {
+            // A copy whose details stayed open after the search changed plays on its own.
+            (prepareSavedQueue(shown, entry.ref) ?: prepareSavedQueue(listOf(entry), entry.ref))?.let(::applySavedQueue)
         }
-        savedQueueTooLarge?.let { entry ->
-            AlertDialog(onDismissRequest = { savedQueueTooLarge = null; savedQueueStamp = null },
-                title = { Text("Saved library too large to queue") },
-                text = { Text("Too many saved copies or metadata to queue at once. Play “${entry.title()}” alone instead.") },
-                confirmButton = { TextButton(enabled = player != null, onClick = {
-                    val original = player; val stamp = savedQueueStamp
-                    savedQueueTooLarge = null; savedQueueStamp = null
-                    if (savedQueueCurrent(stamp, original)) model.prepareSavedPlayback(entry.ref, single = true) { result ->
-                        if (result is SavedPlaybackResult.Ready && savedQueueCurrent(stamp, original)) applySavedQueue(result.plan)
-                    }
-                }) { Text("Play this copy") } },
-                dismissButton = { TextButton(onClick = { savedQueueTooLarge = null; savedQueueStamp = null }) { Text("Cancel") } })
+        fun playAllSaved(shown: List<SavedEntry>, shuffle: Boolean) {
+            val original = player ?: return
+            val plan = prepareSavedPlayAll(shown) { if (shuffle) kotlin.random.Random.nextInt(it) else 0 } ?: return
+            original.shuffleModeEnabled = shuffle
+            applySavedQueue(plan)
         }
         fun removeSaved(entry: SavedEntry) = OfflineStore.removeSaved(context, entry.ref)
-        // The list follows what is kept: a copy finishing, being removed, or a played copy coming or going.
-        val savedShown = (model.offline && tab == Tab.Library) || (savedOpen && tab == Tab.Settings)
-        LaunchedEffect(savedShown, DownloadMarks.revision, DownloadMarks.bytes, PlayedCacheState.used) {
-            savedQueueTooLarge = null; savedQueueStamp = null
-            if (savedShown) model.refreshSaved() else model.cancelSavedPlayback()
+        // Retry save matches each copy to the live library first (SavedRetry.kt), so it needs that library loaded.
+        val retryEndpoint = model.endpoint.takeIf { !model.offline }
+        val retryReady = !model.busy && all.isNotEmpty()
+        fun retryBlockerFor(from: String?) = savedRetryBlocker(from, retryEndpoint, retryReady)
+        fun retrySaved(entries: List<SavedEntry>) {
+            val endpoint = retryEndpoint ?: return
+            if (!retryReady || entries.isEmpty()) return
+            val live = all
+            scope.launch {
+                val matches = withContext(Dispatchers.Default) { matchRetryTracks(entries, endpoint, live) }
+                val pairs = entries.zip(matches).mapNotNull { (entry, match) -> (match as? RetryMatch.Matched)?.let { entry.ref to it.track } }
+                OfflineStore.retry(context, endpoint, pairs, skippedChanged = matches.count { it == RetryMatch.Changed })
+            }
         }
-        LaunchedEffect(model.savedSnapshot) { savedQueueTooLarge = null; savedQueueStamp = null }
-        val savedCardUnavailable = remember(savedShown, model.saved) { OfflineStore.current()?.card?.available() == false }
+        val savedShown = (model.offline && tab == Tab.Library) || (savedOpen && tab == Tab.Settings)
+        SaveBatchCleanup()
+        // Opening the list picks up a card put back in; background download/played changes coalesce and reload quietly.
+        LaunchedEffect(savedShown) { if (savedShown) model.refreshSaved() }
+        LaunchedEffect(Unit) {
+            snapshotFlow { Triple(DownloadMarks.revision, DownloadMarks.bytes, PlayedCacheState.used) }
+                .drop(1).collect { model.savedLibrary.refresh(quiet = true) }
+        }
+        val savedLibrary by model.savedLibrary.state.collectAsState()
+        val savedCardUnavailable = remember(savedShown, savedLibrary) { OfflineStore.current()?.card?.available() == false }
         // Not saved: a sheet is a passing choice, and a rotation that closes it loses nothing.
         var actionTrack by remember { mutableStateOf<TauonTrack?>(null) }
         // The list the panel's song was opened from, so its Play starts that list as a tap on the row does.
@@ -565,9 +567,17 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                     }
                 }
                 // The rail takes the start inset itself, so the content leaves it out.
-                Scaffold(Modifier.weight(1f), containerColor = colors.background, snackbarHost = { if (!playerShown) SnackbarHost(snackbar,
+                Scaffold(Modifier.weight(1f), containerColor = colors.background, snackbarHost = { if (!playerShown) Column(
                     // Down with the floating bars as they tuck, as the page toolbar does.
-                    Modifier.offset { IntOffset(0, barsDrop.px) }) { data -> SurfaceSnackbar(queueNotices.observeAction(data), surface) } },
+                    Modifier.offset { IntOffset(0, barsDrop.px) }, horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
+                    val saveBatch = SaveBatches.batch
+                    val contextual = saveBatch?.let { SaveBatches.saveButtonVisible(it.sourceKey) } == true
+                    SavingPill(connected && !model.offline && showGlobalPill(saveBatch?.active == true, contextual, savedShown),
+                        saveBatch, Modifier.padding(bottom = if (SaveBatches.anyPageToolbar) PAGE_TOOLBAR_ROOM else 8.dp)) {
+                        tab = Tab.Settings; savedOpen = true; openedFromSearch = false
+                    }
+                    SnackbarHost(snackbar) { data -> SurfaceSnackbar(queueNotices.observeAction(data), surface) }
+                } },
                     // The player panel, when it is there, takes the end inset in the same way.
                     contentWindowInsets = if (rail && connected) ScaffoldDefaults.contentWindowInsets
                         .only(if (ui.item != null) WindowInsetsSides.Top + WindowInsetsSides.Bottom
@@ -731,9 +741,9 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                         val entering = !leaving && transition.currentState != transition.targetState
                                         Box(Modifier.fillMaxSize().leaving(leaving)
                                             .then(if (savedPeek.active) Modifier.peekPage(savedPeek, open, entering, direction) else Modifier)) {
-                                            if (open) SavedCopies(model.saved, ui.item?.mediaId, player != null, savedCardUnavailable,
-                                                ::playSaved, ::removeSaved, model.savedSnapshot?.count ?: 0L, model.savedOffset,
-                                                model.savedBusy, model.savedError, model::showSavedPage, model::refreshSaved, model.savedPreparing, model::cancelSavedPlayback, back = { savedOpen = false })
+                                            if (open) SavedCopies(savedLibrary, ui.item?.mediaId, ui.playing, player != null, model.offline, savedCardUnavailable,
+                                                ::playSaved, ::playAllSaved, ::removeSaved, model::refreshSaved, back = { savedOpen = false },
+                                                retryBlocker = ::retryBlockerFor, retry = ::retrySaved)
                                             else SettingsScreen(model, appearance, openSaved = { savedOpen = true }) {
                                                 player?.stop(); player?.clearMediaItems(); model.disconnect()
                                                 // Nothing from the server just left is shown again or kept on disk.
@@ -750,9 +760,9 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                     }
                                 }
                                 Tab.Library -> if (model.offline) {
-                                    SavedCopies(model.saved, ui.item?.mediaId, player != null, savedCardUnavailable,
-                                        ::playSaved, ::removeSaved, model.savedSnapshot?.count ?: 0L, model.savedOffset,
-                                        model.savedBusy, model.savedError, model::showSavedPage, model::refreshSaved, model.savedPreparing, model::cancelSavedPlayback)
+                                    SavedCopies(savedLibrary, ui.item?.mediaId, ui.playing, player != null, model.offline, savedCardUnavailable,
+                                        ::playSaved, ::playAllSaved, ::removeSaved, model::refreshSaved,
+                                        retryBlocker = ::retryBlockerFor, retry = ::retrySaved)
                                 } else {
                                     val page = libraryPage(openList?.id, artistPage, artistKey, albumPage, albumKey)
                                     val shift = with(LocalDensity.current) { LIBRARY_PAGE_SHIFT.roundToPx() }
@@ -820,7 +830,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                                     }
                                                     LibraryPane(model.busy, { model.connect() }) {
                                                         AlbumPage(album, title, model.endpoint, activeIndex, ui.moving, player != null,
-                                                            backLabel = when {
+                                                            saveKey = sourceKey, backLabel = when {
                                                                 shown.fromArtist != null -> "Back to artist"
                                                                 openedFromSearch -> "Back to search"
                                                                 else -> "Back to albums"
@@ -848,7 +858,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                                     LibraryPane(model.busy, { model.connect() }) {
                                                         ArtistPage(artist, name, appearsOn, model.endpoint, activeIndex, ui.moving,
                                                             player != null, keptWhileLeaving(leaving, artistPageList),
-                                                            backLabel = if (openedFromSearch) "Back to search" else "Back to artists",
+                                                            backLabel = if (openedFromSearch) "Back to search" else "Back to artists", saveKey = sourceKey,
                                                             actions = { actionTrack = it; actionList = artistTracks; actionSourceKey = sourceKey }, back = { closePage() },
                                                             playAll = { shuffle -> artist?.let { playAll(it.tracks, shuffle, sourceKey) } },
                                                             // Opened over this page, so Back returns here.
@@ -932,7 +942,8 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                                                 emptyText = "This playlist is empty. Add local music in Tauon, then refresh.",
                                                                 header = {
                                                                     item(key = "actions", contentType = "actions") {
-                                                                        PlayAllButtons(player != null && tracks.any { it.playable }, { playAll(tracks, it, sourceKey) }, tracks, model.endpoint)
+                                                                        PlayAllButtons(player != null && tracks.any { it.playable }, { playAll(tracks, it, sourceKey) }, tracks, model.endpoint,
+                                                                            saveKey = sourceKey)
                                                                     }
                                                                     item(key = "download", contentType = "download") { DownloadAll(tracks, model.endpoint) }
                                                                 },

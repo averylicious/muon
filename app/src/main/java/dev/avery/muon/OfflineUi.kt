@@ -1,11 +1,29 @@
 package dev.avery.muon
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 
 /**
  * Each press of Save copies saves new ones: whether a copy kept earlier under the same track numbers is
@@ -20,4 +38,36 @@ internal fun DownloadAll(tracks: List<TauonTrack>, endpoint: ServerEndpoint?) {
     val estimate = "${playable.size} ${if (playable.size == 1) "song" else "songs"}, about ${formatBytes(downloadEstimate(playable))}"
     Text("Saves $estimate on this device.", style = MaterialTheme.typography.bodySmall,
         color = colors.onSurfaceVariant, modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 12.dp))
+}
+
+/** Stands in for a page's Save copies while that button is off screen ([showGlobalPill]); View opens On this device. */
+@Composable
+internal fun SavingPill(visible: Boolean, batch: ActiveSaveBatch?, modifier: Modifier = Modifier, view: () -> Unit) {
+    AnimatedVisibility(visible, modifier,
+        enter = fadeIn(motionShort()) + slideInVertically(motionSpatial()) { it / 2 },
+        exit = fadeOut(motionShort()) + slideOutVertically(motionShort()) { it / 2 },
+        label = "saving pill") {
+        val colors = MaterialTheme.colorScheme
+        Surface(shape = RoundedCornerShape(50), color = colors.inverseSurface, contentColor = colors.inverseOnSurface,
+            shadowElevation = 6.dp) {
+            Row(Modifier.heightIn(min = 48.dp).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                MuonIcon("download", Modifier.size(18.dp))
+                Spacer(Modifier.width(10.dp))
+                Text(batch?.let { "Saving ${it.doneCount} of ${it.totalCount}" } ?: "Saving",
+                    style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                TextButton(onClick = view, colors = ButtonDefaults.textButtonColors(contentColor = colors.inversePrimary)) {
+                    Text("View")
+                }
+            }
+        }
+    }
+}
+
+/** Ends a finished batch once Save copies has shown its check. Its own scope, so a batch's progress recomposes only this. */
+@Composable
+internal fun SaveBatchCleanup() {
+    val batch = SaveBatches.batch
+    LaunchedEffect(batch) {
+        if (batch?.justFinished == true) { delay(SAVE_BATCH_DONE_MS); SaveBatches.clear(batch) }
+    }
 }
