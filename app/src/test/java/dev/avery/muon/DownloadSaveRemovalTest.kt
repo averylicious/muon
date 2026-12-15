@@ -129,6 +129,7 @@ class DownloadSaveRemovalTest {
         assertArrayEquals(large, sourceIndex.getDownload(hidden.id)?.request?.data)
         assertEquals(request, sourceIndex.getDownload(id)?.request)
         assertArrayEquals(bytes, requireNotNull(phone.cache.getCachedSpans(id).single().file).readBytes())
+    }
 
     @Test fun aSoleOwnedRowWithALargeRecordIsStillRemovedOneByOneAndByRemoveAll() {
         completeSource(bytes, largeRequest())
