@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -179,18 +180,24 @@ private fun SearchSuggestions(artists: List<LibraryArtist>, albums: List<Library
         items(suggestions, key = { it.fold({ a -> a.key }, { a -> a.key }) },
             contentType = { it.fold({ "artist" }, { "album" }) }) { suggestion ->
             suggestion.fold({ artist ->
-                ListItem(headlineContent = { Text(artistLabel(artist.name), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                ListItem(onClick = { openArtist(artist) },
                     supportingContent = { Text("Artist") }, leadingContent = { ArtistAvatar(artist, side = 48.dp, endpoint = endpoint) },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                    modifier = Modifier.padding(horizontal = 8.dp).clip(RoundedCornerShape(16.dp))
-                        .clickable(onClickLabel = "Open artist") { openArtist(artist) })
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(horizontal = 8.dp)
+                        .semantics { onClick(label = "Open artist") { openArtist(artist); true } }) {
+                    Text(artistLabel(artist.name), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }, { album ->
-                ListItem(headlineContent = { Text(albumLabel(album.title), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                ListItem(onClick = { openAlbum(album) },
                     supportingContent = { Text("Album · ${artistLabel(displayCredits(album.artist))}", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     leadingContent = { Artwork(albumArt(endpoint, album), Modifier.size(48.dp).clip(RoundedCornerShape(10.dp))) },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                    modifier = Modifier.padding(horizontal = 8.dp).clip(RoundedCornerShape(16.dp))
-                        .clickable(onClickLabel = "Open album") { openAlbum(album) })
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(horizontal = 8.dp)
+                        .semantics { onClick(label = "Open album") { openAlbum(album); true } }) {
+                    Text(albumLabel(album.title), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             })
         }
     }
