@@ -167,7 +167,7 @@ class DownloadSaveRemovalTest {
         assertEquals("Couldn't check all saved copies. Check storage and retry.", ShadowToast.getTextOfLatestToast())
         val namingFailure = assertThrows(java.util.concurrent.ExecutionException::class.java) {
             (saverField.get(null) as ExecutorService).submit {
-                OfflineStore.takenNames(app, OfflineStore.get(app)).use { }
+                OfflineStore.takenNames(OfflineStore.get(app)).let { }
             }.get(10, TimeUnit.SECONDS)
         }
         assertTrue(namingFailure.cause is IllegalStateException)
@@ -460,7 +460,7 @@ class DownloadSaveRemovalTest {
             // Naming deliberately never checks shelf.available(): unavailable copies still reserve names.
             val unavailableCard = Shelf(card.cache, card.manager, card.service) { false }
             store.card = unavailableCard
-            OfflineStore.takenNames(app, store).use { names ->
+            OfflineStore.takenNames(store).let { names ->
                 assertTrue(original.id in names)
                 kept.forEach { assertTrue(it.id in names); assertTrue(it.customCacheKey!! in names) }
                 assertTrue(emptyKey in names)
@@ -474,21 +474,6 @@ class DownloadSaveRemovalTest {
         kept.forEach { assertEquals(it, targetIndex.getDownload(it.id)?.request) }
         assertEquals("yes", card.cache.getContentMetadata(emptyKey).get("preserve", ""))
         assertArrayEquals(payload, keyedBytes(phone.cache, original.customCacheKey!!))
-    }
-
-    @Test fun failedPrivateNamingScratchRefusesTheWholeSaveAndKeepsOriginalAudio() {
-        val (old, payload) = completeKeyed("saved/original")
-        val unavailable = object : android.content.ContextWrapper(app) {
-            override fun getNoBackupFilesDir(): File = folders.newFile("not-a-directory")
-        }
-        val track = TauonTrack(42, "Title", "Artist", "Album", 1000, true, false)
-        OfflineStore.add(unavailable, ServerEndpoint.parse("192.168.1.20"), listOf(track))
-        awaitSaver(); shadowOf(Looper.getMainLooper()).idle()
-        assertTrue(startedCommands().isEmpty())
-        assertFalse(OfflineStore.get(app).savePreparation.get())
-        assertTrue(ShadowToast.getTextOfLatestToast().orEmpty().contains("Nothing was queued"))
-        assertEquals(old, sourceIndex.getDownload(old.id)?.request)
-        assertArrayEquals(payload, keyedBytes(phone.cache, old.customCacheKey!!))
     }
 
     private fun awaitSaver() {

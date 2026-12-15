@@ -15,7 +15,7 @@ import java.io.File
  * not a lock.
  */
 internal interface ShelfState {
-    /** False, even for the phone, while its storage gate or ownership refuses. */
+    /** False while its storage is observably gone. */
     fun available(): Boolean
     /** Index only; never reads the cache. */
     fun completed(id: String): Boolean

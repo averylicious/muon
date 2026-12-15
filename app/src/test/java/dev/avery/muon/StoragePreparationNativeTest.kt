@@ -36,8 +36,11 @@ class StoragePreparationNativeTest {
         val rejected=StorageStartup<OfflineStore.PreparedStorage>()
         assertThrows(IllegalStateException::class.java) { open(rejected) }; assertEquals(0,rejected.retained)
         val owner=StorageStartup<OfflineStore.PreparedStorage>(); val executor=Executors.newSingleThreadExecutor()
+        val retired=File(app.noBackupFilesDir,"download-marks-v1.db").apply { parentFile?.mkdirs(); writeText("x") }
         try {
             val ready=executor.submit<Any> { open(owner) }.get(10,TimeUnit.SECONDS)
+            assertFalse("Preparation deletes retired derived stores",retired.exists())
+            assertTrue(app.getDatabasePath("exoplayer_internal.db").exists())
             val phone=ready.javaClass.getDeclaredField("phone").apply { isAccessible=true }.get(ready)
             val cache=phone.javaClass.getDeclaredField("cache").apply { isAccessible=true }.get(phone) as SimpleCache
             cache.checkInitialization(); assertTrue(SimpleCache.isCacheFolderLocked(File(app.filesDir,"downloads")))

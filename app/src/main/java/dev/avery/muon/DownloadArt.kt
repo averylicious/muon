@@ -25,12 +25,10 @@ import okhttp3.Request
 internal class DownloadArt(private val dir: File,
     private val calls:Call.Factory?=null,
     private val outputs:(File)->OutputStream={FileOutputStream(it)},
-    private val barrier:SavedStorageBarrier?=null,
     private val inputs:(File)->InputStream={FileInputStream(it)}) {
     @Volatile private var retained:SavedCoverIo?=null
     private fun retain(owner:SavedCoverIo)=synchronized(this) {
         if(retained==null) retained=owner
-        barrier?.invalidate()
     }
     private fun entryFile(requestId: String): File {
         val digest = MessageDigest.getInstance("SHA-256").digest("muon-saved-entry\u0000$requestId".toByteArray())
@@ -45,11 +43,9 @@ internal class DownloadArt(private val dir: File,
      * older per-track cover. */
     fun forEntry(requestId: String): ByteArray? {
         if(retained!=null) return null
-        val permit=try { barrier?.shared() } catch(_:IOException) { return null }
-        val io=SavedCoverIo(); var unknown=false
+        val io=SavedCoverIo()
         try {
             try {
-                permit?.check()
                 val file=entryFile(requestId)
                 checkCoverPath(file)
                 if(!file.isFile || file.length() !in 1..COVER_BYTES) return null
@@ -58,13 +54,10 @@ internal class DownloadArt(private val dir: File,
                 if(source.request(COVER_BYTES+1)) return null
                 val bytes=source.readByteArray(source.buffer.size)
                 checkCoverPath(file)
-                permit?.check()
                 return bytes.takeIf { it.isNotEmpty() }
             } finally { io.finish() }
-        } catch(failure:SavedCoverCloseUncertain) {
-            unknown=true; permit?.quarantine(failure.owner); retain(failure.owner); return null
-        } catch(_:Exception) { return null }
-        finally { if(!unknown) permit?.close() }
+        } catch(failure:SavedCoverCloseUncertain) { retain(failure.owner); return null }
+        catch(_:Exception) { return null }
     }
 
     /** Blocking; call it off the main thread. The finite metadata client's whole-call deadline also

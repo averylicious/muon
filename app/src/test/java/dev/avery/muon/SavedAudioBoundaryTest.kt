@@ -90,7 +90,7 @@ class SavedAudioBoundaryTest {
         assertArrayEquals(payload.copyOf(2), requireNotNull(cache.getCachedSpans(row.request.id).single().file).readBytes())
     }
 
-    @Test fun inventoryAndCountUseOnlySelectedKeysAndTheSuppliedPlayedCensus() {
+    @Test fun inventoryAndCountUseOnlySelectedKeysAndTheShelfKeys() {
         seed("saved/one", payload, 4); put("saved/one")
         seed("saved/two", payload, 4); put("saved/two")
         seed("saved/removing", payload, 4); put("saved/removing", Download.STATE_REMOVING)
@@ -100,34 +100,33 @@ class SavedAudioBoundaryTest {
         val legacy = LegacySavedAudio(cache)
         val audio = object : SavedAudio by legacy {
             override fun inspect(key: String): SavedAudioState { inspected += key; return legacy.inspect(key) }
-            override fun forEachKey(visit: (String) -> Boolean) { error("Must use the bounded disk census") }
+            override fun forEachKey(visit: (String) -> Boolean) { visit("played:one") }
         }
         val entries = mutableListOf<SavedEntry>()
         forEachSavedEntry(SavedShelf.Phone, index, audio, PlayedClaims.none(), { false },
-            include = { it.key != "saved/two" }, playedKeys = { visit -> visit("played:one"); Unit },
-            emit = entries::add)
+            include = { it.key != "saved/two" }, emit = entries::add)
         assertEquals(listOf("saved/one", "played:one"), inspected)
         assertEquals(2, entries.size)
         assertTrue(entries.all { it.complete })
         inspected.clear()
-        assertEquals(3L, countCompleteSavedCopies(SavedShelf.Phone, index, audio, true) { visit -> visit("played:one"); Unit })
+        assertEquals(3L, countCompleteSavedCopies(SavedShelf.Phone, index, audio, true))
         assertEquals(setOf("saved/one", "saved/two", "played:one"), inspected.toSet())
         assertEquals(Download.STATE_REMOVING, index.getDownload("saved/removing")?.state)
     }
 
-    @Test fun dispositionInventorySkipsOnlyItsExactCopyIncludingAnExplicitPlayedCensus() {
+    @Test fun dispositionInventorySkipsOnlyItsExactCopyIncludingAPlayedCopy() {
         for(key in listOf("saved/one","saved/two","played:one","played:two")) seed(key,payload,4)
         put("saved/one");put("saved/two")
         val legacy=LegacySavedAudio(cache)
         val audio=object:SavedAudio by legacy {
             override fun inspect(key:String):SavedAudioState =
                 if(key.endsWith("one")) throw SavedCopyRetired(key) else legacy.inspect(key)
+            override fun forEachKey(visit:(String)->Boolean) {for(key in listOf("played:one","played:two")) if(!visit(key)) break}
         }
         val rows=mutableListOf<SavedEntry>()
-        fun played(visit:(String)->Boolean) {for(key in listOf("played:one","played:two")) if(!visit(key)) break}
-        forEachSavedEntry(SavedShelf.Phone,index,audio,PlayedClaims.none(),{false},playedKeys=::played,emit=rows::add)
+        forEachSavedEntry(SavedShelf.Phone,index,audio,PlayedClaims.none(),{false},emit=rows::add)
         assertEquals(listOf("saved/two","played:two"),rows.map {it.ref.key})
-        assertEquals(2L,countCompleteSavedCopies(SavedShelf.Phone,index,audio,true,::played))
+        assertEquals(2L,countCompleteSavedCopies(SavedShelf.Phone,index,audio,true))
         assertNotNull(index.getDownload("saved/one"));assertArrayEquals(payload,requireNotNull(cache.getCachedSpans("saved/one").single().file).readBytes())
     }
 

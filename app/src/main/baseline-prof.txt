@@ -26642,10 +26642,6 @@ SPLdev/avery/muon/DownloadArt$$ExternalSyntheticLambda0;-><init>()V
 SPLdev/avery/muon/DownloadArt$$ExternalSyntheticLambda0;->invoke(Ljava/lang/Object;)Ljava/lang/Object;
 Ldev/avery/muon/DownloadArtKt;
 HSPLdev/avery/muon/DownloadArtKt;->downloadIdForArtwork(Ljava/lang/String;)Ljava/lang/String;
-Ldev/avery/muon/DownloadMark;
-PLdev/avery/muon/DownloadMark;->$values()[Ldev/avery/muon/DownloadMark;
-PLdev/avery/muon/DownloadMark;-><clinit>()V
-PLdev/avery/muon/DownloadMark;-><init>(Ljava/lang/String;I)V
 Ldev/avery/muon/DownloadMarks;
 SPLdev/avery/muon/DownloadMarks;-><clinit>()V
 SPLdev/avery/muon/DownloadMarks;-><init>()V
@@ -27893,8 +27889,6 @@ Ldev/avery/muon/OfflineUiKt;
 PLdev/avery/muon/OfflineUiKt;->$r8$lambda$Dc1Ky4-Xo4W5BjAWEupUdVJG7EY(Ljava/util/List;Landroid/content/Context;Ldev/avery/muon/ServerEndpoint;Landroidx/compose/material3/ColorScheme;Ljava/util/List;Landroidx/compose/foundation/layout/FlowRowScope;Landroidx/compose/runtime/Composer;I)Lkotlin/Unit;
 PLdev/avery/muon/OfflineUiKt;->DownloadAll$lambda$4$2(Ljava/util/List;Landroid/content/Context;Ldev/avery/muon/ServerEndpoint;Landroidx/compose/material3/ColorScheme;Ljava/util/List;Landroidx/compose/foundation/layout/FlowRowScope;Landroidx/compose/runtime/Composer;I)Lkotlin/Unit;
 PLdev/avery/muon/OfflineUiKt;->DownloadAll(Ljava/util/List;Ldev/avery/muon/ServerEndpoint;Landroidx/compose/runtime/Composer;I)V
-SPLdev/avery/muon/OfflineUiKt;->DownloadBadge(Ldev/avery/muon/DownloadMark;Landroidx/compose/runtime/Composer;I)V
-SPLdev/avery/muon/OfflineUiKt;->downloadMark(Ldev/avery/muon/ServerEndpoint;Ldev/avery/muon/TauonTrack;Landroidx/compose/runtime/Composer;I)Ldev/avery/muon/DownloadMark;
 PLdev/avery/muon/OfflineUiKt$$ExternalSyntheticLambda3;-><init>(Landroid/content/Context;Ldev/avery/muon/ServerEndpoint;Ljava/util/List;)V
 PLdev/avery/muon/OfflineUiKt$$ExternalSyntheticLambda7;-><init>(Ljava/util/List;Landroid/content/Context;Ldev/avery/muon/ServerEndpoint;Landroidx/compose/material3/ColorScheme;Ljava/util/List;)V
 PLdev/avery/muon/OfflineUiKt$$ExternalSyntheticLambda7;->invoke(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;

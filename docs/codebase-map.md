@@ -55,8 +55,8 @@ Most Gen 3 behaviour sits behind Settings → **Material 3 Expressive experiment
 Saved copies (#112, #213): downloads, the played-song cache and SD card shelves. The SD card is a save-only target: **Store on SD card** picks where new downloads go, and existing copies are never moved between shelves.
 
 - **Entry points:** `OfflineStore.kt` (shelves per volume, each with its own `SimpleCache`, download index and service), `OfflineDataSource.kt` / `OfflineRoute.kt` (play a request from the shelf it names, or stream), `MuonDownloadService.kt`, `PlayedCache.kt` / `PlayedCopy*.kt`, `CardAvailability.kt` and `OfflineUi.kt`.
-- **Saved copies:** `Saved*.kt` — catalog and paging for On this device, presentation, saved queue order, cover I/O and the storage barrier.
-- **Media3 storage helpers:** `LegacyDownloadFactory.kt`, `BarrierSavedAudio.kt`, `Download*.kt`, `StorageStartup.kt`, `StorageInitialization.kt`, `StorageDownloadIndex.kt` — single-`SimpleCache`-per-shelf ownership, startup initialization and bounded byte/mark ledgers. `SavedOrphanSweep.kt` runs once per shelf during startup preparation, before any manager exists, and removes cache keys no download row names (played copies on the phone are spared). (The opt-in `PartitionV1` backend from `#253` was retired in `#836`.)
+- **Saved copies:** `Saved*.kt` — catalog and paging for On this device, presentation, saved queue order and cover I/O.
+- **Media3 storage helpers:** `Download*.kt`, `StorageStartup.kt`, `StorageInitialization.kt`, `ManagerStartupIndex.kt`, `RetainedDownloadIndex.kt` — single-`SimpleCache`-per-shelf ownership, startup initialization and service command delivery. Downloads use Media3's stock `DefaultDownloaderFactory`; download totals, played-copy claims and ownership checks are in-memory scans of the download index. A card cache that cannot open leaves Muon with no card shelf rather than no storage. `RetiredStorageFiles.kt` deletes derived stores older versions kept in `noBackupFilesDir`. `SavedOrphanSweep.kt` runs once per shelf during startup preparation, before any manager exists, and removes cache keys no download row names (played copies on the phone are spared). (The opt-in `PartitionV1` backend from `#253` was retired in `#836`.)
 
 These files carry ownership, journal and cancellation contracts in their doc comments; read them before editing, and check live GitHub issues for current storage work.
 
@@ -89,7 +89,7 @@ These files carry ownership, journal and cancellation contracts in their doc com
 
 Unit tests are JVM JUnit under `app/src/test`; there are no Compose UI tests, and `DirectPlaybackTest` (instrumentation) does not run in CI.
 
-- **Covered:** endpoint validation, discovery bookkeeping, library loads and projections, queue construction and undo, play modes, volume normalization, search, track identity, palette and theme gates, motion/blur helpers, artwork sizing and caches, and the offline storage journals, ledgers and ownership contracts.
+- **Covered:** endpoint validation, discovery bookkeeping, library loads and projections, queue construction and undo, play modes, volume normalization, search, track identity, palette and theme gates, motion/blur helpers, artwork sizing and caches, and the offline storage journals and ownership contracts.
 - **Not covered:** layouts, animations, Compose effect lifetimes, insets, font scales, and all playback on a real device.
 - **Consequence:** CI proves the app compiles, its pure logic holds and its APKs are signed and identifiable. It proves nothing about how the app looks or feels. Say so in PR descriptions.
 
