@@ -5,6 +5,8 @@ import java.io.IOException
 internal const val LYRICS_RESPONSE_BYTES = 512 * 1024
 internal const val LYRICS_TEXT_UNITS = 64 * 1024
 internal const val LYRICS_LINES = 2_048
+/** The most UTF-8 bytes [LYRICS_TEXT_UNITS] can take, three per unit. */
+internal const val LYRICS_TEXT_BYTES = LYRICS_TEXT_UNITS * 3L
 
 /** Fixed text: never stringify or reflect server content into an error. */
 internal class LyricsResourceLimit : IOException(
@@ -25,3 +27,6 @@ internal fun requireLyricsBudget(text:String):String {
     }
     return text
 }
+
+internal fun fitsLyricsBudget(text: String): Boolean =
+    try { requireLyricsBudget(text); true } catch (e: LyricsResourceLimit) { false }
