@@ -99,8 +99,8 @@ class ApkExpectationTest(unittest.TestCase):
                        env(request='false', gradle='false')]:
             with self.subTest(event=values['GITHUB_EVENT_NAME'], ref=values['GITHUB_REF_NAME']):
                 debug, release = verify.expectations(values)
-                self.assertEqual(debug, ('debug', 'dev.avery.muon', 'Muon β', '-canary.42', False))
-                self.assertEqual(release, ('release', 'dev.avery.muon.release', 'Muon', '', False))
+                self.assertEqual(debug, ('debug', 'dev.avery.muon.canary', 'Muon β', '-canary.42', False))
+                self.assertEqual(release, ('release', 'dev.avery.muon', 'Muon', '', False))
                 self.check(debug, False)
                 self.check(release, False)
                 for expectation in (debug, release):
@@ -110,7 +110,7 @@ class ApkExpectationTest(unittest.TestCase):
     def test_diagnostic_canary_must_be_debuggable_and_release_must_not(self):
         debug, release = verify.expectations(env(gradle='true'))
         self.assertEqual(debug, ('debug', 'dev.avery.muon.diagnostic', 'Muon diag', '-canary.42-diagnostic', True))
-        self.assertEqual(release, ('release', 'dev.avery.muon.release', 'Muon', '', False))
+        self.assertEqual(release, ('release', 'dev.avery.muon', 'Muon', '', False))
         self.check(debug, True)
         self.check(release, False)
         with self.assertRaisesRegex(SystemExit, 'debug: APK must be debuggable'):
@@ -210,7 +210,7 @@ class GradleTest(unittest.TestCase):
         self.assertNotIn('diagnosticDebug', release)
         self.assertEqual(gradle.count('isDebuggable'), 2)
         self.assertEqual(gradle.count('diagnosticDebug'), 5)
-        self.assertIn('if (diagnosticDebug) applicationIdSuffix = ".diagnostic"', debug)
+        self.assertIn('applicationIdSuffix = if (diagnosticDebug) ".diagnostic" else ".canary"', debug)
 
     def test_event_logger_attaches_only_in_a_debuggable_app(self):
         source = (ROOT / 'app/src/main/java/dev/avery/muon').glob('*.kt')
@@ -276,8 +276,8 @@ class PackagedManifestIntegrationTest(unittest.TestCase):
         for diagnostic in (False, True):
             with self.subTest(diagnostic=diagnostic):
                 self.assertEqual(self.run_verifier(diagnostic),
-                                 ['dev.avery.muon.diagnostic' if diagnostic else 'dev.avery.muon',
-                                  'dev.avery.muon.release'])
+                                 ['dev.avery.muon.diagnostic' if diagnostic else 'dev.avery.muon.canary',
+                                  'dev.avery.muon'])
 
     def test_release_apk_is_pinned_to_the_debug_key_except_on_stable_tags(self):
         self.assertEqual('debug', verify.signing_identity('release', env(request='false', gradle='false')))
