@@ -351,7 +351,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
             original.setMediaItems(plan.items, plan.startIndex, 0L)
             original.prepare(); original.play()
         }
-        // An album's Play and Shuffle: only change the mode once there is something to play.
+        // An album's Play and Shuffle.
         fun playAll(list: List<TauonTrack>, shuffle: Boolean, sourceKey: String) {
             val endpoint = model.endpoint ?: return
             val original = player ?: return

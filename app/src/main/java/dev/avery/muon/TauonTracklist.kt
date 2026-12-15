@@ -44,7 +44,7 @@ internal fun parseTauonTracklist(text:String,checkpoint:()->Unit={}):List<TauonT
 private val TRACK_FIELDS=setOf("id","title","path","artist","album","duration","can_download","has_lyrics",
     "album_artist","track_number")
 
-/** A kept field retains its complete nested shape for [projectTauonTrack]'s opt/optString coercions. */
+// A kept field retains its complete nested shape for projectTauonTrack's opt/optString coercions.
 private fun readTrackRecord(reader:JsonReader):JSONObject {
     if(reader.peek()!=JsonToken.BEGIN_OBJECT) throw IOException("Tauon track must be an object")
     val record=JSONObject()
@@ -57,7 +57,7 @@ private fun readTrackRecord(reader:JsonReader):JSONObject {
     return record
 }
 
-/** Numbers go through JSONTokener to keep JSONObject's conversions rather than JsonReader's stricter ones. */
+// Numbers go through JSONTokener to keep JSONObject's conversions rather than JsonReader's stricter ones.
 private fun readJsonValue(reader:JsonReader):Any = when(reader.peek()) {
     JsonToken.BEGIN_OBJECT -> JSONObject().also { value ->
         reader.beginObject()
