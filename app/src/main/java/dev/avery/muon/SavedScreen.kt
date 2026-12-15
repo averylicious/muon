@@ -32,9 +32,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.onLongClick
@@ -55,17 +57,21 @@ import kotlinx.coroutines.withContext
 
 private class SavedView(val source: List<SavedEntry>, val entries: List<SavedEntry>, val complete: Int)
 
+private const val SAVE_PROGRESS_POLL_MS = 1_000L
+
 /**
  * Every copy plays only from here, with no network: Muon can't tell whether a copy is still the song
  * Tauon has under the number it was saved from. Each is its own row, however many share a song's
  * details. Search, filter and sort pick the rows shown; a tap, Play and Shuffle queue exactly those rows.
+ * [retryBlocker] says why Retry save can't start for a copy from that origin (null: any), or null when it can.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun SavedCopies(library: SavedLibraryState, current: String?, playing: Boolean, ready: Boolean, offline: Boolean,
     cardUnavailable: Boolean, play: (shown: List<SavedEntry>, SavedEntry) -> Unit,
     playAll: (shown: List<SavedEntry>, shuffle: Boolean) -> Unit, remove: (SavedEntry) -> Unit, refresh: () -> Unit,
-    back: (() -> Unit)? = null) {
+    back: (() -> Unit)? = null, retryBlocker: (from: String?) -> String? = { RetryMatch.Blocked.NeedsTauon.reason },
+    retry: (List<SavedEntry>) -> Unit = {}) {
     val colors = MaterialTheme.colorScheme
     val scroll = rememberLazyListState()
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
@@ -92,9 +98,23 @@ internal fun SavedCopies(library: SavedLibraryState, current: String?, playing: 
         }
     }
     val shown = view?.entries.orEmpty()
+    // Only while something may be saving, and only while this list is on screen.
+    val saving = items.any { it.mightBeSaving }
+    var progress by remember { mutableStateOf<Map<String, ActiveDownloadProgress>>(emptyMap()) }
+    LaunchedEffect(saving) {
+        if (!saving) { progress = emptyMap(); return@LaunchedEffect }
+        while (true) {
+            progress = OfflineStore.activeDownloadProgress()
+            delay(SAVE_PROGRESS_POLL_MS)
+        }
+    }
+    val retryable = remember(items) { items.filter { it.canRetry } }
+    val banner = remember(retryable) { retryBannerText(retryable) }
     @Composable
     fun LazyItemScope.row(entry: SavedEntry, index: Int, size: Int) {
         SavedRow(entry, current == entry.ref.handle, playing, ready, groupPlace(index, size),
+            progress = progress[entry.ref.requestId], retryBlocked = retryBlocker(entry.from),
+            retry = if (entry.canRetry) ({ retry(listOf(entry)) }) else null,
             open = { details = entry }, play = { play(shown, entry) },
             modifier = Modifier.animateItem(fadeInSpec = motionMedium(), placementSpec = motionSpatial(), fadeOutSpec = motionShort()))
     }
@@ -135,6 +155,11 @@ internal fun SavedCopies(library: SavedLibraryState, current: String?, playing: 
                 item(key = "empty") { SavedEmpty(busy, error != null, offline) }
                 return@LazyColumn
             }
+            if (banner != null) item(key = "retry-all") {
+                val eligible = retryable.filter { retryBlocker(it.from) == null }
+                val blocker = retryBlocker(null) ?: if (eligible.isEmpty()) RetryMatch.Blocked.OtherServer.reason else null
+                RetryAllNotice(banner, blocker) { retry(eligible) }
+            }
             item(key = "storage") { StorageCard { explain = true } }
             item(key = "search") { SavedSearchField(query) { query = it } }
             item(key = "filter") { SavedFilterBar(filter) { filter = it } }
@@ -155,7 +180,9 @@ internal fun SavedCopies(library: SavedLibraryState, current: String?, playing: 
     details?.let { entry ->
         val isCurrent = current == entry.ref.handle
         SavedDetailsSheet(entry, if (isCurrent) playing else null, canPlay = ready && entry.complete, canDelete = error == null,
-            dismiss = { details = null }, play = { play(shown, entry) }, delete = { if (error == null) confirm = entry })
+            progress = progress[entry.ref.requestId], retryBlocked = retryBlocker(entry.from),
+            dismiss = { details = null }, play = { play(shown, entry) }, delete = { if (error == null) confirm = entry },
+            retry = { retry(listOf(entry)) })
     }
     confirm?.let { entry ->
         val played = entry.ref.source == SavedSource.Played
@@ -252,12 +279,14 @@ internal fun songSize(bytes: Long): String = when {
  */
 @Composable
 private fun SavedRow(entry: SavedEntry, current: Boolean, playing: Boolean, ready: Boolean, place: GroupPlace,
+    progress: ActiveDownloadProgress?, retryBlocked: String?, retry: (() -> Unit)?,
     open: () -> Unit, play: () -> Unit, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
     val title = entry.title()
     val artist = entry.artistLine()
     val state = if (current) playing else null
-    val status = entry.statusText(state)
+    val status = entry.statusText(state, progress)
+    val canRetry = retry != null && retryBlocked == null
     val duration = entry.displaySong?.durationMs?.takeIf { it > 0 }
     val playable = ready && entry.complete
     val tap = if (playable) play else open
@@ -273,12 +302,14 @@ private fun SavedRow(entry: SavedEntry, current: Boolean, playing: Boolean, read
             status?.let { stateDescription = it }
             onClick(if (playable) "Play" else "Song options") { tap(); true }
             onLongClick("More options") { open(); true }
+            // The row is one node, so its Retry button is reached as an action.
+            if (canRetry) customActions = listOf(CustomAccessibilityAction("Retry save") { retry?.invoke(); true })
         },
         onLongClick = open,
         colors = ListItemDefaults.segmentedColors(containerColor = ground, contentColor = ink,
             supportingContentColor = quiet, trailingContentColor = quiet),
         contentPadding = PaddingValues(start = 12.dp, end = 0.dp, top = 8.dp, bottom = 8.dp),
-        leadingContent = { SavedCover(entry, Modifier.size(52.dp), current, playing) },
+        leadingContent = { SavedCover(entry, Modifier.size(52.dp), current, playing, progress) },
         supportingContent = {
             Column {
                 Text(artist, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
@@ -287,7 +318,12 @@ private fun SavedRow(entry: SavedEntry, current: Boolean, playing: Boolean, read
         },
         trailingContent = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (duration != null) Text(formatTime(duration), style = MaterialTheme.typography.labelSmall,
+                // In the duration's 44 dp slot, so ⋮ stays in line with the other rows.
+                if (retry != null) Box(Modifier.width(44.dp), contentAlignment = Alignment.Center) {
+                    FilledTonalIconButton(onClick = retry, enabled = canRetry, modifier = Modifier.size(40.dp)
+                        .semantics { contentDescription = "Retry save" }) { MuonIcon("refresh", Modifier.size(20.dp)) }
+                }
+                else if (duration != null) Text(formatTime(duration), style = MaterialTheme.typography.labelSmall,
                     textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.widthIn(min = 44.dp))
                 SongMenuButton(title, artist, quiet, open)
             }
@@ -318,7 +354,8 @@ private fun StatusLine(icon: String, text: String, strong: Boolean) {
 }
 
 @Composable
-private fun SavedCover(entry: SavedEntry, modifier: Modifier, current: Boolean = false, playing: Boolean = false) {
+private fun SavedCover(entry: SavedEntry, modifier: Modifier, current: Boolean = false, playing: Boolean = false,
+    progress: ActiveDownloadProgress? = null) {
     Box(modifier.clip(RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
         val cover = entry.coverUrl()
         if (cover != null) Artwork(cover, Modifier.fillMaxSize())
@@ -326,8 +363,23 @@ private fun SavedCover(entry: SavedEntry, modifier: Modifier, current: Boolean =
         if (current) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)))
             NowPlayingBars(playing, color = Color.White)
+        } else if (entry.savingNow(progress)) {
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)))
+            SavingRing(progress)
         }
     }
+}
+
+// 36 dp keeps the default wave at seven even bumps; a known length shows how far, an unknown one spins.
+@Composable
+private fun SavingRing(progress: ActiveDownloadProgress?) {
+    val track = Color.White.copy(alpha = 0.28f)
+    val percent = progress?.percentDownloaded ?: -1f
+    if (percent >= 0f) {
+        val shown by animateFloatAsState((percent / 100f).coerceIn(0f, 1f), WavyProgressIndicatorDefaults.ProgressAnimationSpec,
+            label = "save progress")
+        CircularWavyProgressIndicator(progress = { shown }, modifier = Modifier.size(36.dp), color = Color.White, trackColor = track)
+    } else CircularWavyProgressIndicator(Modifier.size(36.dp), color = Color.White, trackColor = track)
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -371,6 +423,26 @@ private fun CardLine(icon: String, title: String, body: String, extra: @Composab
             RollingText(title, MaterialTheme.typography.titleSmall, colors.onSurface)
             RollingText(body, MaterialTheme.typography.bodySmall, colors.onSurfaceVariant)
             extra()
+        }
+    }
+}
+
+@Composable
+private fun RetryAllNotice(text: String, blocker: String?, retryAll: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Surface(shape = RoundedCornerShape(16.dp), color = colors.surfaceContainerHighest,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+        Row(Modifier.padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 8.dp)) {
+            MuonIcon("refresh", Modifier.size(20.dp))
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(text, style = MaterialTheme.typography.bodyMedium)
+                Text(blocker ?: "Each starts over from Tauon as it is now.", style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
+                FilledTonalButton(onClick = retryAll, enabled = blocker == null, modifier = Modifier.padding(top = 8.dp)) {
+                    Text("Retry all")
+                }
+            }
         }
     }
 }
@@ -428,7 +500,8 @@ private fun ExplainSheet(dismiss: () -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SavedDetailsSheet(entry: SavedEntry, playing: Boolean?, canPlay: Boolean, canDelete: Boolean,
-    dismiss: () -> Unit, play: () -> Unit, delete: () -> Unit) {
+    progress: ActiveDownloadProgress?, retryBlocked: String?,
+    dismiss: () -> Unit, play: () -> Unit, delete: () -> Unit, retry: () -> Unit) {
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     val colors = MaterialTheme.colorScheme
@@ -452,10 +525,16 @@ private fun SavedDetailsSheet(entry: SavedEntry, playing: Boolean?, canPlay: Boo
                 Fact(if (entry.ref.shelf == SavedShelf.Card) "sd-card" else "phone", "Stored on",
                     (if (entry.ref.shelf == SavedShelf.Card) "SD card" else "Phone") + " · " + songSize(entry.bytes), null)
                 Fact("info", "Plays from", "This device only", "Not matched to Tauon's live library")
-                entry.statusText(playing)?.let { Fact(statusIcon(entry, playing), "Status", it, null) }
+                entry.statusText(playing, progress)?.let {
+                    Fact(statusIcon(entry, playing), "Status", it,
+                        if (entry.canRetry) retryBlocked ?: "Starts over from Tauon as it is now" else null)
+                }
             }
             Row(Modifier.padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 24.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(enabled = canPlay, onClick = { choose(play) }) {
+                if (entry.canRetry) Button(enabled = retryBlocked == null, onClick = { choose(retry) }) {
+                    MuonIcon("refresh", Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Retry save")
+                }
+                else Button(enabled = canPlay, onClick = { choose(play) }) {
                     MuonIcon("play", Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Play")
                 }
                 OutlinedButton(enabled = canDelete, onClick = { choose(delete) }) {

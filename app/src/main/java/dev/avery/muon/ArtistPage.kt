@@ -30,7 +30,7 @@ import androidx.compose.ui.unit.dp
 @Composable
 internal fun ArtistPage(artist: LibraryArtist?, name: String, albums: List<LibraryAlbum>, endpoint: ServerEndpoint?,
     currentIndex: Int, playing: Boolean, ready: Boolean, state: LazyListState, backLabel: String = "Back to artists",
-    actions: (TauonTrack) -> Unit, back: () -> Unit,
+    saveKey: String? = null, actions: (TauonTrack) -> Unit, back: () -> Unit,
     playAll: (shuffle: Boolean) -> Unit, openAlbum: (LibraryAlbum) -> Unit, play: (TauonTrack, Int) -> Unit) {
     val colors = MaterialTheme.colorScheme
     val playable = artist?.tracks?.any { it.playable } == true && ready
@@ -54,11 +54,11 @@ internal fun ArtistPage(artist: LibraryArtist?, name: String, albums: List<Libra
                         if (artist != null) Text(artistSummary(albums.size, artist.tracks.size),
                             style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant,
                             modifier = Modifier.padding(top = 4.dp))
-                        if (sideways) PlayAllButtons(playable, playAll, artist?.tracks.orEmpty(), endpoint, PaddingValues(top = 12.dp))
+                        if (sideways) PlayAllButtons(playable, playAll, artist?.tracks.orEmpty(), endpoint, PaddingValues(top = 12.dp), saveKey)
                     }
                 }
             }
-            if (!sideways) item(key = "actions", contentType = "actions") { PlayAllButtons(playable, playAll, artist?.tracks.orEmpty(), endpoint) }
+            if (!sideways) item(key = "actions", contentType = "actions") { PlayAllButtons(playable, playAll, artist?.tracks.orEmpty(), endpoint, saveKey = saveKey) }
             if (artist != null) item(key = "download", contentType = "download") { DownloadAll(artist.tracks, endpoint) }
             if (artist == null) {
                 item(key = "waiting", contentType = "waiting") {

@@ -21,6 +21,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -58,6 +59,13 @@ internal fun BoxScope.PageToolbar(state: LazyListState, actionsIndex: Int, enabl
         derivedStateOf { pageActionsGone(state.firstVisibleItemIndex, actionsIndex) }
     }
     val scope = rememberCoroutineScope()
+    // The floating Saving pill rises above it rather than covering it.
+    val token = remember { Any() }
+    val shown = gone && enabled
+    DisposableEffect(token, shown) {
+        SaveBatches.pageToolbarShown(token, shown)
+        onDispose { SaveBatches.pageToolbarShown(token, false) }
+    }
     val look = glassLook(LocalBarSurface.current, backdropOnThisPhone)
     // Down with the floating bars as they tuck, so no empty room opens between them and the toolbar.
     val drop = LocalBarsDrop.current

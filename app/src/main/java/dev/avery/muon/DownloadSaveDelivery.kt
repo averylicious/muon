@@ -118,15 +118,15 @@ internal class DownloadSaveDelivery(
 internal fun saveDeliveryMessage(result: SaveDeliveryResult): String {
     val queued = when {
         result.accepted == 0 -> "No new saved copies were confirmed as queued."
-        result.accepted == 1 -> "Queued one saved copy. It's under Saved copies."
-        else -> "Queued ${result.accepted} saved copies. They're under Saved copies."
+        result.accepted == 1 -> "Queued one saved copy. It's in On this device."
+        else -> "Queued ${result.accepted} saved copies. They're in On this device."
     }
     val refused = if (result.refused == 0) "" else
         " ${result.refused} ${if (result.refused == 1) "copy couldn't" else "copies couldn't"} be queued. " +
             "Retry when current work finishes, or select fewer songs."
     val late = if (result.unconfirmed == 0) "" else
         " ${result.unconfirmed} save ${if (result.unconfirmed == 1) "request couldn't" else "requests couldn't"} be confirmed. " +
-            "Check Saved copies before retrying missing songs."
+            "Check On this device before retrying missing songs."
     val covers = if (result.missingCovers == 0) "" else
         " Some covers weren't queued because artwork is busy; the audio requests were accepted."
     return queued + refused + late + covers

@@ -1,5 +1,7 @@
 package dev.avery.muon
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.combinedClickable
@@ -15,7 +17,12 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,7 +77,8 @@ internal fun AlbumGrid(albums: List<LibraryAlbum>?, loading: Boolean, endpoint: 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun AlbumPage(album: LibraryAlbum?, title: String, endpoint: ServerEndpoint?, currentIndex: Int,
-    playing: Boolean, ready: Boolean, backLabel: String = "Back to albums", actions: (TauonTrack) -> Unit, back: () -> Unit, playAll: (shuffle: Boolean) -> Unit, play: (TauonTrack, Int) -> Unit) {
+    playing: Boolean, ready: Boolean, backLabel: String = "Back to albums", saveKey: String? = null,
+    actions: (TauonTrack) -> Unit, back: () -> Unit, playAll: (shuffle: Boolean) -> Unit, play: (TauonTrack, Int) -> Unit) {
     val colors = MaterialTheme.colorScheme
     val playable = album?.tracks?.any { it.playable } == true && ready
     val state = rememberLazyListState()
@@ -96,7 +104,7 @@ internal fun AlbumPage(album: LibraryAlbum?, title: String, endpoint: ServerEndp
                         if (album != null) Text("${artistLabel(displayCredits(album.artist))} · ${albumSummary(album.tracks)}",
                             style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant, maxLines = 1,
                             overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
-                        PlayAllButtons(playable, playAll, album?.tracks.orEmpty(), endpoint, PaddingValues(top = 12.dp))
+                        PlayAllButtons(playable, playAll, album?.tracks.orEmpty(), endpoint, PaddingValues(top = 12.dp), saveKey)
                     }
                 }
             } else item(key = "header", contentType = "header") {
@@ -113,7 +121,7 @@ internal fun AlbumPage(album: LibraryAlbum?, title: String, endpoint: ServerEndp
                         overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp))
                 }
             }
-            if (!sideways) item(key = "actions", contentType = "actions") { PlayAllButtons(playable, playAll, album?.tracks.orEmpty(), endpoint) }
+            if (!sideways) item(key = "actions", contentType = "actions") { PlayAllButtons(playable, playAll, album?.tracks.orEmpty(), endpoint, saveKey = saveKey) }
             if (album != null) item(key = "download", contentType = "download") { DownloadAll(album.tracks, endpoint) }
             if (album == null) item(key = "waiting", contentType = "waiting") {
                 Text("Loading album…", color = colors.onSurfaceVariant, modifier = Modifier.padding(24.dp))
@@ -180,11 +188,15 @@ private val TRACK_NUMBER_SLOT = 32.dp
 /** [offsetY] is from the top of the grid's viewport. */
 internal fun tileHiddenAbove(offsetY: Int): Boolean = offsetY < 0
 
+/**
+ * [saveKey] names the page for [SaveBatches]: its Save copies shows that batch's progress, and says
+ * whether it is on screen so the floating pill can stand in for it when it isn't.
+ */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun PlayAllButtons(enabled: Boolean, playAll: (shuffle: Boolean) -> Unit,
     saveTracks: List<TauonTrack> = emptyList(), endpoint: ServerEndpoint? = null,
-    padding: PaddingValues = PaddingValues(horizontal = 20.dp, vertical = 12.dp)) {
+    padding: PaddingValues = PaddingValues(horizontal = 20.dp, vertical = 12.dp), saveKey: String? = null) {
     val context = LocalContext.current
     val saveable = remember(saveTracks) { saveTracks.filter { it.playable } }
     val canSave = endpoint != null && saveable.isNotEmpty()
@@ -210,11 +222,51 @@ internal fun PlayAllButtons(enabled: Boolean, playAll: (shuffle: Boolean) -> Uni
             MuonIcon("shuffle", Modifier.size(20.dp)); Spacer(Modifier.width(8.dp))
             Text("Shuffle", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
         }
-        if (canSave) FilledTonalButton(onClick = { endpoint?.let { OfflineStore.add(context, it, saveable) } },
-            contentPadding = PaddingValues(0.dp),
-            modifier = Modifier.width(60.dp).heightIn(min = 56.dp).semantics { contentDescription = "Save copies" },
-            shapes = ButtonDefaults.shapes(RoundedCornerShape(inner, outer, outer, inner), pressed)) {
-            MuonIcon("download", Modifier.size(22.dp))
+        if (canSave) {
+            val batch = SaveBatches.batch?.takeIf { saveKey != null && it.sourceKey == saveKey }
+            val token = remember { Any() }
+            DisposableEffect(token) { onDispose { SaveBatches.saveButtonShown(token, null) } }
+            // While its batch runs, another tap would only save the same songs twice.
+            FilledTonalButton(onClick = { if (batch?.active != true) endpoint?.let { OfflineStore.add(context, it, saveable, saveKey) } },
+                contentPadding = PaddingValues(0.dp),
+                modifier = Modifier.width(60.dp).heightIn(min = 56.dp)
+                    .onGloballyPositioned { SaveBatches.saveButtonShown(token, saveKey?.takeIf { _ -> mostlyOnScreen(it) }) }
+                    .semantics {
+                        contentDescription = "Save copies"
+                        if (batch != null && batch.active) stateDescription = "Saving ${batch.doneCount} of ${batch.totalCount}"
+                        else if (batch != null && batch.justFinished) stateDescription = "Saved"
+                    },
+                shapes = ButtonDefaults.shapes(RoundedCornerShape(inner, outer, outer, inner), pressed)) {
+                SaveCopiesIcon(batch)
+            }
         }
     }
 }
+
+private enum class SavePhase { Idle, Saving, Done }
+
+// A 32 dp ring of songs settled out of those accepted, then a check for SAVE_BATCH_DONE_MS.
+@Composable
+private fun SaveCopiesIcon(batch: ActiveSaveBatch?) {
+    val phase = when {
+        batch?.active == true -> SavePhase.Saving
+        batch?.justFinished == true -> SavePhase.Done
+        else -> SavePhase.Idle
+    }
+    val share by animateFloatAsState(batch?.progress ?: 0f, WavyProgressIndicatorDefaults.ProgressAnimationSpec, label = "save batch")
+    Crossfade(phase, animationSpec = motionShort(), label = "save copies") { shown ->
+        when (shown) {
+            SavePhase.Saving -> {
+                val ink = LocalContentColor.current
+                CircularWavyProgressIndicator(progress = { share }, modifier = Modifier.size(32.dp), color = ink,
+                    trackColor = ink.copy(alpha = 0.24f))
+            }
+            SavePhase.Done -> MuonIcon("check", Modifier.size(22.dp))
+            SavePhase.Idle -> MuonIcon("download", Modifier.size(22.dp))
+        }
+    }
+}
+
+// At least half of it inside every clipping parent, such as a list's viewport.
+private fun mostlyOnScreen(coordinates: LayoutCoordinates): Boolean =
+    coordinates.isAttached && coordinates.boundsInWindow().height * 2 >= coordinates.size.height
