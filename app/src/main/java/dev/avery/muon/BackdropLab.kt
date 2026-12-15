@@ -1,0 +1,121 @@
+package dev.avery.muon
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.ToggleButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
+
+/**
+ * The on-device tuning sheet for Now Playing's backdrop. Its scrim is nearly clear, so the backdrop can be
+ * watched reacting behind it; [togglePlay] is there to try the pause taper without closing it.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun BackdropLabSheet(appearance: AppearanceSettings, playing: Boolean, togglePlay: () -> Unit,
+    dismiss: () -> Unit) {
+    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val style = appearance.backdropStyle
+    val veiled = style == BackdropStyle.Breathing && appearance.backdropTopoVeil
+    ModalBottomSheet(onDismissRequest = dismiss, sheetState = sheet, scrimColor = Color.Black.copy(alpha = 0.08f)) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+            .padding(start = 20.dp, end = 20.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Backdrop lab", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                FilledTonalIconButton(onClick = togglePlay,
+                    modifier = Modifier.semantics { contentDescription = if (playing) "Pause" else "Play" }) {
+                    MuonIcon(if (playing) "pause" else "play", Modifier.size(20.dp))
+                }
+                TextButton(onClick = { appearance.resetBackdrop() }) { Text("Reset") }
+            }
+            LabChoice("Style", BackdropStyle.entries, style, ::backdropStyleLabel) { appearance.chooseBackdropStyle(it) }
+            if (style == BackdropStyle.Topographic || style == BackdropStyle.M3eShapes)
+                LabChoice("Ground", BackdropGround.entries, appearance.backdropGround, ::backdropGroundLabel) {
+                    appearance.chooseBackdropGround(it)
+                }
+            if (style == BackdropStyle.Topographic || style == BackdropStyle.M3eShapes || veiled)
+                LabSlider("Opacity", "${(appearance.backdropOpacity * 100).roundToInt()}%", appearance.backdropOpacity,
+                    BACKDROP_OPACITY_MIN..BACKDROP_OPACITY_MAX, { appearance.previewBackdropOpacity(it) },
+                    { appearance.saveBackdropTuning() })
+            if (style != BackdropStyle.Static)
+                LabSlider("Pause taper", "%.1f s".format(appearance.backdropTaperSec), appearance.backdropTaperSec,
+                    BACKDROP_TAPER_MIN_SEC..BACKDROP_TAPER_MAX_SEC, { appearance.previewBackdropTaper(it) },
+                    { appearance.saveBackdropTuning() })
+            if (style == BackdropStyle.Breathing)
+                LabSwitch("Topo veil", appearance.backdropTopoVeil) { appearance.chooseBackdropTopoVeil(it) }
+            LabSwitch("Vibrant mini player", appearance.vibrantMiniPlayer) { appearance.chooseVibrantMiniPlayer(it) }
+        }
+    }
+}
+
+@Composable
+private fun <T> LabChoice(headline: String, options: List<T>, chosen: T, label: (T) -> String, choose: (T) -> Unit) {
+    Column {
+        Text(headline, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(Modifier.fillMaxWidth().padding(top = 6.dp).selectableGroup(),
+            horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
+            options.forEachIndexed { i, option ->
+                ToggleButton(checked = option == chosen, onCheckedChange = { choose(option) },
+                    shapes = when (i) {
+                        0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                        options.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                        else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                    },
+                    contentPadding = PaddingValues(horizontal = 8.dp),
+                    modifier = Modifier.weight(1f).semantics { role = Role.RadioButton }) {
+                    Text(label(option), maxLines = 1, softWrap = false)
+                }
+            }
+        }
+    }
+}
+
+// change follows the finger, so the backdrop can be watched changing; done stores the value on lift.
+@Composable
+private fun LabSlider(headline: String, value: String, current: Float, range: ClosedFloatingPointRange<Float>,
+    change: (Float) -> Unit, done: () -> Unit) {
+    Column {
+        Row(Modifier.fillMaxWidth()) {
+            Text(headline, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f))
+            Text(value, style = MaterialTheme.typography.labelLarge)
+        }
+        Slider(value = current, onValueChange = change, valueRange = range, onValueChangeFinished = done,
+            modifier = Modifier.semantics { contentDescription = headline })
+    }
+}
+
+@Composable
+private fun LabSwitch(headline: String, checked: Boolean, toggle: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(headline, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        Switch(checked = checked, onCheckedChange = toggle)
+    }
+}

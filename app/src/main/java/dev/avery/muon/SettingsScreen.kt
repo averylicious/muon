@@ -451,7 +451,7 @@ private fun AppearanceGroup(appearance: AppearanceSettings) {
     val floating = appearance.navBar == NavBarStyle.Floating
     // Offered only where it does something: Frosted bars on Android 17 QPR2.
     val systemBlurOffered = backdropOnThisPhone && effectiveBarSurface(appearance.barSurface, Expressive.blur, sdk) == BarSurface.Frosted
-    val rows = PaletteChoice.entries.size + (if (floating) 7 else 4) + (if (systemBlurOffered) 1 else 0)
+    val rows = PaletteChoice.entries.size + (if (floating) 8 else 5) + (if (systemBlurOffered) 1 else 0)
     SettingsGroup {
         PaletteChoice.entries.forEachIndexed { index, choice ->
             val enabled = choice != PaletteChoice.MaterialYou || dynamicAvailable
@@ -510,6 +510,10 @@ private fun AppearanceGroup(appearance: AppearanceSettings) {
             supporting = "System blur for bars; player stays solid while opening",
             trailing = { Switch(checked = appearance.backdropBars, onCheckedChange = null) },
             toggled = appearance.backdropBars, onToggle = { appearance.chooseBackdropBars(it) })
+        ChoiceRow(index = rows - 1, count = rows, headline = "Now Playing backdrop",
+            supporting = "Tune it live from Now Playing",
+            options = BackdropStyle.entries, chosen = appearance.backdropStyle,
+            label = ::backdropStyleLabel) { appearance.chooseBackdropStyle(it) }
     }
     if (!dynamicAvailable) Text("Material You needs Android 12+.",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,

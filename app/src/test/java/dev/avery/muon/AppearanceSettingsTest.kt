@@ -111,4 +111,62 @@ class AppearanceSettingsTest {
         AppearanceSettings(prefs).chooseBackdropBars(false)
         assertEquals(false, AppearanceSettings(prefs).backdropBars)
     }
+
+    @Test fun aFreshInstallOpensOnTheLabDefaults() {
+        val settings = AppearanceSettings(prefs)
+        assertEquals(BackdropStyle.Topographic, settings.backdropStyle)
+        assertEquals(BackdropGround.Auto, settings.backdropGround)
+        assertEquals(BACKDROP_OPACITY_DEFAULT, settings.backdropOpacity, 0f)
+        assertEquals(BACKDROP_TAPER_DEFAULT_SEC, settings.backdropTaperSec, 0f)
+        assertEquals(true, settings.backdropTopoVeil)
+        assertEquals(true, settings.vibrantMiniPlayer)
+    }
+
+    @Test fun backdropChoicesSurviveARestart() {
+        val settings = AppearanceSettings(prefs)
+        settings.chooseBackdropStyle(BackdropStyle.M3eShapes)
+        settings.chooseBackdropGround(BackdropGround.VibrantCover)
+        settings.previewBackdropOpacity(0.2f)
+        settings.previewBackdropTaper(1.5f)
+        settings.saveBackdropTuning()
+        settings.chooseBackdropTopoVeil(false)
+        settings.chooseVibrantMiniPlayer(false)
+        val restarted = AppearanceSettings(prefs)
+        assertEquals(BackdropStyle.M3eShapes, restarted.backdropStyle)
+        assertEquals(BackdropGround.VibrantCover, restarted.backdropGround)
+        assertEquals(0.2f, restarted.backdropOpacity, 0f)
+        assertEquals(1.5f, restarted.backdropTaperSec, 0f)
+        assertEquals(false, restarted.backdropTopoVeil)
+        assertEquals(false, restarted.vibrantMiniPlayer)
+    }
+
+    @Test fun aDraggedSliderIsClampedAndStoredOnlyWhenLetGo() {
+        val settings = AppearanceSettings(prefs)
+        settings.previewBackdropOpacity(0.9f)
+        settings.previewBackdropTaper(0.1f)
+        assertEquals(BACKDROP_OPACITY_MAX, settings.backdropOpacity, 0f)
+        assertEquals(BACKDROP_TAPER_MIN_SEC, settings.backdropTaperSec, 0f)
+        assertEquals(BACKDROP_OPACITY_DEFAULT, AppearanceSettings(prefs).backdropOpacity, 0f)
+        settings.saveBackdropTuning()
+        assertEquals(BACKDROP_OPACITY_MAX, AppearanceSettings(prefs).backdropOpacity, 0f)
+    }
+
+    @Test fun outOfRangeStoredTuningIsClampedOnLoad() {
+        prefs.edit().putFloat("backdrop_opacity", 5f).putFloat("backdrop_taper", -3f).commit()
+        val settings = AppearanceSettings(prefs)
+        assertEquals(BACKDROP_OPACITY_MAX, settings.backdropOpacity, 0f)
+        assertEquals(BACKDROP_TAPER_MIN_SEC, settings.backdropTaperSec, 0f)
+    }
+
+    @Test fun resetPutsTheBackdropBackButLeavesTheRest() {
+        val settings = AppearanceSettings(prefs)
+        settings.chooseNavBar(NavBarStyle.Floating)
+        settings.chooseBackdropStyle(BackdropStyle.Static)
+        settings.chooseVibrantMiniPlayer(false)
+        settings.resetBackdrop()
+        val restarted = AppearanceSettings(prefs)
+        assertEquals(BackdropStyle.Topographic, restarted.backdropStyle)
+        assertEquals(true, restarted.vibrantMiniPlayer)
+        assertEquals(NavBarStyle.Floating, restarted.navBar)
+    }
 }

@@ -82,6 +82,44 @@ internal fun barSurfaceLabel(choice: BarSurface): String = when (choice) {
     BarSurface.Solid -> "Solid"
 }
 
+/** What fills Now Playing behind its controls. Static is the blurred cover alone. */
+enum class BackdropStyle { Static, Breathing, Topographic, M3eShapes }
+
+internal fun backdropStyleFrom(stored: String?): BackdropStyle =
+    BackdropStyle.entries.firstOrNull { it.name == stored } ?: BackdropStyle.Topographic
+
+internal fun backdropStyleLabel(style: BackdropStyle): String = when (style) {
+    BackdropStyle.Static -> "Static"
+    BackdropStyle.Breathing -> "Breathing"
+    BackdropStyle.Topographic -> "Topo"
+    BackdropStyle.M3eShapes -> "M3E"
+}
+
+/** Under Topographic and M3eShapes only. */
+enum class BackdropGround { Auto, CleanTonal, VibrantCover }
+
+internal fun backdropGroundFrom(stored: String?): BackdropGround =
+    BackdropGround.entries.firstOrNull { it.name == stored } ?: BackdropGround.Auto
+
+internal fun backdropGroundLabel(ground: BackdropGround): String = when (ground) {
+    BackdropGround.Auto -> "Auto"
+    BackdropGround.CleanTonal -> "Tonal"
+    BackdropGround.VibrantCover -> "Vibrant"
+}
+
+internal const val BACKDROP_OPACITY_MIN = 0.02f
+internal const val BACKDROP_OPACITY_MAX = 0.30f
+internal const val BACKDROP_OPACITY_DEFAULT = 0.08f
+internal const val BACKDROP_TAPER_MIN_SEC = 1f
+internal const val BACKDROP_TAPER_MAX_SEC = 4f
+internal const val BACKDROP_TAPER_DEFAULT_SEC = 2.8f
+
+internal fun backdropOpacityFrom(stored: Float): Float =
+    if (stored.isNaN()) BACKDROP_OPACITY_DEFAULT else stored.coerceIn(BACKDROP_OPACITY_MIN, BACKDROP_OPACITY_MAX)
+
+internal fun backdropTaperFrom(stored: Float): Float =
+    if (stored.isNaN()) BACKDROP_TAPER_DEFAULT_SEC else stored.coerceIn(BACKDROP_TAPER_MIN_SEC, BACKDROP_TAPER_MAX_SEC)
+
 /**
  * Held here rather than in [AppearanceSettings] because draw-phase blur code reads it outside
  * composition; being snapshot state, a flip still redraws.
@@ -117,6 +155,21 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
     var floatWidth by mutableStateOf(floatWidthFrom(prefs.getFloat(KEY_FLOAT_WIDTH, 1f)))
         private set
     var floatTabHeight by mutableStateOf(floatTabHeightFrom(prefs.getInt(KEY_FLOAT_TAB_HEIGHT, FLOAT_TAB_HEIGHT_DEFAULT_DP)))
+        private set
+    var backdropStyle by mutableStateOf(backdropStyleFrom(prefs.getString(KEY_BACKDROP_STYLE, null)))
+        private set
+    var backdropGround by mutableStateOf(backdropGroundFrom(prefs.getString(KEY_BACKDROP_GROUND, null)))
+        private set
+    var backdropOpacity by mutableStateOf(backdropOpacityFrom(prefs.getFloat(KEY_BACKDROP_OPACITY, BACKDROP_OPACITY_DEFAULT)))
+        private set
+    /** Seconds the backdrop takes to come to rest after a pause. */
+    var backdropTaperSec by mutableStateOf(backdropTaperFrom(prefs.getFloat(KEY_BACKDROP_TAPER, BACKDROP_TAPER_DEFAULT_SEC)))
+        private set
+    /** Breathing only: contour lines over the moving cover. */
+    var backdropTopoVeil by mutableStateOf(prefs.getBoolean(KEY_BACKDROP_TOPO_VEIL, true))
+        private set
+    /** The mini player in the song's container colours rather than its plain surface variant. */
+    var vibrantMiniPlayer by mutableStateOf(prefs.getBoolean(KEY_VIBRANT_MINI_PLAYER, true))
         private set
 
     init {
@@ -156,6 +209,51 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
         }
     }
 
+    fun chooseBackdropStyle(style: BackdropStyle) {
+        if (style == backdropStyle) return
+        backdropStyle = style
+        prefs.edit().putString(KEY_BACKDROP_STYLE, style.name).apply()
+    }
+
+    fun chooseBackdropGround(ground: BackdropGround) {
+        if (ground == backdropGround) return
+        backdropGround = ground
+        prefs.edit().putString(KEY_BACKDROP_GROUND, ground.name).apply()
+    }
+
+    /** Shown at once, for a slider being dragged; [saveBackdropTuning] stores it when the finger lifts. */
+    fun previewBackdropOpacity(opacity: Float) { backdropOpacity = backdropOpacityFrom(opacity) }
+
+    fun previewBackdropTaper(seconds: Float) { backdropTaperSec = backdropTaperFrom(seconds) }
+
+    fun saveBackdropTuning() {
+        prefs.edit().putFloat(KEY_BACKDROP_OPACITY, backdropOpacity).putFloat(KEY_BACKDROP_TAPER, backdropTaperSec).apply()
+    }
+
+    fun chooseBackdropTopoVeil(enabled: Boolean) {
+        if (enabled == backdropTopoVeil) return
+        backdropTopoVeil = enabled
+        prefs.edit().putBoolean(KEY_BACKDROP_TOPO_VEIL, enabled).apply()
+    }
+
+    fun chooseVibrantMiniPlayer(enabled: Boolean) {
+        if (enabled == vibrantMiniPlayer) return
+        vibrantMiniPlayer = enabled
+        prefs.edit().putBoolean(KEY_VIBRANT_MINI_PLAYER, enabled).apply()
+    }
+
+    /** Every backdrop choice back to its default; the rest of Appearance is left alone. */
+    fun resetBackdrop() {
+        backdropStyle = backdropStyleFrom(null)
+        backdropGround = backdropGroundFrom(null)
+        backdropOpacity = BACKDROP_OPACITY_DEFAULT
+        backdropTaperSec = BACKDROP_TAPER_DEFAULT_SEC
+        backdropTopoVeil = true
+        vibrantMiniPlayer = true
+        prefs.edit().remove(KEY_BACKDROP_STYLE).remove(KEY_BACKDROP_GROUND).remove(KEY_BACKDROP_OPACITY)
+            .remove(KEY_BACKDROP_TAPER).remove(KEY_BACKDROP_TOPO_VEIL).remove(KEY_VIBRANT_MINI_PLAYER).apply()
+    }
+
     fun chooseBarSurface(choice: BarSurface) {
         if (choice == barSurface) return
         barSurface = choice
@@ -191,6 +289,12 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
         const val KEY_BACKDROP_EDGE = "backdrop_bars_edge"
         const val KEY_FLOAT_WIDTH = "float_width"
         const val KEY_FLOAT_TAB_HEIGHT = "float_tab_height"
+        const val KEY_BACKDROP_STYLE = "backdrop_style"
+        const val KEY_BACKDROP_GROUND = "backdrop_ground"
+        const val KEY_BACKDROP_OPACITY = "backdrop_opacity"
+        const val KEY_BACKDROP_TAPER = "backdrop_taper"
+        const val KEY_BACKDROP_TOPO_VEIL = "backdrop_topo_veil"
+        const val KEY_VIBRANT_MINI_PLAYER = "vibrant_mini_player"
     }
 }
 

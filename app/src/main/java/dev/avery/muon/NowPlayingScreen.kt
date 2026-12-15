@@ -94,10 +94,14 @@ internal val PLAYER_VIEW_EDGE: Dp = 24.dp
 internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: () -> Int,
     player: MediaController?, dismiss: PlayerSheet?, collapse: () -> Unit,
     morph: PlayerMorph? = null, lyricsAvailable: Boolean = false, more: (() -> Unit)? = null,
+    tune: (() -> Unit)? = null,
     view: PlayerView = PlayerView.Cover, setView: (PlayerView) -> Unit = {}, viewBack: Boolean = false,
     lyricsBody: @Composable () -> Unit = {}, queueBody: @Composable () -> Unit = {}) {
-    val menu: (@Composable RowScope.() -> Unit)? = if (more != null) ({
-        IconButton(onClick = more, modifier = Modifier.semantics { contentDescription = "More options for this song" }) {
+    val menu: (@Composable RowScope.() -> Unit)? = if (more != null || tune != null) ({
+        if (tune != null) IconButton(onClick = tune, modifier = Modifier.semantics { contentDescription = "Backdrop lab" }) {
+            MuonIcon("tune", Modifier.size(20.dp))
+        }
+        if (more != null) IconButton(onClick = more, modifier = Modifier.semantics { contentDescription = "More options for this song" }) {
             MuonIcon("more", Modifier.size(20.dp))
         }
     }) else null

@@ -24,6 +24,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlin.math.pow
 
 private const val BACKDROP_SIDE = 40
 /** In pixels of the [BACKDROP_SIDE] copy. */
@@ -36,23 +37,12 @@ private const val BACKDROP_PASSES = 3
  */
 @Composable
 internal fun CoverBackdrop(url: String?, modifier: Modifier = Modifier) {
-    val context = LocalContext.current
-    val request = url?.let { ArtworkIdentities.request(it) }
-    var backdrop by remember { mutableStateOf<ImageBitmap?>(null) }
-    var backdropRequest by remember { mutableStateOf<ArtworkRequest?>(null) }
-    LaunchedEffect(request) {
-        if (request == null) { backdrop = null; backdropRequest = null; return@LaunchedEffect }
-        blurredCover(context, request)?.let { image ->
-            ArtworkIdentities.ifCurrent(request) { backdrop = image; backdropRequest = request }
-        }
-    }
-    // See [ArtworkTheme].
-    val usableBackdrop = backdrop.takeUnless { backdropRequest?.url == url && backdropRequest != request }
     val colors = MaterialTheme.colorScheme
     val dark = colors.background.luminance() < 0.5f
+    val image = rememberCoverWash(url, vibrant = false, dark = dark)
     Box(modifier.fillMaxSize().clearAndSetSemantics {}) {
-        Crossfade(usableBackdrop, animationSpec = motionMedium(), label = "cover backdrop") { image ->
-            if (image != null) Image(image, contentDescription = null, contentScale = ContentScale.Crop,
+        Crossfade(image, animationSpec = motionMedium(), label = "cover backdrop") { shown ->
+            if (shown != null) Image(shown, contentDescription = null, contentScale = ContentScale.Crop,
                 filterQuality = FilterQuality.High, modifier = Modifier.fillMaxSize())
         }
         // Strong enough that the controls read on any cover, light enough that its colours show.
@@ -60,7 +50,27 @@ internal fun CoverBackdrop(url: String?, modifier: Modifier = Modifier) {
     }
 }
 
-private suspend fun blurredCover(context: android.content.Context, request: ArtworkRequest): ImageBitmap? =
+/** Lighter than [CoverBackdrop]'s: a [vibrantCoverPixels] wash already keeps its luminance clear of text. */
+internal fun vibrantScrimAlpha(dark: Boolean): Float = if (dark) 0.28f else 0.34f
+
+/** The blurred cover, passed through [vibrantCoverPixels] when [vibrant]; [dark] matters only then. */
+@Composable
+internal fun rememberCoverWash(url: String?, vibrant: Boolean, dark: Boolean): ImageBitmap? {
+    val context = LocalContext.current
+    val request = url?.let { ArtworkIdentities.request(it) }
+    var wash by remember { mutableStateOf<ImageBitmap?>(null) }
+    var washRequest by remember { mutableStateOf<ArtworkRequest?>(null) }
+    LaunchedEffect(request, vibrant, vibrant && dark) {
+        if (request == null) { wash = null; washRequest = null; return@LaunchedEffect }
+        blurredCover(context, request, if (vibrant) dark else null)?.let { image ->
+            ArtworkIdentities.ifCurrent(request) { wash = image; washRequest = request }
+        }
+    }
+    // See [ArtworkTheme].
+    return wash.takeUnless { washRequest?.url == url && washRequest != request }
+}
+
+private suspend fun blurredCover(context: android.content.Context, request: ArtworkRequest, vibrantDark: Boolean?): ImageBitmap? =
     withContext(Dispatchers.Default) {
         val cover = artworkBitmap(context, request) ?: return@withContext null
         runCatching {
@@ -68,9 +78,92 @@ private suspend fun blurredCover(context: android.content.Context, request: Artw
             val pixels = IntArray(BACKDROP_SIDE * BACKDROP_SIDE)
             small.getPixels(pixels, 0, BACKDROP_SIDE, 0, 0, BACKDROP_SIDE, BACKDROP_SIDE)
             val blurred = boxBlur(pixels, BACKDROP_SIDE, BACKDROP_SIDE, BACKDROP_RADIUS, BACKDROP_PASSES)
-            Bitmap.createBitmap(blurred, BACKDROP_SIDE, BACKDROP_SIDE, Bitmap.Config.ARGB_8888).asImageBitmap()
+            val shown = if (vibrantDark == null) blurred
+                else vibrantCoverPixels(blurred, coverSeed(pixels) ?: NEUTRAL_SEED, vibrantDark)
+            Bitmap.createBitmap(shown, BACKDROP_SIDE, BACKDROP_SIDE, Bitmap.Config.ARGB_8888).asImageBitmap()
         }.getOrNull()
     }
+
+private val NEUTRAL_SEED = 0xFF808080.toInt()
+
+private const val VIBRANT_SATURATION_BOOST = 1.45f
+// Below this saturation a pixel counts as grey and is pulled toward the seed's hue.
+private const val VIBRANT_GREY_SATURATION = 0.22f
+// What a fully grey pixel's saturation is lifted to under a vivid seed; a muted seed lifts it less.
+private const val VIBRANT_GREY_FLOOR = 0.42f
+private const val VIBRANT_SEED_VIVID = 0.3f
+
+/** Lightness bands for the wash: well apart from the artwork scheme's primary (0.78 dark, 0.28 light). */
+internal const val VIBRANT_DARK_MIN = 0.10f
+internal const val VIBRANT_DARK_MAX = 0.28f
+internal const val VIBRANT_LIGHT_MIN = 0.64f
+internal const val VIBRANT_LIGHT_MAX = 0.80f
+/**
+ * Relative luminance limits that keep onSurfaceVariant at 4.5:1 over the wash and its scrim: lightness
+ * alone lets a dark yellow glow and a light blue sink.
+ */
+internal const val VIBRANT_DARK_LUMINANCE_MAX = 0.06f
+internal const val VIBRANT_LIGHT_LUMINANCE_MIN = 0.48f
+/** Light washes keep less chroma, so saturated blues stay bright enough behind dark text. */
+internal const val VIBRANT_DARK_SATURATION_MAX = 0.9f
+internal const val VIBRANT_LIGHT_SATURATION_MAX = 0.7f
+
+/**
+ * [blurred] are opaque ARGB, and so is the result; [seedArgb] is the cover's [coverSeed]. Saturation is
+ * boosted, greys and whites take on the seed's hue, and each pixel's lightness is mapped into the band for
+ * [dark], then nudged until its luminance clears text; so a white-margined cover tints rather than washing
+ * out to taupe. Run once per song, not per frame.
+ */
+internal fun vibrantCoverPixels(blurred: IntArray, seedArgb: Int, dark: Boolean): IntArray {
+    val (seedHue, seedSaturation) = hueAndSaturation(seedArgb)
+    val floor = VIBRANT_GREY_FLOOR * (seedSaturation / VIBRANT_SEED_VIVID).coerceIn(0f, 1f)
+    val (low, high) = if (dark) VIBRANT_DARK_MIN to VIBRANT_DARK_MAX else VIBRANT_LIGHT_MIN to VIBRANT_LIGHT_MAX
+    val ceiling = if (dark) VIBRANT_DARK_SATURATION_MAX else VIBRANT_LIGHT_SATURATION_MAX
+    return IntArray(blurred.size) { i ->
+        val p = blurred[i]
+        val (hue, saturation) = hueAndSaturation(p)
+        val r = (p shr 16 and 0xFF) / 255f
+        val g = (p shr 8 and 0xFF) / 255f
+        val b = (p and 0xFF) / 255f
+        val light = (maxOf(r, g, b) + minOf(r, g, b)) / 2f
+        val grey = (1f - saturation / VIBRANT_GREY_SATURATION).coerceIn(0f, 1f)
+        val boosted = minOf(1f, saturation * VIBRANT_SATURATION_BOOST)
+        val lifted = boosted + (maxOf(boosted, floor) - boosted) * grey
+        guardLuminance(mixHue(hue, seedHue, grey), minOf(lifted, ceiling), low + (high - low) * light, dark)
+    }
+}
+
+private fun guardLuminance(hue: Float, saturation: Float, lightness: Float, dark: Boolean): Int {
+    var l = lightness
+    var colour = hsl(hue, saturation, l)
+    if (dark) {
+        while (relativeLuminance(colour) > VIBRANT_DARK_LUMINANCE_MAX && l > 0f) {
+            l -= 0.01f
+            colour = hsl(hue, saturation, l)
+        }
+    } else {
+        while (relativeLuminance(colour) < VIBRANT_LIGHT_LUMINANCE_MIN && l < 1f) {
+            l += 0.01f
+            colour = hsl(hue, saturation, l)
+        }
+    }
+    return colour
+}
+
+/** WCAG relative luminance of an opaque sRGB colour. */
+internal fun relativeLuminance(argb: Int): Float {
+    fun linear(channel: Int): Double {
+        val c = channel / 255.0
+        return if (c <= 0.04045) c / 12.92 else ((c + 0.055) / 1.055).pow(2.4)
+    }
+    return (0.2126 * linear(argb shr 16 and 0xFF) + 0.7152 * linear(argb shr 8 and 0xFF) + 0.0722 * linear(argb and 0xFF)).toFloat()
+}
+
+/** [fraction] of the way from hue [from] to [to] the short way round, in degrees. */
+internal fun mixHue(from: Float, to: Float, fraction: Float): Float {
+    val delta = ((to - from + 540f) % 360f) - 180f
+    return (from + delta * fraction).mod(360f)
+}
 
 /**
  * [pixels] are opaque ARGB, and so is the result. The passes together approach a Gaussian, and edges
