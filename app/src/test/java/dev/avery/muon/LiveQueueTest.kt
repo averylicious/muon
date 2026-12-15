@@ -13,15 +13,11 @@ class LiveQueueTest {
     private val endpoint = ServerEndpoint.parse("http://192.168.1.2:7814")
     private fun song(id: Long, playable: Boolean = true, title: String = "Song $id") =
         TauonTrack(id, title, "A; B", "Album", 1234L, playable, false)
-    private fun refused(action: () -> Unit) {
-        try { action(); fail("Must refuse full oversized selection") } catch (_: PlaybackQueueLimit) { }
-    }
     @Test fun preservesFullPlayableOrderDuplicatesSelectedFirstOccurrenceAndMetadata() {
         val tracks = listOf(song(1), song(9, false), song(2), song(2))
         val plan = requireNotNull(prepareLiveQueue(tracks, endpoint, 2))
         assertEquals(3, plan.items.size); assertEquals(1, plan.startIndex)
         assertEquals(listOf(1L, 2L, 2L), plan.items.map { decodeSong(it.mediaMetadata.extras!!.getByteArray(SONG_EXTRA)!!)!!.id })
-        assertTrue(playbackInputFits(plan.items))
         assertEquals(3, plan.items.map(::queueOccurrenceKey).toSet().size)
         assertEquals("Song 2", plan.items[1].mediaMetadata.title)
     }
@@ -33,7 +29,6 @@ class LiveQueueTest {
         assertEquals(listOf(1L, 2L, 1L), plan.items.map { decodeSong(it.mediaMetadata.extras!!.getByteArray(SONG_EXTRA)!!)!!.id })
         assertEquals(2, plan.startIndex)
         assertEquals(3, plan.items.map(::queueOccurrenceKey).toSet().size)
-        assertTrue(playbackInputFits(plan.items))
         assertEquals(2, requireNotNull(prepareLiveQueue(tracks, endpoint, selectedIndex = 3)).startIndex)
         assertEquals(0, requireNotNull(prepareLiveQueue(tracks, endpoint, selected = 1)).startIndex)
         for (index in listOf(-1, 1, tracks.size))
@@ -41,18 +36,16 @@ class LiveQueueTest {
         assertNull(prepareLiveQueue(tracks, endpoint, selected = 2, selectedIndex = 3))
     }
 
-    @Test fun countRefusalPrecedesAnyMetadataEncodingAndNeverReturnsAPrefix() {
-        val oversizedText = "x".repeat(100)
-        refused { prepareLiveQueue(listOf(song(1, title = oversizedText), song(2), song(3)), endpoint,
-            limits = SavedQueueLimits(2, 1000)) }
-        refused { prepareLiveQueue(listOf(song(1, title = oversizedText), song(2), song(3)), endpoint,
-            selected = 2, limits = SavedQueueLimits(2, 1000), selectedIndex = 1) }
+    @Test fun largeListsQueueWholeAndOnlyNothingPlayableOrAMissingSelectionReturnsNull() {
+        val tracks = (1L..5_000L).map { song(it, playable = it % 1_000 != 0L) }
+        val plan = requireNotNull(prepareLiveQueue(tracks, endpoint, selected = 4_999))
+        assertEquals(4_995, plan.items.size)
+        assertEquals(4_994, plan.startIndex)
+        assertEquals(tracks.indices.filter { tracks[it].playable }, plan.sourceRows)
         assertNull(prepareLiveQueue(listOf(song(1, false)), endpoint))
         assertNull(prepareLiveQueue(listOf(song(1)), endpoint, 9))
     }
-    @Test fun logicalMetadataIncludesEncodedRecordAndMultibyteOriginalText() {
-        refused { prepareLiveQueue(listOf(song(1, title = "é😀\u0000".repeat(20))), endpoint,
-            limits = SavedQueueLimits(textBytes = 80)) }
+    @Test fun songExtrasKeepMultibyteOriginalText() {
         val track = song(1, title = "é😀\u0000")
         val plan = requireNotNull(prepareLiveQueue(listOf(track), endpoint, 1))
         assertEquals(track, decodeSong(plan.items.single().mediaMetadata.extras!!.getByteArray(SONG_EXTRA)!!))

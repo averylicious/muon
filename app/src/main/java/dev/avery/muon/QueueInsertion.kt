@@ -69,11 +69,7 @@ internal class QueueInsertionRequest private constructor(
             order.add(afterAnchor + 1, index)
             QueueShuffleOrder.restored(order)
         } else null
-        try {
-            player.addMediaItem(index, admitted)
-        } catch (_: PlaybackQueueLimit) {
-            return false
-        }
+        player.addMediaItem(index, admitted)
         if (shuffle != null) checkNotNull(exo).setShuffleOrder(shuffle)
         return true
     }

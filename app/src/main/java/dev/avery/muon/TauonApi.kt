@@ -22,6 +22,16 @@ data class TauonTrack(
     val durationMs: Long, val playable: Boolean, val hasLyrics: Boolean,
     val albumArtist: String = artist, val trackNumber: String = "",
 )
+/** Per-label display bound; includes the ID. */
+internal const val PLAYLIST_LABEL_BYTES = 16 * 1024
+internal class LibraryResourceLimit(message: String) : IOException(message)
+internal fun requirePlaylistLabelBudget(id:String,name:String) {
+    fun tooLarge():Nothing=throw LibraryResourceLimit(
+        "Playlist label exceeds Muon's 16 KiB limit. Check the playlist data in Tauon and retry.")
+    if(id.length.toLong()+name.length>PLAYLIST_LABEL_BYTES) tooLarge()
+    if(id.toByteArray(Charsets.UTF_8).size.toLong()+name.toByteArray(Charsets.UTF_8).size>PLAYLIST_LABEL_BYTES) tooLarge()
+}
+
 class TauonApi(val endpoint: ServerEndpoint) {
     private suspend fun text(path: String, maximumBytes:Int=16*1024*1024): String = withContext(Dispatchers.IO) {
         val bytes = Transport.metadataClient.newCall(Request.Builder().url(endpoint.url(path)).build()).readCancellable { response ->
@@ -44,15 +54,13 @@ class TauonApi(val endpoint: ServerEndpoint) {
         bytes.toString(Charsets.UTF_8)
     }
     private suspend fun json(path:String,maximumBytes:Int=16*1024*1024):JSONObject = withContext(Dispatchers.IO) {
-        val job=currentCoroutineContext()
-        parseTauonJson(text(path,maximumBytes),checkpoint={job.ensureActive()})
+        JSONObject(text(path,maximumBytes))
     }
     suspend fun connect() {
         require(json("/api1/version").getInt("version") == 1) { "Unsupported Tauon API version" }
     }
     suspend fun playlists(): List<TauonPlaylist> = withContext(Dispatchers.IO) {
         val a = json("/api1/playlists").getJSONArray("playlists")
-        requireLibraryPlaylistCount(a.length())
         val ids = HashSet<String>()
         List(a.length()) { i -> a.getJSONObject(i).let {
             val id = it.getString("id")
