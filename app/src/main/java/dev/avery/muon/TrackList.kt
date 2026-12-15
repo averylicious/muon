@@ -74,11 +74,12 @@ internal fun TrackList(tracks: List<TauonTrack>, endpoint: ServerEndpoint?, curr
 internal fun TrackRow(t: TauonTrack, endpoint: ServerEndpoint?, current: Boolean, playing: Boolean, ready: Boolean,
     modifier: Modifier = Modifier, subtitle: String = trackSubtitle(t.artist, t.album, t.playable),
     actions: (() -> Unit)? = null, place: GroupPlace? = null, play: () -> Unit) {
-    val group = place?.let { groupShape(it, current) }
+    // The current song's pill is the list item's selected shape, so the group shape is the resting one.
+    val group = place?.let { groupShape(it, current = false) }
     // The item's own modifier (its placement animation) goes on the outermost layout, the swipe's,
     // and so does the gap above a joined row, so the swipe's action fills only the row itself.
     val outer = if (place == null || place.startsGroup) modifier else modifier.padding(top = GROUP_GAP)
-    SwipeToQueue(t, t.playable && ready, outer, shape = group ?: RoundedCornerShape(16.dp),
+    SwipeToQueue(t, t.playable && ready, outer, shape = if (group != null && current) GroupPill else group ?: LoneRow,
         inset = if (group != null) GROUP_INSET else 12.dp) {
         ExpressiveTrackRow(t, endpoint, current, playing, ready, Modifier, subtitle, actions, group, play)
     }
@@ -111,18 +112,47 @@ private fun TrackCover(t: TauonTrack, endpoint: ServerEndpoint?, current: Boolea
     }
 }
 
-// A row that cannot play keeps its colours.
+private val LoneRow = RoundedCornerShape(16.dp)
+private val GroupPill = RoundedCornerShape(GROUP_END)
+
+/**
+ * The current song is the list item's selected state; a row that cannot play keeps its colours, so the
+ * disabled ones follow [current] too. Remembered per theme: every row of a fling asks for them.
+ */
+@Composable
+private fun trackRowColors(joined: Boolean, current: Boolean): ListItemColors {
+    val scheme = MaterialTheme.colorScheme
+    val base = if (joined) ListItemDefaults.segmentedColors() else ListItemDefaults.colors()
+    return remember(base, scheme, joined, current) {
+        val rest = if (joined) scheme.surfaceContainerLow else Color.Transparent
+        val selectedQuiet = scheme.onSecondaryContainer.copy(alpha = 0.8f)
+        val ground = if (current) scheme.secondaryContainer else rest
+        val ink = if (current) scheme.onSecondaryContainer else scheme.onSurface
+        val quiet = if (current) selectedQuiet else scheme.onSurfaceVariant
+        base.copy(containerColor = rest, contentColor = scheme.onSurface,
+            supportingContentColor = scheme.onSurfaceVariant, trailingContentColor = scheme.onSurfaceVariant,
+            selectedContainerColor = scheme.secondaryContainer, selectedContentColor = scheme.onSecondaryContainer,
+            selectedSupportingContentColor = selectedQuiet, selectedTrailingContentColor = selectedQuiet,
+            disabledContainerColor = ground, disabledContentColor = ink,
+            disabledSupportingContentColor = quiet, disabledTrailingContentColor = quiet,
+            disabledLeadingContentColor = ink)
+    }
+}
+
 @Composable
 private fun ExpressiveTrackRow(t: TauonTrack, endpoint: ServerEndpoint?, current: Boolean, playing: Boolean,
     ready: Boolean, modifier: Modifier, subtitle: String, actions: (() -> Unit)?, group: Shape?, play: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    val rest = if (group != null) colors.surfaceContainerLow else Color.Transparent
-    val ground = rowGround(current, if (current) colors.secondaryContainer else rest)
-    val ink = if (current) colors.onSecondaryContainer else colors.onSurface
     val quiet = if (current) colors.onSecondaryContainer.copy(alpha = 0.8f) else colors.onSurfaceVariant
+    val defaultShapes = ListItemDefaults.shapes()
+    val shapes = remember(defaultShapes, group) {
+        defaultShapes.copy(shape = group ?: LoneRow, selectedShape = if (group != null) GroupPill else LoneRow)
+    }
+    val rowColors = trackRowColors(joined = group != null, current = current)
     // One accessibility node per row: Compose walks every node each frame while an accessibility service
     // is on, and the texts and menu button would each be one. Cleared after the inset, so focus outlines
-    // the card; the list item's own semantics come after this modifier, so they are cleared too.
+    // the card; the list item's own semantics (its selected radio-button role too) come after this
+    // modifier, so they are cleared as well.
     val rowModifier = modifier.fillMaxWidth().padding(horizontal = if (group != null) GROUP_INSET else 12.dp)
         .clearAndSetSemantics {
             contentDescription = trackRowLabel(t.title, subtitle, t.durationMs)
@@ -165,23 +195,12 @@ private fun ExpressiveTrackRow(t: TauonTrack, endpoint: ServerEndpoint?, current
             fontWeight = if (current) FontWeight.SemiBold else FontWeight.Medium)
     }
     // Centred however many lines in both: Material top-aligns a tall row's cover.
-    if (group != null) SegmentedListItem(onClick = play, shapes = ListItemDefaults.shapes(shape = group), modifier = rowModifier,
-        enabled = t.playable && ready, onLongClick = actions,
-        colors = ListItemDefaults.segmentedColors(containerColor = ground, contentColor = ink,
-            supportingContentColor = quiet, trailingContentColor = quiet,
-            disabledContainerColor = ground, disabledContentColor = ink,
-            disabledSupportingContentColor = quiet, disabledTrailingContentColor = quiet,
-            disabledLeadingContentColor = ink),
+    if (group != null) SegmentedListItem(selected = current, onClick = play, shapes = shapes, modifier = rowModifier,
+        enabled = t.playable && ready, onLongClick = actions, colors = rowColors,
         contentPadding = padding, leadingContent = leading, supportingContent = supporting, trailingContent = trailing,
         verticalAlignment = Alignment.CenterVertically, content = title)
-    else ListItem(onClick = play, enabled = t.playable && ready, onLongClick = actions,
-        modifier = rowModifier,
-        shapes = ListItemDefaults.shapes(shape = RoundedCornerShape(16.dp)),
-        colors = ListItemDefaults.colors(containerColor = ground, contentColor = ink,
-            supportingContentColor = quiet, trailingContentColor = quiet,
-            disabledContainerColor = ground, disabledContentColor = ink,
-            disabledSupportingContentColor = quiet, disabledTrailingContentColor = quiet,
-            disabledLeadingContentColor = ink),
+    else ListItem(selected = current, onClick = play, enabled = t.playable && ready, onLongClick = actions,
+        modifier = rowModifier, shapes = shapes, colors = rowColors,
         contentPadding = padding, leadingContent = leading, supportingContent = supporting, trailingContent = trailing,
         verticalAlignment = Alignment.CenterVertically, content = title)
 }

@@ -7,7 +7,6 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -35,6 +34,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -242,7 +242,7 @@ internal fun PlaylistRows(playlists: List<TauonPlaylist>, loading: Boolean, stat
         contentPadding = PaddingValues(bottom = 12.dp + LocalUnderBars.current)) {
         items(listed, key = { it.id }, contentType = { "playlist" }) { playlist ->
             ListItem(
-                headlineContent = { Text(playlist.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                onClick = { open(playlist.id) },
                 supportingContent = {
                     Text("${playlist.count} ${if (playlist.count == 1) "song" else "songs"}")
                 },
@@ -255,8 +255,9 @@ internal fun PlaylistRows(playlists: List<TauonPlaylist>, loading: Boolean, stat
                     else CoverMosaic(covers, Modifier.size(56.dp).clip(RoundedCornerShape(12.dp)).clearAndSetSemantics {})
                 },
                 colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.background),
-                modifier = Modifier.clickable(onClickLabel = "Open playlist") { open(playlist.id) },
-            )
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.semantics { onClick(label = "Open playlist") { open(playlist.id); true } },
+            ) { Text(playlist.name, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
     }
 }
@@ -280,14 +281,13 @@ internal fun ArtistRows(artists: List<LibraryArtist>?, loading: Boolean, state: 
         contentPadding = PaddingValues(bottom = 12.dp + LocalUnderBars.current)) {
         items(artists, key = { it.key }, contentType = { "artist" }) { artist ->
             ListItem(
-                headlineContent = {
-                    Text(artistLabel(artist.name), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                },
+                onClick = { open(artist) },
                 supportingContent = { Text(artistSongCount(artist.tracks.size)) },
                 leadingContent = { ArtistAvatar(artist, endpoint = endpoint, modifier = sharedPicture(artistPictureKey(artist.key))) },
                 colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.background),
-                modifier = Modifier.clickable(onClickLabel = "Open artist") { open(artist) },
-            )
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.semantics { onClick(label = "Open artist") { open(artist); true } },
+            ) { Text(artistLabel(artist.name), maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
     }
 }
