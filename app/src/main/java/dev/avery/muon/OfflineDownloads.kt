@@ -57,8 +57,6 @@ internal object DownloadMarks {
     var bytes by mutableLongStateOf(0L)
     /** A derived tally failure hides stale sizes. */
     var bytesKnown by mutableStateOf(true)
-    /** Songs moved so far and how many are moving. */
-    var moving by mutableStateOf<Pair<Int, Int>?>(null)
 }
 
 /**

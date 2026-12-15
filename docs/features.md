@@ -45,7 +45,7 @@ At rest, Search shows your recent searches, top artists and recent albums. Typin
 - **On this device:** opened from Settings, it lists every copy on the phone or its SD card, downloads and copies kept from listening apart, with each copy's details and Delete.
 - **When Tauon can't be reached:** Muon shows only what's on the phone, and Retry reconnects.
 - **Lossless streams:** these play from memory and are never written to storage.
-- **SD card:** on phones with a card slot, **Store on SD card** sends new copies to the card. Changing it offers to move the copies already saved to the other side. Taking the card out hides its copies until it's back.
+- **SD card:** on phones with a card slot, **Store on SD card** sends new copies to the card. Changing it affects only new copies; copies already saved stay where they are, and play and delete from there. Taking the card out hides its copies until it's back.
 
 ## Settings
 

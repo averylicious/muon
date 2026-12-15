@@ -49,8 +49,7 @@ internal fun removalCost(id: String): Long = 2L * id.length + 128L
  * so the batch sends at most that many at once and sends the next window only after the manager that ran
  * the last one reports idle. Each send carries a fresh single-use token bound to its exact shelf and ID.
  * A timeout, process restart or replay grants nothing: a retired token's command becomes INIT. A window in
- * which nothing was accepted ends the batch, so a lasting refusal (a move, a wrong card binding) does not
- * spin.
+ * which nothing was accepted ends the batch, so a lasting refusal (a wrong card binding) does not spin.
  */
 internal class DownloadRemovalDelivery(
     private val clock: () -> Long = SystemClock::uptimeMillis,

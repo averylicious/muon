@@ -34,17 +34,16 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.TimeUnit
 
 /**
- * The actual OfflineStore.move admission and mover, and commands delivered to the actual
- * MuonDownloadService.onStartCommand, which passes them to Media3's real DownloadService and DownloadManager.
- * Removal is carried out by a fixture downloader that deletes the row's real cached bytes, so refusal and
- * admission can both be seen in the index and the cache. No network, phone, real card or downloading. The
- * mover is held only by queuing a test task on its real executor ahead of the move's own work.
+ * Commands delivered to the actual MuonDownloadService.onStartCommand, which passes them to Media3's real
+ * DownloadService and DownloadManager. Removal is carried out by a fixture downloader that deletes the row's
+ * real cached bytes, so refusal and admission can both be seen in the index and the cache. No network,
+ * phone, real card or downloading.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 @SQLiteMode(SQLiteMode.Mode.NATIVE)
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-class MoveCommandAdmissionTest {
+class DownloadCommandAdmissionTest {
     @get:Rule val folders = TemporaryFolder()
     private lateinit var database: StandaloneDatabaseProvider
     private lateinit var phone: Shelf
@@ -54,7 +53,6 @@ class MoveCommandAdmissionTest {
     private val holds = mutableListOf<CountDownLatch>()
     @Volatile private var removalHold: CountDownLatch? = null
     private val storeField = OfflineStore::class.java.getDeclaredField("store").apply { isAccessible = true }
-    private val moverField = OfflineStore::class.java.getDeclaredField("mover").apply { isAccessible = true }
     private var previousStore: Any? = null
     private val app get() = RuntimeEnvironment.getApplication()
     private val kept = "http://192.168.1.20:7814/7"
@@ -67,7 +65,7 @@ class MoveCommandAdmissionTest {
         card = shelf("card", MuonCardDownloadService::class.java)
         complete(phone, kept)
         val store = OfflineStore.Store(phone, DownloadArt(folders.newFolder("art")), PlayedSongEvictor(DEFAULT_CACHE_LIMIT) {},
-            app.getSharedPreferences("move-admission-fixture", Context.MODE_PRIVATE), database, {}, {})
+            app.getSharedPreferences("command-admission-fixture", Context.MODE_PRIVATE), database, {}, {})
         store.card = card
         previousStore = storeField.get(null)
         storeField.set(null, store)
@@ -78,7 +76,6 @@ class MoveCommandAdmissionTest {
     @After fun tearDown() {
         try {
             holds.forEach { it.countDown() }
-            awaitMover()
             awaitSaver()
             shadowOf(Looper.getMainLooper()).idle()
             services.asReversed().forEach { it.destroy() }
@@ -118,143 +115,20 @@ class MoveCommandAdmissionTest {
         assertFalse(phone.available())
         assertEquals("Saved-copy storage is paused because a played-copy source couldn't close. " +
             "Existing copies were kept; fully stop Muon before trying again.",ShadowToast.getTextOfLatestToast())
-    }
-
-    @Test fun uncertainVerificationReaderRefusesOrdinaryPhoneRemovalBeforeActualManagerAndIndex() {
-        val controller=service(); phone.retainUncertainMoveReader()
-        val store=OfflineStore.get(app); val epoch=store.moveCommandEpoch.get()
-        controller.get().onStartCommand(removal(),0,1); awaitSettled(phone.manager)
-        assertEquals(Download.STATE_COMPLETED,phone.manager.downloadIndex.getDownload(kept)?.state)
-        assertTrue(phone.cache.isCached(kept,0,payload.size.toLong()))
-        assertEquals(epoch,store.moveCommandEpoch.get())
         for(action in listOf(DownloadService.ACTION_RESUME_DOWNLOADS,DownloadService.ACTION_SET_REQUIREMENTS)) {
             val intent=android.content.Intent(action)
             assertEquals(DownloadService.ACTION_INIT,OfflineStore.admitCommand(app,intent,phone)?.action)
         }
         val pause=android.content.Intent(DownloadService.ACTION_PAUSE_DOWNLOADS)
         assertSame(pause,OfflineStore.admitCommand(app,pause,phone))
-        assertFalse(phone.available()); assertNotNull(phone.manager.downloadIndex.getDownload(kept))
-    }
-
-    @Test fun aRemovalDeliveredDuringAMoveIsRefusedKeepingRowAndBytesThenAdmittedAfter() {
-        val hold = holdMover()
-        OfflineStore.move(app, toCard = true) // Admitted: both managers quiet. Its work waits behind the hold.
-        // First creation of the service during the move: Media3 resumes the manager before any command.
-        val service = service()
-        service.get().onStartCommand(removal(), 0, 1)
-        awaitSettled(phone.manager)
-        assertEquals("A move is under way, so that change wasn't made. Try again when it finishes.",
-            ShadowToast.getTextOfLatestToast())
-        assertEquals("Refused before Media3: the row is kept", Download.STATE_COMPLETED,
-            phone.manager.downloadIndex.getDownload(kept)?.state)
-        assertTrue("and so are its bytes", phone.cache.isCached(kept, 0, payload.size.toLong()))
-
-        hold.countDown()
-        awaitMover()
-        shadowOf(Looper.getMainLooper()).idle() // The move's last step: release, then hand over.
-        assertTrue("The move itself ran once admitted", card.cache.isCached(kept, 0, payload.size.toLong()))
-
-        service.get().onStartCommand(removal(), 0, 2)
-        awaitSettled(phone.manager)
-        assertNull(phone.manager.downloadIndex.getDownload(kept))
-        assertTrue("The fixture can see a real removal", phone.cache.getCachedSpans(kept).isEmpty())
-    }
-
-    @Test fun aMoveIsRefusedWhileAManagerHasACommandPendingAndAdmittedOnceItIsProcessed() {
-        val service = service()
-        awaitSettled(phone.manager)
-        service.get().onStartCommand(DownloadService.buildPauseDownloadsIntent(app, MuonDownloadService::class.java, false), 0, 1)
-        assertFalse(phone.manager.isIdle)
-        OfflineStore.move(app, toCard = true)
-        awaitMover()
-        shadowOf(Looper.getMainLooper()).idle()
-        assertEquals("Saved copies are still being saved, removed or moved, so nothing was moved. " +
-            "Try again when that has finished.", ShadowToast.getTextOfLatestToast())
-        assertTrue("Nothing was copied", card.cache.getCachedSpans(kept).isEmpty())
-        // No exclusion was taken: a removal is judged as usual (here: no such row), not refused as busy.
-        assertEquals(OfflineStore.SavedRemoval.NotOwned,
-            OfflineStore.removeSavedNow(app, requireNotNull(SavedRef.download(SavedShelf.Card, "absent", "absent"))))
-
-        awaitSettled(phone.manager)
-        OfflineStore.move(app, toCard = true)
-        awaitMover()
-        shadowOf(Looper.getMainLooper()).idle()
-        assertTrue("Admitted once the manager is quiet", card.cache.isCached(kept, 0, payload.size.toLong()))
-    }
-
-    @Test fun aQueuedRemovalBeforeAMoveIsNotMistakenForAQuietManager() {
-        val service = service()
-        awaitSettled(phone.manager)
-        service.get().onStartCommand(removal(), 0, 1)
-        assertFalse(phone.manager.isIdle)
-        OfflineStore.move(app, toCard = true)
-        awaitMover()
-        shadowOf(Looper.getMainLooper()).idle()
-        assertTrue("No move reads a source with a pending removal", card.cache.getCachedSpans(kept).isEmpty())
-        awaitSettled(phone.manager)
-        assertNull(phone.manager.downloadIndex.getDownload(kept))
-        assertTrue(phone.cache.getCachedSpans(kept).isEmpty())
-    }
-
-    @Test fun anUnacknowledgedHandoverRefusesAnotherMoveEvenWithIdleManagers() {
-        OfflineStore.move(app, toCard = true)
-        awaitMover()
-        shadowOf(Looper.getMainLooper()).idle() // Sends Add; this fixture does not deliver captured service starts.
-        val store = requireNotNull(OfflineStore.current())
-        assertTrue(store.moves.hasPending)
-        assertTrue(phone.manager.isIdle)
-        assertTrue(card.manager.isIdle)
-        OfflineStore.move(app, toCard = true)
-        awaitMover()
-        shadowOf(Looper.getMainLooper()).idle()
-        assertEquals("Saved copies are still being saved, removed or moved, so nothing was moved. " +
-            "Try again when that has finished.", ShadowToast.getTextOfLatestToast())
-        assertTrue("Pending moves keep their original row", phone.manager.downloadIndex.getDownload(kept) != null)
-        // An explicit user removal invalidates the hand-over rather than leaving a permanent busy marker.
-        assertEquals(OfflineStore.SavedRemoval.Sent, OfflineStore.removeSavedNow(app,
-            requireNotNull(SavedRef.download(SavedShelf.Phone, kept, kept))))
-        assertFalse(store.moves.hasPending)
-    }
-
-    @Test fun aSecondMoveIsRefusedWhileTheFirstIsInFlight() {
-        val hold = holdMover()
-        OfflineStore.move(app, toCard = true)
-        OfflineStore.move(app, toCard = true)
-        shadowOf(Looper.getMainLooper()).idle()
-        assertEquals("Saved copies are still being saved, removed or moved, so nothing was moved. " +
-            "Try again when that has finished.", ShadowToast.getTextOfLatestToast())
-        hold.countDown()
-        awaitMover()
-        shadowOf(Looper.getMainLooper()).idle()
-        assertTrue(card.cache.isCached(kept, 0, payload.size.toLong()))
-        // After the first finishes, the exclusion is free again: a saved-copy removal is no longer refused.
-        assertNotEquals(OfflineStore.SavedRemoval.Busy,
-            OfflineStore.removeSavedNow(app, requireNotNull(SavedRef.download(SavedShelf.Phone, kept, kept))))
-    }
-
-    @Test fun queuedWorkInAPausedManagerStillRefusesAMoveThoughTheManagerReportsIdle() {
-        val index = DefaultDownloadIndex(database, "queued_card")
-        index.putDownload(Download(request("queued"), Download.STATE_QUEUED, 0L, 0L, payload.size.toLong(),
-            Download.STOP_REASON_NONE, Download.FAILURE_REASON_NONE))
-        val queuedCard = shelf("queued_card", MuonCardDownloadService::class.java, index)
-        (OfflineStore.current() ?: error("fixture store")).card = queuedCard
-        awaitSettled(queuedCard.manager)
-        assertTrue(queuedCard.manager.isIdle)
-        assertTrue(queuedCard.manager.downloadsPaused)
-        OfflineStore.move(app, toCard = true)
-        awaitMover()
-        shadowOf(Looper.getMainLooper()).idle()
-        assertEquals("Saved copies are still being saved, removed or moved, so nothing was moved. " +
-            "Try again when that has finished.", ShadowToast.getTextOfLatestToast())
-        assertTrue(queuedCard.cache.getCachedSpans(kept).isEmpty())
-        assertEquals(Download.STATE_QUEUED, index.getDownload("queued")?.state)
+        assertNotNull(phone.manager.downloadIndex.getDownload(kept))
     }
 
     // ---- Bulk commands that would reach only the manager's in-memory rows never reach Media3 ----
 
     private val unsupported = "Muon doesn't support that download command, so nothing was changed."
 
-    @Test fun removeAllAndStopReasonCommandsAreRefusedBeforeMedia3EvenWithAMoveToken() {
+    @Test fun removeAllAndStopReasonCommandsAreRefusedBeforeMedia3() {
         val service = service()
         awaitSettled(phone.manager)
         val clazz = MuonDownloadService::class.java
@@ -262,9 +136,6 @@ class MoveCommandAdmissionTest {
             DownloadService.buildRemoveAllDownloadsIntent(app, clazz, false),
             DownloadService.buildSetStopReasonIntent(app, clazz, null, 7, false),
             DownloadService.buildSetStopReasonIntent(app, clazz, kept, 7, false),
-            // A process move token never lets one through, and no receipt is touched by it.
-            DownloadService.buildRemoveAllDownloadsIntent(app, clazz, false).putExtra(OfflineStore.MOVE_COMMAND_TOKEN, "any"),
-            DownloadService.buildSetStopReasonIntent(app, clazz, kept, 7, false).putExtra(OfflineStore.MOVE_COMMAND_TOKEN, "any"),
         ).forEachIndexed { startId, command ->
             service.get().onStartCommand(command, 0, startId + 1)
             awaitSettled(phone.manager)
@@ -276,7 +147,6 @@ class MoveCommandAdmissionTest {
         assertEquals(Download.STATE_COMPLETED, row.state)
         assertEquals(Download.STOP_REASON_NONE, row.stopReason)
         assertTrue(phone.cache.isCached(kept, 0, payload.size.toLong()))
-        assertFalse(requireNotNull(OfflineStore.current()).moves.hasPending)
     }
 
     @Test fun theCardServiceRefusesThemForItsOwnManagerToo() {
@@ -384,7 +254,7 @@ class MoveCommandAdmissionTest {
         val original = Download(raw, Download.STATE_COMPLETED, 19, 23, payload.size.toLong(),
             Download.STOP_REASON_NONE, Download.FAILURE_REASON_NONE)
         (phone.manager.downloadIndex as DefaultDownloadIndex).putDownload(original)
-        phone.serviceCommandBudget = DownloadCommandBudget(maximum = moveRequestBytes(raw) - 1)
+        phone.serviceCommandBudget = DownloadCommandBudget(maximum = requestBytes(raw) - 1)
         val service = service()
         awaitSettled(phone.manager)
         service.get().onStartCommand(removal(), 0, 1)
@@ -395,7 +265,7 @@ class MoveCommandAdmissionTest {
         assertEquals(original.updateTimeMs, keptRow.updateTimeMs)
         assertEquals(Download.STATE_COMPLETED, keptRow.state)
         assertTrue(phone.cache.isCached(kept, 0, payload.size.toLong()))
-        phone.serviceCommandBudget = DownloadCommandBudget(maximum = moveRequestBytes(raw))
+        phone.serviceCommandBudget = DownloadCommandBudget(maximum = requestBytes(raw))
         service.get().onStartCommand(removal(), 0, 2)
         awaitSettled(phone.manager)
         assertNull(phone.manager.downloadIndex.getDownload(kept))
@@ -407,7 +277,7 @@ class MoveCommandAdmissionTest {
         (phone.manager.downloadIndex as DefaultDownloadIndex).putDownload(Download(raw, Download.STATE_COMPLETED,
             1, 2, payload.size.toLong(), Download.STOP_REASON_NONE, Download.FAILURE_REASON_NONE))
         val small = request(kept)
-        phone.serviceCommandBudget = DownloadCommandBudget(maximum = moveRequestBytes(raw) + moveRequestBytes(small) - 1)
+        phone.serviceCommandBudget = DownloadCommandBudget(maximum = requestBytes(raw) + requestBytes(small) - 1)
         val service = service()
         awaitSettled(phone.manager)
         service.get().onStartCommand(DownloadService.buildAddDownloadIntent(app,
@@ -463,25 +333,6 @@ class MoveCommandAdmissionTest {
         assertNull(phone.manager.downloadIndex.getDownload(ids.last()))
         assertTrue(phone.cache.getCachedSpans(ids.last()).isEmpty())
         assertEquals(Download.STATE_COMPLETED, phone.manager.downloadIndex.getDownload(kept)?.state)
-    }
-
-    @Test fun aBudgetRefusedMoveTokenReleasesTheReceiptWithoutRemovingEitherCopy() {
-        complete(card, kept)
-        val store = requireNotNull(OfflineStore.current())
-        assertTrue(store.moves.remember(card, phone, request(kept)))
-        val receipt = requireNotNull(store.moves.find(phone, kept))
-        phone.serviceCommandBudget = DownloadCommandBudget(capacity = 0)
-        val service = service()
-        awaitSettled(phone.manager)
-        service.get().onStartCommand(DownloadService.buildAddDownloadIntent(app,
-            MuonDownloadService::class.java, receipt.request, false)
-            .putExtra(OfflineStore.MOVE_COMMAND_TOKEN, receipt.token), 0, 1)
-        awaitSettled(phone.manager)
-        assertFalse(store.moves.hasPending)
-        assertEquals(Download.STATE_COMPLETED, phone.manager.downloadIndex.getDownload(kept)?.state)
-        assertEquals(Download.STATE_COMPLETED, card.manager.downloadIndex.getDownload(kept)?.state)
-        assertTrue(phone.cache.isCached(kept, 0, payload.size.toLong()))
-        assertTrue(card.cache.isCached(kept, 0, payload.size.toLong()))
     }
 
     private fun startedServices(): List<android.content.Intent> = buildList {
@@ -557,10 +408,9 @@ class MoveCommandAdmissionTest {
         assertEquals(request, phone.manager.downloadIndex.getDownload(request.id)?.request)
         assertArrayEquals(encodeSong(track), request.data)
         assertTrue(ShadowToast.getTextOfLatestToast().orEmpty().contains("Queued one saved copy"))
-        val epoch = store.moveCommandEpoch.get()
         service.get().onStartCommand(command, 0, 2)
         awaitSettled(phone.manager)
-        assertEquals("Replay never touches ownership or budget", epoch, store.moveCommandEpoch.get())
+        assertEquals("Replay changes nothing", request, phone.manager.downloadIndex.getDownload(request.id)?.request)
         assertEquals(original, phone.manager.downloadIndex.getDownload(kept)?.request)
         assertArrayEquals(payload, phone.cache.getCachedSpans(kept).single().file!!.readBytes())
     }
@@ -596,11 +446,9 @@ class MoveCommandAdmissionTest {
             { _, _ -> fail("Retired saves cannot queue covers"); false }, { result = it })).single()
         shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(SAVE_DELIVERY_TIMEOUT_MS))
         assertEquals(SaveDeliveryResult(1, 0, 0, 1), result)
-        val epoch = store.moveCommandEpoch.get()
         service.get().onStartCommand(saveIntent(old, token), 0, 1)
         service.get().onStartCommand(saveIntent(old, "a-token-from-a-prior-process"), 0, 2)
         awaitSettled(phone.manager)
-        assertEquals(epoch, store.moveCommandEpoch.get())
         assertNull(phone.manager.downloadIndex.getDownload(old.id))
         val retry = request("new/retry")
         val fresh = requireNotNull(store.saveDelivery.begin(phone, listOf(retry to "cover"),
@@ -631,28 +479,10 @@ class MoveCommandAdmissionTest {
         assertEquals(request, phone.manager.downloadIndex.getDownload(request.id)?.request)
     }
 
-    @Test fun savePreparedBeforeAMoveReportsTheDeliveryRefusalWithoutFetchingACover() {
-        val service = pausedSaveService()
-        val store = OfflineStore.get(app)
-        val request = request("new/move-race")
-        var result: SaveDeliveryResult? = null
-        val token = requireNotNull(store.saveDelivery.begin(phone, listOf(request to "cover"),
-            { _, _ -> fail("Refused requests have no cover work"); false }, { result = it })).single()
-        val hold = holdMover()
-        OfflineStore.move(app, toCard = true)
-        service.get().onStartCommand(saveIntent(request, token), 0, 1)
-        awaitSettled(phone.manager)
-        assertEquals(SaveDeliveryResult(1, 0, 0, 0), result)
-        assertNull(phone.manager.downloadIndex.getDownload(request.id))
-        assertTrue(phone.cache.isCached(kept, 0, payload.size.toLong()))
-        hold.countDown()
-        awaitMover()
-    }
-
     @Test fun receiptCapacityPayloadAndDeadlineAreWholeBatchBoundsWithNoLostRetry() {
         var now = 10L
         val request = request("new/bounded")
-        val exact = moveRequestBytes(request) + 2L * "cover".length + 256L
+        val exact = requestBytes(request) + 2L * "cover".length + 256L
         val delivery = DownloadSaveDelivery(clock = { now }, capacity = 2, maximum = exact * 2, timeout = 100)
         var result: SaveDeliveryResult? = null
         assertNull(delivery.begin(phone, List(3) { request to "cover" }, { _, _ -> true }, {}))
@@ -770,22 +600,6 @@ class MoveCommandAdmissionTest {
 
     private fun service(): ServiceController<MuonDownloadService> =
         Robolectric.buildService(MuonDownloadService::class.java).create().also(services::add)
-
-    /** Queues a task on the real mover ahead of anything else, and waits until it is running. */
-    private fun holdMover(): CountDownLatch {
-        val release = CountDownLatch(1).also(holds::add)
-        val running = CountDownLatch(1)
-        (moverField.get(OfflineStore) as ExecutorService).execute {
-            running.countDown()
-            release.await(10, TimeUnit.SECONDS)
-        }
-        assertTrue(running.await(5, TimeUnit.SECONDS))
-        return release
-    }
-
-    private fun awaitMover() {
-        (moverField.get(OfflineStore) as ExecutorService).submit {}.get(10, TimeUnit.SECONDS)
-    }
 
     private fun shelf(name: String, service: Class<out DownloadService>,
         index: androidx.media3.exoplayer.offline.WritableDownloadIndex = DefaultDownloadIndex(database, name)): Shelf {

@@ -50,8 +50,8 @@ internal class DownloadSaveDelivery(
         if (batch != null || requests.isEmpty() || requests.size > capacity) return null
         var bytes = 0L
         for ((request, address) in requests) {
-            val cost = moveRequestBytes(request) + 2L * address.length + 256L
-            if (!moveCommandFits(request) || cost > maximum - bytes) return null
+            val cost = requestBytes(request) + 2L * address.length + 256L
+            if (!commandFits(request) || cost > maximum - bytes) return null
             bytes += cost
         }
         val items = LinkedHashMap<String, Item>()

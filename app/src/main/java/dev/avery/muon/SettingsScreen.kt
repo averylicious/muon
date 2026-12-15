@@ -31,7 +31,6 @@ import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 private val GroupOuterCorner = 20.dp
@@ -138,31 +137,20 @@ private fun StorageGroup(openSaved: () -> Unit, clearPlayed: () -> Unit, clear: 
     // Read once per visit; it changes slowly.
     val free = remember { runCatching { android.os.StatFs(context.filesDir.path).availableBytes }.getOrDefault(0L) }
     // Offered only while the card found when the store opened is still there; with no card at all, the
-    // row is simply not there. Refresh again at each storage-work boundary.
+    // row is simply not there.
     val store = remember { OfflineStore.get(context) }
-    val moving = DownloadMarks.moving
-    // An exclusive operation also refuses ordinary availability. Do not remember that busy
-    // observation forever or describe it as physical card loss; recheck when work drains.
-    val card = remember(store, moving != null) { store.cardFolder?.takeIf { OfflineStore.cardAvailable() } }
+    val card = remember(store) { store.cardFolder?.takeIf { OfflineStore.cardAvailable() } }
     var onCard by remember { mutableStateOf(OfflineStore.storeOnCard()) }
     // That card gone, or the card chosen with none found: unavailable, not empty. The row stays so the
-    // choice can be turned off, and nothing is offered to move.
+    // choice can be turned off.
     val cardUnavailable = card == null && (store.card != null || onCard)
-    // Where to move, and how many: offered when the switch leaves downloads on the other side.
-    var offerMove by remember { mutableStateOf<Pair<Boolean, Int>?>(null) }
-    // The count behind that offer is read off main. Leaving the screen cancels only its delivery here;
-    // the store's gate refuses a second count until the first read has actually returned.
-    val countScope = rememberCoroutineScope()
-    var counting by remember { mutableStateOf(false) }
-    var countNotice by remember { mutableStateOf<String?>(null) }
     val rows = if (card != null || cardUnavailable) 5 else 4
     // Free space where new downloads go: the card's when they go there.
     val cardFreeSpace = remember(card) { card?.let { runCatching { android.os.StatFs(it.path).availableBytes }.getOrNull() } }
     StorageBar(if (DownloadMarks.bytesKnown && DownloadMarks.countsKnown && DownloadMarks.summary == DownloadSummaryStatus.Ready) DownloadMarks.bytes else 0L, used, if (onCard && cardFreeSpace != null) cardFreeSpace else free)
     SettingsGroup {
         SettingsRow(index = 0, count = rows, headline = "On this device",
-            supporting = if (moving != null) "Updating ${moving.first} of ${moving.second}…"
-                else if (DownloadMarks.summary == DownloadSummaryStatus.Loading) "Loading totals…"
+            supporting = if (DownloadMarks.summary == DownloadSummaryStatus.Loading) "Loading totals…"
                 else if (DownloadMarks.summary == DownloadSummaryStatus.Unavailable || !DownloadMarks.countsKnown) "Totals unavailable"
                 else if (songs == 0L) "No downloads yet"
                 else "$songs ${if (songs == 1L) "download" else "downloads"} · ${if (DownloadMarks.bytesKnown) formatBytes(DownloadMarks.bytes) else "Size unavailable"}",
@@ -190,59 +178,16 @@ private fun StorageGroup(openSaved: () -> Unit, clearPlayed: () -> Unit, clear: 
             val cardFree = remember(card) { runCatching { android.os.StatFs(card.path).availableBytes }.getOrDefault(0L) }
             SettingsRow(index = 4, count = rows, headline = "Store on SD card", leading = rowIcon("sd-card"),
                 supporting = "$cardName · ${formatBytes(cardFree)} free",
-                enabled = moving == null && !counting,
-                trailing = { Switch(checked = onCard, onCheckedChange = null, enabled = moving == null && !counting) },
-                toggled = onCard, onToggle = {
-                    onCard = it; OfflineStore.setStoreOnCard(context, it)
-                    countNotice = null
-                    val target = it
-                    val shelf = store.card
-                    counting = true
-                    countScope.launch {
-                        try {
-                            val left = OfflineStore.moveOfferCount(card = !target)
-                            // A changed choice, store or card, or a move begun meanwhile: nothing is offered.
-                            val current = onCard == target && DownloadMarks.moving == null &&
-                                OfflineStore.current() === store && store.card === shelf
-                            if (!current) return@launch
-                            if (left is OfflineStore.MoveOfferCount.Counted && left.count > 0) offerMove = target to left.count
-                            countNotice = when (left) {
-                                is OfflineStore.MoveOfferCount.Counted -> null
-                                OfflineStore.MoveOfferCount.Busy ->
-                                    "Storage busy; choice saved."
-                                OfflineStore.MoveOfferCount.Unavailable ->
-                                    "Couldn't check existing copies; choice saved."
-                            }
-                        } finally { counting = false }
-                    }
-                })
+                trailing = { Switch(checked = onCard, onCheckedChange = null) },
+                toggled = onCard, onToggle = { onCard = it; OfflineStore.setStoreOnCard(context, it) })
         } else if (cardUnavailable) {
             SettingsRow(index = 4, count = rows, headline = "Store on SD card", leading = rowIcon("sd-card"),
-                supporting = if (moving != null) "Storage busy; will recheck when done"
-                    else "Card unavailable · its downloads are hidden",
-                enabled = moving == null,
-                trailing = { Switch(checked = onCard, onCheckedChange = null, enabled = moving == null) },
-                toggled = onCard, onToggle = {
-                    onCard = it; OfflineStore.setStoreOnCard(context, it)
-                })
+                supporting = "Card unavailable · its downloads are hidden",
+                trailing = { Switch(checked = onCard, onCheckedChange = null) },
+                toggled = onCard, onToggle = { onCard = it; OfflineStore.setStoreOnCard(context, it) })
         }
     }
-    if (card != null && (counting || countNotice != null)) Text(if (counting) "Checking for copies to move…" else countNotice.orEmpty(),
-        style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
-        modifier = Modifier.padding(horizontal = 16.dp))
-    offerMove?.let { (toCard, count) ->
-        val what = "$count ${if (count == 1) "download" else "downloads"}"
-        AlertDialog(onDismissRequest = { offerMove = null },
-            title = { Text(if (toCard) "Move $what to the SD card?" else "Move $what to this phone?") },
-            text = { Text(if (toCard) "Moves existing downloads to the SD card on this device to free phone space."
-                else "Moves existing downloads to this phone so they play without the SD card.") },
-            confirmButton = { TextButton(onClick = { offerMove = null; OfflineStore.move(context, toCard) }) { Text("Move") } },
-            dismissButton = { TextButton(onClick = { offerMove = null }) { Text("Not now") } })
-    }
-    if (moving != null && (card != null || cardUnavailable)) Text("Wait for storage work to finish before changing locations.",
-        style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
-        modifier = Modifier.padding(horizontal = 16.dp))
-    else if (card != null) Text(if (onCard) "New downloads go to the SD card."
+    if (card != null) Text(if (onCard) "New downloads go to the SD card."
         else "New downloads go to this phone.",
         style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
         modifier = Modifier.padding(horizontal = 16.dp))

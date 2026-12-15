@@ -5,7 +5,6 @@ package dev.avery.muon
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteStatement
-import androidx.media3.exoplayer.offline.Download
 import androidx.media3.exoplayer.offline.DownloadIndex
 import java.io.Closeable
 import java.io.File
@@ -45,16 +44,10 @@ internal class DiskOwnershipCensus private constructor(private val file: File,
     override fun soleOwner(id: String): Boolean = row(id)?.let {
         it.ownKey && it.id == it.key && !it.id.startsWith(PLAYED_PREFIX) && number(keyCount, it.key) == 1L
     } == true
-    override fun names(name: String): Boolean = number(idCount, name) > 0 || number(keyCount, name) > 0
-    override fun onlyNaming(name: String): IndexRow? = row(name)?.takeIf { it.key == name && number(keyCount, name) == 1L }
-    fun countCompleted(): Int = query { db.compileStatement("SELECT COUNT(*) FROM rows WHERE state=${Download.STATE_COMPLETED}")
-        .use { Math.toIntExact(it.simpleQueryForLong()) }
-    }
 
     /** Cursor is always closed, including an early stop; no whole completed-ID/filter/map list. */
-    fun forEachRow(completedOnly: Boolean = false, action: (IndexRow) -> Boolean):Unit = query {
-        val where = if (completedOnly) " WHERE state=${Download.STATE_COMPLETED}" else ""
-        db.rawQuery("SELECT id,key,own,state FROM rows$where ORDER BY rowid", null).use { cursor ->
+    fun forEachRow(action: (IndexRow) -> Boolean):Unit = query {
+        db.rawQuery("SELECT id,key,own,state FROM rows ORDER BY rowid", null).use { cursor ->
             while (cursor.moveToNext()) {
                 val row = IndexRow(text(cursor.getBlob(0)), text(cursor.getBlob(1)), cursor.getInt(2) != 0, cursor.getInt(3))
                 known()
