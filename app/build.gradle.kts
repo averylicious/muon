@@ -54,7 +54,7 @@ android {
             // one-line label ("Muon Canary" truncates). A diagnostic build is the one debuggable
             // exception, named so it cannot pass for a normal one.
             isDebuggable = diagnosticDebug
-            if (diagnosticDebug) applicationIdSuffix = ".diagnostic"
+            applicationIdSuffix = if (diagnosticDebug) ".diagnostic" else ".canary"
             resValue("string", "app_name", if (diagnosticDebug) "Muon diag" else "Muon β")
             versionNameSuffix = "-canary." + providers.environmentVariable("MUON_VERSION_CODE").getOrElse("local") +
                 if (diagnosticDebug) "-diagnostic" else ""
@@ -62,8 +62,6 @@ android {
         getByName("release") {
             // Never debuggable, diagnostic build or not; the benchmark type inherits this.
             isDebuggable = false
-            // Installs beside Canary (dev.avery.muon) with its own settings.
-            applicationIdSuffix = ".release"
             resValue("string", "app_name", "Muon")
             isMinifyEnabled = true
             isShrinkResources = true

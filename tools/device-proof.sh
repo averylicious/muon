@@ -19,6 +19,6 @@ trap 'rm -f "$result"' EXIT
 adb -s "$serial" shell am instrument -w -r \
   -e class dev.avery.muon.DirectPlaybackTest \
   -e tauonOrigin "$origin" -e trackId "$track" \
-  dev.avery.muon.test/androidx.test.runner.AndroidJUnitRunner | tee "$result"
+  dev.avery.muon.canary.test/androidx.test.runner.AndroidJUnitRunner | tee "$result"
 # am instrument can exit zero even when a test fails.
 rg -q 'OK \(1 test\)' "$result"
