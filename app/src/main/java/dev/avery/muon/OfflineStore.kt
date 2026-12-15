@@ -31,6 +31,7 @@ import okhttp3.Call
 import okhttp3.Request
 
 private const val BULK_REMOVAL_UNREADABLE = "Couldn't check all saved copies. Check storage and retry."
+private const val RETRY_KEPT_OLD = "Some unfinished copies stayed in On this device. Delete them when current work finishes."
 
 /**
  * Where downloads are kept: the phone's own storage, or a removable SD card. Each has its own cache, its
@@ -297,9 +298,11 @@ internal object OfflineStore {
             override fun onDownloadChanged(m: DownloadManager, download: Download, finalException: Exception?) {
                 changed?.add(download.request.id)
                 store.record(DownloadStatus.of(download))
+                if (saveSettled(download.state)) SaveBatches.settled(download.request.id)
             }
             override fun onDownloadRemoved(m: DownloadManager, download: Download) {
                 changed?.add(download.request.id)
+                SaveBatches.settled(download.request.id)
                 confirmRemovalCallback(shelf.manager.downloadIndex,download.request.id,{
                     store.removed(download)
                 }) {
@@ -456,11 +459,50 @@ internal object OfflineStore {
     /**
      * Every copy is a new, independent entry with its own request ID and cache key, never one already used
      * by a row or a cached resource on either shelf, so an older copy of the same track number is neither
-     * replaced nor merged into, and its bytes stay. Its cover is fetched once the save is accepted, from the
-     * address it is saved from, and kept as that entry's own. With the card chosen but unavailable, nothing
-     * is queued anywhere.
+     * replaced nor merged into, and its bytes stay. Its cover is fetched once accepted, from the address it
+     * is saved from, and kept as that entry's own. With the card unavailable, nothing is queued.
      */
-    fun add(context: Context, endpoint: ServerEndpoint, tracks: List<TauonTrack>) {
+    fun add(context: Context, endpoint: ServerEndpoint, tracks: List<TauonTrack>, batchKey: String? = null) {
+        val main = Handler(Looper.getMainLooper())
+        fun onMain(action: () -> Unit) {
+            if (Looper.myLooper() == Looper.getMainLooper()) action() else main.post(action)
+        }
+        // Run synchronously on main inside deliverCommand so accepted() always precedes onDownloadChanged().
+        queueSaves(context, endpoint, tracks, { id, _ -> if (batchKey != null) onMain { SaveBatches.accepted(batchKey, id) } }) { app, result ->
+            if (batchKey != null) onMain { SaveBatches.delivered(batchKey) }
+            notice(app, saveDeliveryMessage(result))
+        }
+    }
+
+    /**
+     * Retry save: each copy in [pairs] is saved again as a fresh [add] of the live song it was matched to
+     * ([matchRetryTrack]), never by resuming its old row, whose partial bytes are under a key Tauon's
+     * reused IDs make unsafe to append to. An old row is removed, by the same checked removal as Delete,
+     * only once its new save was accepted; a refused one stays where it is.
+     */
+    fun retry(context: Context, endpoint: ServerEndpoint, pairs: List<Pair<SavedRef, TauonTrack>>, skippedChanged: Int = 0) {
+        if (pairs.isEmpty()) {
+            if (skippedChanged > 0) notice(context, retryChangedMessage(skippedChanged))
+            return
+        }
+        // By instance: two old rows matched to the same live song get one new copy and both go.
+        val replaces = java.util.IdentityHashMap<TauonTrack, MutableList<SavedRef>>()
+        val tracks = ArrayList<TauonTrack>()
+        for ((ref, track) in pairs) {
+            val refs = replaces[track]
+            if (refs != null) refs += ref else { replaces[track] = arrayListOf(ref); tracks += track }
+        }
+        // Written and read under the save delivery's lock.
+        val replaced = ArrayList<SavedRef>()
+        queueSaves(context, endpoint, tracks, { _, track -> replaces[track]?.let { replaced += it } }) { app, result ->
+            notice(app, saveDeliveryMessage(result) + retrySkippedText(skippedChanged))
+            current()?.let { removeRetried(app, it, replaced.toList()) }
+        }
+    }
+
+    // accepted runs on main for each request the service accepted; finished once the batch ends, on any thread.
+    private fun queueSaves(context: Context, endpoint: ServerEndpoint, tracks: List<TauonTrack>,
+        accepted: (requestId: String, track: TauonTrack) -> Unit, finished: (Context, SaveDeliveryResult) -> Unit) {
         val store = commandStore(context) ?: return
         val shelf = when (target(store)) {
             DownloadTarget.Phone -> store.phone
@@ -487,6 +529,7 @@ internal object OfflineStore {
                 try {
                     // Asked only of this Tauon, and only for songs it says have lyrics.
                     val lyricsFrom = HashMap<String, String>()
+                    val trackOf = HashMap<String, TauonTrack>()
                     val requests = runCatching {
                         val budget = DownloadRequestBudget(DOWNLOAD_REQUEST_BYTES)
                         takenNames(store).let { taken ->
@@ -495,6 +538,7 @@ internal object OfflineStore {
                                     check(budget.fits(request)) { "Save request budget exceeded" }
                                     budget.commit(request)
                                     if (track.hasLyrics) lyricsFrom[request.id] = downloadId(endpoint.origin, track.id)
+                                    trackOf[request.id] = track
                                 }
                             }
                         }
@@ -505,11 +549,12 @@ internal object OfflineStore {
                     }
                     val app = context.applicationContext
                     val tokens = store.saveDelivery.begin(shelf, requests, { id, cover ->
+                        trackOf[id]?.let { track -> runCatching { accepted(id, track) } }
                         lyricsFrom[id]?.let { store.lyricsWork.fetch(id, it) }
                         store.artwork.fetch(id, cover)
                     }) { result ->
                         store.savePreparation.set(false)
-                        notice(app, saveDeliveryMessage(result))
+                        finished(app, result)
                     }
                     if (tokens == null) {
                         notice(context, "Muon couldn't queue this save selection. Nothing was queued. Select fewer songs or retry later.")
@@ -628,11 +673,11 @@ internal object OfflineStore {
     /** Do not release admission merely because the UI closes; it covers the pending task and its actual exit,
      * before bounded service delivery.
      */
-    private fun prepareRemoval(app: Context, store: Store, work: () -> Unit) {
+    private fun prepareRemoval(app: Context, store: Store, refused: String? = null, work: () -> Unit) {
         // No blanket removalDelivery.busy refusal here: played copies do not need a service batch, so
         // the download route checks it itself.
         if (!store.removalPreparation.compareAndSet(false, true)) {
-            notice(app, "A removal is already pending. Try again when it finishes.")
+            notice(app, refused ?: "A removal is already pending. Try again when it finishes.")
             return
         }
         try {
@@ -642,8 +687,51 @@ internal object OfflineStore {
             }
         } catch (_: java.util.concurrent.RejectedExecutionException) {
             store.removalPreparation.set(false)
-            notice(app, "Muon couldn't queue that removal. Try again.")
+            notice(app, refused ?: "Muon couldn't queue that removal. Try again.")
         }
+    }
+
+    // retry's old rows, after their new saves were accepted; anything not removed stays listed.
+    private fun removeRetried(app: Context, store: Store, refs: List<SavedRef>) {
+        if (refs.isEmpty()) return
+        prepareRemoval(app, store, RETRY_KEPT_OLD) { if (!removeRetriedNow(app, refs)) notice(app, RETRY_KEPT_OLD) }
+    }
+
+    /**
+     * Calling thread. One checked removal batch for [refs]: each must still be its own row on an available
+     * shelf and the sole owner of its bytes ([soleOwner]), as for Delete. False when any was kept.
+     */
+    internal fun removeRetriedNow(context: Context, refs: List<SavedRef>): Boolean {
+        val store = current() ?: return false
+        if (store.removalDelivery.busy) return false
+        val censuses = HashMap<Shelf, IndexCensus?>()
+        val selection = RemovalSelection()
+        var kept = 0
+        for (ref in refs) {
+            val shelf = (if (ref.shelf == SavedShelf.Card) store.card else store.phone)?.takeIf { it.available() }
+            val census = shelf?.let { censuses.getOrPut(it) { runCatching { IndexCensus.read(it.manager.downloadIndex) }.getOrNull() } }
+            val row = census?.row(ref.requestId)
+            val owned = ref.source == SavedSource.Download && census != null && row != null && row.key == ref.key &&
+                row.state != Download.STATE_REMOVING && census.soleOwner(row)
+            if (shelf == null || !owned || !selection.take(shelf, ref.requestId)) kept++
+        }
+        if (selection.targets.isEmpty()) return kept == 0
+        val app = context.applicationContext
+        val begun = store.removalDelivery.begin(selection.targets, sendRemoval(context)) { result ->
+            if (result.accepted < result.requested) notice(app, RETRY_KEPT_OLD)
+        }
+        return begun && kept == 0
+    }
+
+    /** The downloads Media3 is fetching now, by request ID. Main thread; reads no index. */
+    fun activeDownloadProgress(): Map<String, ActiveDownloadProgress> {
+        val store = current() ?: return emptyMap()
+        val progress = HashMap<String, ActiveDownloadProgress>()
+        for (shelf in availableShelves(store.shelves)) runCatching {
+            for (download in shelf.manager.currentDownloads) if (download.state == Download.STATE_DOWNLOADING)
+                progress[download.request.id] = ActiveDownloadProgress(download.percentDownloaded, download.bytesDownloaded)
+        }
+        return progress
     }
 
     /**

@@ -514,7 +514,7 @@ class DownloadCommandAdmissionTest {
         assertEquals(request, phone.manager.downloadIndex.getDownload(request.id)?.request)
         assertEquals(SaveDeliveryResult(1, 0, 0, 1), result)
         assertEquals(0, result!!.refused)
-        assertTrue(saveDeliveryMessage(result!!).contains("Check Saved copies before retrying"))
+        assertTrue(saveDeliveryMessage(result!!).contains("Check On this device before retrying"))
         assertFalse(saveDeliveryMessage(result!!).contains("couldn't be queued"))
         assertTrue(phone.cache.isCached(kept, 0, payload.size.toLong()))
     }
