@@ -79,27 +79,6 @@ class BarrierSavedAudioTest {
         }
         assertEquals(1,visits); assertTrue(barrier.quiescent)
     }
-    @Test fun scalarProjectionUnknownDirectoryCloseRetainsActualOwnershipAndSharedPermit() {
-        val directory=java.nio.file.Files.createTempDirectory("muon-projection-close")
-        val actual=java.nio.file.Files.newDirectoryStream(directory)
-        val ownership=MigrationIoOwnership(directories={
-            object:java.nio.file.DirectoryStream<java.nio.file.Path> {
-                override fun iterator()=actual.iterator()
-                override fun close():Unit=throw IOException("Injected unknown actual directory close")
-            }
-        })
-        try {
-            val tracked=ownership.directory(directory); val barrier=SavedStorageBarrier()
-            val base=saved(DataSource.Factory { ByteArrayDataSource(byteArrayOf(1)) })
-            val audio=BarrierSavedAudio(object:SavedAudio by base {
-                override fun inspect(key:String):SavedAudioState { tracked.close(); throw AssertionError("Unknown close was swallowed") }
-            },barrier)
-            val failure=assertThrows(MigrationIoUncertain::class.java) { audio.inspect("a") }
-            assertSame(ownership,failure.ownership); assertFalse(ownership.quiescent)
-            assertEquals(1,barrier.active); assertThrows(IOException::class.java) { barrier.exclusive() }
-        } finally { actual.close(); java.nio.file.Files.delete(directory) }
-    }
-
     @Test fun failedSourceConstructionRetainsExactFactoryAndActualUnreturnedDescriptor() {
         val file=java.nio.file.Files.createTempFile("muon-reader-construction",".bin").toFile()
         file.writeBytes(byteArrayOf(4,8)); val raw=java.io.FileInputStream(file)
@@ -145,20 +124,4 @@ class BarrierSavedAudioTest {
         exclusive.close(); reader.open(spec); reader.close()
         assertEquals(1,made); assertTrue(barrier.quiescent); assertTrue(barrier.allowsShared)
     }
-    @Test fun typedReadUncertaintyRetainsTheActualChild() {
-        val barrier=SavedStorageBarrier(1); val failure=MigrationIoUncertain(MigrationIoOwnership(),IOException("Unknown child"))
-        val raw=ByteArrayDataSource(byteArrayOf(1)); var closes=0
-        val exact=object:DataSource by raw {
-            override fun read(buffer:ByteArray,offset:Int,length:Int):Int=throw failure
-            override fun close() { closes++; raw.close() }
-        }
-        val reader=BarrierSavedAudio(saved(DataSource.Factory { exact }),barrier).source.createDataSource()
-        reader.open(spec); assertSame(failure,assertThrows(MigrationIoUncertain::class.java) { reader.read(ByteArray(1),0,1) })
-        assertSame(exact,reader.javaClass.getDeclaredField("child").apply { isAccessible=true }.get(reader))
-        assertSame(failure,reader.javaClass.getDeclaredField("uncertainty").apply { isAccessible=true }.get(reader))
-        assertEquals(1,barrier.active); assertFalse(barrier.allowsShared)
-        assertThrows(IOException::class.java) { reader.close() }; assertEquals(0,closes)
-        raw.close() // Fixture-owned cleanup only, never a production retry of the uncertain child.
-    }
-
 }

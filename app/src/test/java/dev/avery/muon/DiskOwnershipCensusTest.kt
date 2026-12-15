@@ -43,22 +43,19 @@ class DiskOwnershipCensusTest {
         DiskOwnershipCensus.read(app, index).use { census ->
             for (id in before.map { it.request.id } + listOf("missing", "another", "http://h/api1/file/1")) {
                 assertEquals(id, memory.soleOwner(id), census.soleOwner(id))
-                assertEquals(id, memory.names(id), census.names(id))
-                assertEquals(memory.onlyNaming(id)?.id, census.onlyNaming(id)?.id)
             }
             val observed = ArrayList<String>()
             census.forEachRow { observed += it.id; true }
             assertEquals(before.map { it.request.id }, observed)
-            assertEquals(before.count { it.state == Download.STATE_COMPLETED }, census.countCompleted())
         }
         assertEquals(before.map { it.request }, rows().map { it.request })
     }
-    @Test fun earlyIterationStopClosesTheCursorAndNoFullCompletedIdsAreNeeded() {
+    @Test fun earlyIterationStopClosesTheCursor() {
         repeat(64) { put("saved/$it", "saved/$it") }
         DiskOwnershipCensus.read(app, index).use { census ->
             var visited = 0
-            census.forEachRow(completedOnly = true) { visited++; visited < 4 }
-            assertEquals(4, visited); assertTrue(census.soleOwner("saved/63")); assertEquals(64, census.countCompleted())
+            census.forEachRow { visited++; visited < 4 }
+            assertEquals(4, visited); assertTrue(census.soleOwner("saved/63"))
         }
         assertEquals(64, rows().size)
     }
@@ -83,28 +80,6 @@ class DiskOwnershipCensusTest {
         assertEquals(before, rows().map { it.request })
         assertTrue(java.io.File(app.noBackupFilesDir, "ownership-scratch").listFiles().orEmpty().isEmpty())
     }
-    @Test fun targetEqualityAndSourceHiddenOwnershipStillGateMoves() {
-        val target = DefaultDownloadIndex(db, "target_disk")
-        put("saved/a", "saved/a"); val original = requireNotNull(index.getDownload("saved/a"))
-        target.putDownload(original)
-        DiskOwnershipCensus.read(app, index).use { source ->
-            DiskOwnershipCensus.read(app, target).use { destination ->
-                assertTrue(movable(original, source, destination, target::getDownload))
-                val altered = original.request.copyWithId("saved/a").let {
-                    DownloadRequest.Builder(it.id, it.uri).setCustomCacheKey(it.customCacheKey).setData(byteArrayOf(9)).build()
-                }
-                target.putDownload(Download(altered, original.state, 1, 2, 3, 0, 0))
-                assertFalse(movable(original, source, destination, target::getDownload))
-            }
-        }
-        put("hidden", "saved/a", Download.STATE_FAILED)
-        DiskOwnershipCensus.read(app, index).use { source ->
-            DiskOwnershipCensus.read(app, target).use { destination ->
-                assertFalse(movable(original, source, destination, target::getDownload))
-            }
-        }
-    }
-
     @Test fun actualCensusRetainsAdmissionAfterIndexScanAndUntilScratchCloses() {
         put("saved/a","saved/a"); val gate=SavedStorageBarrier()
         val census=DiskOwnershipCensus.read(app,StorageDownloadIndex(index,gate),gate)
@@ -144,7 +119,6 @@ class DiskOwnershipCensusTest {
         put("saved/a","saved/a"); val gate=SavedStorageBarrier(); val census=DiskOwnershipCensus.read(app,index,gate)
         gate.invalidate()
         assertThrows(java.io.IOException::class.java) { census.soleOwner("saved/a") }
-        assertThrows(java.io.IOException::class.java) { census.countCompleted() }
         census.close(); assertTrue(gate.quiescent); assertEquals(1,rows().size)
     }
 
@@ -162,7 +136,7 @@ class DiskOwnershipCensusTest {
         // Fixture only: force an actual database query failure; production never externally closes it.
         val scratch=census.javaClass.getDeclaredField("db").apply { isAccessible=true }.get(census) as android.database.sqlite.SQLiteDatabase
         scratch.close()
-        assertThrows(IllegalStateException::class.java) { census.countCompleted() }
+        assertThrows(IllegalStateException::class.java) { census.forEachRow { true } }
         assertEquals(1,gate.active); assertFalse(gate.allowsShared)
         assertThrows(java.io.IOException::class.java) { census.close() }; assertEquals(1,rows().size)
     }

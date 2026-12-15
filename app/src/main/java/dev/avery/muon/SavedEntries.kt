@@ -127,11 +127,9 @@ internal fun keyOf(download: Download): String = download.request.customCacheKey
  * namespace, and named by no other row there. Older or unknown rows that alias a key, or use another
  * row's ID or a played-copy key, fail this and are kept.
  *
- * A census is a snapshot. It stays true until the removal runs because Muon has only two writers of
- * index rows, and neither can add another row naming this key: a new save uses a fresh `saved/<uuid>`
- * request ID and key found in no row of either index and no cache ([newSaveId] in [OfflineStore.add]), and a
- * move hands over only a row whose key is its own ID and that no other row on the target names
- * ([movable]), so a second row naming the key would have to carry the same ID, which merges into this one.
+ * A census is a snapshot. It stays true until the removal runs because Muon's only writer of index rows
+ * cannot add another row naming this key: a new save uses a fresh `saved/<uuid>` request ID and key found
+ * in no row of either index and no cache ([newSaveId] in [OfflineStore.add]).
  */
 internal fun soleOwner(rows: List<Download>, requestId: String): Boolean = IndexCensus.of(rows).soleOwner(requestId)
 
@@ -153,8 +151,6 @@ internal class IndexRow(val id: String, val key: String, val ownKey: Boolean, va
  */
 internal interface OwnershipCensus {
     fun soleOwner(id: String): Boolean
-    fun names(name: String): Boolean
-    fun onlyNaming(name: String): IndexRow?
 }
 
 internal class IndexCensus(val rows: List<IndexRow>) : OwnershipCensus {
@@ -177,12 +173,6 @@ internal class IndexCensus(val rows: List<IndexRow>) : OwnershipCensus {
             !row.id.startsWith(PLAYED_PREFIX) && keys[row.key] == 1
 
     override fun soleOwner(id: String): Boolean = row(id)?.let { soleOwner(it) } == true
-
-    /** Whether any row has [name] as its ID or its key. */
-    override fun names(name: String): Boolean = name in singles || name in keys
-
-    /** The row with [name] as both ID and key, when no other row has it as either. */
-    override fun onlyNaming(name: String): IndexRow? = row(name)?.takeIf { it.key == name && keys[name] == 1 }
 
     companion object {
         /** For fixtures holding full rows; production reads [DiskOwnershipCensus]. */
@@ -231,27 +221,6 @@ internal fun forEachIndexRow(index: DownloadIndex, action: (IndexRow) -> Unit) {
     index.getDownloads().use { cursor -> while (cursor.moveToNext()) action(IndexRow.of(cursor.download)) }
 }
 
-/**
- * Whether a move may hand [download] from a shelf whose index holds [sourceRows] to one whose index holds
- * [targetRows] without making a second row name its key, or rebinding a row already there: it must solely
- * own its key on the source (so its leftover can go once the move completes) and the target may hold no
- * row naming that key, except an exactly equal request (including address and saved metadata).
- */
-internal fun movable(download: Download, sourceRows: List<Download>, targetRows: List<Download>): Boolean =
-    movable(download, IndexCensus.of(sourceRows), IndexCensus.of(targetRows)) { id -> targetRows.singleOrNull { it.request.id == id } }
-
-/**
- * [movable] over two censuses. [download] is the source row's full record, read again; a target row
- * there must be the only one naming the key, and its full record, read by [targetRecord], the exact request.
- */
-internal fun movable(download: Download, source: OwnershipCensus, target: OwnershipCensus, targetRecord: (String) -> Download?): Boolean {
-    val id = download.request.id
-    if (download.request.customCacheKey != id || !source.soleOwner(id)) return false
-    if (!target.names(id)) return true
-    if (target.onlyNaming(id) == null) return false
-    return targetRecord(id)?.request == download.request
-}
-
 /** No byte mutation has started when the played-copy ownership check is unavailable. */
 internal class PlayedClaimsUnavailable : java.io.IOException("Played-copy protection check unavailable")
 
@@ -259,7 +228,7 @@ internal class PlayedClaimsUnavailable : java.io.IOException("Played-copy protec
  * The played-copy keys that any row of the phone's index names, read when the store opens. Media3
  * removes those bytes with their row, so the played cache must never remove them itself: not by eviction,
  * Clear, Remove or a failed copy's cleanup. No Muon writer makes a row with a played-copy key (new
- * saves use `saved/`, a move refuses such a row), so this set can only shrink after it is read, and holding
+ * saves use `saved/`), so this set can only shrink after it is read, and holding
  * on to it keeps every such key protected. Until it is read, no played copy is removed at all.
  */
 internal class PlayedClaims private constructor(@Volatile private var claimed: Set<String>?,

@@ -14,15 +14,8 @@ import java.io.IOException
 internal class BarrierSavedAudio(private val audio:SavedAudio,private val barrier:SavedStorageBarrier):SavedAudio {
     private fun <T> operation(work:(SavedStorageBarrier.Lease)->T):T {
         val permit=barrier.shared()
-        var quarantined=false
         try { permit.check(); return work(permit).also { permit.check() } }
-        catch(failure:Throwable) {
-            if(failure is MigrationIoUncertain) {
-                permit.quarantine(failure); quarantined=true
-            }
-            throw failure
-        }
-        finally { if(!quarantined) permit.close() }
+        finally { permit.close() }
     }
     override fun contains(key:String)=operation { audio.contains(key) }
     override fun inspect(key:String)=operation { audio.inspect(key) }
@@ -50,7 +43,7 @@ internal class BarrierSavedAudio(private val audio:SavedAudio,private val barrie
             if(phase==Phase.Open) {
                 phase=Phase.Listener
                 try { checked(); child!!.addTransferListener(listener); checked() }
-                catch(failure:Throwable) { retainUnknown(failure); lost=true; throw failure }
+                catch(failure:Throwable) { lost=true; throw failure }
                 finally { if(phase!=Phase.Uncertain) phase=Phase.Open }
             }
             listeners[slot]=listener
@@ -59,11 +52,6 @@ internal class BarrierSavedAudio(private val audio:SavedAudio,private val barrie
             if(uncertainty==null) uncertainty=failure
             phase=Phase.Uncertain
             permit?.quarantine(this) // Keep actual child/factory and typed partial owner together.
-        }
-        private fun retainUnknown(failure:Throwable) {
-            if(failure is MigrationIoUncertain) {
-                quarantine(failure)
-            }
         }
         private fun checked() {
             if(lost) throw IOException("Saved storage reader lost availability; close before reopening")
@@ -82,9 +70,8 @@ internal class BarrierSavedAudio(private val audio:SavedAudio,private val barrie
                 checked(); val length=child!!.open(spec); checked()
                 phase=Phase.Open; return length
             } catch(failure:Throwable) {
-                if(constructing || failure is MigrationIoUncertain) {
-                    quarantine(failure)
-                } else try { finish() } catch(cleanup:Throwable) { if(cleanup!==failure) failure.addSuppressed(cleanup) }
+                if(constructing) quarantine(failure)
+                else try { finish() } catch(cleanup:Throwable) { if(cleanup!==failure) failure.addSuppressed(cleanup) }
                 throw failure
             }
         }
@@ -92,7 +79,7 @@ internal class BarrierSavedAudio(private val audio:SavedAudio,private val barrie
             check(phase==Phase.Open) { "Saved storage reader not open or busy" }
             phase=Phase.Reading
             try { checked(); val count=child!!.read(buffer,offset,length); checked(); return count }
-            catch(failure:Throwable) { retainUnknown(failure); lost=true; throw failure }
+            catch(failure:Throwable) { lost=true; throw failure }
             finally { if(phase!=Phase.Uncertain) phase=Phase.Open }
         }
         @Synchronized override fun getUri():Uri?=if(lost || phase==Phase.Idle || phase==Phase.Uncertain) null else child?.uri

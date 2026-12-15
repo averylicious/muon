@@ -197,7 +197,6 @@ class DownloadRemovalDeliveryTest {
         refusedCopy(intent, card) // Same ID on the other shelf.
         refusedCopy(Intent(intent).putExtra(DownloadService.KEY_CONTENT_ID, "saved/other"), phone)
         refusedCopy(Intent(intent).putExtra(REMOVAL_DELIVERY_TOKEN, "unknown"), phone)
-        refusedCopy(Intent(intent).putExtra(OfflineStore.MOVE_COMMAND_TOKEN, "move"), phone)
         refusedCopy(Intent(intent).setAction(DownloadService.ACTION_ADD_DOWNLOAD), phone)
         awaitSettledAndDrain(phone.manager)
         assertTrue("None of those consumed the real command", store.removalDelivery.busy)
@@ -260,7 +259,7 @@ class DownloadRemovalDeliveryTest {
         assertNull(phone.manager.downloadIndex.getDownload(id))
     }
 
-    @Test fun aPendingBatchMakesAnotherRemovalRemoveAllAndAMoveWaitWithoutChangingAnything() {
+    @Test fun aPendingBatchMakesAnotherRemovalAndRemoveAllWaitWithoutChangingAnything() {
         complete(phone, "saved/first")
         complete(phone, "saved/second")
         phoneService()
@@ -269,12 +268,7 @@ class DownloadRemovalDeliveryTest {
         assertEquals(1, drain().size)
         assertEquals(OfflineStore.SavedRemoval.Waiting, OfflineStore.removeSavedNow(app, ref(SavedShelf.Phone, "saved/second")))
         assertEquals(OfflineStore.RemoveAllPlan(0, 0, busy = true), OfflineStore.removeAllNow(app))
-        OfflineStore.move(app, toCard = true)
-        shadowOf(Looper.getMainLooper()).idle()
-        assertEquals("Saved copies are still being saved, removed or moved, so nothing was moved. " +
-            "Try again when that has finished.", ShadowToast.getTextOfLatestToast())
         assertTrue(drain().isEmpty())
-        assertTrue(card.cache.keys.isEmpty())
         assertEquals(Download.STATE_COMPLETED, phone.manager.downloadIndex.getDownload("saved/second")?.state)
     }
 

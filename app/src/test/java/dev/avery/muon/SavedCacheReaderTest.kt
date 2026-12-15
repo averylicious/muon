@@ -63,19 +63,4 @@ class SavedCacheReaderTest {
             assertEquals(1,closes); assertEquals(2,native.getCachedSpans("saved").size)
         } finally { actual.forEach { it.close() } }
     }
-    @Test fun productionComparisonRetainsReaderAfterMidFragmentCloseFailureAndNeverReportsMatch() {
-        val source=cache(); val target=cache(); seed(source); seed(target)
-        val actual=mutableListOf<DataSource>(); var closes=0; var unknown=0; val owner=MoveByteComparison()
-        val files=DataSource.Factory {
-            val raw=FileDataSource.Factory().createDataSource().also(actual::add)
-            object:DataSource by raw { override fun close() { closes++; throw IOException("Injected mid-read close") } }
-        }
-        try {
-            assertThrows(IOException::class.java) {
-                owner.compare(spec(),LegacySavedAudio(source,files).source,LegacySavedAudio(target).source,{true},{unknown++})
-            }
-            assertEquals(1,unknown); assertEquals(1,owner.active); assertEquals(1,closes)
-            assertEquals(8L,source.cacheSpace); assertEquals(8L,target.cacheSpace)
-        } finally { actual.forEach { it.close() } }
-    }
 }

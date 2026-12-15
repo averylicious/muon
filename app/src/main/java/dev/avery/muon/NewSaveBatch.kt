@@ -16,7 +16,7 @@ internal fun newSaveBatch(tracks: List<TauonTrack>): List<TauonTrack>? {
         val text = track.title.length.toLong() + track.artist.length + track.album.length +
             track.albumArtist.length + track.trackNumber.length
         val cost = 6L * text + 2048L
-        if (cost > MOVE_COMMAND_BYTES || cost > DOWNLOAD_REQUEST_BYTES - bytes) return null
+        if (cost > DOWNLOAD_COMMAND_BYTES || cost > DOWNLOAD_REQUEST_BYTES - bytes) return null
         bytes += cost
         batch += track
     }
