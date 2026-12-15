@@ -132,10 +132,7 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
                 ensureCurrent()
                 val lists = api.playlists()
                 ensureCurrent()
-                val loadBuilder = withContext(Dispatchers.IO) {
-                    val job = currentCoroutineContext()
-                    BudgetedLibraryLoad(lists,checkpoint={job.ensureActive()})
-                }
+                val loaded = HashMap<String, List<TauonTrack>>()
                 var firstFailure: Exception? = null
                 lists.forEachIndexed { i, list ->
                     ensureCurrent()
@@ -143,25 +140,13 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
                     // A failed playlist does not discard the others.
                     val songs = try { api.tracks(list.id) }
                     catch (failure: CancellationException) { throw failure }
-                    // A policy limit rejects the refresh, not a silently truncated partial library.
-                    catch (failure: LibraryResourceLimit) { throw failure }
                     catch (failure: Exception) { if (firstFailure == null) firstFailure = failure; null }
-                    if (songs != null) {
-                        withContext(Dispatchers.IO) {
-                            val job = currentCoroutineContext()
-                            loadBuilder.add(list.id,songs) { job.ensureActive() }
-                        }
-                        ensureCurrent()
-                    }
+                    if (songs != null) loaded[list.id] = songs
                 }
                 ensureCurrent()
                 // Playlist IDs mean nothing on another server.
                 val previous = tracksByPlaylist.takeIf { endpoint?.origin == e.origin && !offline }
-                val load = withContext(Dispatchers.IO) {
-                    val job = currentCoroutineContext()
-                    loadBuilder.finish(previous) { job.ensureActive() }
-                }
-                ensureCurrent()
+                val load = combineLoad(lists, loaded, previous)
                 // Nothing to show counts as a failed connection.
                 if (lists.isNotEmpty() && load.tracks.isEmpty()) throw firstFailure ?: IllegalStateException("No playlists loaded")
                 endpoint = e; playlists = load.playlists; tracksByPlaylist = load.tracks; offline = false; OfflineStore.phoneOnlyView = false

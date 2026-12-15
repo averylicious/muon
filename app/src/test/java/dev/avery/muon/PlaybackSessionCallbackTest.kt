@@ -262,12 +262,13 @@ class PlaybackSessionCallbackTest {
         return MediaItem.Builder().setMediaId(handle).setUri(handle).build()
     }
 
-    @Test fun anOversizedQueueFailsBeforeSavedReadsAndDoesNotClearCurrentPlayback() {
+    @Test fun aRejectedItemFailsTheWholeQueueBeforeSavedReadsAndKeepsCurrentPlayback() {
         player.setMediaItems(listOf(item(1), item(2)), 1, 1234)
-        val bounded = PlaybackSessionCallback({ fail("No saved IO after size refusal"); false },
-            java.util.concurrent.Executor { fail("No task after size refusal") })
+        val bounded = PlaybackSessionCallback({ fail("No saved IO after refusal"); false },
+            java.util.concurrent.Executor { fail("No task after refusal") })
+        val foreign = MediaItem.Builder().setMediaId("x").setUri("http://192.168.1.2:7814/api1/other/1").build()
         assertFailure(bounded.onSetMediaItems(session, controller(uid = Process.myUid()),
-            MutableList(2_049) { saved() }, 0, 0), IllegalArgumentException::class.java)
+            mutableListOf(saved(), foreign), 0, 0), IllegalArgumentException::class.java)
         assertEquals(2, player.mediaItemCount)
         assertEquals("2", player.currentMediaItem?.mediaId)
         assertEquals(1234, player.currentPosition)
@@ -393,12 +394,12 @@ class PlaybackSessionCallbackTest {
         worker.next(); assertEquals(1, reads); assertTrue(future.isCancelled); assertTrue(worker.tasks.isEmpty())
     }
 
-    @Test fun countBoundaryPreservesAllDuplicatesAndChecksTheirSourceOnlyOnce() {
+    @Test fun largeSavedQueuePreservesAllDuplicatesAndChecksTheirSourceOnlyOnce() {
         val worker = HeldAdmission(); var reads = 0
         val bounded = PlaybackSessionCallback({ reads++; true }, worker)
-        val input = MutableList(2_048) { saved() }
+        val input = MutableList(5_000) { saved() }
         val future = bounded.onAddMediaItems(session, controller(uid = Process.myUid()), input)
-        worker.next(); assertEquals(input, future.get()); assertEquals(2_048, future.get().size); assertEquals(1, reads)
+        worker.next(); assertEquals(input, future.get()); assertEquals(5_000, future.get().size); assertEquals(1, reads)
     }
 
     private fun item(id: Int) = MediaItem.Builder().setMediaId(id.toString())

@@ -14,17 +14,16 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
 import kotlinx.coroutines.suspendCancellableCoroutine
-import java.security.MessageDigest
 import kotlin.coroutines.resume
 
 internal val REMOVE_QUEUE_ITEM = SessionCommand("dev.avery.muon.REMOVE_QUEUE_ITEM", Bundle.EMPTY)
 internal val RESTORE_QUEUE_REMOVAL = SessionCommand("dev.avery.muon.RESTORE_QUEUE_REMOVAL", Bundle.EMPTY)
 
-/** Includes entries before the current song; empty when the timeline is inconsistent or over the queue budget. */
+/** Includes entries before the current song; empty when the timeline is inconsistent. */
 internal fun queueShuffledOrder(player: Player): List<Int> {
     val timeline = player.currentTimeline
     val count = player.mediaItemCount
-    if (timeline.windowCount != count || count > SavedQueueLimits().items) return emptyList()
+    if (timeline.windowCount != count) return emptyList()
     val order = ArrayList<Int>(count)
     val seen = HashSet<Int>()
     var index = timeline.getFirstWindowIndex(true)
@@ -35,19 +34,10 @@ internal fun queueShuffledOrder(player: Player): List<Int> {
     return if (order.size == count && index == C.INDEX_UNSET) order else emptyList()
 }
 
-/** Unlike [queueOccurrences], covers ambiguous legacy rows too. */
-internal fun queueSnapshotDigest(player: Player): ByteArray {
-    val hash = MessageDigest.getInstance("SHA-256")
-    fun length(n: Int) { for (shift in 24 downTo 0 step 8) hash.update((n ushr shift).toByte()) }
-    length(player.mediaItemCount)
-    for (i in 0 until player.mediaItemCount) {
-        val item = player.getMediaItemAt(i)
-        for (text in arrayOf(item.mediaId, queueOccurrenceKey(item).orEmpty())) {
-            val bytes = text.toByteArray(Charsets.UTF_8)
-            length(bytes.size); hash.update(bytes)
-        }
-    }
-    return hash.digest()
+/** One entry per row, keyless legacy rows by media ID: unlike [queueOccurrences], covers ambiguous rows too. */
+internal fun queueSnapshot(player: Player): Array<String> = Array(player.mediaItemCount) {
+    val item = player.getMediaItemAt(it)
+    queueOccurrenceKey(item) ?: item.mediaId
 }
 
 /**
@@ -118,10 +108,10 @@ internal class QueueRemovalUndo private constructor(private val player: Player,
 }
 
 internal class QueueRemovalRequest private constructor(private val index: Int, private val mediaId: String,
-    private val key: String?, private val count: Int, private val digest: ByteArray) {
+    private val key: String?, private val snapshot: Array<String>) {
     fun toBundle() = Bundle().apply {
         putInt(INDEX, index); putString(MEDIA_ID, mediaId); key?.let { putString(KEY, it) }
-        putInt(COUNT, count); putByteArray(DIGEST, digest.clone())
+        putStringArray(SNAPSHOT, snapshot.clone())
     }
 
     /** On the player's thread. Null refuses without change; otherwise removed, with a ticket bundle
@@ -131,7 +121,7 @@ internal class QueueRemovalRequest private constructor(private val index: Int, p
             index !in 0 until player.mediaItemCount || index == player.currentMediaItemIndex) return null
         // Custom commands can overtake earlier queued/asynchronous player edits; removing then would
         // return an already-stale Undo.
-        if (player.mediaItemCount != count || !MessageDigest.isEqual(queueSnapshotDigest(player), digest)) return null
+        if (!queueSnapshot(player).contentEquals(snapshot)) return null
         val target = player.getMediaItemAt(index)
         if (target.mediaId != mediaId || queueOccurrenceKey(target) != key) return null
         val shuffled = queueShuffledOrder(player)
@@ -143,37 +133,32 @@ internal class QueueRemovalRequest private constructor(private val index: Int, p
         private const val INDEX = "index"
         private const val MEDIA_ID = "mediaId"
         private const val KEY = "key"
-        private const val COUNT = "count"
-        private const val DIGEST = "digest"
+        private const val SNAPSHOT = "snapshot"
         fun capture(player: Player, index: Int, item: MediaItem) = QueueRemovalRequest(
-            index, item.mediaId, queueOccurrenceKey(item), player.mediaItemCount, queueSnapshotDigest(player))
+            index, item.mediaId, queueOccurrenceKey(item), queueSnapshot(player))
 
         fun fromBundle(bundle: Bundle): QueueRemovalRequest? = runCatching {
             val index = bundle.getInt(INDEX, -1)
             val mediaId = requireNotNull(bundle.getString(MEDIA_ID))
             val key = bundle.getString(KEY)
-            val count = bundle.getInt(COUNT, -1)
-            val digest = requireNotNull(bundle.getByteArray(DIGEST)).clone()
-            require(count in 1..SavedQueueLimits().items && index in 0 until count && digest.size == 32)
+            val snapshot = requireNotNull(bundle.getStringArray(SNAPSHOT)).clone()
+            require(index in snapshot.indices)
             require(mediaId.isNotEmpty() && mediaId.length <= 16 * 1024)
             require(key == null || java.util.UUID.fromString(key).toString() == key)
-            QueueRemovalRequest(index, mediaId, key, count, digest)
+            QueueRemovalRequest(index, mediaId, key, snapshot)
         }.getOrNull()
     }
 }
 
-/**
- * Held by the app and returned to the service, so survivors are a count and digest rather than text
- * that grows with them. [apply] revalidates because saved-copy admission is asynchronous.
- */
+/** Held by the app and returned to the service; [apply] revalidates because saved-copy admission is asynchronous. */
 internal class QueueRemovalTicket private constructor(private val index: Int, val item: MediaItem,
-    private val count: Int, private val digest: ByteArray, private val shuffled: IntArray) {
+    private val survivors: Array<String>, private val shuffled: IntArray) {
 
     fun matches(player: Player): Boolean {
-        if (!player.isCommandAvailable(Player.COMMAND_CHANGE_MEDIA_ITEMS) || player.mediaItemCount != count) return false
+        if (!player.isCommandAvailable(Player.COMMAND_CHANGE_MEDIA_ITEMS) || player.mediaItemCount != survivors.size) return false
         val now = queueOccurrences(player) ?: return false
         val key = queueOccurrenceKey(item)
-        return now.none { it.second == key } && MessageDigest.isEqual(queueSnapshotDigest(player), digest)
+        return now.none { it.second == key } && queueSnapshot(player).contentEquals(survivors)
     }
 
     fun apply(player: Player, exo: ExoPlayer, admitted: MediaItem): Boolean {
@@ -183,7 +168,7 @@ internal class QueueRemovalTicket private constructor(private val index: Int, va
         // A deliberate reshuffle since removal keeps its new order.
         val restoreShuffle = queueShuffledOrder(player) == keptOrder
         // Fresh identity clears only the removed row's dismissed UI state.
-        try { player.addMediaItem(index, queueOccurrence(admitted)) } catch (_: PlaybackQueueLimit) { return false }
+        player.addMediaItem(index, queueOccurrence(admitted))
         if (restoreShuffle) exo.setShuffleOrder(QueueShuffleOrder.restored(shuffled.toList()))
         return true
     }
@@ -191,42 +176,38 @@ internal class QueueRemovalTicket private constructor(private val index: Int, va
     fun toBundle() = Bundle().apply {
         putInt(INDEX, index)
         putBundle(ITEM, item.toBundle())
-        putInt(COUNT, count)
-        putByteArray(DIGEST, digest.clone())
+        putStringArray(SURVIVORS, survivors.clone())
         putIntArray(SHUFFLE, shuffled.clone())
     }
 
     companion object {
         private const val INDEX = "index"
         private const val ITEM = "item"
-        private const val COUNT = "count"
-        private const val DIGEST = "digest"
+        private const val SURVIVORS = "survivors"
         private const val SHUFFLE = "shuffle"
-        private const val DIGEST_BYTES = 32
 
         /** After removal, on the player's thread; [shuffled] is the order captured just before it. */
         fun capture(player: Player, index: Int, removed: MediaItem, shuffled: List<Int>): QueueRemovalTicket? {
             val key = queueOccurrenceKey(removed) ?: return null
             val uri = restoreUrl(removed.mediaId) ?: return null
             val survivors = queueOccurrences(player) ?: return null
-            if (survivors.size !in 1 until SavedQueueLimits().items || survivors.any { it.second == key } ||
+            if (survivors.isEmpty() || survivors.any { it.second == key } ||
                 shuffled.size != survivors.size + 1) return null
-            return QueueRemovalTicket(index, removed.buildUpon().setUri(uri).build(), survivors.size,
-                queueSnapshotDigest(player), shuffled.toIntArray())
+            return QueueRemovalTicket(index, removed.buildUpon().setUri(uri).build(), queueSnapshot(player),
+                shuffled.toIntArray())
         }
 
         fun fromBundle(bundle: Bundle): QueueRemovalTicket? = runCatching {
-            val count = bundle.getInt(COUNT, -1)
+            val survivors = requireNotNull(bundle.getStringArray(SURVIVORS)).clone()
+            val count = survivors.size
             val index = bundle.getInt(INDEX, -1)
-            require(count in 1 until SavedQueueLimits().items && index in 0..count)
-            val digest = requireNotNull(bundle.getByteArray(DIGEST)).clone()
-            require(digest.size == DIGEST_BYTES)
+            require(count >= 1 && index in 0..count)
             val shuffled = requireNotNull(bundle.getIntArray(SHUFFLE)).clone()
             require(shuffled.size == count + 1 && shuffled.sorted() == (0..count).toList())
             val item = MediaItem.fromBundle(requireNotNull(bundle.getBundle(ITEM)))
             requireNotNull(queueOccurrenceKey(item))
             val uri = requireNotNull(restoreUrl(item.mediaId))
-            QueueRemovalTicket(index, item.buildUpon().setUri(uri).build(), count, digest, shuffled)
+            QueueRemovalTicket(index, item.buildUpon().setUri(uri).build(), survivors, shuffled)
         }.getOrNull()
     }
 }

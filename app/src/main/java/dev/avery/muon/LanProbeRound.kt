@@ -16,6 +16,7 @@ import okhttp3.Call
 import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONObject
 
 /** A scan owns its calls and pool, but never [base]'s shared dispatcher: closing must not shut that down. */
 internal class LanProbeRound(
@@ -80,7 +81,7 @@ internal class LanProbeRound(
             val server = call.readCancellable { response ->
                 val source = response.body?.source()
                 if (!response.isSuccessful || source == null || source.request(4097)) return@readCancellable null
-                if (parseTauonJson(source.readUtf8()).optInt("version") != 1) return@readCancellable null
+                if (JSONObject(source.readUtf8()).optInt("version") != 1) return@readCancellable null
                 DiscoveredServer("Tauon", endpoint.origin)
             }
             if (isCurrent()) server else null

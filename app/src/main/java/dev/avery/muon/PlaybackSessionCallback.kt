@@ -28,7 +28,6 @@ internal class PlaybackSessionCallback(
     private val admitSaved: (SavedRef) -> Boolean = { false },
     private val background: Executor = Executor { it.run() },
     private val shufflePlayer: ExoPlayer? = null,
-    private val queuePlayer: PlaybackQueuePlayer? = null,
 ) : MediaSession.Callback {
     override fun onConnectAsync(
         session: MediaSession,
@@ -57,11 +56,8 @@ internal class PlaybackSessionCallback(
             return super.onCustomCommand(session, controller, customCommand, args)
         if (!ownsQueue(session, controller)) return Futures.immediateFuture(
             SessionResult(SessionError.ERROR_PERMISSION_DENIED))
-        // The session may project a cached timeline for controllers; the queue guard's getters read the
-        // native player's actual state.
-        val editPlayer = queuePlayer ?: session.player
         if (action == UNDO_QUEUE_INSERTION.customAction) return Futures.immediateFuture(
-            SessionResult(if (applyInsertionUndo(editPlayer, args)) SessionResult.RESULT_SUCCESS
+            SessionResult(if (applyInsertionUndo(session.player, args)) SessionResult.RESULT_SUCCESS
                 else SessionError.ERROR_INVALID_STATE))
         if (action == INSERT_QUEUE_ITEM.customAction) {
             val insertion = QueueInsertionRequest.fromBundle(args) ?: return Futures.immediateFuture(
@@ -71,14 +67,14 @@ internal class PlaybackSessionCallback(
             return Futures.transform(admitted, { items ->
                 val item = items?.singleOrNull()
                 val exo = shufflePlayer ?: (session.player as? ExoPlayer)
-                SessionResult(if (item != null && insertion.applyTo(editPlayer, exo, item))
+                SessionResult(if (item != null && insertion.applyTo(session.player, exo, item))
                     SessionResult.RESULT_SUCCESS else SessionError.ERROR_INVALID_STATE)
             }, MoreExecutors.directExecutor())
         }
         if (action == REMOVE_QUEUE_ITEM.customAction) {
             val removal = QueueRemovalRequest.fromBundle(args) ?: return Futures.immediateFuture(
                 SessionResult(SessionError.ERROR_BAD_VALUE))
-            val ticket = removal.applyTo(editPlayer) ?: return Futures.immediateFuture(
+            val ticket = removal.applyTo(session.player) ?: return Futures.immediateFuture(
                 SessionResult(SessionError.ERROR_INVALID_STATE))
             return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS, ticket))
         }
@@ -86,13 +82,13 @@ internal class PlaybackSessionCallback(
             SessionResult(SessionError.ERROR_BAD_VALUE))
         val exo = shufflePlayer ?: (session.player as? ExoPlayer) ?: return Futures.immediateFuture(
             SessionResult(SessionError.ERROR_NOT_SUPPORTED))
-        if (!request.matches(editPlayer)) return Futures.immediateFuture(
+        if (!request.matches(session.player)) return Futures.immediateFuture(
             SessionResult(SessionError.ERROR_INVALID_STATE))
         val admitted = onAddMediaItems(session, controller, mutableListOf(request.item))
-        val handler = Handler(editPlayer.applicationLooper)
+        val handler = Handler(session.player.applicationLooper)
         return Futures.transform(admitted, { items ->
             val item = items?.singleOrNull()
-            SessionResult(if (item != null && request.apply(editPlayer, exo, item))
+            SessionResult(if (item != null && request.apply(session.player, exo, item))
                 SessionResult.RESULT_SUCCESS else SessionError.ERROR_INVALID_STATE)
         }, Executor { work ->
             // Guava propagates a rejection to the result; another exception would leave it pending.
@@ -111,7 +107,6 @@ internal class PlaybackSessionCallback(
             UnsupportedOperationException("Only Muon can supply queue items"),
         )
         return try {
-            require(playbackInputFits(mediaItems)) { "That queue has too many items or too much metadata" }
             val items = mediaItems.toMutableList()
             val saved = LinkedHashSet<SavedRef>()
             items.forEach { item ->

@@ -118,16 +118,16 @@ class SavedPagingTest {
         assertEquals(expected.indexOf(selected), result.plan.startIndex)
     }
 
-    @Test fun oversizedFullLibraryOffersTheChosenSingleCopyWithoutTruncation(): Unit = io {
+    @Test fun aLibraryBeyondTheRetiredCountLimitQueuesWholeAndSingleStillPlaysTheChosenCopy(): Unit = io {
         entries = (0..2050).map(::entry)
         val snapshot = paging.reload(0) {}.page.snapshot
         val selected = entries.last()
-        val refusal = paging.playback(snapshot, selected.ref, false) {} as SavedPlaybackResult.TooLarge
-        assertEquals(selected, refusal.entry)
+        val full = paging.playback(snapshot, selected.ref, false) {} as SavedPlaybackResult.Ready
+        val expected = sortSaved(entries)
+        assertEquals(expected.map { it.ref.handle }, full.plan.items.map { it.mediaId })
+        assertEquals(expected.indexOf(selected), full.plan.startIndex)
         val single = paging.playback(snapshot, selected.ref, true) {} as SavedPlaybackResult.Ready
         assertEquals(listOf(selected.ref.handle), single.plan.items.map { it.mediaId })
-        assertEquals(2051L, SavedCatalog.open(context).use { it.snapshot().count })
-        assertEquals(2051, entries.size)
     }
 
     @Test fun staleOrIncompleteSingleSelectionNeverBuildsAReplacementQueue(): Unit = io {

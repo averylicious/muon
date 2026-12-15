@@ -23,12 +23,12 @@ MainActivity ──binds──▶ PlaybackService (Media3 MediaSessionService)
 | Files | Hold |
 |---|---|
 | `MainActivity.kt`, `MuonApp.kt` | Activity lifecycle and `MediaController` binding; the shell: tabs, overlays, scaffold, queue start and Back targets |
-| `PlaybackService.kt`, `PlaybackSessionCallback.kt`, `PlaybackQueuePlayer.kt` | The Media3 session and player; owns the queue and survives the UI. Trusted system controllers operate the existing queue only. Only a debuggable app (the [Diagnostic build](ci.md#diagnostic-build-opt-in-never-published)) attaches Media3's `EventLogger` |
+| `PlaybackService.kt`, `PlaybackSessionCallback.kt` | The Media3 session and player; owns the queue and survives the UI. Trusted system controllers operate the existing queue only. Only a debuggable app (the [Diagnostic build](ci.md#diagnostic-build-opt-in-never-published)) attaches Media3's `EventLogger` |
 | `PlaybackState.kt`, `PlaybackModes.kt`, `PlaybackModePreferences.kt`, `PlaybackProgress.kt` | `PlaybackUi`, the ticking position and listener; shuffle/repeat and their remembered choice |
 | `LiveQueue.kt`, `QueueModel.kt`, `QueueInsertion.kt`, `QueueRemovalUndo.kt`, `QueueScreen.kt` | Building, inserting into and undoing changes to the queue; the Queue overlay |
 | `ReplayGain.kt` | Volume normalization (#97) |
-| `LibraryModel.kt`, `LibraryLoad*.kt`, `LibraryProjections.kt`, `LibraryGroups.kt`, `LibraryAlbums.kt`, `LibraryArtists.kt`, `LibrarySorting.kt`, `LibraryPreferences.kt`, `LibraryPages.kt` | Connection state, bounded library loads, worker-made album/artist/song views, sort order and which page the Library tab shows |
-| `TauonApi.kt`, `TauonJson.kt`, `TauonTracklist.kt`, `TrackAlbumMetadata.kt` | HTTP calls, strict JSON parsing and response size limits ([album metadata](album-metadata.md)) |
+| `LibraryModel.kt`, `LibraryLoad*.kt`, `LibraryProjections.kt`, `LibraryGroups.kt`, `LibraryAlbums.kt`, `LibraryArtists.kt`, `LibrarySorting.kt`, `LibraryPreferences.kt`, `LibraryPages.kt` | Connection state, library loads, worker-made album/artist/song views, sort order and which page the Library tab shows |
+| `TauonApi.kt`, `TauonTracklist.kt`, `TrackAlbumMetadata.kt` | HTTP calls, streaming tracklist parsing and response size limits ([album metadata](album-metadata.md)) |
 | `ServerEndpoint.kt` | **Security boundary.** Parses and validates a server address |
 | `ServerDiscovery.kt`, `DiscoveryState.kt`, `LanProbe*.kt`, `LocalNetwork.kt` | NSD discovery ([contract](discovery.md)), the /24 LAN probe and Android 17's local network permission |
 | `Artwork.kt`, `ArtworkCache.kt`, `LiveArtwork.kt`, `NotificationArtwork.kt` | Cover fetch, decode at the drawn size, memory `LruCache` and disk cache, and session/notification artwork |
@@ -75,7 +75,7 @@ These files carry ownership, journal and cancellation contracts in their doc com
 3. **Package IDs and signing identities are fixed.** `dev.avery.muon` (Stable) and `dev.avery.muon.canary` (Canary) install side by side. Never change them, the keystores or the Obtainium update paths without explicit user authorization.
 4. **State must not be signalled by colour alone.** Every toggle carries a shape cue *and* a `stateDescription`.
 5. **Response bodies are size-capped** (16 MiB JSON, 4 MiB artwork). Keep the caps when touching `TauonApi` or `Artwork`.
-6. **Unavailable tracks are never queued**, and a queue is built in full or refused, never silently truncated.
+6. **Unavailable tracks are never queued**, and a queue is built in full, never silently truncated.
 
 ## Performance notes
 

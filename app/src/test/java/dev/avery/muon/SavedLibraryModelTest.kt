@@ -119,14 +119,13 @@ class SavedLibraryModelTest {
         assertTrue(cache.isCached(key, 0, bytes.size.toLong()))
     }
 
-    @Test fun oversizedLiveLibraryFallsBackToSavedCopiesWithTheActualResourceErrorStillVisible() {
+    @Test fun oversizedPlaylistLabelFallsBackToSavedCopiesWithTheActualResourceErrorStillVisible() {
         unknownCopy()
         val socket = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))
         socket.soTimeout = 5000
         val worker = Executors.newSingleThreadExecutor()
         val replies = listOf("/api1/version" to "{\"version\":1}",
-            "/api1/playlists" to ("{\"playlists\":[" + (0..2048).joinToString(",") {
-                "{\"id\":\"$it\",\"name\":\"List\",\"count\":0}" } + "]}"))
+            "/api1/playlists" to "{\"playlists\":[{\"id\":\"1\",\"name\":\"${"x".repeat(PLAYLIST_LABEL_BYTES)}\",\"count\":0}]}")
         val serving = worker.submit {
             for ((path, json) in replies) socket.accept().use { client ->
                 client.soTimeout = 5000
@@ -144,7 +143,7 @@ class SavedLibraryModelTest {
             model.address = "http://127.0.0.1:${socket.localPort}"
             model.connect()
             pumpUntil { !model.busy && model.offline }
-            assertTrue(model.error.orEmpty().contains("resource limits"))
+            assertTrue(model.error.orEmpty().contains("16 KiB"))
             assertTrue(model.error.orEmpty().contains("saved copies still play"))
             assertEquals(1, model.saved.size)
             assertTrue(model.saved.single().complete)

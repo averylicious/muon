@@ -13,24 +13,21 @@ import java.util.concurrent.TimeUnit
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], manifest = Config.NONE)
-class LibraryApiBudgetTest {
-    @Test fun publicTracksApiRejectsWideArrayThenRetriesWithoutDroppingTags() {
-        val bad = "{\"tracks\":[" + (0..50_000).joinToString(",") { "{\"id\":$it}" } + "]}"
-        val good = "{\"tracks\":[{\"id\":42,\"title\":\"Complete title\",\"artist\":\"Artist\",\"album\":\"Album\",\"duration\":180000,\"can_download\":true}]}"
-        serve("/api1/tracklist/1", listOf(bad, good)) { api ->
-            assertThrows(LibraryResourceLimit::class.java) { runBlocking { api.tracks("1") } }
-            assertEquals(listOf(TauonTrack(42, "Complete title", "Artist", "Album", 180_000, true, false)),
-                runBlocking { api.tracks("1") })
+class LibraryApiScaleTest {
+    @Test fun publicTracksApiKeepsEveryRecordBeyondTheRetiredEntryLimit() {
+        val wide = "{\"tracks\":[" + (0..50_000).joinToString(",") { "{\"id\":$it,\"title\":\"Song $it\"}" } + "]}"
+        serve("/api1/tracklist/1", listOf(wide)) { api ->
+            val tracks = runBlocking { api.tracks("1") }
+            assertEquals((0L..50_000L).toList(), tracks.map { it.id })
+            assertEquals("Song 50000", tracks.last().title)
         }
     }
 
-    @Test fun publicPlaylistsApiRejectsWideArrayThenRetriesInServerOrder() {
-        val bad = "{\"playlists\":[" + (0..2_048).joinToString(",") { "{\"id\":\"$it\",\"name\":\"List\",\"count\":0}" } + "]}"
-        val good = "{\"playlists\":[{\"id\":\"2\",\"name\":\"Second\",\"count\":0},{\"id\":\"1\",\"name\":\"First\",\"count\":1}]}"
-        serve("/api1/playlists", listOf(bad, good)) { api ->
-            assertThrows(LibraryResourceLimit::class.java) { runBlocking { api.playlists() } }
-            assertEquals(listOf(TauonPlaylist("2", "Second", 0), TauonPlaylist("1", "First", 1)),
-                runBlocking { api.playlists() })
+    @Test fun publicPlaylistsApiKeepsEveryPlaylistInServerOrderBeyondTheRetiredCountLimit() {
+        val ids = 2_048 downTo 0
+        val wide = "{\"playlists\":[" + ids.joinToString(",") { "{\"id\":\"$it\",\"name\":\"List $it\",\"count\":0}" } + "]}"
+        serve("/api1/playlists", listOf(wide)) { api ->
+            assertEquals(ids.map { TauonPlaylist("$it", "List $it", 0) }, runBlocking { api.playlists() })
         }
     }
 
