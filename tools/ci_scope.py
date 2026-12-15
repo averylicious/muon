@@ -61,8 +61,9 @@ def published_canaries():
             uploaded = {asset['name'] for asset in assets if isinstance(asset, dict)
                         and isinstance(asset.get('name'), str) and asset.get('state') == 'uploaded'
                         and type(asset.get('size')) is int and asset['size'] > 0}
-            required = {f'muon-canary-{tag}.apk', 'SHA256SUMS', 'BUILD.txt'}
-            if required <= uploaded:
+            current_assets = {f'muon-{tag}-universal-debug.apk', 'SHA256SUMS'}
+            legacy_assets = {f'muon-canary-{tag}.apk', 'SHA256SUMS', 'BUILD.txt'}
+            if current_assets <= uploaded or legacy_assets <= uploaded:
                 published[tag] = target
     return published
 

@@ -19,10 +19,10 @@ def expectations(env=os.environ):
         raise ValueError(f'{diagnostic_mode.DIAGNOSTIC_GRADLE_ENV} does not match the selected build mode')
     canary = '-canary.' + env['MUON_VERSION_CODE']
     return [
-        ('debug', 'dev.avery.muon.diagnostic' if diagnostic else 'dev.avery.muon',
+        ('debug', 'dev.avery.muon.diagnostic' if diagnostic else 'dev.avery.muon.canary',
          'Muon diag' if diagnostic else 'Muon β',
          canary + '-diagnostic' if diagnostic else canary, diagnostic),
-        ('release', 'dev.avery.muon.release', 'Muon', '', False),
+        ('release', 'dev.avery.muon', 'Muon', '', False),
     ]
 
 

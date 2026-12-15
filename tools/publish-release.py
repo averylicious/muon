@@ -45,16 +45,15 @@ def publish():
         raise SystemExit('Debug-signed release artifacts are never published')
     output = Path('release-output')
     output.mkdir(exist_ok=True)
-    name = f'muon-{channel}-{display_version}.apk'
+    name = f'muon-{display_version}-universal-{variant}.apk'
     shutil.copyfile(apk, output / name)
     (output / 'SHA256SUMS').write_text(f'{checksum}  {name}\n')
-    shutil.copyfile(source / 'BUILD.txt', output / 'BUILD.txt')
-    package = 'dev.avery.muon' if canary else 'dev.avery.muon.release'
+    package = 'dev.avery.muon.canary' if canary else 'dev.avery.muon'
     notes = Path('release-notes.md')
     notes.write_text(
         f'{title}\n\nPackage: `{package}`. Android 9 or newer. Version code: {run}.\n\n'
-        + ('Development build; may contain regressions. Updates the original Muon debug app.\n\n' if canary else
-           'Stable channel; installs alongside Muon Canary with separate settings.\n\n')
+        + ('Development build; may contain regressions. Installs alongside Stable (`dev.avery.muon`) with separate settings.\n\n' if canary else
+           'Stable channel (`dev.avery.muon`); installs alongside Muon Canary (`dev.avery.muon.canary`) with separate settings.\n\n')
         + f'Commit: `{sha}`\nBuild and checks: https://github.com/{repo}/actions/runs/{os.environ["GITHUB_RUN_ID"]}\n\n'
         + 'Download the APK directly or follow the [Obtainium setup guide]'
         + f'(https://github.com/{repo}/blob/{sha}/docs/obtainium.md). '
@@ -78,7 +77,7 @@ def publish():
             args.append('--verify-tag')
         gh(*args)
     gh('release', 'upload', tag, '--repo', repo, '--clobber',
-       str(output / name), str(output / 'SHA256SUMS'), str(output / 'BUILD.txt'))
+       str(output / name), str(output / 'SHA256SUMS'))
     gh('release', 'edit', tag, '--repo', repo, '--title', title, '--notes-file', str(notes),
        '--draft=false', f'--prerelease={str(canary).lower()}', f'--latest={str(not canary).lower()}')
     print(gh('release', 'view', tag, '--repo', repo, '--json', 'url', '--jq', '.url'))
