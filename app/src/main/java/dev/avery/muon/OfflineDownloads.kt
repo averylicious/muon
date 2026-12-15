@@ -82,4 +82,6 @@ internal fun decodeSong(data: ByteArray): TauonTrack? {
 
 /** Where a song's record travels: in its media item's extras, and in its played-song copy's metadata. */
 internal const val SONG_EXTRA = "muon.song"
+/** Whether Tauon said the song has lyrics, so its played copy asks for them. */
+internal const val LYRICS_EXTRA = "muon.lyrics"
 internal const val SONG_METADATA = "muon-song"

@@ -29,6 +29,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.MediaItem
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** Below this much room for the words, a large header is taking space the song needs. */
 private const val LYRICS_MINIMUM_BODY = 200f
@@ -67,13 +69,17 @@ private fun Lyrics(item: MediaItem?, embedded: Boolean, position: () -> Long, se
     LaunchedEffect(attempt, prefs.online) {
         failure = false; found = false; synced = null; loaded = false
         if (item == null) { lyrics = "Play a song to view lyrics"; return@LaunchedEffect }
-        // Not asked of Tauon by track number, which may now name another song, nor of LRCLIB: only what
-        // it already answered for the live song is shown.
+        // Not asked of Tauon by track number, which may now name another song, nor of LRCLIB ([savedLyricsView]).
         if (isSavedHandle(item.mediaId)) {
-            val cached = try { if (prefs.online) songSyncedLyrics(context, item, network = false) else null }
+            val view = savedLyricsView(cached = {
+                try { if (prefs.online) songSyncedLyrics(context, item, network = false) else null }
                 catch (e: CancellationException) { throw e } catch (e: Exception) { null }
-            synced = (cached as? SyncedLookup.Found)?.lrc?.let(::parseLrc)
-            if (synced == null) lyrics = if (cached == SyncedLookup.Instrumental) "Instrumental" else "No saved lyrics"
+            }, stored = { withContext(Dispatchers.IO) { runCatching { OfflineStore.savedLyrics(item.mediaId) }.getOrNull() } })
+            when (view) {
+                is SavedLyricsView.Synced -> synced = view.lines
+                is SavedLyricsView.Plain -> { lyrics = view.text; found = true }
+                is SavedLyricsView.Message -> lyrics = view.text
+            }
             return@LaunchedEffect
         }
         lyrics = "Loading lyrics…"

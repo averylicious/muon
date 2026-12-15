@@ -30,8 +30,26 @@ internal fun cacheFull(used: Long, limit: Long): Boolean = limit > 0 && used >= 
 
 /** The played-song cache's use and limit, for Compose to read; written on the main thread. */
 internal object PlayedCacheState {
-    var used by mutableLongStateOf(0L)
+    var audio by mutableLongStateOf(0L)
+    /** Played copies' own covers and lyrics ([PlayedExtras]). */
+    var extras by mutableLongStateOf(0L)
+    val used: Long get() = audio + extras
     var limit by mutableLongStateOf(DEFAULT_CACHE_LIMIT)
+}
+
+/**
+ * Bytes kept beside played copies, which count towards the played-song limit. Called under the cache's
+ * own lock, so both are memory only: no file is touched and nothing waits.
+ */
+internal interface PlayedSideBytes {
+    fun total(): Long
+    /** [key]'s audio is gone: stop counting its files now, and delete them later on another thread. */
+    fun forget(key: String)
+
+    object None : PlayedSideBytes {
+        override fun total() = 0L
+        override fun forget(key: String) {}
+    }
 }
 
 /**
@@ -43,7 +61,8 @@ internal object PlayedCacheState {
  */
 @androidx.annotation.OptIn(UnstableApi::class)
 internal class PlayedSongEvictor(limit: Long, private val removable: (String) -> Boolean = { true },
-    private val order: PlayedSpanOrder = MemoryPlayedSpanOrder(), private val report: (Long) -> Unit) : CacheEvictor {
+    private val order: PlayedSpanOrder = MemoryPlayedSpanOrder(), private val side: PlayedSideBytes = PlayedSideBytes.None,
+    private val report: (Long) -> Unit) : CacheEvictor {
     @Volatile private var limit = limit
     private var size = 0L
     private var cache: Cache? = null
@@ -85,6 +104,7 @@ internal class PlayedSongEvictor(limit: Long, private val removable: (String) ->
             while (guard-- > 0) {
                 val key = order.oldest(null, removable) ?: return
                 active.removeResource(key)
+                side.forget(key)
             }
         }
     }
@@ -98,9 +118,10 @@ internal class PlayedSongEvictor(limit: Long, private val removable: (String) ->
     /** Oldest songs first, never the one being written. */
     private fun evict(cache: Cache, required: Long, keep: String?) {
         var guard = order.count
-        while (size + required > limit && guard-- > 0) {
+        while (size + side.total() + required > limit && guard-- > 0) {
             val oldest = order.oldest(keep, removable) ?: return
             cache.removeResource(oldest)
+            side.forget(oldest)
         }
     }
 }

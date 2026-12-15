@@ -48,7 +48,9 @@ class PlaybackService : MediaSessionService() {
         player.addListener(object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 if (mediaItem == null || OfflineStore.phoneOnlyView || isSavedHandle(mediaItem.mediaId)) return
-                OfflineStore.copyPlayed(this@PlaybackService, mediaItem.mediaId, mediaItem.mediaMetadata.extras?.getByteArray(SONG_EXTRA))
+                val extras = mediaItem.mediaMetadata.extras
+                OfflineStore.copyPlayed(this@PlaybackService, mediaItem.mediaId, extras?.getByteArray(SONG_EXTRA),
+                    lyrics = extras?.getBoolean(LYRICS_EXTRA) == true)
             }
             override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
                 // From the playing song, so everything else is still to come.
@@ -128,5 +130,8 @@ fun TauonTrack.mediaItem(endpoint: ServerEndpoint): MediaItem = MediaItem.Builde
         .setDurationMs(durationMs.takeIf { it > 0 })
         .setArtworkUri(android.net.Uri.parse(liveArtworkUrl(endpoint)))
         // Lets the service keep a played copy the offline library can list.
-        .setExtras(android.os.Bundle().apply { putByteArray(SONG_EXTRA, encodeSong(this@mediaItem)) }).build())
+        .setExtras(android.os.Bundle().apply {
+            putByteArray(SONG_EXTRA, encodeSong(this@mediaItem))
+            putBoolean(LYRICS_EXTRA, hasLyrics)
+        }).build())
     .build().let(::queueOccurrence)

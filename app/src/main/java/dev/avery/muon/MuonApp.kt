@@ -228,7 +228,16 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
         val playingId = trackIdFromMediaId(ui.item?.mediaId, origin)
         // Read from the library: the player's item doesn't say whether Tauon has lyrics.
         val playingTrack = remember(playingId, snapshot) { playingId?.let { id -> snapshot.tracks.firstOrNull { it.id == id } } }
-        val playingLyrics = playingTrack?.hasLyrics == true
+        // A saved copy has no library row; its lyrics are the ones kept with it.
+        val playingMediaId = ui.item?.mediaId
+        val savedLyricsKept by produceState(false, playingMediaId) {
+            value = false
+            val id = playingMediaId?.takeIf { isSavedHandle(it) } ?: return@produceState
+            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { OfflineStore.hasSavedLyrics(id) }.getOrDefault(false)
+            }
+        }
+        val playingLyrics = playingTrack?.hasLyrics == true || savedLyricsKept
         // Jump back in: each album is remembered as a song from it starts, for the server it came from.
         LaunchedEffect(playingId, origin, snapshot) {
             val server = origin ?: return@LaunchedEffect
