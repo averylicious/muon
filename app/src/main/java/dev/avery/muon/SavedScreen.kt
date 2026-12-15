@@ -320,7 +320,8 @@ private fun StatusLine(icon: String, text: String, strong: Boolean) {
 @Composable
 private fun SavedCover(entry: SavedEntry, modifier: Modifier, current: Boolean = false, playing: Boolean = false) {
     Box(modifier.clip(RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
-        if (entry.ownCover) Artwork(savedArtUrl(entry.ref.requestId), Modifier.fillMaxSize())
+        val cover = entry.coverUrl()
+        if (cover != null) Artwork(cover, Modifier.fillMaxSize())
         else CoverPlaceholder(Modifier.fillMaxSize())
         if (current) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)))

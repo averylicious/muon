@@ -280,6 +280,7 @@ internal fun savedOrigin(address: String?): String? = address?.let {
  * Lists one shelf's download rows and, for the phone, its played copies, without changing them. Rows
  * being removed are left out; unknown or unreadable tags are kept as entries with no song. Played copies
  * are listed only when complete: a partial one is a copy still being made, or one given up on.
+ * `ownsCover` is asked with a new save's request ID or a played copy's key.
  * Reads the index and the cache's in-memory state: call it off the main thread.
  */
 // The Cache overloads are fixture seams; production uses SavedAudio directly.
@@ -366,7 +367,7 @@ private fun projectSavedInventory(shelf: SavedShelf, downloads: () -> Sequence<D
             val from = metadata.get(SAVED_FROM_METADATA, null as String?) ?: key.removePrefix(PLAYED_PREFIX)
             val songData = metadata.get(SONG_METADATA, null as ByteArray?)
             emit(SavedEntry(ref, songData?.let(::decodeSavedSong),
-                savedOrigin(from), null, coverage, bytes, ownCover = false,
+                savedOrigin(from), null, coverage, bytes, ownCover = ownsCover(key),
                 storedMetadataTooLarge = state.displayMetadataLimited || (songData != null && songData.size > TRACK_METADATA_MAX_BYTES),
                 addedMs = state.touchedMs))
             return true
@@ -402,6 +403,32 @@ internal fun savedArtRequest(url: String): String? {
     } catch (_: IllegalArgumentException) { null }
 }
 
+/** A played copy's own cover, named by its played-copy key; resolved only from that copy's own file. */
+internal const val PLAYED_ART_SCHEME = "muon-played-art"
+
+internal fun playedArtUrl(key: String): String = "$PLAYED_ART_SCHEME:" +
+    java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(key.toByteArray(Charsets.UTF_8))
+
+/** The played-copy key a [playedArtUrl] names; null for any other address. */
+internal fun playedArtRequest(url: String): String? {
+    if (!url.startsWith("$PLAYED_ART_SCHEME:") || url.length > SAVED_HANDLE_MAX) return null
+    return try {
+        String(java.util.Base64.getUrlDecoder().decode(url.removePrefix("$PLAYED_ART_SCHEME:")), Charsets.UTF_8)
+            .takeIf { it.startsWith(PLAYED_PREFIX) && playedArtUrl(it) == url }
+    } catch (_: IllegalArgumentException) { null }
+}
+
+/** Whether [url] names a saved copy's own cover, which is read from the phone and never fetched. */
+internal fun isSavedCoverUrl(url: String): Boolean =
+    url.startsWith("$SAVED_ART_SCHEME:") || url.startsWith("$PLAYED_ART_SCHEME:")
+
+/** The entry's own cover address, or null when it has none. */
+internal fun SavedEntry.coverUrl(): String? = when {
+    !ownCover -> null
+    ref.source == SavedSource.Played -> playedArtUrl(ref.key)
+    else -> savedArtUrl(ref.requestId)
+}
+
 internal fun SavedEntry.title(): String = displaySong?.title?.takeIf { it.isNotBlank() }
     ?: if (metadataTooLarge) "Saved song (metadata too large)" else "Unknown saved song"
 
@@ -423,7 +450,7 @@ internal fun SavedEntry.mediaItem(): MediaItem = MediaItem.Builder()
         .setAlbumTitle(displaySong?.album?.takeIf { it.isNotBlank() })
         .setAlbumArtist(displaySong?.albumArtist?.takeIf { it.isNotBlank() }?.let(::displayCredits))
         .setDurationMs(displaySong?.durationMs?.takeIf { it > 0 })
-        .apply { if (ownCover) setArtworkUri(Uri.parse(savedArtUrl(ref.requestId))) }
+        .apply { coverUrl()?.let { setArtworkUri(Uri.parse(it)) } }
         .setExtras(Bundle().apply {
             putString(SAVED_SOURCE_EXTRA, ref.source.token)
             putString(SAVED_SHELF_EXTRA, ref.shelf.token)

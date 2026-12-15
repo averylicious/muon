@@ -42,6 +42,7 @@ At rest, Search shows your recent searches, top artists and recent albums. Typin
 
 - **Saved copies:** save a song from its menu, or a whole album, artist or playlist with **Save copies**. Saved songs show a check, play with no network, and stay until you delete them. They are Opus copies at 84 kbps, made by Tauon.
 - **Played-song cache:** songs you play are also kept automatically, up to a limit you choose in Settings (1, 2, 5 or 10 GB; 2 GB by default). When it's full, the oldest go first.
+- **Covers and lyrics offline:** saved and cached songs keep their cover, and the lyrics Tauon has for them, so both show with no network: in On this device, Now Playing, the queue and the notification. Lyrics come only from your Tauon server; if online lyrics are on and LRCLIB already found timed lyrics for the song, those show first. Covers and lyrics of cached songs count towards the cache limit.
 - **On this device:** opened from Settings, it lists every copy on the phone or its SD card in one list, with search (title, artist, album), an **All · Downloads · Cached** filter, A–Z, Artist or Recently added order, and **Play** and **Shuffle** for the copies shown. A tap plays the shown list from that copy. Each copy has its details and Delete.
 - **When Tauon can't be reached:** Muon shows only what's on the phone, and Retry reconnects.
 - **Lossless streams:** these play from memory and are never written to storage.

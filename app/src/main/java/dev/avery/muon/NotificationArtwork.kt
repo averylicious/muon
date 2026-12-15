@@ -61,10 +61,11 @@ private val notificationArtworkExecutor: ListeningExecutorService by lazy {
 @androidx.annotation.OptIn(UnstableApi::class)
 internal fun notificationBitmapLoader(context: Context, upstream: DataSource.Factory,
     executor: ListeningExecutorService = notificationArtworkExecutor,
+    playedArt: (String) -> ByteArray? = { OfflineStore.current()?.playedExtras?.art?.forEntry(it) },
     savedArt: (String) -> ByteArray? = { OfflineStore.current()?.art?.forEntry(it) }): BitmapLoader {
     val delegate = DataSourceBitmapLoader.Builder(context)
         .setExecutorService(executor)
-        .setDataSourceFactory { LimitedArtworkSource(SavedArtworkSource(upstream.createDataSource(), savedArt)) }
+        .setDataSourceFactory { LimitedArtworkSource(SavedArtworkSource(upstream.createDataSource(), savedArt, playedArt)) }
         .setMaximumOutputDimension(NOTIFICATION_ART_SIDE).build()
     return object : BitmapLoader {
         override fun supportsMimeType(mimeType: String): Boolean = delegate.supportsMimeType(mimeType)
@@ -106,15 +107,19 @@ internal class LimitedArtworkSource(private val upstream: DataSource) : DataSour
 /** Entry-owned artwork is resolved locally; malformed/missing local handles never fall back to HTTP. */
 @androidx.annotation.OptIn(UnstableApi::class)
 internal class SavedArtworkSource(private val upstream: DataSource,
-    private val saved: (String) -> ByteArray?) : DataSource {
+    private val saved: (String) -> ByteArray?,
+    private val played: (String) -> ByteArray? = { OfflineStore.current()?.playedExtras?.art?.forEntry(it) }) : DataSource {
     private var active: DataSource? = null
     private val listeners = ArrayList<TransferListener>()
 
     override fun addTransferListener(transferListener: TransferListener) { listeners += transferListener }
     override fun open(dataSpec: DataSpec): Long {
-        val source = if (dataSpec.uri.scheme.equals(SAVED_ART_SCHEME, ignoreCase = true)) {
-            val id = savedArtRequest(dataSpec.uri.toString()) ?: throw IOException("Invalid saved artwork handle")
-            val bytes = saved(id) ?: throw IOException("Saved artwork isn't available")
+        val scheme = dataSpec.uri.scheme
+        val source = if (scheme.equals(SAVED_ART_SCHEME, ignoreCase = true) || scheme.equals(PLAYED_ART_SCHEME, ignoreCase = true)) {
+            val url = dataSpec.uri.toString()
+            val bytes = savedArtRequest(url)?.let { saved(it) ?: throw IOException("Saved artwork isn't available") }
+                ?: playedArtRequest(url)?.let { played(it) ?: throw IOException("Saved artwork isn't available") }
+                ?: throw IOException("Invalid saved artwork handle")
             if (bytes.size > NOTIFICATION_ART_BYTES) throw IOException("Saved artwork exceeds 4 MiB")
             ByteArrayDataSource(bytes)
         } else upstream

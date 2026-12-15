@@ -160,10 +160,7 @@ private suspend fun fetchArtwork(request: ArtworkRequest, size: Int, disk: Artwo
         fun keep(art: Bitmap): Bitmap? = ArtworkIdentities.ifCurrent(request) { artCache.put(key, art); art }
         // A saved copy's own cover is read from that entry's file and nowhere else, never fetched.
         // A live song's picture never comes from a saved copy: one kept under its number may be another song's.
-        savedArtRequest(url)?.let { requestId ->
-            return@withContext OfflineStore.current()?.art?.forEntry(requestId)?.let { decodeArtwork(it, size) }?.let(::keep)
-        }
-        if (url.startsWith("$SAVED_ART_SCHEME:")) return@withContext null
+        if (isSavedCoverUrl(url)) return@withContext OfflineStore.savedCover(url)?.let { decodeArtwork(it, size) }?.let(::keep)
         if (identity != null) disk.read(diskKey, identity)?.let { decodeArtwork(it, size) }?.let { art ->
             return@withContext keep(art)
         }
