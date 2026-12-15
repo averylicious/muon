@@ -258,8 +258,10 @@ private fun SaveCopiesIcon(batch: ActiveSaveBatch?) {
         when (shown) {
             SavePhase.Saving -> {
                 val ink = LocalContentColor.current
-                CircularWavyProgressIndicator(progress = { share }, modifier = Modifier.size(32.dp), color = ink,
-                    trackColor = ink.copy(alpha = 0.24f))
+                val track = ink.copy(alpha = 0.24f)
+                if ((batch?.doneCount ?: 0) > 0) CircularWavyProgressIndicator(progress = { share },
+                    modifier = Modifier.size(32.dp), color = ink, trackColor = track)
+                else CircularWavyProgressIndicator(modifier = Modifier.size(32.dp), color = ink, trackColor = track)
             }
             SavePhase.Done -> MuonIcon("check", Modifier.size(22.dp))
             SavePhase.Idle -> MuonIcon("download", Modifier.size(22.dp))
