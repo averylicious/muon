@@ -13,8 +13,6 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -69,12 +67,21 @@ private fun Lyrics(item: MediaItem?, embedded: Boolean, position: () -> Long, se
     LaunchedEffect(attempt, prefs.online) {
         failure = false; found = false; synced = null; loaded = false
         if (item == null) { lyrics = "Play a song to view lyrics"; return@LaunchedEffect }
-        // Not asked of Tauon by track number, which may now name another song.
-        if (isSavedHandle(item.mediaId)) { lyrics = "Lyrics unavailable for saved copies"; return@LaunchedEffect }
+        // Not asked of Tauon by track number, which may now name another song, nor of LRCLIB: only what
+        // it already answered for the live song is shown.
+        if (isSavedHandle(item.mediaId)) {
+            val cached = try { if (prefs.online) songSyncedLyrics(context, item, network = false) else null }
+                catch (e: CancellationException) { throw e } catch (e: Exception) { null }
+            synced = (cached as? SyncedLookup.Found)?.lrc?.let(::parseLrc)
+            if (synced == null) lyrics = if (cached == SyncedLookup.Instrumental) "Instrumental" else "No saved lyrics"
+            return@LaunchedEffect
+        }
         lyrics = "Loading lyrics…"
         // Online first when it is on, Tauon's text when LRCLIB has nothing; a failed lookup is not the
         // user's problem while Tauon may still have words, so it falls through quietly.
-        if (prefs.online) synced = try { onlineLyrics(context, item) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
+        if (prefs.online) synced = try {
+            (songSyncedLyrics(context, item, network = true) as? SyncedLookup.Found)?.lrc?.let(::parseLrc)
+        } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
         if (synced != null) { loaded = true; return@LaunchedEffect }
         try {
             val id = item.mediaId.substringAfterLast('/').toLong()
@@ -141,19 +148,11 @@ private fun Lyrics(item: MediaItem?, embedded: Boolean, position: () -> Long, se
     }
 }
 
-/** From the cache, or else from LRCLIB, which it then caches; null when there are none. */
-private suspend fun onlineLyrics(context: android.content.Context, item: MediaItem): List<LyricLine>? {
+private suspend fun songSyncedLyrics(context: android.content.Context, item: MediaItem, network: Boolean): SyncedLookup? {
     val meta = item.mediaMetadata
-    val title = meta.title?.toString().orEmpty()
-    val artist = meta.artist?.toString().orEmpty()
-    if (title.isBlank() || artist.isBlank()) return null
-    val durationS = ((meta.durationMs ?: 0L) / 1000).toInt()
-    val key = syncedLyricsKey(title, artist, durationS)
-    val cache = SyncedLyricsCache(context)
-    val lrc = withContext(Dispatchers.IO) { cache.read(key) }
-        ?: Lrclib.synced(title, artist, meta.albumTitle?.toString().orEmpty(), durationS)
-            ?.also { withContext(Dispatchers.IO) { cache.write(key, it) } }
-    return lrc?.let(::parseLrc)
+    return syncedLyrics(SyncedLyricsCache(context), if (network) Lrclib.forApp(context) else null,
+        meta.title?.toString().orEmpty(), meta.artist?.toString().orEmpty(), meta.albumTitle?.toString().orEmpty(),
+        ((meta.durationMs ?: 0L) / 1000).toInt())
 }
 
 /** After a scroll by hand, the lines stop following the song for this long, so a reader is not pulled away. */
