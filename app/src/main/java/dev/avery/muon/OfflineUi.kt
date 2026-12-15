@@ -1,6 +1,7 @@
 package dev.avery.muon
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -13,14 +14,20 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.WavyProgressIndicatorDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
@@ -48,10 +55,19 @@ internal fun SavingPill(visible: Boolean, batch: ActiveSaveBatch?, modifier: Mod
         exit = fadeOut(motionShort()) + slideOutVertically(motionShort()) { it / 2 },
         label = "saving pill") {
         val colors = MaterialTheme.colorScheme
+        val share by animateFloatAsState(batch?.progress ?: 0f, WavyProgressIndicatorDefaults.ProgressAnimationSpec, label = "saving pill")
+        val stroke = Stroke(width = with(LocalDensity.current) { 2.5.dp.toPx() }, cap = StrokeCap.Round)
+        val track = colors.inverseOnSurface.copy(alpha = 0.25f)
         Surface(shape = RoundedCornerShape(50), color = colors.inverseSurface, contentColor = colors.inverseOnSurface,
             shadowElevation = 6.dp) {
-            Row(Modifier.heightIn(min = 48.dp).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                MuonIcon("download", Modifier.size(18.dp))
+            Row(Modifier.heightIn(min = 48.dp).padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                // Indeterminate until the first song settles so "Saving 0 of N" doesn't sit on an empty track.
+                if ((batch?.doneCount ?: 0) > 0) CircularWavyProgressIndicator(
+                    progress = { share }, modifier = Modifier.size(24.dp), color = colors.inverseOnSurface,
+                    trackColor = track, stroke = stroke, trackStroke = stroke, gapSize = 2.dp, wavelength = 10.dp)
+                else CircularWavyProgressIndicator(
+                    modifier = Modifier.size(24.dp), color = colors.inverseOnSurface,
+                    trackColor = track, stroke = stroke, trackStroke = stroke, gapSize = 2.dp, wavelength = 10.dp)
                 Spacer(Modifier.width(10.dp))
                 Text(batch?.let { "Saving ${it.doneCount} of ${it.totalCount}" } ?: "Saving",
                     style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
