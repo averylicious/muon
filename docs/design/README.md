@@ -2,9 +2,8 @@
 
 This directory separates what the app draws today from proposals, so coding and design agents always know which is which:
 
-- [`current/`](current/README.md) — **Real device screenshots** of the currently implemented app (Pixel 8, Gen 3 — M3 Expressive, frozen RC `.1420`). Always treat `current/` — then the Compose code — as ground truth for the existing UI. **Never place unimplemented proposals or drawn mockups inside `current/`.**
+- [`current/`](current/README.md) — **Real device screenshots** of the currently implemented app (Pixel 8, Gen 4 — Progressive Blur, `0.3.2-canary.2030`). Always treat `current/` — then the Compose code — as ground truth for the existing UI. **Never place unimplemented proposals or drawn mockups inside `current/`.**
 - [`icons/`](icons/README.md) — **Active vector icon generator** (`muon_icons.py`) that produces `app/src/main/res/drawable/ic_*.xml`.
-- [`gen-4-progressive-blur/`](gen-4-progressive-blur/README.md) — **Proposal / target mockups** for Gen 4 - Progressive Blur (plan: [#796](https://github.com/averylicious/muon/issues/796)). Not the current app.
 
 ## Design generations
 
