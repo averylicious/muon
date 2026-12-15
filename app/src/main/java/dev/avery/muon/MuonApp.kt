@@ -67,6 +67,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
@@ -377,8 +378,12 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
         }
         fun removeSaved(entry: SavedEntry) = OfflineStore.removeSaved(context, entry.ref)
         val savedShown = (model.offline && tab == Tab.Library) || (savedOpen && tab == Tab.Settings)
-        // The library follows changes on its own; opening the list also picks up a card put back in.
+        // Opening the list picks up a card put back in; background download/played changes coalesce and reload quietly.
         LaunchedEffect(savedShown) { if (savedShown) model.refreshSaved() }
+        LaunchedEffect(Unit) {
+            snapshotFlow { Triple(DownloadMarks.revision, DownloadMarks.bytes, PlayedCacheState.used) }
+                .drop(1).collect { model.savedLibrary.refresh(quiet = true) }
+        }
         val savedLibrary by model.savedLibrary.state.collectAsState()
         val savedCardUnavailable = remember(savedShown, savedLibrary) { OfflineStore.current()?.card?.available() == false }
         // Not saved: a sheet is a passing choice, and a rotation that closes it loses nothing.

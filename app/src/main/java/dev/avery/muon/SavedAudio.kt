@@ -43,7 +43,8 @@ internal fun savedAudioState(cache: Cache, key: String): SavedAudioState {
     val bytes = cache.getCachedBytes(key, 0, Long.MAX_VALUE)
     check(bytes >= 0) { "Invalid cached byte total" }
     val metadata = cache.getContentMetadata(key)
-    val touched = cache.getCachedSpans(key).maxOfOrNull { it.lastTouchTimestamp } ?: 0L
+    // Downloads use startTimeMs; only played copies need span touch times, keeping coverage scalar for downloads.
+    val touched = if (key.startsWith(PLAYED_PREFIX)) cache.getCachedSpans(key).maxOfOrNull { it.lastTouchTimestamp } ?: 0L else 0L
     return savedAudioState(bytes, metadata) { length -> cache.isCached(key, 0, length) }.copy(touchedMs = touched)
 }
 

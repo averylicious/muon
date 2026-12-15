@@ -6,7 +6,6 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -26,16 +25,6 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
     /** Every copy on this device, kept current while the app runs. */
     internal val savedLibrary = SavedLibrary(viewModelScope, ready = { OfflineStore.await(app) }) { checkpoint ->
         OfflineStore.savedEntries(app, checkpoint)
-    }
-
-    init {
-        savedLibrary.refresh()
-        // A copy finishing or being removed, or a played copy coming or going. The played cache reports every
-        // span written during playback; SavedLibrary lets those settle before reading again.
-        viewModelScope.launch {
-            snapshotFlow { Triple(DownloadMarks.revision, DownloadMarks.bytes, PlayedCacheState.used) }
-                .drop(1).collect { savedLibrary.refresh(quiet = true) }
-        }
     }
 
     fun refreshSaved() { savedLibrary.refresh() }

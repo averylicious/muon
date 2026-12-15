@@ -36,7 +36,10 @@ internal fun ConnectScreen(model: LibraryModel, allowLocalNetwork: () -> Unit) {
     val scan = combineDiscovery(nsd, probe, allowed, networkCurrent)
     val storage by OfflineStore.availability.collectAsState()
     LaunchedEffect(Unit) {
-        try { OfflineStore.await(context) }
+        try {
+            OfflineStore.await(context)
+            model.refreshSaved()
+        }
         catch(cancelled:kotlinx.coroutines.CancellationException) { throw cancelled }
         catch(_:Exception) { /* Failed state is shown below; live server connection stays usable. */ }
     }

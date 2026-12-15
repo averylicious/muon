@@ -152,7 +152,7 @@ class SavedLibraryTest {
         assertEquals(SavedLibraryState.Loading, library.state.value)
         assertEquals(savedLibraryReady(first), library.load())
         failing = true
-        library.refresh(quiet = true); advanceUntilIdle()
+        library.refresh(quiet = true); advanceTimeBy(SAVED_CHANGES_SETTLE_MS + 1); runCurrent()
         assertEquals(savedLibraryReady(first), library.state.value)
         assertEquals(2, calls())
         // An explicit refresh reports the failure.
@@ -184,7 +184,7 @@ class SavedLibraryTest {
             if (calls == 1) { library.refresh(quiet = true); listOf(download("a", "Alpha")) } else newer
         }
         assertTrue(library.load() is SavedLibraryState.Ready)
-        advanceUntilIdle()
+        advanceTimeBy(SAVED_CHANGES_SETTLE_MS + 1); runCurrent()
         assertEquals(2, calls)
         assertEquals(savedLibraryReady(newer), library.state.value)
     }

@@ -4,6 +4,7 @@ import java.text.CollationKey
 import java.text.Collator
 import java.util.Collections
 import java.util.IdentityHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -57,7 +58,7 @@ internal fun savedLibraryReady(entries: Iterable<SavedEntry>): SavedLibraryState
  * earlier one; requests made during a load are read again after it. [read] must throw rather than return
  * part of a shelf.
  */
-internal class SavedLibrary(scope: CoroutineScope, private val worker: CoroutineDispatcher = Dispatchers.IO,
+internal class SavedLibrary(private val scope: CoroutineScope, private val worker: CoroutineDispatcher = Dispatchers.IO,
     private val settleMs: Long = SAVED_CHANGES_SETTLE_MS, private val ready: suspend () -> Unit = {},
     private val read: (checkpoint: () -> Unit) -> Iterable<SavedEntry>) {
     private class Request(val revision: Long, val quiet: Boolean)
@@ -66,8 +67,10 @@ internal class SavedLibrary(scope: CoroutineScope, private val worker: Coroutine
     val state: StateFlow<SavedLibraryState> = published.asStateFlow()
     private val requests = MutableStateFlow(Request(0, quiet = true))
     private val finished = MutableStateFlow(0L)
+    private val started = AtomicBoolean(false)
 
-    init {
+    private fun start() {
+        if (!started.compareAndSet(false, true)) return
         scope.launch {
             while (true) {
                 var request = requests.first { it.revision > finished.value }
@@ -101,8 +104,10 @@ internal class SavedLibrary(scope: CoroutineScope, private val worker: Coroutine
      * A [quiet] refresh is for background changes: it waits until they have settled for [settleMs], and a
      * failure keeps the last good list. Safe from any thread. Returns the request's revision.
      */
-    fun refresh(quiet: Boolean = false): Long =
-        requests.updateAndGet { Request(it.revision + 1, quiet) }.revision
+    fun refresh(quiet: Boolean = false): Long {
+        start()
+        return requests.updateAndGet { Request(it.revision + 1, quiet) }.revision
+    }
 
     /** Reads now and returns the state once that read, or a newer one, has finished. */
     suspend fun load(): SavedLibraryState {
