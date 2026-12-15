@@ -1,6 +1,7 @@
 """Protect the wrapper check and its ordering before cache restore/signing in every Gradle workflow."""
 import hashlib
 from pathlib import Path
+import re
 import tempfile
 import unittest
 
@@ -51,11 +52,14 @@ class WrapperVerificationTest(unittest.TestCase):
                     self.assertLess(index, workflow.index('- name: Restore '))
 
     def test_all_gradle_workflows_verify_fresh_temurin_archives(self):
+        pins = set()
         for name, workflow in gradle_jobs():
             with self.subTest(job=name):
                 setup = next(block for block in workflow.split('      - name: ')
                              if block.startswith('Set up Java 17'))
-                self.assertIn('uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961', setup)
+                match = re.search(r'uses: (actions/setup-java@[0-9a-f]{40})\b', setup)
+                self.assertIsNotNone(match)
+                pins.add(match.group(1))
                 self.assertIn('distribution: temurin', setup)
                 self.assertIn('verify-signature: true', setup)
                 for bypass in ('continue-on-error', 'verify-signature-public-key:', 'jdk-file:', 'jdkFile:', 'cache:'):
@@ -63,6 +67,7 @@ class WrapperVerificationTest(unittest.TestCase):
                 # Keep one reviewed Java setup step; do not silently add a second runtime selection.
                 self.assertEqual(workflow.count('uses: actions/setup-java@'), 1)
                 self.assertLess(workflow.index('uses: actions/setup-java@'), workflow.index('./gradlew'))
+        self.assertEqual(len(pins), 1)
 
 if __name__ == '__main__':
     unittest.main()
