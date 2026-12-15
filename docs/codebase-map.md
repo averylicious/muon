@@ -72,7 +72,7 @@ These files carry ownership, journal and cancellation contracts in their doc com
 
 1. **`ServerEndpoint.parse` is the only way an address becomes a URL.** It rejects public, multicast and ambiguous addresses; discovery results pass through it too. Its tests are the contract.
 2. **Tauon's API is unauthenticated and LAN-only.** Never expose it, tunnel it, or add a code path that reaches a non-private host.
-3. **Package IDs and signing identities are fixed.** `dev.avery.muon` (Canary) and `dev.avery.muon.release` (Stable) install side by side. Never change them, the keystores or the Obtainium update paths.
+3. **Package IDs and signing identities are fixed.** `dev.avery.muon` (Stable) and `dev.avery.muon.canary` (Canary) install side by side. Never change them, the keystores or the Obtainium update paths without explicit user authorization.
 4. **State must not be signalled by colour alone.** Every toggle carries a shape cue *and* a `stateDescription`.
 5. **Response bodies are size-capped** (16 MiB JSON, 4 MiB artwork). Keep the caps when touching `TauonApi` or `Artwork`.
 6. **Unavailable tracks are never queued**, and a queue is built in full or refused, never silently truncated.
