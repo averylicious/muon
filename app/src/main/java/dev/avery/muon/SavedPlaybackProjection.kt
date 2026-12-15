@@ -8,7 +8,7 @@ import android.os.Looper
 import java.io.Closeable
 import java.io.File
 
-/** Operation-scoped disk locator/seen set, following SavedOwnerProjection's rollback-only pattern.
+/** Operation-scoped disk locator/seen set, rolled back on close.
  * Seed catalog pages BEFORE entering a native owner projection: querying the catalog while holding
  * that owner could invert reload's catalog→owner lock order. Only one 50-ref seed page and the
  * separately budgeted queue survive in Java. See [SavedCatalog]. */

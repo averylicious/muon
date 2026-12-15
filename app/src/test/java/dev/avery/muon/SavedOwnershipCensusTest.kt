@@ -88,7 +88,7 @@ class SavedOwnershipCensusTest {
         assertFalse(movable(fresh, rows(source), rows(target)))
     }
 
-    @Test fun inventoryMarksOnlySoleOwnersAndUnclaimedPlayedCopiesRemovable() {
+    @Test fun onlySoleOwnersAndUnclaimedPlayedCopiesAreRemovable() {
         val index = DefaultDownloadIndex(database, "inventory")
         val cache = cache(PlayedSongEvictor(DEFAULT_CACHE_LIMIT) {})
         put(index, "saved/a", "saved/a"); seed(cache, "saved/a")
@@ -97,10 +97,11 @@ class SavedOwnershipCensusTest {
         seed(cache, "played:free")
         val claims = PlayedClaims().apply { ready(PlayedClaims.keysIn(rows(index))) }
         val entries = savedInventory(SavedShelf.Phone, rows(index), cache, claims) { false }
-        assertTrue(entries.filter { it.ref.source == SavedSource.Download }.none { it.removable })
+        assertTrue(entries.filter { it.ref.source == SavedSource.Download }.none { soleOwner(rows(index), it.ref.requestId) })
         val played = entries.filter { it.ref.source == SavedSource.Played }.associateBy { it.ref.key }
-        assertFalse(requireNotNull(played["played:claimed"]).removable)
-        assertTrue(requireNotNull(played["played:free"]).removable)
+        assertEquals(setOf("played:claimed", "played:free"), played.keys)
+        assertFalse(claims.removable("played:claimed"))
+        assertTrue(claims.removable("played:free"))
         // Both rows on the aliased key are listed; the row naming a played key cannot be a download handle,
         // so its bytes appear once, as the kept played copy. Nothing is deleted to list them.
         assertEquals(2, entries.count { it.ref.source == SavedSource.Download })
@@ -133,13 +134,12 @@ class SavedOwnershipCensusTest {
         val census = rows(index)
         val entries = savedInventory(SavedShelf.Phone, census, cache, null) { false }
         assertEquals(listOf(kept.request.id), entries.map { it.ref.requestId })
-        assertFalse(entries.single().removable)
         assertFalse(soleOwner(census, kept.request.id))
         assertTrue(cache.isCached(kept.request.id, 0, bytes.size.toLong()))
         assertEquals(Download.STATE_REMOVING, index.getDownload(alias.request.id)?.state)
     }
 
-    @Test fun inventoryOwnershipVisitsGrowLinearlyAndDuplicateIdsRemainProtected() {
+    @Test fun inventoryVisitsGrowLinearlyAndDuplicateIdsRemainProtected() {
         val cache = cache(PlayedSongEvictor(DEFAULT_CACHE_LIMIT) {})
         val downloads = (0 until 2048).map { number ->
             val id = "saved/$number"
@@ -155,15 +155,15 @@ class SavedOwnershipCensusTest {
         }
         val entries = savedInventory(SavedShelf.Phone, counted, cache, null) { false }
         assertEquals(downloads.size, entries.size)
-        assertTrue(entries.all { it.removable })
-        // Counts production list visits, not wall time or a mirrored census implementation.
-        assertTrue("Ownership must not rescan the whole index for each entry: $visits visits",
+        // Counts production list visits, not wall time.
+        assertTrue("Inventory must not rescan the whole index for each entry: $visits visits",
             visits <= 8 * downloads.size)
+        val census = IndexCensus.of(downloads)
+        assertTrue(downloads.all { census.soleOwner(it.request.id) })
         assertTrue(cache.keys.isEmpty())
         val duplicate = downloads.first()
         val repeated = savedInventory(SavedShelf.Phone, listOf(duplicate, duplicate), cache, null) { false }
         assertEquals(2, repeated.size)
-        assertTrue(repeated.none { it.removable })
         assertFalse(soleOwner(listOf(duplicate, duplicate), duplicate.request.id))
     }
 
@@ -214,7 +214,7 @@ class SavedOwnershipCensusTest {
         assertArrayEquals(bytes, requireNotNull(cache.getCachedSpans(keys[1]).single().file).readBytes())
     }
 
-    @Test fun streamedIndexInventoryIncludesHiddenOwnersAndClosesOneRewoundCursor() {
+    @Test fun streamedIndexInventoryKeepsHiddenOwnersAndClosesOneRewoundCursor() {
         val index = DefaultDownloadIndex(database, "streamed_census")
         val cache = cache(PlayedSongEvictor(DEFAULT_CACHE_LIMIT) {})
         val owner = put(index, "saved/owner", "saved/owner")
@@ -241,11 +241,11 @@ class SavedOwnershipCensusTest {
         }
         val entries = savedInventory(SavedShelf.Phone, counted, cache, null) { false }
         assertEquals(1, opens)
-        assertEquals(2, rewinds)
-        assertEquals(4, reads)
+        assertEquals(1, rewinds)
+        assertEquals(2, reads)
         assertTrue(cursor.isClosed)
         assertEquals(listOf(owner.request.id), entries.map { it.ref.requestId })
-        assertFalse("An undisplayed row still claims the audio", entries.single().removable)
+        assertFalse("An undisplayed row still claims the audio", IndexNameProbe.read(index, owner.request.id).soleOwner)
         assertTrue(entries.single().complete)
         assertNotNull(index.getDownload(hidden.request.id))
         assertArrayEquals(bytes, requireNotNull(cache.getCachedSpans(owner.request.id).single().file).readBytes())

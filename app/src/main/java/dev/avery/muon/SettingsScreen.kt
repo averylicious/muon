@@ -44,6 +44,7 @@ internal fun SettingsScreen(model: LibraryModel, appearance: AppearanceSettings,
     // Survives rotation and process death: a half-answered destructive question should not vanish.
     var confirmDisconnect by rememberSaveable { mutableStateOf(false) }
     var confirmClear by rememberSaveable { mutableStateOf(false) }
+    var confirmClearPlayed by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
     // Flattening every playlist is O(library). Do it when the library changes, never while scrolling.
     val trackCount = remember(model.playlists, model.tracksByPlaylist) { model.allTracks.size }
@@ -93,7 +94,7 @@ internal fun SettingsScreen(model: LibraryModel, appearance: AppearanceSettings,
             LyricsGroup()
 
             GroupLabel("Storage")
-            StorageGroup(openSaved) { confirmClear = true }
+            StorageGroup(openSaved, clearPlayed = { confirmClearPlayed = true }) { confirmClear = true }
 
             GroupLabel("Appearance")
             AppearanceGroup(appearance)
@@ -102,10 +103,15 @@ internal fun SettingsScreen(model: LibraryModel, appearance: AppearanceSettings,
         }
     }
     if (confirmClear) AlertDialog(onDismissRequest = { confirmClear = false },
-        title = { Text("Remove all saved copies?") },
-        text = { Text("Deletes all saved copies on this phone and SD card. Tauon songs still stream.") },
-        confirmButton = { TextButton(onClick = { confirmClear = false; OfflineStore.removeAll(context) }) { Text("Remove") } },
+        title = { Text("Clear all downloads?") },
+        text = { Text("Deletes every download on this device. Your Tauon library isn't changed.") },
+        confirmButton = { TextButton(onClick = { confirmClear = false; OfflineStore.removeAll(context) }) { Text("Clear") } },
         dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } })
+    if (confirmClearPlayed) AlertDialog(onDismissRequest = { confirmClearPlayed = false },
+        title = { Text("Clear played-song cache?") },
+        text = { Text("Deletes ${formatBytes(PlayedCacheState.used)} of songs cached while listening. Your Tauon library isn't changed.") },
+        confirmButton = { TextButton(onClick = { confirmClearPlayed = false; OfflineStore.clearPlayed(context) }) { Text("Clear") } },
+        dismissButton = { TextButton(onClick = { confirmClearPlayed = false }) { Text("Cancel") } })
     if (confirmDisconnect) DisconnectDialog(model.address, dismiss = { confirmDisconnect = false }) {
         confirmDisconnect = false
         disconnect()
@@ -114,7 +120,7 @@ internal fun SettingsScreen(model: LibraryModel, appearance: AppearanceSettings,
 
 /** Downloads are kept across disconnecting, since offline is exactly when they are wanted. */
 @Composable
-private fun StorageGroup(openSaved: () -> Unit, clear: () -> Unit) {
+private fun StorageGroup(openSaved: () -> Unit, clearPlayed: () -> Unit, clear: () -> Unit) {
     val context = LocalContext.current
     val availability by OfflineStore.availability.collectAsState()
     if(availability!=StorageAvailability.Ready || OfflineStore.current()==null) {
@@ -137,8 +143,8 @@ private fun StorageGroup(openSaved: () -> Unit, clear: () -> Unit) {
     val moving = DownloadMarks.moving
     // An exclusive operation also refuses ordinary availability. Do not remember that busy
     // observation forever or describe it as physical card loss; recheck when work drains.
-    val card = remember(store, moving != null) { store.cardFolder?.takeIf { OfflineStore.cardAvailable(context) } }
-    var onCard by remember { mutableStateOf(OfflineStore.storeOnCard(context)) }
+    val card = remember(store, moving != null) { store.cardFolder?.takeIf { OfflineStore.cardAvailable() } }
+    var onCard by remember { mutableStateOf(OfflineStore.storeOnCard()) }
     // That card gone, or the card chosen with none found: unavailable, not empty. The row stays so the
     // choice can be turned off, and nothing is offered to move.
     val cardUnavailable = card == null && (store.card != null || onCard)
@@ -159,7 +165,7 @@ private fun StorageGroup(openSaved: () -> Unit, clear: () -> Unit) {
                 else if (DownloadMarks.summary == DownloadSummaryStatus.Loading) "Loading totals…"
                 else if (DownloadMarks.summary == DownloadSummaryStatus.Unavailable || !DownloadMarks.countsKnown) "Totals unavailable"
                 else if (songs == 0L) "No downloads yet"
-                else "$songs ${if (songs == 1L) "copy" else "copies"} · ${if (DownloadMarks.bytesKnown) formatBytes(DownloadMarks.bytes) else "Size unavailable"}",
+                else "$songs ${if (songs == 1L) "download" else "downloads"} · ${if (DownloadMarks.bytesKnown) formatBytes(DownloadMarks.bytes) else "Size unavailable"}",
             leading = rowIcon("phone"),
             trailing = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -172,7 +178,7 @@ private fun StorageGroup(openSaved: () -> Unit, clear: () -> Unit) {
         SettingsRow(index = 1, count = rows, headline = "Played-song cache", leading = rowIcon("history"),
             supporting = (if (used == 0L) "Empty" else "${formatBytes(used)} of ${formatBytes(limit)}") +
                 if (full) " · full, oldest removed" else "",
-            trailing = { if (used > 0) TextButton(onClick = { OfflineStore.clearPlayed(context) }) { Text("Clear") } },
+            trailing = { if (used > 0) TextButton(onClick = clearPlayed) { Text("Clear") } },
             below = { CacheMeter(used, limit) })
         ChoiceRow(index = 2, count = rows, headline = "Cache limit",
             headlineColor = if (full) colors.primary else colors.onSurface,
@@ -317,7 +323,7 @@ private fun DiagnosticBuildBanner() {
 }
 
 @Composable
-private fun CollapsingTitle(text: String) {
+internal fun CollapsingTitle(text: String) {
     val collapsed = inCollapsedBarSlot()
     Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis,
         style = if (collapsed) MaterialTheme.typography.barTitle else MaterialTheme.typography.screenTitle)

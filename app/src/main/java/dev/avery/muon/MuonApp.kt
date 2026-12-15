@@ -64,6 +64,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.media3.session.MediaController
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -401,12 +403,22 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
         }
         fun removeSaved(entry: SavedEntry) = OfflineStore.removeSaved(context, entry.ref)
         // The list follows what is kept: a copy finishing, being removed, or a played copy coming or going.
+        // The played cache reports every span written during playback, so changes settle first and then
+        // reload quietly, keeping loaded rows playable.
         val savedShown = (model.offline && tab == Tab.Library) || (savedOpen && tab == Tab.Settings)
-        LaunchedEffect(savedShown, DownloadMarks.revision, DownloadMarks.bytes, PlayedCacheState.used) {
+        LaunchedEffect(savedShown) {
             savedQueueTooLarge = null; savedQueueStamp = null
-            if (savedShown) model.refreshSaved() else model.cancelSavedPlayback()
+            if (!savedShown) { model.cancelSavedPlayback(); return@LaunchedEffect }
+            model.refreshSaved()
+            fun kept() = Triple(DownloadMarks.revision, DownloadMarks.bytes, PlayedCacheState.used)
+            var loaded = kept()
+            snapshotFlow { kept() }.collectLatest { now ->
+                if (now == loaded) return@collectLatest
+                delay(SAVED_CHANGES_SETTLE_MS)
+                loaded = now
+                model.refreshSaved(quiet = true)
+            }
         }
-        LaunchedEffect(model.savedSnapshot) { savedQueueTooLarge = null; savedQueueStamp = null }
         val savedCardUnavailable = remember(savedShown, model.saved) { OfflineStore.current()?.card?.available() == false }
         // Not saved: a sheet is a passing choice, and a rotation that closes it loses nothing.
         var actionTrack by remember { mutableStateOf<TauonTrack?>(null) }
@@ -731,9 +743,9 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                         val entering = !leaving && transition.currentState != transition.targetState
                                         Box(Modifier.fillMaxSize().leaving(leaving)
                                             .then(if (savedPeek.active) Modifier.peekPage(savedPeek, open, entering, direction) else Modifier)) {
-                                            if (open) SavedCopies(model.saved, ui.item?.mediaId, player != null, savedCardUnavailable,
+                                            if (open) SavedCopies(model.saved, ui.item?.mediaId, ui.playing, player != null, model.offline, savedCardUnavailable,
                                                 ::playSaved, ::removeSaved, model.savedSnapshot?.count ?: 0L, model.savedOffset,
-                                                model.savedBusy, model.savedError, model::showSavedPage, model::refreshSaved, model.savedPreparing, model::cancelSavedPlayback, back = { savedOpen = false })
+                                                model.savedBusy, model.savedError, model::showSavedPage, { model.refreshSaved() }, model.savedPreparing, model::cancelSavedPlayback, back = { savedOpen = false })
                                             else SettingsScreen(model, appearance, openSaved = { savedOpen = true }) {
                                                 player?.stop(); player?.clearMediaItems(); model.disconnect()
                                                 // Nothing from the server just left is shown again or kept on disk.
@@ -750,9 +762,9 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                     }
                                 }
                                 Tab.Library -> if (model.offline) {
-                                    SavedCopies(model.saved, ui.item?.mediaId, player != null, savedCardUnavailable,
+                                    SavedCopies(model.saved, ui.item?.mediaId, ui.playing, player != null, model.offline, savedCardUnavailable,
                                         ::playSaved, ::removeSaved, model.savedSnapshot?.count ?: 0L, model.savedOffset,
-                                        model.savedBusy, model.savedError, model::showSavedPage, model::refreshSaved, model.savedPreparing, model::cancelSavedPlayback)
+                                        model.savedBusy, model.savedError, model::showSavedPage, { model.refreshSaved() }, model.savedPreparing, model::cancelSavedPlayback)
                                 } else {
                                     val page = libraryPage(openList?.id, artistPage, artistKey, albumPage, albumKey)
                                     val shift = with(LocalDensity.current) { LIBRARY_PAGE_SHIFT.roundToPx() }

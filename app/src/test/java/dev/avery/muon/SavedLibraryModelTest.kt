@@ -89,7 +89,8 @@ class SavedLibraryModelTest {
         val first = model.saved.single()
         assertNull(first.song)
         assertTrue(first.complete)
-        assertTrue(first.subtitle().contains(UNVERIFIED))
+        assertEquals("Unknown saved song", first.title())
+        assertNull(first.mediaItem().mediaMetadata.artist)
         val handle = first.ref.handle
         model.disconnect()
         assertFalse(model.offline)
@@ -204,6 +205,44 @@ class SavedLibraryModelTest {
         assertFalse(model.savedPreparing)
         assertEquals(1, applied)
         assertNull(model.savedError)
+    }
+
+    @Test fun aQuietRefreshNeitherBlocksNorRevokesAPendingTapAndRunsAfterIt() {
+        unknownCopy()
+        model.listenOffline(); pumpUntil { !model.busy && model.offline }
+        val before = model.savedSnapshot
+        val ref = model.saved.single().ref
+        var applied = 0
+        val gate = LibraryModel::class.java.getDeclaredField("savedMutex").apply { isAccessible = true }.get(model) as Mutex
+        pumpUntil { gate.tryLock() }
+        try {
+            model.prepareSavedPlayback(ref) { applied++; assertTrue(it is SavedPlaybackResult.Ready) }
+            model.refreshSaved(quiet = true)
+            assertFalse("Loaded rows stay playable", model.savedBusy)
+            assertTrue(model.savedPreparing)
+        } finally { gate.unlock() }
+        pumpUntil { !model.savedPreparing && model.savedSnapshot != before && !model.savedBusy }
+        assertEquals(1, applied)
+        assertNull(model.savedError)
+        assertEquals(ref, model.saved.single().ref)
+    }
+
+    @Test fun aTapOnACatalogRebuiltSinceItLoadedPlaysFromTheRebuiltOne() {
+        unknownCopy()
+        model.listenOffline(); pumpUntil { !model.busy && model.offline }
+        val before = requireNotNull(model.savedSnapshot)
+        val ref = model.saved.single().ref
+        val worker = Executors.newSingleThreadExecutor()
+        try {
+            val rebuilt = worker.submit<SavedCatalogSnapshot> { SavedPaging(app).reload(0) {}.page.snapshot }.get(10, TimeUnit.SECONDS)
+            assertNotEquals(before, rebuilt)
+        } finally { worker.shutdownNow() }
+        var result: SavedPlaybackResult? = null
+        model.prepareSavedPlayback(ref) { result = it }
+        pumpUntil { !model.savedPreparing }
+        assertTrue(result is SavedPlaybackResult.Ready)
+        assertNull(model.savedError)
+        assertNotEquals(before, model.savedSnapshot)
     }
 
     private fun unknownCopy(): DownloadRequest {

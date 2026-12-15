@@ -397,14 +397,14 @@ internal object OfflineStore {
     private fun target(store: Store): DownloadTarget = downloadTarget(store.card, store.prefs.getBoolean("onCard", false))
 
     /** The card Muon opened with; false with none. */
-    fun cardAvailable(@Suppress("UNUSED_PARAMETER") context: Context): Boolean = current()?.card?.available() == true
+    fun cardAvailable(): Boolean = current()?.card?.available() == true
 
     private fun notice(context: Context, text: String) {
         Handler(Looper.getMainLooper()).post { Toast.makeText(context.applicationContext, text, Toast.LENGTH_LONG).show() }
     }
 
     /** The stored choice, which stays set while the card is out. */
-    fun storeOnCard(@Suppress("UNUSED_PARAMETER") context: Context): Boolean = current()?.prefs?.getBoolean("onCard", false) ?: false
+    fun storeOnCard(): Boolean = current()?.prefs?.getBoolean("onCard", false) ?: false
 
     fun setStoreOnCard(context: Context, onCard: Boolean) { commandStore(context)?.prefs?.edit()?.putBoolean("onCard", onCard)?.apply() }
 
@@ -652,14 +652,12 @@ internal object OfflineStore {
             store.card?.takeIf { it.available() }?.let { SavedShelf.Card to it })
         for ((name, shelf) in shelves) {
             checkpoint()
-            SavedOwnerProjection.open(context, shelf.manager.downloadIndex, checkpoint).use { owners ->
-                forEachSavedEntry(name, shelf.manager.downloadIndex, shelf.audio,
-                    if (name == SavedShelf.Phone) store.playedClaims else null,
-                    { store.art.hasEntry(it) }, include, checkpoint, ownership = owners::soleOwner,
-                    playedKeys = if (name == SavedShelf.Phone && store.played.hasDiskOrder) store.played::forEachKey else null,
-                    emit = { entry -> emit(if (entry.ref.source == SavedSource.Download)
-                        entry.copy(mark = store.marks?.get(entry.ref.requestId)) else entry) })
-            }
+            forEachSavedEntry(name, shelf.manager.downloadIndex, shelf.audio,
+                if (name == SavedShelf.Phone) store.playedClaims else null,
+                { store.art.hasEntry(it) }, include, checkpoint,
+                playedKeys = if (name == SavedShelf.Phone && store.played.hasDiskOrder) store.played::forEachKey else null,
+                emit = { entry -> emit(if (entry.ref.source == SavedSource.Download)
+                    entry.copy(mark = store.marks?.get(entry.ref.requestId)) else entry) })
             if (!shelf.available()) throw java.io.IOException("Saved storage changed; refresh your copies")
         }
     }
@@ -1106,7 +1104,7 @@ internal object OfflineStore {
      * Finished downloads on the card ([card]) or the phone. Reads the index. Null for a shelf that is
      * missing, unavailable or unreadable, which is not the same as one with nothing on it.
      */
-    fun downloadsOn(@Suppress("UNUSED_PARAMETER") context: Context, card: Boolean): Int? {
+    fun downloadsOn(card: Boolean): Int? {
         val store = current() ?: return null
         val shelf = (if (card) store.card else store.phone) ?: return null
         if (!shelf.available()) return null
@@ -1414,7 +1412,7 @@ internal object OfflineStore {
         // it copied is added; the removal is not kept to run later.
         if (moveExclusion.held) {
             notice(context, "A move is under way, so nothing was removed, and nothing more will be moved. " +
-                "Remove all again when the move finishes.")
+                "Clear downloads again when the move finishes.")
             return
         }
         val app = context.applicationContext

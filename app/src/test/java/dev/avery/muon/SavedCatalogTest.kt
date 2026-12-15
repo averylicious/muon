@@ -166,7 +166,6 @@ class SavedCatalogTest {
                 forEachSavedEntry(SavedShelf.Card, cardIndex, card, null, { false }, emit = emit)
             })
             assertEquals(expected.map { it.ref }, catalog.page(generation, 0))
-            assertFalse(expected.single { it.ref.requestId == "saved/complete" && it.ref.shelf == SavedShelf.Phone }.removable)
             assertTrue(expected.any { it.storedMetadataTooLarge && it.displaySong == null })
             assertEquals(original.request, index.getDownload(original.request.id)?.request)
             assertTrue(phone.isCached(original.request.id, 0, 4))
@@ -197,7 +196,7 @@ class SavedCatalogTest {
                     var reads = 0
                     return object : DownloadCursor by actual {
                         override fun getDownload(): Download {
-                            if (++reads == 5) throw IOException("Fixture projection failed after a row")
+                            if (++reads == 2) throw IOException("Fixture projection failed after a row")
                             return actual.download
                         }
                     }
@@ -208,7 +207,7 @@ class SavedCatalogTest {
                     projected++; emit(it)
                 } })
             }
-            assertEquals(1, projected) // First three reads build ownership, fourth projects, fifth fails.
+            assertEquals(1, projected)
             assertTrue(opened.single().isClosed)
             assertEquals(good, catalog.snapshot())
             assertEquals(listOf(entry("saved/kept", "Kept").ref), catalog.page(good, 0))
@@ -333,5 +332,5 @@ class SavedCatalogTest {
     private fun entry(id: String, title: String, shelf: SavedShelf = SavedShelf.Phone): SavedEntry =
         SavedEntry(requireNotNull(SavedRef.download(shelf, id, id)),
             TauonTrack(42, title, "Artist", "Album", 1000, true, false), "http://127.0.0.1:7814",
-            Download.STATE_COMPLETED, SavedCoverage.Full, 4, false, true)
+            Download.STATE_COMPLETED, SavedCoverage.Full, 4, false)
 }

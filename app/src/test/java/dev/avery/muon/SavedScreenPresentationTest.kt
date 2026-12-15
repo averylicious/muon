@@ -12,11 +12,11 @@ class SavedScreenPresentationTest {
     private fun download(id: String, complete: Boolean = true, shelf: SavedShelf = SavedShelf.Phone) =
         SavedEntry(requireNotNull(SavedRef.download(shelf, id, id)), null, null,
             if (complete) Download.STATE_COMPLETED else Download.STATE_DOWNLOADING,
-            if (complete) SavedCoverage.Full else SavedCoverage.Partial, 1000L, ownCover = true, removable = false)
+            if (complete) SavedCoverage.Full else SavedCoverage.Partial, 1000L, ownCover = true)
 
     private fun played(id: String) =
         SavedEntry(requireNotNull(SavedRef.played("${PLAYED_PREFIX}$id")), null, null, null,
-            SavedCoverage.Full, 1000L, ownCover = false, removable = true)
+            SavedCoverage.Full, 1000L, ownCover = false)
 
     @Test fun aPageSplitsBySourceKeepingCatalogOrderAndEveryCopy() {
         // Catalog order mixes sources and repeats a song as two different copies; none may merge or drop.

@@ -53,7 +53,7 @@ internal class MoveCopyLifetime(private val barrier:SavedStorageBarrier?=null) {
             entry.permit?.check()
         } catch(caught:Throwable) {
             failure=caught
-            uncertain=entry.construction!=null || caught is MigrationIoUncertain || caught is PartitionOwnershipUncertain
+            uncertain=entry.construction!=null || caught is MigrationIoUncertain
         }
         finally {
             // The parent may have cleared currentDataSource after quiet close. Sticky real-file

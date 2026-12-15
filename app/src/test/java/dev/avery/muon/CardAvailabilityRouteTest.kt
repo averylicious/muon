@@ -126,7 +126,7 @@ class CardAvailabilityRouteTest {
         val route = routeOfflineRequest(saved(onTheCard), phone, card)
         assertSame(card, route.first)
         assertEquals(id(onCard), route.second.key)
-        assertEquals(1, OfflineStore.downloadsOn(app, card = true))
+        assertEquals(1, OfflineStore.downloadsOn(card = true))
         // A live song never routes to a copy, on either shelf.
         val live = stream(onCard)
         assertSame(phone, routeOfflineRequest(live, phone, card).first)
@@ -146,8 +146,8 @@ class CardAvailabilityRouteTest {
         val phoneEntry = listed.single()
         assertSame(phone, routeOfflineRequest(saved(phoneEntry), phone, card).first)
         // Unavailable is not empty.
-        assertNull(OfflineStore.downloadsOn(app, card = true))
-        assertEquals(1, OfflineStore.downloadsOn(app, card = false))
+        assertNull(OfflineStore.downloadsOn(card = true))
+        assertEquals(1, OfflineStore.downloadsOn(card = false))
         // These decisions read neither the card's cache nor its index into changing: the record is still
         // there, and once the folder is back the cache still maps the span (a stale-span scan while the
         // files were gone would have dropped it).
@@ -218,12 +218,12 @@ class CardAvailabilityRouteTest {
         index.fail = true
         assertSame(OfflineStore.MoveOfferCount.Unavailable, runBlocking { OfflineStore.moveOfferCount(card = true) })
         assertEquals(1, index.returned.get())
-        assertNull(OfflineStore.downloadsOn(app, card = true))
+        assertNull(OfflineStore.downloadsOn(card = true))
         index.fail = false
         // A failed read released the gate; a real empty shelf counts zero.
         (card.manager.downloadIndex as WritableDownloadIndex).removeDownload(id(onCard))
         assertEquals(OfflineStore.MoveOfferCount.Counted(0), runBlocking { OfflineStore.moveOfferCount(card = true) })
-        assertEquals(0, OfflineStore.downloadsOn(app, card = true))
+        assertEquals(0, OfflineStore.downloadsOn(card = true))
         // Four reads: two failed before opening a cursor, and both cursors that were opened closed.
         assertEquals(4, index.reads.get())
         assertEquals(4, index.returned.get())
