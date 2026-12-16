@@ -13,6 +13,24 @@ import androidx.compose.ui.platform.LocalContext
 
 enum class PaletteChoice { MaterialYou, Muon }
 
+/** App theme override so Light and Dark can be compared without toggling the OS switch. */
+enum class ThemeChoice { System, Light, Dark }
+
+internal fun themeChoiceFrom(stored: String?): ThemeChoice =
+    ThemeChoice.entries.firstOrNull { it.name == stored } ?: ThemeChoice.System
+
+internal fun themeChoiceLabel(choice: ThemeChoice): String = when (choice) {
+    ThemeChoice.System -> "Auto"
+    ThemeChoice.Light -> "Light"
+    ThemeChoice.Dark -> "Dark"
+}
+
+internal fun resolveDarkTheme(choice: ThemeChoice, systemDark: Boolean): Boolean = when (choice) {
+    ThemeChoice.System -> systemDark
+    ThemeChoice.Light -> false
+    ThemeChoice.Dark -> true
+}
+
 internal fun paletteChoiceFrom(stored: String?): PaletteChoice =
     if (stored == PaletteChoice.Muon.name) PaletteChoice.Muon else PaletteChoice.MaterialYou
 
@@ -161,6 +179,8 @@ internal object Expressive {
 class AppearanceSettings(private val prefs: SharedPreferences) {
     var palette by mutableStateOf(paletteChoiceFrom(prefs.getString(KEY_PALETTE, null)))
         private set
+    var theme by mutableStateOf(themeChoiceFrom(prefs.getString(KEY_THEME, null)))
+        private set
     var amoled by mutableStateOf(prefs.getBoolean(KEY_AMOLED, false))
         private set
     var barSurface by mutableStateOf(barSurfaceFrom(prefs.getString(KEY_BAR_SURFACE, null)))
@@ -217,6 +237,15 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
         private set
     /** Android 17 QPR2 lab experiment: frosted backdrop blur behind Now Playing's pill controls. */
     var backdropGlassControls by mutableStateOf(prefs.getBoolean(KEY_BACKDROP_GLASS_CONTROLS, false))
+        private set
+    /** Visual separation lab toggle A: quiet focus zone softening contours behind text and controls. */
+    var backdropFocusZone by mutableStateOf(prefs.getBoolean(KEY_BACKDROP_FOCUS_ZONE, false))
+        private set
+    /** Visual separation lab toggle B: tonal ink mix off primary so controls stay distinct. */
+    var backdropSoftInk by mutableStateOf(prefs.getBoolean(KEY_BACKDROP_SOFT_INK, false))
+        private set
+    /** Visual separation lab toggle C (Android 17 QPR2): progressive blur behind the lower controls. */
+    var backdropLowerBlur by mutableStateOf(prefs.getBoolean(KEY_BACKDROP_LOWER_BLUR, false))
         private set
 
     init {
@@ -330,6 +359,24 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
         prefs.edit().putBoolean(KEY_BACKDROP_GLASS_CONTROLS, enabled).apply()
     }
 
+    fun chooseBackdropFocusZone(enabled: Boolean) {
+        if (enabled == backdropFocusZone) return
+        backdropFocusZone = enabled
+        prefs.edit().putBoolean(KEY_BACKDROP_FOCUS_ZONE, enabled).apply()
+    }
+
+    fun chooseBackdropSoftInk(enabled: Boolean) {
+        if (enabled == backdropSoftInk) return
+        backdropSoftInk = enabled
+        prefs.edit().putBoolean(KEY_BACKDROP_SOFT_INK, enabled).apply()
+    }
+
+    fun chooseBackdropLowerBlur(enabled: Boolean) {
+        if (enabled == backdropLowerBlur) return
+        backdropLowerBlur = enabled
+        prefs.edit().putBoolean(KEY_BACKDROP_LOWER_BLUR, enabled).apply()
+    }
+
     /** Every backdrop choice back to its default; the rest of Appearance is left alone. */
     fun resetBackdrop() {
         backdropStyle = backdropStyleFrom(null)
@@ -346,11 +393,15 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
         backdropPauseBlurDp = BACKDROP_PAUSE_BLUR_DEFAULT_DP
         vibrantMiniPlayer = true
         backdropGlassControls = false
+        backdropFocusZone = false
+        backdropSoftInk = false
+        backdropLowerBlur = false
         prefs.edit().remove(KEY_BACKDROP_STYLE).remove(KEY_BACKDROP_GROUND).remove(KEY_BACKDROP_OPACITY)
             .remove(KEY_BACKDROP_TAPER).remove(KEY_BACKDROP_PLAY_RISE).remove(KEY_BACKDROP_TOPO_VEIL)
             .remove(KEY_BACKDROP_BEAT_REACTIVE).remove(KEY_BACKDROP_BEAT_PULSE).remove(KEY_BACKDROP_BEAT_SPEED)
             .remove(KEY_BACKDROP_PAUSE_FADE).remove(KEY_BACKDROP_PAUSE_BLUR).remove(KEY_BACKDROP_PAUSE_BLUR_DP)
-            .remove(KEY_VIBRANT_MINI_PLAYER).remove(KEY_BACKDROP_GLASS_CONTROLS).apply()
+            .remove(KEY_VIBRANT_MINI_PLAYER).remove(KEY_BACKDROP_GLASS_CONTROLS).remove(KEY_BACKDROP_FOCUS_ZONE)
+            .remove(KEY_BACKDROP_SOFT_INK).remove(KEY_BACKDROP_LOWER_BLUR).apply()
     }
 
     fun chooseBarSurface(choice: BarSurface) {
@@ -363,6 +414,12 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
         if (choice == palette) return
         palette = choice
         prefs.edit().putString(KEY_PALETTE, choice.name).apply()
+    }
+
+    fun chooseTheme(choice: ThemeChoice) {
+        if (choice == theme) return
+        theme = choice
+        prefs.edit().putString(KEY_THEME, choice.name).apply()
     }
 
     fun chooseAmoled(enabled: Boolean) {
@@ -378,6 +435,7 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
 
     private companion object {
         const val KEY_PALETTE = "palette"
+        const val KEY_THEME = "theme"
         const val KEY_AMOLED = "amoled"
         const val KEY_EXPRESSIVE_BLUR = "expressive_blur"
         const val KEY_BAR_SURFACE = "bar_surface"
@@ -402,6 +460,9 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
         const val KEY_BACKDROP_PAUSE_BLUR_DP = "backdrop_pause_blur_dp"
         const val KEY_VIBRANT_MINI_PLAYER = "vibrant_mini_player"
         const val KEY_BACKDROP_GLASS_CONTROLS = "backdrop_glass_controls"
+        const val KEY_BACKDROP_FOCUS_ZONE = "backdrop_focus_zone"
+        const val KEY_BACKDROP_SOFT_INK = "backdrop_soft_ink"
+        const val KEY_BACKDROP_LOWER_BLUR = "backdrop_lower_blur"
     }
 }
 

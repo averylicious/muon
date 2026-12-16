@@ -88,14 +88,22 @@ class LivingBackdropTest {
             assertEquals(1f, targetBackdropPace(macro, punch, speedReactive = false), 0f)
     }
 
-    @Test fun beatPaceTracksMacroIntensityWithSubtleKickGrooveAndSlewLimit() {
-        assertEquals(BACKDROP_SPEED_CRUISE, targetBackdropPace(0f, 0f, speedReactive = true), 1e-6f)
-        assertEquals(BACKDROP_SPEED_CRUISE + BACKDROP_SPEED_MACRO, targetBackdropPace(1f, 0f, speedReactive = true), 1e-6f)
-        assertEquals(2.65f, targetBackdropPace(1f, 1f, speedReactive = true), 1e-5f)
-        assertEquals(2.65f, targetBackdropPace(5f, 5f, speedReactive = true), 1e-5f)
-        assertEquals(BACKDROP_SPEED_CRUISE, targetBackdropPace(-2f, -3f, speedReactive = true), 1e-6f)
-        val slewed = stepBackdropPace(0.35f, 2.65f, frame)
-        assertEquals(0.35f + BACKDROP_PACE_SLEW_PER_SEC * frame, slewed, 1e-5f)
+    @Test fun beatPaceTracksMacroIntensityTempoActivityAndSlewLimit() {
+        assertEquals(BACKDROP_SPEED_CRUISE, targetBackdropPace(0f, 0f, speedReactive = true, activity = 0f), 1e-6f)
+        val slowLoud = targetBackdropPace(1f, 0f, speedReactive = true, activity = 0f)
+        val fastLoud = targetBackdropPace(1f, 0f, speedReactive = true, activity = 1f)
+        assertTrue("slow loud ballad stays calmer than fast drop: $slowLoud < $fastLoud", slowLoud < fastLoud - 1f)
+        val peak = targetBackdropPace(1f, 1f, speedReactive = true, activity = 1f)
+        assertEquals(peak, targetBackdropPace(5f, 5f, speedReactive = true, activity = 5f), 1e-5f)
+        assertEquals(BACKDROP_SPEED_CRUISE, targetBackdropPace(-2f, -3f, speedReactive = true, activity = -1f), 1e-6f)
+        val slewed = stepBackdropPace(BACKDROP_SPEED_CRUISE, peak, frame)
+        assertEquals(BACKDROP_SPEED_CRUISE + BACKDROP_PACE_SLEW_PER_SEC * frame, slewed, 1e-5f)
+    }
+
+    @Test fun softInkSeparatesBackdropLinesFromPrimaryControls() {
+        val colors = darkColorScheme()
+        assertEquals(colors.primary, backdropLineInk(colors, softInk = false))
+        assertNotEquals(colors.primary, backdropLineInk(colors, softInk = true))
     }
 
     @Test fun beatEnvelopeStaysProportionalRisesSmoothlyAndDecaysCleanly() {

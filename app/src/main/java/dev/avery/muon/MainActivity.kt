@@ -31,14 +31,15 @@ class MainActivity : ComponentActivity() {
         runCatching { getSystemService(ShortcutManager::class.java)?.removeDynamicShortcuts(listOf("review-saved-storage")) }
         volumeControlStream = AudioManager.STREAM_MUSIC
         setContent {
-            val darkTheme = isSystemInDarkTheme()
+            val appearance = rememberAppearanceSettings()
+            val darkTheme = resolveDarkTheme(appearance.theme, isSystemInDarkTheme())
             SideEffect {
                 val transparent = android.graphics.Color.TRANSPARENT
                 val style = if (darkTheme) SystemBarStyle.dark(transparent)
                     else SystemBarStyle.light(transparent, transparent)
                 enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
             }
-            MuonApp(controller, controllerError, darkTheme = darkTheme)
+            MuonApp(controller, controllerError, darkTheme = darkTheme, appearance = appearance)
         }
     }
     override fun onStart() {

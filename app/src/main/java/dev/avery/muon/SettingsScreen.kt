@@ -451,7 +451,7 @@ private fun AppearanceGroup(appearance: AppearanceSettings) {
     val floating = appearance.navBar == NavBarStyle.Floating
     // Offered only where it does something: Frosted bars on Android 17 QPR2.
     val systemBlurOffered = backdropOnThisPhone && effectiveBarSurface(appearance.barSurface, Expressive.blur, sdk) == BarSurface.Frosted
-    val rows = PaletteChoice.entries.size + (if (floating) 8 else 5) + (if (systemBlurOffered) 1 else 0)
+    val rows = PaletteChoice.entries.size + (if (floating) 9 else 6) + (if (systemBlurOffered) 1 else 0)
     SettingsGroup {
         PaletteChoice.entries.forEachIndexed { index, choice ->
             val enabled = choice != PaletteChoice.MaterialYou || dynamicAvailable
@@ -464,29 +464,31 @@ private fun AppearanceGroup(appearance: AppearanceSettings) {
         }
         val after = PaletteChoice.entries.size
         // Blur and Bar surface move down while Floating's own rows show under Navigation bar.
-        val below = after + if (floating) 5 else 2
-        SettingsRow(index = after, count = rows,
+        val below = after + if (floating) 6 else 3
+        ChoiceRow(index = after, count = rows, headline = "Theme",
+            options = ThemeChoice.entries, chosen = appearance.theme, label = ::themeChoiceLabel) { appearance.chooseTheme(it) }
+        SettingsRow(index = after + 1, count = rows,
             headline = "Pure black", supporting = "True black in dark mode", leading = rowIcon("contrast"),
             trailing = { Switch(checked = appearance.amoled, onCheckedChange = null) },
             toggled = appearance.amoled, onToggle = {
                 appearance.chooseAmoled(it)
             })
-        ChoiceRow(index = after + 1, count = rows, headline = "Navigation bar",
+        ChoiceRow(index = after + 2, count = rows, headline = "Navigation bar",
             options = NavBarStyle.entries, chosen = appearance.navBar, label = ::navBarStyleLabel) { appearance.chooseNavBar(it) }
         if (floating) {
             val widthSteps = ((1f - FLOAT_WIDTH_MIN) / FLOAT_WIDTH_STEP).roundToInt() - 1
-            SliderRow(index = after + 2, count = rows, headline = "Bar width",
+            SliderRow(index = after + 3, count = rows, headline = "Bar width",
                 supporting = "${(appearance.floatWidth * 100).roundToInt()}%",
                 value = appearance.floatWidth, range = FLOAT_WIDTH_MIN..1f, steps = widthSteps,
                 change = { appearance.previewFloatWidth(it) }, done = { appearance.saveFloatSize() })
             val heightSteps = (FLOAT_TAB_HEIGHT_MAX_DP - FLOAT_TAB_HEIGHT_MIN_DP) / FLOAT_TAB_HEIGHT_STEP_DP - 1
-            SliderRow(index = after + 3, count = rows, headline = "Tab height",
+            SliderRow(index = after + 4, count = rows, headline = "Tab height",
                 supporting = "${appearance.floatTabHeight} dp",
                 value = appearance.floatTabHeight.toFloat(),
                 range = FLOAT_TAB_HEIGHT_MIN_DP.toFloat()..FLOAT_TAB_HEIGHT_MAX_DP.toFloat(), steps = heightSteps,
                 change = { appearance.previewFloatTabHeight(it.roundToInt()) }, done = { appearance.saveFloatSize() })
         }
-        if (floating) SettingsRow(index = after + 4, count = rows, headline = "Tuck in while scrolling", leading = rowIcon("motion"),
+        if (floating) SettingsRow(index = after + 5, count = rows, headline = "Tuck in while scrolling", leading = rowIcon("motion"),
             supporting = "Folds mini player beside the tab",
             trailing = { Switch(checked = appearance.tuckIn, onCheckedChange = null) },
             toggled = appearance.tuckIn, onToggle = { appearance.chooseTuckIn(it) })

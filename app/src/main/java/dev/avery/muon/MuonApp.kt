@@ -78,10 +78,11 @@ private enum class Tab { Library, Search, Settings }
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryModel = viewModel(),
-    darkTheme: Boolean = androidx.compose.foundation.isSystemInDarkTheme()) {
-    val appearance = rememberAppearanceSettings()
-    MuonTheme(darkTheme = darkTheme, dynamicColor = appearance.palette == PaletteChoice.MaterialYou,
-        blackSurfaces = useBlackSurfaces(appearance.amoled, darkTheme)) {
+    darkTheme: Boolean = androidx.compose.foundation.isSystemInDarkTheme(),
+    appearance: AppearanceSettings = rememberAppearanceSettings()) {
+    val effectiveDark = resolveDarkTheme(appearance.theme, darkTheme)
+    MuonTheme(darkTheme = effectiveDark, dynamicColor = appearance.palette == PaletteChoice.MaterialYou,
+        blackSurfaces = useBlackSurfaces(appearance.amoled, effectiveDark)) {
         val colors = MaterialTheme.colorScheme
         var tab by rememberSaveable { mutableStateOf(Tab.Library) }
         // A boolean rather than a navigation library: the player sits above whichever tab is showing.
@@ -1041,7 +1042,9 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                         appearance.backdropGround, appearance.backdropOpacity, appearance.backdropTaperSec,
                         appearance.backdropPlayRiseSec, appearance.backdropTopoVeil, appearance.backdropBeatReactive,
                         appearance.backdropBeatPulse, appearance.backdropBeatSpeed, appearance.backdropPauseFade,
-                        appearance.backdropPauseBlur, appearance.backdropPauseBlurDp, ui.playing, modifier)
+                        appearance.backdropPauseBlur, appearance.backdropPauseBlurDp, ui.playing, modifier,
+                        focusZone = appearance.backdropFocusZone, softInk = appearance.backdropSoftInk,
+                        lowerBlur = appearance.backdropLowerBlur, readingView = playerView != PlayerView.Cover)
                 }, morph = morph,
                 // The mini player as the panel starts, in the cover's colours. Under glass that is its
                 // translucent tint over the same blurred library (frostedPanel), thickening to Now Playing's

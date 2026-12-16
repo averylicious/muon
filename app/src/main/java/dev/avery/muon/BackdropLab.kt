@@ -67,6 +67,7 @@ internal fun BackdropLabSheet(appearance: AppearanceSettings, playing: Boolean, 
                 }
                 TextButton(onClick = { appearance.resetBackdrop() }) { Text("Reset") }
             }
+            LabChoice("Theme", ThemeChoice.entries, appearance.theme, ::themeChoiceLabel) { appearance.chooseTheme(it) }
             LabChoice("Style", BackdropStyle.entries, style, ::backdropStyleLabel) { appearance.chooseBackdropStyle(it) }
             if (style == BackdropStyle.Topographic || style == BackdropStyle.M3eShapes)
                 LabChoice("Ground", BackdropGround.entries, appearance.backdropGround, ::backdropGroundLabel) {
@@ -112,8 +113,20 @@ internal fun BackdropLabSheet(appearance: AppearanceSettings, playing: Boolean, 
                     }
                 }
             }
-            LabSwitch("Vibrant mini player", appearance.vibrantMiniPlayer) { appearance.chooseVibrantMiniPlayer(it) }
             val glassSupported = backdropOnThisPhone && Expressive.blur
+            if (lined) {
+                LabSwitch("Focus zone", appearance.backdropFocusZone,
+                    supporting = "Softens lines behind text and seekbar") { appearance.chooseBackdropFocusZone(it) }
+                LabSwitch("Soft line ink", appearance.backdropSoftInk,
+                    supporting = "Shifts line colour off primary controls") { appearance.chooseBackdropSoftInk(it) }
+                LabSwitch("Lower blur", appearance.backdropLowerBlur && glassSupported, enabled = glassSupported,
+                    supporting = when {
+                        !backdropOnThisPhone -> "Needs Android 17 QPR2"
+                        !Expressive.blur -> "Needs Blur"
+                        else -> "Progressive blur behind lower controls"
+                    }) { appearance.chooseBackdropLowerBlur(it) }
+            }
+            LabSwitch("Vibrant mini player", appearance.vibrantMiniPlayer) { appearance.chooseVibrantMiniPlayer(it) }
             LabSwitch("Glass controls", appearance.backdropGlassControls && glassSupported, enabled = glassSupported,
                 supporting = when {
                     !backdropOnThisPhone -> "Needs Android 17 QPR2"

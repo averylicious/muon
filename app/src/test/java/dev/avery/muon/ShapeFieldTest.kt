@@ -127,20 +127,21 @@ class ShapeFieldTest {
     }
 
     @Test fun beatSpeedGlidesBetweenKicksAndTracksMacroEnergy() {
-        fun motion(macro: Float, punch: Float, speedReactive: Boolean): Pair<Float, Float> {
+        fun motion(macro: Float, punch: Float, speedReactive: Boolean, activity: Float = 0f): Pair<Float, Float> {
             val body = BumpingBody(1f / 3f, 0.5f, heading = 0f, radius = 0.3f, restSpin = 10f)
             val field = field(body)
-            repeat(30) { field.step(frame, 1f, macro, punch, speedReactive) }
+            repeat(30) { field.step(frame, 1f, macro, punch, speedReactive, activity) }
             return body.x - 1f to body.angle
         }
         val (drift, turn) = motion(0f, 0f, speedReactive = false)
-        assertEquals("off, a beat changes nothing", drift to turn, motion(1f, 1f, speedReactive = false))
-        val (calmDrift, _) = motion(0f, 0f, speedReactive = true)
+        assertEquals("off, a beat changes nothing", drift to turn, motion(1f, 1f, speedReactive = false, activity = 1f))
+        val (calmDrift, _) = motion(0f, 0f, speedReactive = true, activity = 0f)
         assertEquals("calm drift at whisper macro", drift * FIELD_SPEED_CRUISE, calmDrift, 1e-4f)
-        val (dropDrift, _) = motion(1f, 1f, speedReactive = true)
-        val topPace = FIELD_SPEED_CRUISE + FIELD_SPEED_MACRO + FIELD_SPEED_PUNCH
-        assertEquals("drop peak pace stays musical (~1.9x)", 1.9f, topPace, 1e-5f)
-        assertEquals("drop drift at peak macro + punch", drift * topPace, dropDrift, 1e-4f)
+        val (slowLoudDrift, _) = motion(1f, 0f, speedReactive = true, activity = 0f)
+        val (fastDropDrift, _) = motion(1f, 1f, speedReactive = true, activity = 1f)
+        assertTrue("fast drop moves faster than slow loud passage", fastDropDrift > slowLoudDrift * 1.5f)
+        val topPace = FIELD_SPEED_CRUISE + FIELD_SPEED_MACRO * 1.15f + FIELD_SPEED_PUNCH
+        assertEquals("drop drift at peak macro + activity + punch", drift * topPace, fastDropDrift, 1e-4f)
     }
 
     @Test fun theReachFollowsLobesAndValleys() {

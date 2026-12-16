@@ -28,8 +28,8 @@ private const val FIELD_SPIN_SETTLE_SEC = 3.5f
 internal const val FIELD_OVERHANG = 0.45f
 private const val FIELD_GLOW_SEC = 0.15f
 private const val FIELD_MORPH_SEC = 1.4f
-internal const val FIELD_SPEED_CRUISE = 0.45f
-internal const val FIELD_SPEED_MACRO = 1.10f
+internal const val FIELD_SPEED_CRUISE = 0.35f
+internal const val FIELD_SPEED_MACRO = 1.15f
 internal const val FIELD_SPEED_PUNCH = 0.35f
 // Air left between two outlines' collision bounds, in field units.
 internal const val FIELD_CONTACT_MARGIN = 0.001f
@@ -200,15 +200,18 @@ internal class ShapeField(val bodies: Array<BumpingBody>) {
         solve(FIELD_SPAWN_PASSES, bounce = false)
     }
 
-    /** [dtSec] is clamped to 0.1 s; [speedReactive] paces motion by [macro] plus a light [punch] nudge. */
-    fun step(dtSec: Float, energy: Float, macro: Float = 0f, punch: Float = 0f, speedReactive: Boolean = false) {
+    /** [dtSec] is clamped to 0.1 s; [speedReactive] paces motion by [macro], [activity] and [punch]. */
+    fun step(dtSec: Float, energy: Float, macro: Float = 0f, punch: Float = 0f, speedReactive: Boolean = false,
+        activity: Float = 1f) {
         if (width == 0f) return
         val real = dtSec.coerceIn(0f, 0.1f)
         val glowKeep = exp(-real / FIELD_GLOW_SEC)
         for (b in bodies) b.bumpGlow *= glowKeep
         val m = macro.coerceIn(0f, 1f)
         val p = punch.coerceIn(0f, 1f)
-        val pace = if (speedReactive) FIELD_SPEED_CRUISE + FIELD_SPEED_MACRO * m.pow(1.5f) + FIELD_SPEED_PUNCH * p else 1f
+        val a = activity.coerceIn(0f, 1f)
+        val drive = m.pow(1.4f) * (0.50f + 0.50f * a) + 0.15f * a * a
+        val pace = if (speedReactive) FIELD_SPEED_CRUISE + FIELD_SPEED_MACRO * drive + FIELD_SPEED_PUNCH * p else 1f
         val spinTargetScale = if (speedReactive) 0.6f + 0.8f * m else 1f
         val dt = real * energy.coerceIn(0f, 1f) * pace
         if (dt <= 0f) return

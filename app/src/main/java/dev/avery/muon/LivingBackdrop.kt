@@ -12,7 +12,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -96,12 +98,14 @@ internal fun stepBackdropEnergy(energy: Float, playing: Boolean, dtSec: Float, t
     }
 }
 
-/** Target pace under beat speed: 0.35x hushed, ~1.85x on drops, light nudge on kicks. */
-internal fun targetBackdropPace(macro: Float, punch: Float, speedReactive: Boolean): Float {
+/** Target pace under beat speed: calm on whisper/slow songs, driving on fast/bassy ramps and drops. */
+internal fun targetBackdropPace(macro: Float, punch: Float, speedReactive: Boolean, activity: Float = 1f): Float {
     if (!speedReactive) return 1f
     val m = macro.coerceIn(0f, 1f)
     val p = punch.coerceIn(0f, 1f)
-    return BACKDROP_SPEED_CRUISE + BACKDROP_SPEED_MACRO * m.pow(1.5f) + BACKDROP_SPEED_PUNCH * p
+    val a = activity.coerceIn(0f, 1f)
+    val drive = m.pow(1.4f) * (0.45f + 0.75f * a) + 0.35f * a * a
+    return BACKDROP_SPEED_CRUISE + BACKDROP_SPEED_MACRO * drive + BACKDROP_SPEED_PUNCH * p
 }
 
 /** Limits pace jumps to [BACKDROP_PACE_SLEW_PER_SEC] so transitions stay fluid rather than lurching. */
@@ -116,9 +120,9 @@ internal fun stepBackdropPace(current: Float, target: Float, dtSec: Float): Floa
 internal fun advanceBackdropPhase(phase: Double, energy: Float, dtSec: Float, pace: Float = 1f): Double =
     phase + dtSec.coerceIn(0f, BACKDROP_MAX_FRAME_SEC).toDouble() * energy.coerceIn(0f, 1f) * pace.coerceAtLeast(0f)
 
-internal const val BACKDROP_SPEED_CRUISE = 0.35f
-internal const val BACKDROP_SPEED_MACRO = 1.50f
-internal const val BACKDROP_SPEED_PUNCH = 0.80f
+internal const val BACKDROP_SPEED_CRUISE = 0.28f
+internal const val BACKDROP_SPEED_MACRO = 1.55f
+internal const val BACKDROP_SPEED_PUNCH = 0.75f
 internal const val BACKDROP_PACE_SLEW_PER_SEC = 4.0f
 internal const val BEAT_ATTACK_SEC = 0.025f
 internal const val BEAT_DECAY_SEC = 0.18f
@@ -191,6 +195,10 @@ internal fun miniPlayerTint(colors: ColorScheme, vibrant: Boolean): Color =
     if (vibrant) lerp(lerp(colors.surfaceVariant, colors.secondaryContainer, 0.5f), colors.primaryContainer, 0.35f)
     else colors.surfaceVariant
 
+/** Contour ink colour: [softInk] shifts lines off primary so seekbar, title and buttons stay distinct. */
+internal fun backdropLineInk(colors: ColorScheme, softInk: Boolean): Color =
+    if (softInk) lerp(colors.outline, colors.primary, 0.40f) else colors.primary
+
 @Stable
 internal class BackdropClock(energy: Float) {
     internal var phaseDouble = 0.0
@@ -204,6 +212,8 @@ internal class BackdropClock(energy: Float) {
     var beatSpeed = 0f
     /** 0..1, macro component fed into speed/physics when [speedReactive] is on. */
     var macroSpeed = 0f
+    /** 0..1, onset-rate activity fed into speed/physics when [speedReactive] is on. */
+    var activitySpeed = 0f
     var speedReactive = false
     /** Frame time of the latest [phase], for drawing that steps its own simulation. */
     var frameNanos = 0L
@@ -240,15 +250,18 @@ private fun rememberBackdropClock(playing: Boolean, taperSec: Float, playRiseSec
             clock.energy = stepBackdropEnergy(clock.energy, playing, dt, taper, rise)
             val rawPunch = if (listening) PlaybackBeat.pulse(now) else 0f
             val rawMacro = if (listening) PlaybackBeat.macro(now) else 0f
+            val rawActivity = if (listening) PlaybackBeat.activity(now) else 0f
             val punchLevel = envelope.step(rawPunch, clock.energy, dt)
             val macroLevel = rawMacro * clock.energy
+            val activityLevel = rawActivity * clock.energy
             clock.beat = if (pulsing) punchLevel else 0f
             clock.macro = if (pulsing) macroLevel else 0f
             clock.beatSpeed = if (surging) punchLevel else 0f
             clock.macroSpeed = if (surging) macroLevel else 0f
+            clock.activitySpeed = if (surging) activityLevel else 0f
             clock.speedReactive = surging
             clock.frameNanos = now
-            val targetPace = targetBackdropPace(clock.macroSpeed, clock.beatSpeed, surging)
+            val targetPace = targetBackdropPace(clock.macroSpeed, clock.beatSpeed, surging, clock.activitySpeed)
             pace = stepBackdropPace(pace, targetPace, dt)
             clock.phaseDouble = advanceBackdropPhase(clock.phaseDouble, clock.energy, dt, pace)
             clock.phase = clock.phaseDouble.toFloat()
@@ -258,6 +271,7 @@ private fun rememberBackdropClock(playing: Boolean, taperSec: Float, playRiseSec
         clock.macro = 0f
         clock.beatSpeed = 0f
         clock.macroSpeed = 0f
+        clock.activitySpeed = 0f
     }
     return clock
 }
@@ -297,7 +311,8 @@ internal fun ObserveBeatWhileStarted() {
 internal fun NowPlayingBackdrop(url: String?, style: BackdropStyle, ground: BackdropGround, opacity: Float,
     taperSec: Float, playRiseSec: Float, topoVeil: Boolean, beatReactive: Boolean, beatPulse: Boolean,
     beatSpeed: Boolean, pauseFade: BackdropPauseFade, pauseBlur: Boolean, pauseBlurDp: Float, playing: Boolean,
-    modifier: Modifier = Modifier) {
+    modifier: Modifier = Modifier, focusZone: Boolean = false, softInk: Boolean = false,
+    lowerBlur: Boolean = false, readingView: Boolean = false) {
     val colors = MaterialTheme.colorScheme
     if (colors.background == Color.Black) return
     val cover = showCoverBackdrop(Expressive.blur, colors.background)
@@ -312,16 +327,22 @@ internal fun NowPlayingBackdrop(url: String?, style: BackdropStyle, ground: Back
         BackdropStyle.Breathing -> true
         else -> resolveBackdropGround(ground, dark) == BackdropGround.VibrantCover
     }
+    val lineInk = backdropLineInk(colors, softInk)
     Box(modifier.fillMaxSize().clearAndSetSemantics {}) {
         if (washed) CoverWash(url, dark, clock, layers = if (style == BackdropStyle.Breathing) 2 else 1)
         else TonalGround(colors)
         PauseLayer(clock, pauseFade, pauseBlur, pauseBlurDp) {
             when (style) {
-                BackdropStyle.Breathing -> if (topoVeil) Contours(clock, colors.primary, opacity)
-                BackdropStyle.Topographic -> Contours(clock, colors.primary, opacity)
-                BackdropStyle.M3eShapes -> LivingShapes(clock, colors, opacity, overWash = washed)
+                BackdropStyle.Breathing -> if (topoVeil) Contours(clock, lineInk, opacity, focusZone, readingView)
+                BackdropStyle.Topographic -> Contours(clock, lineInk, opacity, focusZone, readingView)
+                BackdropStyle.M3eShapes -> LivingShapes(clock, colors, opacity, overWash = washed,
+                    focusZone = focusZone, softInk = softInk, readingView = readingView)
                 BackdropStyle.Static -> Unit
             }
+        }
+        if (lowerBlur && backdropOnThisPhone && Expressive.blur) {
+            Spacer(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.46f)
+                .fadedBackdropBlur(8.dp, holdUntil = 0.55f, enabled = true, fromBottom = true))
         }
     }
 }
@@ -394,13 +415,13 @@ private fun WashLayer(image: ImageBitmap, side: Dp, motion: GraphicsLayerScope.(
 
 // Contour lines need RuntimeShader; before Android 13 the ground shows alone.
 @Composable
-private fun Contours(clock: BackdropClock, line: Color, opacity: Float) {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) TopoContours(clock, line, opacity)
+private fun Contours(clock: BackdropClock, line: Color, opacity: Float, focusZone: Boolean, readingView: Boolean) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) TopoContours(clock, line, opacity, focusZone, readingView)
 }
 
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
 @Composable
-private fun TopoContours(clock: BackdropClock, line: Color, opacity: Float) {
+private fun TopoContours(clock: BackdropClock, line: Color, opacity: Float, focusZone: Boolean, readingView: Boolean) {
     // A shader the device's compiler rejects leaves the ground bare rather than crashing the player.
     val shader = remember { runCatching { RuntimeShader(TOPO_SHADER) }.getOrNull() } ?: return
     val brush = remember(shader) { ShaderBrush(shader) }
@@ -414,15 +435,16 @@ private fun TopoContours(clock: BackdropClock, line: Color, opacity: Float) {
             shader.setFloatUniform("uOpacity", beatContourOpacity(opacity, punch, macro))
             shader.setFloatUniform("uPunch", punch)
             shader.setFloatUniform("uMacro", macro)
+            shader.setFloatUniform("uFocus", if (focusZone) 1f else 0f)
+            shader.setFloatUniform("uReading", if (readingView) 1f else 0f)
             shader.setFloatUniform("uLineColor", line.red, line.green, line.blue, line.alpha)
             drawRect(brush)
         }
     })
 }
 
-// Two octaves of exact-integer mod289 2D Simplex noise calibrated (0.59x freq, 0.376x amp) to match the
-// classic topographic contour spacing with zero float-hash lattice seams. uPunch ripples contour levels
-// outward and settles back while index contours carry the kick accents and minor lines hold calm texture.
+// Exact-integer mod289 2D Simplex noise (0.59x freq, 0.376x amp) plus drifting + crosshairs and dots.
+// uMacro scales line weight, uPunch ripples contours out and back, and uFocus softens behind text.
 private const val TOPO_SHADER = """
 uniform float2 uResolution;
 uniform float uDensity;
@@ -430,6 +452,8 @@ uniform float uTime;
 uniform float uOpacity;
 uniform float uPunch;
 uniform float uMacro;
+uniform float uFocus;
+uniform float uReading;
 uniform float4 uLineColor;
 
 float3 mod289_3(float3 x) { return x - floor(x * (1.0 / 289.0)) * 289.0; }
@@ -477,9 +501,31 @@ half4 main(float2 fragCoord) {
     float slope = max(length(float2(dx, dy)) * 6.0, 0.0001);
     float gap = (0.5 - abs(fract(v) - 0.5)) / slope;
     float major = step(mod(floor(v + 0.5), 4.0), 0.5);
-    float width = mix(0.75 + 0.10 * uMacro, 1.40 + 0.25 * uMacro + 0.65 * uPunch, major) * uDensity;
-    float ink = 1.0 - smoothstep(0.5 * width - 0.5, 0.5 * width + 0.5, gap);
-    float alpha = clamp(ink * uOpacity * mix(1.6 + 0.5 * uMacro, 3.0 + 0.6 * uMacro + 2.2 * uPunch, major) * uLineColor.a, 0.0, 1.0);
+    float yn = fragCoord.y / max(uResolution.y, 1.0);
+    float coverQuiet = smoothstep(0.50, 0.61, yn) * (1.0 - smoothstep(0.84, 0.96, yn));
+    float readQuiet = smoothstep(0.11, 0.18, yn) * (1.0 - smoothstep(0.84, 0.94, yn));
+    float quiet = uFocus * mix(coverQuiet, readQuiet, uReading);
+    float width = mix(0.55 + 0.45 * uMacro, 0.95 + 1.00 * uMacro + 0.70 * uPunch, major) * uDensity;
+    float feather = mix(0.5, 3.2 * uDensity, quiet);
+    float ink = 1.0 - smoothstep(0.5 * width - feather, 0.5 * width + feather, gap);
+    float contourAlpha = ink * mix(1.6 + 0.5 * uMacro, 3.0 + 0.6 * uMacro + 2.2 * uPunch, major);
+    // Drifting cartographic + crosshairs and micro-squares anchored to octave 1 terrain cells.
+    float gridScale = 0.59 * 1.45;
+    float2 g = (p + float2(0.35 * t, -0.2 * t)) * gridScale;
+    float2 cell = floor(g);
+    float2 local = g - cell;
+    float3 ch = permute(permute(mod289_3(float3(cell.y, cell.y + 13.0, cell.y + 29.0)))
+        + mod289_3(float3(cell.x, cell.x + 7.0, cell.x + 19.0)));
+    float3 rnd = fract(ch * 0.024390243902439);
+    float2 dPx = abs(local - (0.22 + 0.56 * rnd.xy)) / (unit * gridScale);
+    float arm = max(dPx.x, dPx.y);
+    float bar = min(dPx.x, dPx.y);
+    float cross = step(rnd.z, 0.20) * (1.0 - smoothstep(0.55 * uDensity, 1.05 * uDensity, bar))
+        * (1.0 - smoothstep(4.2 * uDensity, 4.9 * uDensity, arm));
+    float sq = step(0.20, rnd.z) * step(rnd.z, 0.36) * (1.0 - smoothstep(1.1 * uDensity, 1.6 * uDensity, arm));
+    float markAlpha = max(cross * 1.85, sq * 1.35) * (0.55 + 0.45 * uPunch);
+    float focusGain = mix(1.0, 0.34, quiet);
+    float alpha = clamp(max(contourAlpha, markAlpha) * uOpacity * focusGain * uLineColor.a, 0.0, 1.0);
     return half4(half3(uLineColor.rgb * alpha), half(alpha));
 }
 """
@@ -504,7 +550,8 @@ private val ShapeStrokeBold = 2.2.dp
 // mapped into pixels before stroking, so the line stays its width in dp however large the shape.
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun LivingShapes(clock: BackdropClock, colors: ColorScheme, opacity: Float, overWash: Boolean) {
+private fun LivingShapes(clock: BackdropClock, colors: ColorScheme, opacity: Float, overWash: Boolean,
+    focusZone: Boolean, softInk: Boolean, readingView: Boolean) {
     // Morphs and their collision profiles take tens of milliseconds to build, so they are built off the main
     // thread and the outlines appear once they are ready.
     val ready by produceState<Pair<Array<Morph>, ShapeField>?>(null) {
@@ -520,13 +567,20 @@ private fun LivingShapes(clock: BackdropClock, colors: ColorScheme, opacity: Flo
     val matrix = remember { Matrix() }
     val stepped = remember { LongArray(1) }
     val drawnPhase = remember { FloatArray(1) }
-    val tints = arrayOf(colors.primary, colors.tertiary, colors.secondary, colors.tertiary)
+    val primaryTint = if (softInk) lerp(colors.outline, colors.primary, 0.50f) else colors.primary
+    val tints = arrayOf(primaryTint, colors.tertiary, colors.secondary, colors.tertiary)
     val weight = ((opacity - BACKDROP_OPACITY_MIN) / (BACKDROP_OPACITY_MAX - BACKDROP_OPACITY_MIN)).coerceIn(0f, 1f)
     Spacer(Modifier.fillMaxSize().drawWithCache {
         field.resize(size.width, size.height)
         val baseStrokePx = lerp(ShapeStrokeThin, ShapeStrokeBold, weight).toPx()
         val punchStrokePx = 0.5.dp.toPx()
         val unit = min(size.width, size.height)
+        val focusBrushes = if (focusZone) Array(tints.size) { idx ->
+            val c = tints[idx]
+            val muted = c.copy(alpha = 0.34f)
+            if (readingView) Brush.verticalGradient(0f to c, 0.12f to c, 0.18f to muted, 0.84f to muted, 0.94f to c, 1f to c)
+            else Brush.verticalGradient(0f to c, 0.50f to c, 0.61f to muted, 0.84f to muted, 0.96f to c, 1f to c)
+        } else null
         onDrawBehind {
             // Phase is state that moves every frame the backdrop does, so reading it redraws the shapes then.
             val phase = clock.phase
@@ -534,7 +588,7 @@ private fun LivingShapes(clock: BackdropClock, colors: ColorScheme, opacity: Flo
                 drawnPhase[0] = phase
                 val now = clock.frameNanos
                 if (stepped[0] != 0L) field.step((now - stepped[0]) / 1_000_000_000f, clock.energy,
-                    clock.macroSpeed, clock.beatSpeed, clock.speedReactive)
+                    clock.macroSpeed, clock.beatSpeed, clock.speedReactive, clock.activitySpeed)
                 stepped[0] = now
             }
             val punch = clock.beat
@@ -555,7 +609,9 @@ private fun LivingShapes(clock: BackdropClock, colors: ColorScheme, opacity: Flo
                 matrix.postRotate(body.angle)
                 matrix.postTranslate(body.x * unit, body.y * unit)
                 outlines[i].asAndroidPath().transform(matrix, placed.asAndroidPath())
-                drawPath(placed, tints[i], alpha = shapeLineAlpha(opacity, overWash, punch, body.bumpGlow, macro), style = stroke)
+                val alpha = shapeLineAlpha(opacity, overWash, punch, body.bumpGlow, macro)
+                if (focusBrushes != null) drawPath(placed, focusBrushes[i], alpha = alpha, style = stroke)
+                else drawPath(placed, tints[i], alpha = alpha, style = stroke)
             }
         }
     })

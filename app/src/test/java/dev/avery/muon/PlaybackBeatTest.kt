@@ -207,6 +207,16 @@ class PlaybackBeatTest {
         assertTrue("drop punch hits hard: ${drop.max()}", drop.max() > 0.7f)
     }
 
+    @Test fun fasterTempoBuildsHigherActivityThanSlowSparseHits() {
+        val slow = tracker()
+        feed(slow, kicks(3, 80f, 0.7f, periodSec = 1.2f), from = startUs)
+        val slowAct = slow.activityAtUs(usAt((3.5f * rate).toInt(), startUs))
+        val fast = tracker()
+        feed(fast, kicks(14, 80f, 0.7f, periodSec = 0.25f), from = startUs)
+        val fastAct = fast.activityAtUs(usAt((3.4f * rate).toInt(), startUs))
+        assertTrue("fast $fastAct > slow $slowAct", fastAct > slowAct + 0.3f)
+    }
+
     @Test fun sameTrackSeekPreservesMacroCeilingWhileTrackChangeResetsIt() {
         val t = tracker()
         feed(t, tone(2f, 80f, 0.7f), from = startUs)

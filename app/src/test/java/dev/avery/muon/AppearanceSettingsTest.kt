@@ -128,6 +128,10 @@ class AppearanceSettingsTest {
         assertEquals(BACKDROP_PAUSE_BLUR_DEFAULT_DP, settings.backdropPauseBlurDp, 0f)
         assertEquals(true, settings.vibrantMiniPlayer)
         assertEquals(false, settings.backdropGlassControls)
+        assertEquals(false, settings.backdropFocusZone)
+        assertEquals(false, settings.backdropSoftInk)
+        assertEquals(false, settings.backdropLowerBlur)
+        assertEquals(ThemeChoice.System, settings.theme)
     }
 
     @Test fun backdropChoicesSurviveARestart() {
@@ -147,6 +151,10 @@ class AppearanceSettingsTest {
         settings.chooseBackdropPauseBlur(false)
         settings.chooseVibrantMiniPlayer(false)
         settings.chooseBackdropGlassControls(true)
+        settings.chooseBackdropFocusZone(true)
+        settings.chooseBackdropSoftInk(true)
+        settings.chooseBackdropLowerBlur(true)
+        settings.chooseTheme(ThemeChoice.Dark)
         val restarted = AppearanceSettings(prefs)
         assertEquals(BackdropStyle.M3eShapes, restarted.backdropStyle)
         assertEquals(BackdropGround.VibrantCover, restarted.backdropGround)
@@ -162,6 +170,10 @@ class AppearanceSettingsTest {
         assertEquals(5f, restarted.backdropPauseBlurDp, 0f)
         assertEquals(false, restarted.vibrantMiniPlayer)
         assertEquals(true, restarted.backdropGlassControls)
+        assertEquals(true, restarted.backdropFocusZone)
+        assertEquals(true, restarted.backdropSoftInk)
+        assertEquals(true, restarted.backdropLowerBlur)
+        assertEquals(ThemeChoice.Dark, restarted.theme)
         assertEquals("hide", prefs.getString("backdrop_pause_fade", null))
     }
 
@@ -194,6 +206,10 @@ class AppearanceSettingsTest {
         settings.chooseBackdropPauseFade(BackdropPauseFade.Keep)
         settings.chooseBackdropPauseBlur(false)
         settings.chooseBackdropGlassControls(true)
+        settings.chooseBackdropFocusZone(true)
+        settings.chooseBackdropSoftInk(true)
+        settings.chooseBackdropLowerBlur(true)
+        settings.chooseTheme(ThemeChoice.Light)
         settings.previewBackdropPlayRise(1.8f)
         settings.previewBackdropPauseBlurDp(7f)
         settings.saveBackdropTuning()
@@ -204,6 +220,10 @@ class AppearanceSettingsTest {
         assertEquals(BackdropPauseFade.Dim, settings.backdropPauseFade)
         assertEquals(true, settings.backdropPauseBlur)
         assertEquals(false, settings.backdropGlassControls)
+        assertEquals(false, settings.backdropFocusZone)
+        assertEquals(false, settings.backdropSoftInk)
+        assertEquals(false, settings.backdropLowerBlur)
+        assertEquals(ThemeChoice.Light, settings.theme)
         assertEquals(BACKDROP_PLAY_RISE_DEFAULT_SEC, settings.backdropPlayRiseSec, 0f)
         assertEquals(BACKDROP_PAUSE_BLUR_DEFAULT_DP, settings.backdropPauseBlurDp, 0f)
         val restarted = AppearanceSettings(prefs)
@@ -217,7 +237,18 @@ class AppearanceSettingsTest {
         assertEquals(BACKDROP_PAUSE_BLUR_DEFAULT_DP, restarted.backdropPauseBlurDp, 0f)
         assertEquals(true, restarted.vibrantMiniPlayer)
         assertEquals(false, restarted.backdropGlassControls)
+        assertEquals(false, restarted.backdropFocusZone)
+        assertEquals(false, restarted.backdropSoftInk)
+        assertEquals(false, restarted.backdropLowerBlur)
+        assertEquals(ThemeChoice.Light, restarted.theme)
         assertEquals(NavBarStyle.Floating, restarted.navBar)
+    }
+
+    @Test fun themeOverrideResolvesLightDarkAndSystem() {
+        assertEquals(true, resolveDarkTheme(ThemeChoice.System, systemDark = true))
+        assertEquals(false, resolveDarkTheme(ThemeChoice.System, systemDark = false))
+        assertEquals(false, resolveDarkTheme(ThemeChoice.Light, systemDark = true))
+        assertEquals(true, resolveDarkTheme(ThemeChoice.Dark, systemDark = false))
     }
 
     @Test fun beatReactionTogglesAndPersists() {

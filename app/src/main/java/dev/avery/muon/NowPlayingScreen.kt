@@ -44,6 +44,7 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
@@ -335,18 +336,24 @@ private fun PlayerBar(dismiss: PlayerSheet?, dragHeight: Float, collapse: () -> 
         // to land on and a touch target of its own.
         Box(Modifier.size(width = 32.dp, height = 4.dp)
             .background(colors.onSurfaceVariant, RoundedCornerShape(50)))
-        FilledTonalIconButton(onClick = collapse,
-            shape = CircleShape,
-            colors = if (glass) IconButtonDefaults.filledTonalIconButtonColors(
-                containerColor = colors.surfaceContainerHigh.copy(alpha = if (dark) 0.50f else 0.55f),
+        if (glass) {
+            // Surface keeps the 40 dp glass fill and rim aligned while minimumInteractiveComponentSize keeps the 48 dp hit target.
+            Surface(onClick = collapse, shape = CircleShape,
+                color = colors.surfaceContainerHigh.copy(alpha = if (dark) 0.50f else 0.55f),
                 contentColor = colors.onSurface,
-            ) else IconButtonDefaults.filledTonalIconButtonColors(),
-            modifier = Modifier.align(Alignment.CenterStart)
-                .backdropBlur(BlurRadiusSpec.uniform(GlassControlBlur), CircleShape, enabled = glass,
-                    saturation = GLASS_CONTROL_SATURATION)
-                .then(if (glass) Modifier.border(0.75.dp, glassRimBrush(colors), CircleShape) else Modifier)
-                .semantics { contentDescription = "Collapse the player" }) {
-            MuonIcon("collapse", Modifier.size(20.dp))
+                border = BorderStroke(0.75.dp, glassRimBrush(colors)),
+                modifier = Modifier.align(Alignment.CenterStart).minimumInteractiveComponentSize().size(40.dp)
+                    .backdropBlur(BlurRadiusSpec.uniform(GlassControlBlur), CircleShape, enabled = true,
+                        saturation = GLASS_CONTROL_SATURATION)
+                    .semantics { contentDescription = "Collapse the player" }) {
+                Box(contentAlignment = Alignment.Center) { MuonIcon("collapse", Modifier.size(20.dp)) }
+            }
+        } else {
+            FilledTonalIconButton(onClick = collapse,
+                modifier = Modifier.align(Alignment.CenterStart)
+                    .semantics { contentDescription = "Collapse the player" }) {
+                MuonIcon("collapse", Modifier.size(20.dp))
+            }
         }
         if (actions != null) Row(Modifier.align(Alignment.CenterEnd), content = actions)
     }
@@ -762,9 +769,16 @@ private fun ExpressiveTransport(p: PlaybackUi, player: MediaController?, toggles
             })
             customItem({
                 val press = remember { MutableInteractionSource() }
+                val playShape = playButtonShape(p.playing)
+                val playColors = if (glass) IconButtonDefaults.filledIconButtonColors(
+                    containerColor = colors.primary.copy(alpha = 0.72f),
+                    contentColor = colors.onPrimary,
+                ) else IconButtonDefaults.filledIconButtonColors()
                 FilledIconButton(onClick = { if (p.playing) player?.pause() else player?.play() }, enabled = player != null,
-                    shape = playButtonShape(p.playing), interactionSource = press,
+                    shape = playShape, colors = playColors, interactionSource = press,
                     modifier = Modifier.animateWidth(press).size(PlaySide)
+                        .backdropMember(glassGroup, playShape)
+                        .then(if (rim != null) Modifier.border(0.75.dp, rim, playShape) else Modifier)
                         .semantics { contentDescription = if (p.playing) "Pause" else "Play" }) {
                     Crossfade(p.playing, animationSpec = motionShort(), label = "play/pause") { playing ->
                         MuonIcon(if (playing) "pause" else "play", Modifier.size(32.dp))
