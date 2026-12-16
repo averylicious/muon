@@ -153,12 +153,12 @@ class PlaybackBeatTest {
         fun peak(k: Int) = (0 until 150).maxOf { pulse[kickMs(k) + it] }
         val second = peak(1)
         val twelfth = peak(11)
-        assertTrue("kick 2: $second", second >= 0.7f)
-        assertTrue("kick 12: $twelfth", twelfth >= 0.7f)
-        assertEquals("kick 12 as strong as kick 2", second, twelfth, 0.05f)
+        assertTrue("kick 2: $second", second >= 0.45f)
+        assertTrue("kick 12: $twelfth", twelfth >= 0.45f)
+        assertEquals("kick 12 stays consistent with kick 2", second, twelfth, 0.15f)
         for (k in 1 until 16) {
             val valley = pulse[kickMs(k) - 20]
-            assertTrue("just before kick ${k + 1}: $valley", valley <= 0.2f)
+            assertTrue("just before kick ${k + 1}: $valley", valley <= 0.25f)
         }
     }
 
@@ -190,12 +190,32 @@ class PlaybackBeatTest {
         assertTrue("bass $bass, treble $treble", treble < bass * 0.1f)
     }
 
-    @Test fun loudAndQuietMastersPulseAlike() {
-        val loud = feed(tracker(), kicks(8, 80f, 0.8f)).takeLast(40).max()
-        val quiet = feed(tracker(), kicks(8, 80f, 0.08f)).takeLast(40).max()
-        assertTrue("loud $loud", loud > 0.5f)
-        assertTrue("quiet $quiet", quiet > 0.5f)
-        assertTrue("loud $loud, quiet $quiet", abs(loud - quiet) < 0.25f)
+    @Test fun whisperIntrosStayCalmWhileLoudDropsLiftMacroAndPunch() {
+        val t = tracker()
+        // 2 s whisper intro (-31 dBFS) stays hushed.
+        val whisper = feed(t, kicks(4, 80f, 0.03f), from = startUs)
+        val whisperMacro = t.macroAtUs(usAt(2 * rate, startUs))
+        assertTrue("whisper macro stays calm: $whisperMacro", whisperMacro < 0.05f)
+        assertTrue("whisper punch stays gentle: ${whisper.max()}", whisper.max() < 0.25f)
+        // Full loud drop (-5 dBFS) lifts both macro intensity and kick punch cleanly.
+        val dropStart = startUs + 2_000_000L
+        val drop = feed(t, kicks(6, 80f, 0.75f), from = dropStart)
+        val dropMacro = t.macroAtUs(usAt(3 * rate, dropStart))
+        assertTrue("drop macro rises strongly: $dropMacro", dropMacro > 0.6f)
+        assertTrue("drop punch hits hard: ${drop.max()}", drop.max() > 0.7f)
+    }
+
+    @Test fun sameTrackSeekPreservesMacroCeilingWhileTrackChangeResetsIt() {
+        val t = tracker()
+        feed(t, tone(2f, 80f, 0.7f), from = startUs)
+        val beforeFlush = t.macroAtUs(usAt(2 * rate, startUs))
+        assertTrue("loud passage builds macro: $beforeFlush", beforeFlush > 0.7f)
+        t.clear(resetMacro = false)
+        // Seeking back to a quiet intro keeps the loud ceiling, so the quiet section stays calm.
+        feed(t, tone(0.5f, 80f, 0.05f), from = startUs)
+        assertTrue("same-track seek keeps quiet section low", t.macroAtUs(usAt((0.5f * rate).toInt(), startUs)) < beforeFlush)
+        t.clear(resetMacro = true)
+        assertEquals(0f, t.macroAtUs(Long.MAX_VALUE), 0f)
     }
 
     @Test fun aSustainedBassLineSettlesBackToRest() {

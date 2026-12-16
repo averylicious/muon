@@ -127,6 +127,7 @@ class AppearanceSettingsTest {
         assertEquals(true, settings.backdropPauseBlur)
         assertEquals(BACKDROP_PAUSE_BLUR_DEFAULT_DP, settings.backdropPauseBlurDp, 0f)
         assertEquals(true, settings.vibrantMiniPlayer)
+        assertEquals(false, settings.backdropGlassControls)
     }
 
     @Test fun backdropChoicesSurviveARestart() {
@@ -145,6 +146,7 @@ class AppearanceSettingsTest {
         settings.chooseBackdropPauseFade(BackdropPauseFade.Hide)
         settings.chooseBackdropPauseBlur(false)
         settings.chooseVibrantMiniPlayer(false)
+        settings.chooseBackdropGlassControls(true)
         val restarted = AppearanceSettings(prefs)
         assertEquals(BackdropStyle.M3eShapes, restarted.backdropStyle)
         assertEquals(BackdropGround.VibrantCover, restarted.backdropGround)
@@ -159,6 +161,7 @@ class AppearanceSettingsTest {
         assertEquals(false, restarted.backdropPauseBlur)
         assertEquals(5f, restarted.backdropPauseBlurDp, 0f)
         assertEquals(false, restarted.vibrantMiniPlayer)
+        assertEquals(true, restarted.backdropGlassControls)
         assertEquals("hide", prefs.getString("backdrop_pause_fade", null))
     }
 
@@ -190,6 +193,7 @@ class AppearanceSettingsTest {
         settings.chooseBackdropBeatSpeed(false)
         settings.chooseBackdropPauseFade(BackdropPauseFade.Keep)
         settings.chooseBackdropPauseBlur(false)
+        settings.chooseBackdropGlassControls(true)
         settings.previewBackdropPlayRise(1.8f)
         settings.previewBackdropPauseBlurDp(7f)
         settings.saveBackdropTuning()
@@ -199,6 +203,7 @@ class AppearanceSettingsTest {
         assertEquals(true, settings.backdropBeatSpeed)
         assertEquals(BackdropPauseFade.Dim, settings.backdropPauseFade)
         assertEquals(true, settings.backdropPauseBlur)
+        assertEquals(false, settings.backdropGlassControls)
         assertEquals(BACKDROP_PLAY_RISE_DEFAULT_SEC, settings.backdropPlayRiseSec, 0f)
         assertEquals(BACKDROP_PAUSE_BLUR_DEFAULT_DP, settings.backdropPauseBlurDp, 0f)
         val restarted = AppearanceSettings(prefs)
@@ -211,6 +216,7 @@ class AppearanceSettingsTest {
         assertEquals(BACKDROP_PLAY_RISE_DEFAULT_SEC, restarted.backdropPlayRiseSec, 0f)
         assertEquals(BACKDROP_PAUSE_BLUR_DEFAULT_DP, restarted.backdropPauseBlurDp, 0f)
         assertEquals(true, restarted.vibrantMiniPlayer)
+        assertEquals(false, restarted.backdropGlassControls)
         assertEquals(NavBarStyle.Floating, restarted.navBar)
     }
 

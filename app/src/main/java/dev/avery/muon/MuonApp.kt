@@ -1069,6 +1069,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                     lyricsAvailable = playingLyrics,
                     more = playingTrack?.let { track -> { actionTrack = track; actionList = emptyList(); actionFromPlayer = true } },
                     tune = { backdropLab = true },
+                    glassControls = appearance.backdropGlassControls,
                     // Guarded, so a drag that ends after the player has gone cannot put away
                     // whatever took its place.
                     collapse = { if (playerShown) playerOpen = false },

@@ -215,6 +215,9 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
     /** The mini player in the song's container colours rather than its plain surface variant. */
     var vibrantMiniPlayer by mutableStateOf(prefs.getBoolean(KEY_VIBRANT_MINI_PLAYER, true))
         private set
+    /** Android 17 QPR2 lab experiment: frosted backdrop blur behind Now Playing's pill controls. */
+    var backdropGlassControls by mutableStateOf(prefs.getBoolean(KEY_BACKDROP_GLASS_CONTROLS, false))
+        private set
 
     init {
         Expressive.blur = prefs.getBoolean(KEY_EXPRESSIVE_BLUR, true)
@@ -321,6 +324,12 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
         prefs.edit().putBoolean(KEY_VIBRANT_MINI_PLAYER, enabled).apply()
     }
 
+    fun chooseBackdropGlassControls(enabled: Boolean) {
+        if (enabled == backdropGlassControls) return
+        backdropGlassControls = enabled
+        prefs.edit().putBoolean(KEY_BACKDROP_GLASS_CONTROLS, enabled).apply()
+    }
+
     /** Every backdrop choice back to its default; the rest of Appearance is left alone. */
     fun resetBackdrop() {
         backdropStyle = backdropStyleFrom(null)
@@ -336,11 +345,12 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
         backdropPauseBlur = true
         backdropPauseBlurDp = BACKDROP_PAUSE_BLUR_DEFAULT_DP
         vibrantMiniPlayer = true
+        backdropGlassControls = false
         prefs.edit().remove(KEY_BACKDROP_STYLE).remove(KEY_BACKDROP_GROUND).remove(KEY_BACKDROP_OPACITY)
             .remove(KEY_BACKDROP_TAPER).remove(KEY_BACKDROP_PLAY_RISE).remove(KEY_BACKDROP_TOPO_VEIL)
             .remove(KEY_BACKDROP_BEAT_REACTIVE).remove(KEY_BACKDROP_BEAT_PULSE).remove(KEY_BACKDROP_BEAT_SPEED)
             .remove(KEY_BACKDROP_PAUSE_FADE).remove(KEY_BACKDROP_PAUSE_BLUR).remove(KEY_BACKDROP_PAUSE_BLUR_DP)
-            .remove(KEY_VIBRANT_MINI_PLAYER).apply()
+            .remove(KEY_VIBRANT_MINI_PLAYER).remove(KEY_BACKDROP_GLASS_CONTROLS).apply()
     }
 
     fun chooseBarSurface(choice: BarSurface) {
@@ -391,6 +401,7 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
         const val KEY_BACKDROP_PAUSE_BLUR = "backdrop_pause_blur"
         const val KEY_BACKDROP_PAUSE_BLUR_DP = "backdrop_pause_blur_dp"
         const val KEY_VIBRANT_MINI_PLAYER = "vibrant_mini_player"
+        const val KEY_BACKDROP_GLASS_CONTROLS = "backdrop_glass_controls"
     }
 }
 

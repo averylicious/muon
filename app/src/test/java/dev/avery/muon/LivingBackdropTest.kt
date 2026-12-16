@@ -71,55 +71,54 @@ class LivingBackdropTest {
     @Test fun aResumeJumpCountsAsOneShortFrame() {
         val jumped = stepBackdropEnergy(1f, playing = false, 30f, 2.8f)
         assertEquals(stepBackdropEnergy(1f, playing = false, 0.1f, 2.8f), jumped, 0f)
-        assertEquals(1f + 0.1f * 0.5f, advanceBackdropPhase(1f, 0.5f, 30f), 1e-6f)
-        assertEquals(1f, advanceBackdropPhase(1f, 1f, -5f), 0f)
+        assertEquals(1.0 + 0.1 * 0.5, advanceBackdropPhase(1.0, 0.5f, 30f), 1e-6)
+        assertEquals(1.0, advanceBackdropPhase(1.0, 1f, -5f), 0.0)
         assertEquals(0.4f, stepBackdropEnergy(0.4f, playing = false, -1f, 2.8f), 0f)
     }
 
-    @Test fun phaseStandsStillAtRest() {
-        assertEquals(3f, advanceBackdropPhase(3f, 0f, frame), 0f)
+    @Test fun phaseStandsStillAtRestAndKeepsPrecisionAfterHours() {
+        assertEquals(3.0, advanceBackdropPhase(3.0, 0f, frame), 0.0)
+        val hoursIn = 100_000.0
+        val stepped = advanceBackdropPhase(hoursIn, 1f, frame, BACKDROP_SPEED_CRUISE)
+        assertEquals(frame * BACKDROP_SPEED_CRUISE.toDouble(), stepped - hoursIn, 1e-9)
     }
 
     @Test fun withoutBeatSpeedThePhaseKeepsAConstantPace() {
-        for (beatSpeed in listOf(0f, 0.5f, 1f)) assertEquals(1f + frame,
-            advanceBackdropPhase(1f, 1f, frame, beatSpeed, speedReactive = false), 1e-6f)
+        for (macro in listOf(0f, 0.5f, 1f)) for (punch in listOf(0f, 1f))
+            assertEquals(1f, targetBackdropPace(macro, punch, speedReactive = false), 0f)
     }
 
-    @Test fun beatSpeedCruisesSlowlyAndSurgesOnKicksButNeverReverses() {
-        val cruise = 1f + frame * BACKDROP_SPEED_CRUISE
-        assertEquals(cruise, advanceBackdropPhase(1f, 1f, frame, beatSpeed = 0f, speedReactive = true), 1e-6f)
-        val surged = 1f + frame * (BACKDROP_SPEED_CRUISE + BACKDROP_SPEED_SURGE)
-        assertEquals("strong forward wave push on a full kick", 14.3f, BACKDROP_SPEED_CRUISE + BACKDROP_SPEED_SURGE, 1e-5f)
-        assertEquals(surged, advanceBackdropPhase(1f, 1f, frame, beatSpeed = 1f, speedReactive = true), 1e-6f)
-        assertEquals(surged, advanceBackdropPhase(1f, 1f, frame, beatSpeed = 7f, speedReactive = true), 1e-6f)
-        assertEquals(cruise, advanceBackdropPhase(1f, 1f, frame, beatSpeed = -3f, speedReactive = true), 1e-6f)
-        assertEquals(3f, advanceBackdropPhase(3f, 0f, frame, beatSpeed = 1f, speedReactive = true), 0f)
+    @Test fun beatPaceTracksMacroIntensityWithSubtleKickGrooveAndSlewLimit() {
+        assertEquals(BACKDROP_SPEED_CRUISE, targetBackdropPace(0f, 0f, speedReactive = true), 1e-6f)
+        assertEquals(BACKDROP_SPEED_CRUISE + BACKDROP_SPEED_MACRO, targetBackdropPace(1f, 0f, speedReactive = true), 1e-6f)
+        assertEquals(2.65f, targetBackdropPace(1f, 1f, speedReactive = true), 1e-5f)
+        assertEquals(2.65f, targetBackdropPace(5f, 5f, speedReactive = true), 1e-5f)
+        assertEquals(BACKDROP_SPEED_CRUISE, targetBackdropPace(-2f, -3f, speedReactive = true), 1e-6f)
+        val slewed = stepBackdropPace(0.35f, 2.65f, frame)
+        assertEquals(0.35f + BACKDROP_PACE_SLEW_PER_SEC * frame, slewed, 1e-5f)
     }
 
-    @Test fun beatEnvelopeClimbsSmoothlyDecaysWithoutJitterAndRetriggersOnNextKick() {
+    @Test fun beatEnvelopeStaysProportionalRisesSmoothlyAndDecaysCleanly() {
         val env = BeatEnvelope()
-        assertEquals(0f, env.step(pulse = 0.2f, energy = 1f, dtSec = frame), 0f)
-        // A real beat starts a smooth 55 ms ease-out climb rather than a 1-frame snap.
+        assertEquals(0f, env.step(pulse = 0f, energy = 1f, dtSec = frame), 0f)
+        // Soft ghost note stays proportionally soft (no binary 0.8 jump).
+        var soft = 0f
+        repeat(6) { soft = env.step(pulse = 0.35f, energy = 1f, dtSec = frame) }
+        assertTrue("ghost note stays proportional: $soft", soft in 0.30f..0.36f)
+        // Strong kick rises smoothly over ~25 ms rather than snapping in one frame.
         val first = env.step(pulse = 0.95f, energy = 1f, dtSec = frame)
-        assertTrue("first frame eases in rather than snapping: $first", first in 0.35f..0.80f)
-        var level = first
-        repeat(3) { level = env.step(pulse = 0.1f, energy = 1f, dtSec = frame) }
-        assertEquals("reaches peak after attack", 0.95f, level, 0.02f)
-        // In-cooldown spikes and sub-threshold ripples during decay never make the envelope jitter upward.
-        var previous = level
-        repeat(3) {
-            val next = env.step(pulse = if (it % 2 == 0) 0.55f else 0.1f, energy = 1f, dtSec = frame)
-            assertTrue("smooth monotonic decay inside cooldown: $next < $previous", next < previous)
+        assertTrue("first frame eases in: $first", first in 0.50f..0.85f)
+        var peak = first
+        repeat(5) { peak = env.step(pulse = 0.95f, energy = 1f, dtSec = frame) }
+        assertTrue("climbs to full hit: $peak", peak > 0.90f)
+        // Decays monotonically back near rest within ~500 ms so the next beat breathes.
+        var previous = peak
+        repeat(30) {
+            val next = env.step(pulse = 0f, energy = 1f, dtSec = frame)
+            assertTrue("smooth monotonic decay: $next < $previous", next < previous)
             previous = next
         }
-        repeat(4) {
-            val next = env.step(pulse = if (it % 2 == 0) 0.35f else 0.05f, energy = 1f, dtSec = frame)
-            assertTrue("smooth monotonic decay on sub-threshold ripples: $next < $previous", next < previous)
-            previous = next
-        }
-        // Once past cooldown and a valley, the next real kick immediately catches it and climbs smoothly back up.
-        val caught = env.step(pulse = 1f, energy = 1f, dtSec = frame)
-        assertTrue("re-triggered immediately: $caught > $previous", caught > previous)
+        assertTrue("mostly settled after half a second: $previous", previous < 0.08f)
         assertEquals(0f, env.step(pulse = 1f, energy = 0f, dtSec = frame), 0f)
     }
 
@@ -146,22 +145,25 @@ class LivingBackdropTest {
     }
 
     @Test fun aKickLiftsWhisperContoursWithoutRunningAway() {
-        assertEquals(0.03f, beatContourOpacity(0.03f, 0f), 0f)
-        assertEquals("3% reaches nearly 10% on a full hit", 0.096f, beatContourOpacity(0.03f, 1f), 1e-6f)
-        assertEquals(0.12f + 0.07f, beatContourOpacity(0.12f, 1f), 1e-6f)
-        assertEquals(beatContourOpacity(BACKDROP_OPACITY_MAX, 1f), beatContourOpacity(BACKDROP_OPACITY_MAX, 5f), 0f)
-        assertEquals(BACKDROP_OPACITY_MAX + 0.07f, beatContourOpacity(BACKDROP_OPACITY_MAX, 1f), 1e-6f)
-        assertEquals(0.08f, beatContourOpacity(0.08f, -2f), 0f)
+        assertEquals(0.03f, beatContourOpacity(0.03f, 0f, 0f), 0f)
+        assertEquals(0.03f + 0.85f * 0.066f, beatContourOpacity(0.03f, 1f, 1f), 1e-6f)
+        assertEquals(0.12f + 0.85f * 0.07f, beatContourOpacity(0.12f, 1f, 1f), 1e-6f)
+        assertEquals(beatContourOpacity(BACKDROP_OPACITY_MAX, 1f, 1f), beatContourOpacity(BACKDROP_OPACITY_MAX, 5f, 5f), 0f)
+        assertEquals(0.08f, beatContourOpacity(0.08f, -2f, -1f), 0f)
     }
 
-    @Test fun shapeLinesGoFromAWhisperToSolid() {
+    @Test fun shapeLinesScaleAcrossTheFullSliderAndKeepHeadroomForBeats() {
         for (wash in listOf(false, true)) {
-            assertTrue(shapeLineAlpha(0.03f, wash, 0f, 0f) < 0.25f)
-            assertTrue(shapeLineAlpha(BACKDROP_OPACITY_DEFAULT, wash, 0f, 0f) in 0.4f..0.6f)
-            assertEquals(1f, shapeLineAlpha(0.2f, wash, 0f, 0f), 0f)
-            assertTrue(shapeLineAlpha(0.03f, wash, 1f, 0f) > shapeLineAlpha(0.03f, wash, 0f, 0f))
-            assertTrue(shapeLineAlpha(0.03f, wash, 0f, 1f) > shapeLineAlpha(0.03f, wash, 0f, 0f))
-            assertEquals(1f, shapeLineAlpha(BACKDROP_OPACITY_MAX, wash, 1f, 1f), 0f)
+            val low = shapeLineAlpha(0.03f, wash, 0f, 0f)
+            val mid = shapeLineAlpha(BACKDROP_OPACITY_DEFAULT, wash, 0f, 0f)
+            val fifteen = shapeLineAlpha(0.15f, wash, 0f, 0f)
+            val max = shapeLineAlpha(BACKDROP_OPACITY_MAX, wash, 0f, 0f)
+            assertTrue("3% stays a whisper: $low", low < 0.25f)
+            assertTrue("8% default legible: $mid", mid in 0.40f..0.50f)
+            assertTrue("15% still well below 1.0: $fifteen", fifteen in 0.60f..0.75f)
+            assertTrue("30% visibly deeper than 15% and not hard-clipped: $max", max > fifteen + 0.15f && max < 0.94f)
+            assertTrue("beat still visibly lifts even at 30%", shapeLineAlpha(BACKDROP_OPACITY_MAX, wash, 1f, 0f) > max + 0.03f)
+            assertTrue("bump glow visibly lifts", shapeLineAlpha(0.08f, wash, 0f, 1f) > mid)
         }
         assertTrue(shapeLineAlpha(BACKDROP_OPACITY_DEFAULT, true, 0f, 0f) > shapeLineAlpha(BACKDROP_OPACITY_DEFAULT, false, 0f, 0f))
     }

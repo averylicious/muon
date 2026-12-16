@@ -9,6 +9,7 @@ import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -27,8 +28,9 @@ private const val FIELD_SPIN_SETTLE_SEC = 3.5f
 internal const val FIELD_OVERHANG = 0.45f
 private const val FIELD_GLOW_SEC = 0.15f
 private const val FIELD_MORPH_SEC = 1.4f
-internal const val FIELD_SPEED_CRUISE = 0.35f
-internal const val FIELD_SPEED_SURGE = 4.65f
+internal const val FIELD_SPEED_CRUISE = 0.45f
+internal const val FIELD_SPEED_MACRO = 1.10f
+internal const val FIELD_SPEED_PUNCH = 0.35f
 // Air left between two outlines' collision bounds, in field units.
 internal const val FIELD_CONTACT_MARGIN = 0.001f
 private const val FIELD_SOLVER_PASSES = 6
@@ -198,16 +200,16 @@ internal class ShapeField(val bodies: Array<BumpingBody>) {
         solve(FIELD_SPAWN_PASSES, bounce = false)
     }
 
-    /**
-     * [dtSec] is real time, clamped to 0.1 s; motion and spin run at [energy]. With [speedReactive] they
-     * glide slower between beats and [beatSpeed] hurries them.
-     */
-    fun step(dtSec: Float, energy: Float, beatSpeed: Float = 0f, speedReactive: Boolean = false) {
+    /** [dtSec] is clamped to 0.1 s; [speedReactive] paces motion by [macro] plus a light [punch] nudge. */
+    fun step(dtSec: Float, energy: Float, macro: Float = 0f, punch: Float = 0f, speedReactive: Boolean = false) {
         if (width == 0f) return
         val real = dtSec.coerceIn(0f, 0.1f)
         val glowKeep = exp(-real / FIELD_GLOW_SEC)
         for (b in bodies) b.bumpGlow *= glowKeep
-        val pace = if (speedReactive) FIELD_SPEED_CRUISE + beatSpeed.coerceIn(0f, 1f) * FIELD_SPEED_SURGE else 1f
+        val m = macro.coerceIn(0f, 1f)
+        val p = punch.coerceIn(0f, 1f)
+        val pace = if (speedReactive) FIELD_SPEED_CRUISE + FIELD_SPEED_MACRO * m.pow(1.5f) + FIELD_SPEED_PUNCH * p else 1f
+        val spinTargetScale = if (speedReactive) 0.6f + 0.8f * m else 1f
         val dt = real * energy.coerceIn(0f, 1f) * pace
         if (dt <= 0f) return
         val speedEase = 1f - exp(-dt / FIELD_SPEED_SETTLE_SEC)
@@ -217,7 +219,7 @@ internal class ShapeField(val bodies: Array<BumpingBody>) {
             b.x += b.vx * dt
             b.y += b.vy * dt
             b.angle = (b.angle + b.spin * dt) % 360f
-            b.spin += (b.restSpin - b.spin) * spinEase
+            b.spin += (b.restSpin * spinTargetScale - b.spin) * spinEase
             b.morph = if (b.morph < b.morphTarget) min(b.morphTarget, b.morph + morphStep)
                 else max(b.morphTarget, b.morph - morphStep)
             val speed = sqrt(b.vx * b.vx + b.vy * b.vy)

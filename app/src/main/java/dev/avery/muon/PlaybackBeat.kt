@@ -7,8 +7,10 @@ import java.nio.ByteBuffer
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.PI
 import kotlin.math.exp
+import kotlin.math.log10
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
@@ -22,28 +24,37 @@ private const val BEAT_AVERAGE_FALL_SEC = 0.35f
 private const val BEAT_AVERAGE_RISE_SEC = 1.6f
 private const val BEAT_FULL_AVERAGE_SEC = 0.5f
 private const val BEAT_PREV_SEC = 0.018f
-// Short enough that a hit has visibly fallen before the next one at 160 BPM.
-internal const val BEAT_RELEASE_SEC = 0.175f
+// Short enough that each kick visibly breathes back to rest before the next one at 140-160 BPM.
+internal const val BEAT_RELEASE_SEC = 0.18f
 // RMS floor (full scale 1) below which nothing counts as a hit, so near-silence never pulses.
-private const val BEAT_RMS_FLOOR = 0.006f
-// Minimum positive band-RMS flux (normalized to running level) to register a hit, plus the ramp to 1.
-private const val BEAT_FLUX_DEADZONE = 0.24f
-private const val BEAT_FLUX_SPAN = 0.40f
-private const val BEAT_MIN_TARGET = 0.15f
-private const val BEAT_REFRACTORY_US = 85_000L
+private const val BEAT_RMS_FLOOR = 0.008f
+// Wide proportional flux span so ghost notes land around 0.3-0.5 and big kicks reach 1.0.
+private const val BEAT_FLUX_DEADZONE = 0.26f
+private const val BEAT_FLUX_SPAN = 1.05f
+private const val BEAT_MIN_TARGET = 0.14f
+private const val BEAT_REFRACTORY_US = 95_000L
+// Macro intensity: 400 ms RMS compared in dB against a slowly adapting track peak ceiling.
+private const val MACRO_RMS_SEC = 0.40f
+private const val MACRO_ATTACK_SEC = 0.65f
+private const val MACRO_RELEASE_SEC = 2.40f
+private const val MACRO_REF_START_FULL_DB = -9.0f
+private const val MACRO_REF_START_LOW_DB = -12.0f
+private const val MACRO_REF_FLOOR_FULL_DB = -18.0f
+private const val MACRO_REF_FLOOR_LOW_DB = -22.0f
+private const val MACRO_REF_INIT_HOLD_SEC = 10f
+private const val MACRO_REF_PEAK_HOLD_SEC = 25f
+private const val MACRO_REF_FALL_DB_PER_SEC = 0.35f
 // The sink reports where playback is every 10-15 ms while playing; a position that stops moving (a pause,
 // a stall) is extrapolated this far and then the pulse releases from there.
 internal const val BEAT_HEARD_COAST_US = 100_000L
 // What is drawn now reaches the screen a frame or two later, so the pulse is read that far ahead.
 internal const val BEAT_DISPLAY_LEAD_US = 35_000L
 
+private fun toDb(rms: Float): Float = 20f * log10(max(rms, 1e-6f))
+
 /**
- * Kick, punch and snare onset pulses, 0..1, from interleaved little-endian PCM. Three low-pass chains
- * isolate sub-bass (<160 Hz), punch (160-520 Hz) and snare body (520-1050 Hz) and take the strongest
- * positive 10 ms RMS jump against each band's running level, so ringing 808 tails settle between hits
- * and high-passed buildups still register while >3 kHz treble stays quiet.
- *
- * [pulseAtUs] may be called from any thread; everything else runs on one.
+ * Proportional kick onsets ([pulseAtUs]) and slow dB intensity ([macroAtUs]), 0..1, from little-endian PCM.
+ * [pulseAtUs] and [macroAtUs] may be called from any thread; everything else runs on one.
  */
 internal class BassBeatTracker(private val slots: Int = 256) {
     private var rate = 0
@@ -54,11 +65,15 @@ internal class BassBeatTracker(private val slots: Int = 256) {
     private var punchPass = 0f
     private var snarePass = 0f
     private var windowFrames = 0
+    private var windowSec = BEAT_WINDOW_SEC
     private var averageFall = 0f
     private var averageRise = 0f
     private var fullAverageStep = 0f
     private var prevStep = 0f
     private var releaseKeep = 0f
+    private var macroRmsStep = 0f
+    private var macroAttackStep = 0f
+    private var macroReleaseStep = 0f
     private var low1 = 0f
     private var low2 = 0f
     private var punch1 = 0f
@@ -77,20 +92,33 @@ internal class BassBeatTracker(private val slots: Int = 256) {
     private var averagePunch = 0f
     private var averageSnare = 0f
     private var averageFull = 0f
+    private var fullSqAvg = 0f
+    private var lowSqAvg = 0f
+    private var refFullDb = MACRO_REF_START_FULL_DB
+    private var refLowDb = MACRO_REF_START_LOW_DB
+    private var holdFullSec = MACRO_REF_INIT_HOLD_SEC
+    private var holdLowSec = MACRO_REF_INIT_HOLD_SEC
+    private var macroLevel = 0f
     private var warmedUp = false
     private var envelope = 0f
     private var lastHitUs = Long.MIN_VALUE / 2
     private var startUs = C.TIME_UNSET
     private var frames = 0L
+    @Volatile private var gainOffsetDb = 0f
     private val stamps = LongArray(slots)
     private val pulses = FloatArray(slots)
+    private val macros = FloatArray(slots)
     // Publishes the ring: entries below it are complete.
     @Volatile private var written = 0L
 
     val started get() = startUs != C.TIME_UNSET
 
+    fun setGainOffsetDb(db: Float) {
+        gainOffsetDb = if (db.isFinite()) db.coerceIn(-24f, 24f) else 0f
+    }
+
     /**
-     * A new format: forgets the filter and loudness but keeps the ring, which may still be playing out.
+     * A new format: forgets fast levels but keeps the ring.
      * Encodings other than 16/24/32-bit integer and float PCM are ignored until the next configure.
      */
     fun configure(sampleRateHz: Int, channelCount: Int, encoding: Int) {
@@ -109,13 +137,17 @@ internal class BassBeatTracker(private val slots: Int = 256) {
             snarePass = 1f - exp(-2f * PI.toFloat() * SNARE_CUTOFF_HZ / sampleRateHz)
             windowFrames = max(1, (sampleRateHz * BEAT_WINDOW_SEC).roundToInt())
             val window = windowFrames.toFloat() / sampleRateHz
+            windowSec = window
             averageFall = 1f - exp(-window / BEAT_AVERAGE_FALL_SEC)
             averageRise = 1f - exp(-window / BEAT_AVERAGE_RISE_SEC)
             fullAverageStep = 1f - exp(-window / BEAT_FULL_AVERAGE_SEC)
             prevStep = 1f - exp(-window / BEAT_PREV_SEC)
             releaseKeep = exp(-window / BEAT_RELEASE_SEC)
+            macroRmsStep = 1f - exp(-window / MACRO_RMS_SEC)
+            macroAttackStep = 1f - exp(-window / MACRO_ATTACK_SEC)
+            macroReleaseStep = 1f - exp(-window / MACRO_RELEASE_SEC)
         }
-        forgetLevels()
+        forgetFastLevels()
     }
 
     /**
@@ -128,13 +160,26 @@ internal class BassBeatTracker(private val slots: Int = 256) {
         frames = 0L
     }
 
-    /** Forgets the filter, the loudness and every pulse, keeping the stream position. */
-    fun clear() {
-        forgetLevels()
+    /**
+     * Forgets the filter, fast levels and ring, keeping the stream position. Keeps the track's macro dB
+     * ceiling unless [resetMacro] is true (a new track), so seeking back to a quiet verse stays calm.
+     */
+    fun clear(resetMacro: Boolean = false) {
+        forgetFastLevels()
+        if (resetMacro) resetMacroState()
         written = 0L
     }
 
-    private fun forgetLevels() {
+    /** Resets the adaptive dB reference and macro intensity for a new track (including gapless transitions). */
+    fun resetMacroState() {
+        refFullDb = MACRO_REF_START_FULL_DB
+        refLowDb = MACRO_REF_START_LOW_DB
+        holdFullSec = MACRO_REF_INIT_HOLD_SEC
+        holdLowSec = MACRO_REF_INIT_HOLD_SEC
+        macroLevel = 0f
+    }
+
+    private fun forgetFastLevels() {
         low1 = 0f
         low2 = 0f
         punch1 = 0f
@@ -153,6 +198,8 @@ internal class BassBeatTracker(private val slots: Int = 256) {
         averagePunch = 0f
         averageSnare = 0f
         averageFull = 0f
+        fullSqAvg = 0f
+        lowSqAvg = 0f
         warmedUp = false
         envelope = 0f
         lastHitUs = Long.MIN_VALUE / 2
@@ -207,10 +254,12 @@ internal class BassBeatTracker(private val slots: Int = 256) {
         (buffer.get(at + 3).toInt() shl 24)
 
     private fun endWindow(stampUs: Long) {
-        val lowRms = sqrt(lowSum / windowCount)
+        val fullMs = fullSum / windowCount
+        val lowMs = lowSum / windowCount
+        val lowRms = sqrt(lowMs)
         val punchRms = sqrt(punchSum / windowCount)
         val snareRms = sqrt(snareSum / windowCount)
-        val fullRms = sqrt(fullSum / windowCount)
+        val fullRms = sqrt(fullMs)
         lowSum = 0f
         punchSum = 0f
         snareSum = 0f
@@ -225,14 +274,42 @@ internal class BassBeatTracker(private val slots: Int = 256) {
             averagePunch = punchRms
             averageSnare = snareRms
             averageFull = fullRms
+            fullSqAvg = fullMs
+            lowSqAvg = lowMs
             warmedUp = true
         }
+        val gainDb = gainOffsetDb
+        fullSqAvg += (fullMs - fullSqAvg) * macroRmsStep
+        lowSqAvg += (lowMs - lowSqAvg) * macroRmsStep
+        val fullDb = toDb(sqrt(fullSqAvg)) + gainDb
+        val lowDb = toDb(sqrt(lowSqAvg)) + gainDb
+        if (fullDb >= refFullDb) {
+            refFullDb = fullDb
+            holdFullSec = MACRO_REF_PEAK_HOLD_SEC
+        } else if (holdFullSec > 0f) {
+            holdFullSec -= windowSec
+        } else {
+            refFullDb = max(MACRO_REF_FLOOR_FULL_DB, refFullDb - MACRO_REF_FALL_DB_PER_SEC * windowSec)
+        }
+        if (lowDb >= refLowDb) {
+            refLowDb = lowDb
+            holdLowSec = MACRO_REF_PEAK_HOLD_SEC
+        } else if (holdLowSec > 0f) {
+            holdLowSec -= windowSec
+        } else {
+            refLowDb = max(MACRO_REF_FLOOR_LOW_DB, refLowDb - MACRO_REF_FALL_DB_PER_SEC * windowSec)
+        }
+        val mFull = ((fullDb - (refFullDb - 10.5f)) / 10.0f).coerceIn(0f, 1f)
+        val mLow = ((lowDb - (refLowDb - 11.5f)) / 10.5f).coerceIn(0f, 1f)
+        val macroRaw = (0.50f * mFull + 0.50f * mLow).pow(1.35f)
+        macroLevel += (macroRaw - macroLevel) * if (macroRaw > macroLevel) macroAttackStep else macroReleaseStep
+
         // Broadband floor keeps attenuated treble leakage from amplifying over silence.
         val broadband = max(averageFull, fullRms) * 0.25f
         val lowFlux = max(0f, lowRms - prevLow) / max(max(averageLow, broadband), BEAT_RMS_FLOOR)
         val punchFlux = max(0f, punchRms - prevPunch) / max(max(averagePunch, broadband), BEAT_RMS_FLOOR)
         val snareFlux = max(0f, snareRms - prevSnare) / max(max(averageSnare, broadband * 1.4f), BEAT_RMS_FLOOR)
-        val flux = max(lowFlux, max(punchFlux * 0.9f, snareFlux * 0.6f))
+        val flux = max(lowFlux, max(punchFlux * 0.88f, snareFlux * 0.55f))
         prevLow += (lowRms - prevLow) * prevStep
         prevPunch += (punchRms - prevPunch) * prevStep
         prevSnare += (snareRms - prevSnare) * prevStep
@@ -240,8 +317,13 @@ internal class BassBeatTracker(private val slots: Int = 256) {
         averagePunch += (punchRms - averagePunch) * if (punchRms < averagePunch) averageFall else averageRise
         averageSnare += (snareRms - averageSnare) * if (snareRms < averageSnare) averageFall else averageRise
         averageFull += (fullRms - averageFull) * fullAverageStep
+
+        // Instant loudness lets a loud kick right out of silence hit cleanly while whisper passages stay hushed.
+        val instDb = toDb(max(fullRms, lowRms)) + gainDb
+        val instPresence = ((instDb - (refFullDb - 17.0f)) / 9.0f).coerceIn(0f, 1f)
+        val gate = 0.15f + 0.85f * max(macroLevel, instPresence)
         val x = ((flux - BEAT_FLUX_DEADZONE) / BEAT_FLUX_SPAN).coerceIn(0f, 1f)
-        val target = x * x * (3f - 2f * x)
+        val target = x * x * (3f - 2f * x) * gate
         if (target > BEAT_MIN_TARGET && stampUs - lastHitUs >= BEAT_REFRACTORY_US && target > envelope) {
             envelope = target
             lastHitUs = stampUs
@@ -257,6 +339,7 @@ internal class BassBeatTracker(private val slots: Int = 256) {
         val i = (n % slots).toInt()
         stamps[i] = stampUs
         pulses[i] = envelope
+        macros[i] = macroLevel
         written = n + 1
     }
 
@@ -264,7 +347,15 @@ internal class BassBeatTracker(private val slots: Int = 256) {
      * The pulse at [streamUs], interpolated between windows. Before the oldest kept window it is 0; past
      * the newest it decays as a released hit would.
      */
-    fun pulseAtUs(streamUs: Long): Float {
+    fun pulseAtUs(streamUs: Long): Float = sampleRing(streamUs, pulses, decayPastEnd = true)
+
+    /**
+     * Slow song intensity (0..1) at [streamUs], synced to the same heard clock as [pulseAtUs]. Holds its
+     * latest value past the newest window rather than decaying between audio bursts.
+     */
+    fun macroAtUs(streamUs: Long): Float = sampleRing(streamUs, macros, decayPastEnd = false)
+
+    private fun sampleRing(streamUs: Long, values: FloatArray, decayPastEnd: Boolean): Float {
         val n = written
         if (n == 0L) return 0f
         // One slot short of the ring, as the writer may be refilling the oldest.
@@ -273,20 +364,22 @@ internal class BassBeatTracker(private val slots: Int = 256) {
         while (k >= oldest && stamps[(k % slots).toInt()] > streamUs) k--
         if (k < oldest) return 0f
         val i = (k % slots).toInt()
-        val pulse = if (k == n - 1) pulses[i] * exp(-(streamUs - stamps[i]) / 1e6f / BEAT_RELEASE_SEC) else {
+        val value = if (k == n - 1) {
+            if (decayPastEnd) values[i] * exp(-(streamUs - stamps[i]) / 1e6f / BEAT_RELEASE_SEC) else values[i]
+        } else {
             val j = ((k + 1) % slots).toInt()
             val span = stamps[j] - stamps[i]
-            if (span <= 0L) pulses[i] else pulses[i] + (pulses[j] - pulses[i]) * ((streamUs - stamps[i]).toFloat() / span)
+            if (span <= 0L) values[i] else values[i] + (values[j] - values[i]) * ((streamUs - stamps[i]).toFloat() / span)
         }
         // Cleared or lapped while reading: what was read may be torn.
         val now = written
-        return if (now < n || now - k >= slots) 0f else pulse
+        return if (now < n || now - k >= slots) 0f else value
     }
 }
 
 /**
- * The bass pulse of what is playing, tapped from the player's own PCM in this process: no recording
- * permission and no Visualizer. While nothing observes, [audioSink] only counts frames.
+ * Beat punch and intensity tapped from the player's PCM: no recording permission and no Visualizer.
+ * While nothing observes, [audioSink] only counts frames.
  */
 @androidx.annotation.OptIn(UnstableApi::class)
 internal object PlaybackBeat {
@@ -294,6 +387,8 @@ internal object PlaybackBeat {
     private val tracker = BassBeatTracker()
     // Set when observing starts, so a level learnt before a long gap is not compared against.
     @Volatile private var stale = false
+    @Volatile private var resetMacroPending = false
+    @Volatile private var currentTrackId: String? = null
     // Playback thread only: the presentation time of the buffer the sink is handling, or unset between calls.
     private var inputUs = C.TIME_UNSET
     private val heardLock = Any()
@@ -306,17 +401,37 @@ internal object PlaybackBeat {
         // (a seek, the end of the stream) the next handleBuffer dates it instead.
         override fun flush(sampleRateHz: Int, channelCount: Int, encoding: Int) {
             tracker.configure(sampleRateHz, channelCount, encoding)
+            if (resetMacroPending) {
+                resetMacroPending = false
+                tracker.resetMacroState()
+            }
             tracker.startAt(inputUs)
         }
 
         override fun handleBuffer(buffer: ByteBuffer) {
             if (observers.get() == 0) return tracker.skip(buffer)
+            if (resetMacroPending) {
+                resetMacroPending = false
+                tracker.resetMacroState()
+            }
             if (stale) {
                 stale = false
-                tracker.clear()
+                tracker.clear(resetMacro = false)
             }
             tracker.process(buffer)
         }
+    }
+
+    /** Resets the adaptive loudness ceiling on track changes (including gapless), never on same-track seeks. */
+    fun onTrackChanged(mediaId: String?) {
+        if (mediaId == currentTrackId) return
+        currentTrackId = mediaId
+        resetMacroPending = true
+    }
+
+    /** ReplayGain is applied downstream via player.volume, so pass the track gain in dB when known. */
+    fun setReplayGainDb(gainDb: Float) {
+        tracker.setGainOffsetDb(gainDb)
     }
 
     /** Before the sink handles a buffer presented at [presentationTimeUs]; pair with [onSinkInputDone]. */
@@ -331,14 +446,16 @@ internal object PlaybackBeat {
 
     /** The sink dropped everything queued, so neither the pulses nor the position still apply. */
     fun onSinkFlush() {
-        tracker.clear()
+        val resetMacro = resetMacroPending
+        if (resetMacro) resetMacroPending = false
+        tracker.clear(resetMacro = resetMacro)
         tracker.startAt(C.TIME_UNSET)
         synchronized(heardLock) { heardUs = C.TIME_UNSET }
     }
 
     /**
-     * [positionUs] is the sink's current position, on the same clock as [onSinkInput], so [pulse] follows
-     * the sound leaving the speaker whatever the output's buffer and latency, Bluetooth included.
+     * [positionUs] is on the same clock as [onSinkInput], so [pulse] and [macro] track the sound leaving
+     * the speaker whatever the output's latency, Bluetooth included.
      */
     fun syncHeardPosition(positionUs: Long, nowNanos: Long) {
         synchronized(heardLock) {
@@ -357,8 +474,13 @@ internal object PlaybackBeat {
         observers.decrementAndGet()
     }
 
-    /** 0..1, for the sound leaving the speaker at [nowNanos]; 0 while nothing observes. */
-    fun pulse(nowNanos: Long = System.nanoTime()): Float {
+    /** 0..1, proportional kick/punch onset for the sound leaving the speaker at [nowNanos]; 0 while unobserved. */
+    fun pulse(nowNanos: Long = System.nanoTime()): Float = readHeard(nowNanos, isMacro = false)
+
+    /** 0..1, slow musical intensity for the sound leaving the speaker at [nowNanos]; 0 while unobserved. */
+    fun macro(nowNanos: Long = System.nanoTime()): Float = readHeard(nowNanos, isMacro = true)
+
+    private fun readHeard(nowNanos: Long, isMacro: Boolean): Float {
         if (observers.get() == 0) return 0f
         var us = C.TIME_UNSET
         var at = 0L
@@ -368,8 +490,10 @@ internal object PlaybackBeat {
         }
         if (us == C.TIME_UNSET) return 0f
         val sinceUs = max(0L, (nowNanos - at) / 1000L)
-        val pulse = tracker.pulseAtUs(us + min(sinceUs, BEAT_HEARD_COAST_US) + BEAT_DISPLAY_LEAD_US)
-        return if (sinceUs <= BEAT_HEARD_COAST_US) pulse
-            else pulse * exp(-(sinceUs - BEAT_HEARD_COAST_US) / 1e6f / BEAT_RELEASE_SEC)
+        val readAt = us + min(sinceUs, BEAT_HEARD_COAST_US) + BEAT_DISPLAY_LEAD_US
+        val value = if (isMacro) tracker.macroAtUs(readAt) else tracker.pulseAtUs(readAt)
+        val release = if (isMacro) MACRO_RELEASE_SEC else BEAT_RELEASE_SEC
+        return if (sinceUs <= BEAT_HEARD_COAST_US) value
+            else value * exp(-(sinceUs - BEAT_HEARD_COAST_US) / 1e6f / release)
     }
 }

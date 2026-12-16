@@ -66,6 +66,7 @@ import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.hypot
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.sin
 
 // A resume or a long stall counts as this long, so the phase never leaps.
@@ -95,78 +96,59 @@ internal fun stepBackdropEnergy(energy: Float, playing: Boolean, dtSec: Float, t
     }
 }
 
-/**
- * Seconds at full energy: everything that moves reads this, so a pause coasts down rather than freezing.
- * [beatSpeed] surges it from a slow cruise if [speedReactive]; never backwards.
- */
-internal fun advanceBackdropPhase(phase: Float, energy: Float, dtSec: Float, beatSpeed: Float = 0f,
-    speedReactive: Boolean = false): Float {
-    val pace = if (speedReactive) BACKDROP_SPEED_CRUISE + beatSpeed.coerceIn(0f, 1f) * BACKDROP_SPEED_SURGE else 1f
-    return phase + dtSec.coerceIn(0f, BACKDROP_MAX_FRAME_SEC) * energy * pace
+/** Target pace under beat speed: 0.35x hushed, ~1.85x on drops, light nudge on kicks. */
+internal fun targetBackdropPace(macro: Float, punch: Float, speedReactive: Boolean): Float {
+    if (!speedReactive) return 1f
+    val m = macro.coerceIn(0f, 1f)
+    val p = punch.coerceIn(0f, 1f)
+    return BACKDROP_SPEED_CRUISE + BACKDROP_SPEED_MACRO * m.pow(1.5f) + BACKDROP_SPEED_PUNCH * p
 }
 
-internal const val BACKDROP_SPEED_CRUISE = 0.30f
-internal const val BACKDROP_SPEED_SURGE = 14.0f
-internal const val BEAT_TRIGGER_THRESHOLD = 0.42f
-internal const val BEAT_TRIGGER_COOLDOWN_SEC = 0.105f
-internal const val BEAT_ATTACK_DURATION_SEC = 0.055f
-internal const val BEAT_DECAY_SEC = 0.55f
+/** Limits pace jumps to [BACKDROP_PACE_SLEW_PER_SEC] so transitions stay fluid rather than lurching. */
+internal fun stepBackdropPace(current: Float, target: Float, dtSec: Float): Float {
+    val maxStep = BACKDROP_PACE_SLEW_PER_SEC * dtSec.coerceIn(0f, BACKDROP_MAX_FRAME_SEC)
+    return (target - current).coerceIn(-maxStep, maxStep) + current
+}
+
+/**
+ * Seconds at full energy: accumulated in Double so long sessions never lose cruise step precision.
+ */
+internal fun advanceBackdropPhase(phase: Double, energy: Float, dtSec: Float, pace: Float = 1f): Double =
+    phase + dtSec.coerceIn(0f, BACKDROP_MAX_FRAME_SEC).toDouble() * energy.coerceIn(0f, 1f) * pace.coerceAtLeast(0f)
+
+internal const val BACKDROP_SPEED_CRUISE = 0.35f
+internal const val BACKDROP_SPEED_MACRO = 1.50f
+internal const val BACKDROP_SPEED_PUNCH = 0.80f
+internal const val BACKDROP_PACE_SLEW_PER_SEC = 4.0f
+internal const val BEAT_ATTACK_SEC = 0.025f
+internal const val BEAT_DECAY_SEC = 0.18f
 private const val BACKDROP_BEAT_LIFT = 2.2f
 private const val BACKDROP_BEAT_LIFT_MAX = 0.07f
 private const val BACKDROP_PAUSE_DIM = 0.35f
 
 /**
- * Two-phase animation state machine for beat reactions: a rising beat crossing [BEAT_TRIGGER_THRESHOLD]
- * (after [BEAT_TRIGGER_COOLDOWN_SEC]) starts a smooth 75 ms ease-out climb to peak, then hands off to a
- * noise-immune 550 ms exponential decay until the next beat immediately catches it again.
+ * Proportional display smoother for kick punches: preserves the full 0..1 dynamic range (no binary floor),
+ * softens sudden rises over [BEAT_ATTACK_SEC] so 120 Hz frames never pop, and glides back to rest in
+ * [BEAT_DECAY_SEC] so each kick reads as a distinct breath.
  */
 internal class BeatEnvelope {
     private var rawValue = 0f
-    private var rising = false
-    private var startValue = 0f
-    private var targetPeak = 0f
-    private var riseElapsed = 0f
-    private var cooldown = 0f
-    private var armed = true
 
     fun step(pulse: Float, energy: Float, dtSec: Float): Float {
         val dt = dtSec.coerceIn(0f, BACKDROP_MAX_FRAME_SEC)
         val e = energy.coerceIn(0f, 1f)
         val p = pulse.coerceIn(0f, 1f)
-        if (cooldown > 0f) cooldown = (cooldown - dt).coerceAtLeast(0f)
-        if (p < BEAT_TRIGGER_THRESHOLD * 0.7f) armed = true
-        if (e > 0f && p >= BEAT_TRIGGER_THRESHOLD && cooldown <= 0f && (armed || p > rawValue + 0.15f)) {
-            rising = true
-            startValue = rawValue
-            targetPeak = p.coerceIn(0.8f, 1f)
-            riseElapsed = 0f
-            cooldown = BEAT_TRIGGER_COOLDOWN_SEC
-            armed = false
-        }
-        if (rising) {
-            riseElapsed += dt
-            val t = (riseElapsed / BEAT_ATTACK_DURATION_SEC).coerceIn(0f, 1f)
-            val inv = 1f - t
-            rawValue = startValue + (targetPeak - startValue) * (1f - inv * inv * inv)
-            if (t >= 1f) {
-                rawValue = targetPeak
-                rising = false
-            }
+        rawValue = if (e > 0f && p > rawValue) {
+            rawValue + (p - rawValue) * (1f - exp(-dt / BEAT_ATTACK_SEC))
         } else if (rawValue > 0f) {
-            rawValue *= exp(-dt / BEAT_DECAY_SEC)
-            if (rawValue < BACKDROP_REST_ENERGY) rawValue = 0f
-        }
+            val next = rawValue * exp(-dt / BEAT_DECAY_SEC)
+            if (next < BACKDROP_REST_ENERGY) 0f else next
+        } else 0f
         return rawValue * e
     }
 
     fun reset() {
         rawValue = 0f
-        rising = false
-        startValue = 0f
-        targetPeak = 0f
-        riseElapsed = 0f
-        cooldown = 0f
-        armed = true
     }
 }
 
@@ -184,17 +166,18 @@ internal fun pauseVisibilityAlpha(energy: Float, fade: BackdropPauseFade): Float
 internal fun pauseBlurDp(energy: Float, enabled: Boolean, maxDp: Float = BACKDROP_PAUSE_BLUR_DEFAULT_DP): Float =
     if (enabled) (1f - energy.coerceIn(0f, 1f)) * maxDp.coerceAtLeast(0f) else 0f
 
-/** Contour opacity lifted by a kick: 3% reaches 9.6% on a full hit. */
-internal fun beatContourOpacity(opacity: Float, beat: Float): Float =
-    opacity + beat.coerceIn(0f, 1f) * min(opacity * BACKDROP_BEAT_LIFT, BACKDROP_BEAT_LIFT_MAX)
+/** Contour opacity lifted proportionally by kick [punch] and song [macro] intensity without running away. */
+internal fun beatContourOpacity(opacity: Float, punch: Float, macro: Float = 0f): Float {
+    val lift = (0.6f * punch.coerceIn(0f, 1f) + 0.25f * macro.coerceIn(0f, 1f)).coerceIn(0f, 1f)
+    return opacity + lift * min(opacity * BACKDROP_BEAT_LIFT, BACKDROP_BEAT_LIFT_MAX)
+}
 
-/**
- * Outline alpha for the M3E shapes: 3% a whisper, the 8% default plain over either ground, 20% and up
- * solid line art. A wash is busier than the tonal ground, so lines over it are a little stronger.
- */
-internal fun shapeLineAlpha(opacity: Float, overWash: Boolean, beat: Float, glow: Float): Float {
-    val base = opacity * if (overWash) 6.5f else 5.5f
-    return (base * (1f + 0.5f * beat.coerceIn(0f, 1f)) + 0.35f * base * glow.coerceIn(0f, 1f)).coerceIn(0f, 1f)
+/** Saturating alpha for M3E shapes: scales across 3-30% without clipping beats flat. */
+internal fun shapeLineAlpha(opacity: Float, overWash: Boolean, beat: Float, glow: Float, macro: Float = 0.5f): Float {
+    val k = if (overWash) 7.8f else 6.8f
+    val x = opacity.coerceAtLeast(0f) * (1f + 0.5f * beat.coerceIn(0f, 1f) + 0.35f * glow.coerceIn(0f, 1f) +
+        0.2f * (macro.coerceIn(0f, 1f) - 0.5f))
+    return (1f - exp(-k * x.coerceAtLeast(0f))).coerceIn(0f, 1f)
 }
 
 /** Never [BackdropGround.Auto]: a clean tonal ground in dark mode, the cover's wash in light mode. */
@@ -210,12 +193,17 @@ internal fun miniPlayerTint(colors: ColorScheme, vibrant: Boolean): Color =
 
 @Stable
 internal class BackdropClock(energy: Float) {
+    internal var phaseDouble = 0.0
     var phase by mutableFloatStateOf(0f)
     var energy by mutableFloatStateOf(energy)
-    /** 0..1, the bass pulse already scaled by [energy]. */
+    /** 0..1, kick punch scaled by [energy]. */
     var beat by mutableFloatStateOf(0f)
-    /** 0..1, [BeatEnvelope]'s level when [speedReactive] is on; set before each [phase]. */
+    /** 0..1, slow musical intensity scaled by [energy] when beat reactive is on. */
+    var macro by mutableFloatStateOf(0f)
+    /** 0..1, punch component fed into speed/physics when [speedReactive] is on. */
     var beatSpeed = 0f
+    /** 0..1, macro component fed into speed/physics when [speedReactive] is on. */
+    var macroSpeed = 0f
     var speedReactive = false
     /** Frame time of the latest [phase], for drawing that steps its own simulation. */
     var frameNanos = 0L
@@ -244,22 +232,32 @@ private fun rememberBackdropClock(playing: Boolean, taperSec: Float, playRiseSec
     LaunchedEffect(playing, animate) {
         if (!animate) return@LaunchedEffect
         var last = withFrameNanos { it }
+        var pace = 1f
         while (playing || clock.energy > 0f) {
             val now = withFrameNanos { it }
             val dt = (now - last) / 1_000_000_000f
             last = now
             clock.energy = stepBackdropEnergy(clock.energy, playing, dt, taper, rise)
-            val raw = if (listening) PlaybackBeat.pulse() else 0f
-            val level = envelope.step(raw, clock.energy, dt)
-            clock.beat = if (pulsing) level else 0f
-            clock.beatSpeed = if (surging) level else 0f
+            val rawPunch = if (listening) PlaybackBeat.pulse(now) else 0f
+            val rawMacro = if (listening) PlaybackBeat.macro(now) else 0f
+            val punchLevel = envelope.step(rawPunch, clock.energy, dt)
+            val macroLevel = rawMacro * clock.energy
+            clock.beat = if (pulsing) punchLevel else 0f
+            clock.macro = if (pulsing) macroLevel else 0f
+            clock.beatSpeed = if (surging) punchLevel else 0f
+            clock.macroSpeed = if (surging) macroLevel else 0f
             clock.speedReactive = surging
             clock.frameNanos = now
-            clock.phase = advanceBackdropPhase(clock.phase, clock.energy, dt, clock.beatSpeed, surging)
+            val targetPace = targetBackdropPace(clock.macroSpeed, clock.beatSpeed, surging)
+            pace = stepBackdropPace(pace, targetPace, dt)
+            clock.phaseDouble = advanceBackdropPhase(clock.phaseDouble, clock.energy, dt, pace)
+            clock.phase = clock.phaseDouble.toFloat()
         }
         envelope.reset()
         clock.beat = 0f
+        clock.macro = 0f
         clock.beatSpeed = 0f
+        clock.macroSpeed = 0f
     }
     return clock
 }
@@ -366,7 +364,7 @@ private fun CoverWash(url: String?, dark: Boolean, clock: BackdropClock, layers:
                 rotationZ = t * if (layers > 1) 2.4f else 1.2f
                 translationX = cos(t * 0.21f) * drift
                 translationY = sin(t * 0.17f) * drift
-                val breathe = 1f + 0.04f * sin(t * 0.3f) + 0.025f * clock.beat
+                val breathe = 1f + (0.025f + 0.03f * clock.macro) * sin(t * 0.3f) + 0.012f * clock.beat
                 scaleX = breathe
                 scaleY = breathe
             }
@@ -377,7 +375,7 @@ private fun CoverWash(url: String?, dark: Boolean, clock: BackdropClock, layers:
                 rotationZ = 40f - t * 3.1f
                 translationX = sin(t * 0.19f + 1.3f) * drift
                 translationY = cos(t * 0.23f + 0.6f) * drift
-                val breathe = 1.05f + 0.05f * sin(t * 0.26f + 2f) + 0.02f * clock.beat
+                val breathe = 1.05f + (0.035f + 0.03f * clock.macro) * sin(t * 0.26f + 2f) + 0.01f * clock.beat
                 scaleX = -breathe
                 scaleY = breathe
             }
@@ -410,64 +408,78 @@ private fun TopoContours(clock: BackdropClock, line: Color, opacity: Float) {
         shader.setFloatUniform("uResolution", size.width, size.height)
         shader.setFloatUniform("uDensity", density)
         onDrawBehind {
-            val beat = clock.beat
+            val punch = clock.beat
+            val macro = clock.macro
             shader.setFloatUniform("uTime", clock.phase)
-            shader.setFloatUniform("uOpacity", beatContourOpacity(opacity, beat))
-            shader.setFloatUniform("uBeat", beat)
+            shader.setFloatUniform("uOpacity", beatContourOpacity(opacity, punch, macro))
+            shader.setFloatUniform("uPunch", punch)
+            shader.setFloatUniform("uMacro", macro)
             shader.setFloatUniform("uLineColor", line.red, line.green, line.blue, line.alpha)
             drawRect(brush)
         }
     })
 }
 
-// Two octaves of gradient noise drifting apart make the terrain. AGSL has no fwidth, so two extra
-// height taps one pixel over give the slope that turns band distance into pixels for anti-aliasing.
-// Every 4th band is an index contour, and index contours swell most on uBeat. uOpacity is the
-// user's setting, scaled up in the shader because a hairline at that alpha would not show.
+// Two octaves of exact-integer mod289 2D Simplex noise calibrated (0.59x freq, 0.376x amp) to match the
+// classic topographic contour spacing with zero float-hash lattice seams. uPunch ripples contour levels
+// outward and settles back while index contours carry the kick accents and minor lines hold calm texture.
 private const val TOPO_SHADER = """
 uniform float2 uResolution;
 uniform float uDensity;
 uniform float uTime;
 uniform float uOpacity;
-uniform float uBeat;
+uniform float uPunch;
+uniform float uMacro;
 uniform float4 uLineColor;
 
-float2 hash2(float2 p) {
-    float3 q = fract(float3(p.x, p.y, p.x) * float3(0.1031, 0.1030, 0.0973));
-    q += dot(q, q.yzx + 33.33);
-    return fract((q.xx + q.yz) * q.zy) * 2.0 - 1.0;
-}
+float3 mod289_3(float3 x) { return x - floor(x * (1.0 / 289.0)) * 289.0; }
+float2 mod289_2(float2 x) { return x - floor(x * (1.0 / 289.0)) * 289.0; }
+float3 permute(float3 x) { return mod289_3(((x * 34.0) + 10.0) * x); }
 
-float gradientNoise(float2 p) {
-    float2 i = floor(p);
-    float2 f = fract(p);
-    float2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
-    float a = dot(hash2(i), f);
-    float b = dot(hash2(i + float2(1.0, 0.0)), f - float2(1.0, 0.0));
-    float c = dot(hash2(i + float2(0.0, 1.0)), f - float2(0.0, 1.0));
-    float d = dot(hash2(i + float2(1.0, 1.0)), f - float2(1.0, 1.0));
-    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+float snoise(float2 v) {
+    const float4 C = float4(0.211324865405187, 0.366025403784439, -0.577350269189626, 0.024390243902439);
+    float2 i = floor(v + dot(v, C.yy));
+    float2 x0 = v - i + dot(i, C.xx);
+    float2 i1 = (x0.x > x0.y) ? float2(1.0, 0.0) : float2(0.0, 1.0);
+    float4 x12 = x0.xyxy + C.xxzz;
+    x12.xy -= i1;
+    i = mod289_2(i);
+    float3 p = permute(permute(i.y + float3(0.0, i1.y, 1.0)) + i.x + float3(0.0, i1.x, 1.0));
+    float3 m = max(0.5 - float3(dot(x0, x0), dot(x12.xy, x12.xy), dot(x12.zw, x12.zw)), 0.0);
+    m = m * m;
+    m = m * m;
+    float3 x = 2.0 * fract(p * C.www) - 1.0;
+    float3 h = abs(x) - 0.5;
+    float3 ox = floor(x + 0.5);
+    float3 a0 = x - ox;
+    m *= 1.79284291400159 - 0.85373472095314 * (a0 * a0 + h * h);
+    float3 g;
+    g.x = a0.x * x0.x + h.x * x0.y;
+    g.yz = a0.yz * x12.xz + h.yz * x12.yw;
+    return 130.0 * dot(m, g);
 }
 
 float height(float2 p, float t) {
-    return gradientNoise(p + float2(0.35 * t, -0.2 * t))
-        + 0.5 * gradientNoise(p * 2.03 + float2(7.3 - 0.25 * t, 1.7 + 0.3 * t));
+    return 0.376 * (
+        snoise(0.59 * (p + float2(0.35 * t, -0.2 * t)))
+        + 0.5 * snoise(0.59 * (p * 2.03 + float2(7.3 - 0.25 * t, 1.7 + 0.3 * t)))
+    );
 }
 
 half4 main(float2 fragCoord) {
-    float unit = 3.2 / min(uResolution.x, uResolution.y);
-    float2 p = fragCoord * unit;
+    float unit = 3.2 * (1.0 - 0.04 * uMacro) / min(uResolution.x, uResolution.y);
+    float2 p = (fragCoord - 0.5 * uResolution) * unit;
     float t = uTime * 0.08;
     float h = height(p, t);
     float dx = height(p + float2(unit, 0.0), t) - h;
     float dy = height(p + float2(0.0, unit), t) - h;
-    float v = h * 6.0;
+    float v = h * 6.0 + (0.22 * uPunch + 0.25 * uMacro);
     float slope = max(length(float2(dx, dy)) * 6.0, 0.0001);
     float gap = (0.5 - abs(fract(v) - 0.5)) / slope;
     float major = step(mod(floor(v + 0.5), 4.0), 0.5);
-    float width = mix(0.75 + 0.15 * uBeat, 1.4 + 0.65 * uBeat, major) * uDensity;
+    float width = mix(0.75 + 0.10 * uMacro, 1.40 + 0.25 * uMacro + 0.65 * uPunch, major) * uDensity;
     float ink = 1.0 - smoothstep(0.5 * width - 0.5, 0.5 * width + 0.5, gap);
-    float alpha = clamp(ink * uOpacity * mix(1.8 + 0.6 * uBeat, 3.2 + 2.6 * uBeat, major) * uLineColor.a, 0.0, 1.0);
+    float alpha = clamp(ink * uOpacity * mix(1.6 + 0.5 * uMacro, 3.0 + 0.6 * uMacro + 2.2 * uPunch, major) * uLineColor.a, 0.0, 1.0);
     return half4(half3(uLineColor.rgb * alpha), half(alpha));
 }
 """
@@ -512,8 +524,8 @@ private fun LivingShapes(clock: BackdropClock, colors: ColorScheme, opacity: Flo
     val weight = ((opacity - BACKDROP_OPACITY_MIN) / (BACKDROP_OPACITY_MAX - BACKDROP_OPACITY_MIN)).coerceIn(0f, 1f)
     Spacer(Modifier.fillMaxSize().drawWithCache {
         field.resize(size.width, size.height)
-        val stroke = Stroke(width = lerp(ShapeStrokeThin, ShapeStrokeBold, weight).toPx(), cap = StrokeCap.Round,
-            join = StrokeJoin.Round)
+        val baseStrokePx = lerp(ShapeStrokeThin, ShapeStrokeBold, weight).toPx()
+        val punchStrokePx = 0.5.dp.toPx()
         val unit = min(size.width, size.height)
         onDrawBehind {
             // Phase is state that moves every frame the backdrop does, so reading it redraws the shapes then.
@@ -521,14 +533,18 @@ private fun LivingShapes(clock: BackdropClock, colors: ColorScheme, opacity: Flo
             if (phase != drawnPhase[0]) {
                 drawnPhase[0] = phase
                 val now = clock.frameNanos
-                if (stepped[0] != 0L) field.step((now - stepped[0]) / 1_000_000_000f, clock.energy, clock.beatSpeed,
-                    clock.speedReactive)
+                if (stepped[0] != 0L) field.step((now - stepped[0]) / 1_000_000_000f, clock.energy,
+                    clock.macroSpeed, clock.beatSpeed, clock.speedReactive)
                 stepped[0] = now
             }
-            val beat = clock.beat
+            val punch = clock.beat
+            val macro = clock.macro
+            val stroke = Stroke(width = baseStrokePx + punchStrokePx * punch, cap = StrokeCap.Round, join = StrokeJoin.Round)
             for (i in field.bodies.indices) {
                 val body = field.bodies[i]
-                val progress = body.progress
+                // Flexes toward the morph partner on kicks and settles back cleanly without expanding past clearance.
+                val flexDir = if (body.progress < 0.5f) 1f else -1f
+                val progress = (body.progress + flexDir * 0.08f * punch).coerceIn(0f, 1f)
                 if (progress != built[i]) {
                     morphs[i].toPath(progress, outlines[i])
                     built[i] = progress
@@ -539,7 +555,7 @@ private fun LivingShapes(clock: BackdropClock, colors: ColorScheme, opacity: Flo
                 matrix.postRotate(body.angle)
                 matrix.postTranslate(body.x * unit, body.y * unit)
                 outlines[i].asAndroidPath().transform(matrix, placed.asAndroidPath())
-                drawPath(placed, tints[i], alpha = shapeLineAlpha(opacity, overWash, beat, body.bumpGlow), style = stroke)
+                drawPath(placed, tints[i], alpha = shapeLineAlpha(opacity, overWash, punch, body.bumpGlow, macro), style = stroke)
             }
         }
     })

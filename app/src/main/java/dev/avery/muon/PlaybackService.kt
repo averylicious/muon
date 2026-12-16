@@ -54,6 +54,7 @@ class PlaybackService : MediaSessionService() {
         if ((applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0) player.addAnalyticsListener(EventLogger("MuonPlayer"))
         player.addListener(object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                PlaybackBeat.onTrackChanged(mediaItem?.mediaId)
                 if (mediaItem == null || OfflineStore.phoneOnlyView || isSavedHandle(mediaItem.mediaId)) return
                 val extras = mediaItem.mediaMetadata.extras
                 OfflineStore.copyPlayed(this@PlaybackService, mediaItem.mediaId, extras?.getByteArray(SONG_EXTRA),
@@ -78,6 +79,7 @@ class PlaybackService : MediaSessionService() {
             if (id != null && applied != null) loudness.remember(id, applied)
             val gain = loudness.playbackGainFor(id, applied)
             player.volume = loudness.volumeFor(id, applied)
+            PlaybackBeat.setReplayGainDb(gain ?: 0f)
             val selectedAudio = tracks.groups.any { it.type == C.TRACK_TYPE_AUDIO && it.isSelected }
             // Empty/unselected tracks mean loading, not missing tags.
             PlaybackLoudness.current = loudnessPlayback(id, id != null && selectedAudio,

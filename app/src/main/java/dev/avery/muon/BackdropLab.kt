@@ -88,15 +88,15 @@ internal fun BackdropLabSheet(appearance: AppearanceSettings, playing: Boolean, 
                 LabSwitch("Topo veil", appearance.backdropTopoVeil) { appearance.chooseBackdropTopoVeil(it) }
             if (style != BackdropStyle.Static)
                 LabSwitch("Beat reactive", appearance.backdropBeatReactive,
-                    indicator = { if (appearance.backdropBeatReactive && playing) BeatDot() }) {
+                    indicator = { if (appearance.backdropBeatReactive && playing) BeatMeter() }) {
                     appearance.chooseBackdropBeatReactive(it)
                 }
             if (style != BackdropStyle.Static && appearance.backdropBeatReactive) Column(Modifier.padding(start = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 LabSwitch("Beat pulse", appearance.backdropBeatPulse,
-                    supporting = "Opacity and ridge glow on kicks") { appearance.chooseBackdropBeatPulse(it) }
+                    supporting = "Contour swell and ridge glow on kicks") { appearance.chooseBackdropBeatPulse(it) }
                 LabSwitch("Beat speed", appearance.backdropBeatSpeed,
-                    supporting = "Kicks speed it up, then it coasts") { appearance.chooseBackdropBeatSpeed(it) }
+                    supporting = "Pace tracks song energy, kicks add groove") { appearance.chooseBackdropBeatSpeed(it) }
             }
             if (lined) {
                 LabChoice("On pause", BackdropPauseFade.entries, appearance.backdropPauseFade,
@@ -113,6 +113,13 @@ internal fun BackdropLabSheet(appearance: AppearanceSettings, playing: Boolean, 
                 }
             }
             LabSwitch("Vibrant mini player", appearance.vibrantMiniPlayer) { appearance.chooseVibrantMiniPlayer(it) }
+            val glassSupported = backdropOnThisPhone && Expressive.blur
+            LabSwitch("Glass controls", appearance.backdropGlassControls && glassSupported, enabled = glassSupported,
+                supporting = when {
+                    !backdropOnThisPhone -> "Needs Android 17 QPR2"
+                    !Expressive.blur -> "Needs Blur"
+                    else -> "Frosted backdrop blur behind player controls"
+                }) { appearance.chooseBackdropGlassControls(it) }
         }
     }
 }
@@ -170,26 +177,37 @@ private fun LabSwitch(headline: String, checked: Boolean, enabled: Boolean = tru
     }
 }
 
-// Flashes with the pulse the backdrop reads, so beats can be checked against the song by eye. It taps the
-// audio itself, so it works whatever the backdrop behind the sheet is doing.
+// Live macro intensity bar + kick punch dot so both beat layers can be checked against the song by eye.
 @Composable
-private fun BeatDot() {
+private fun BeatMeter() {
     ObserveBeatWhileStarted()
-    val color = MaterialTheme.colorScheme.primary
+    val colors = MaterialTheme.colorScheme
     val envelope = remember { BeatEnvelope() }
-    var pulse by remember { mutableFloatStateOf(0f) }
+    var punch by remember { mutableFloatStateOf(0f) }
+    var macro by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(Unit) {
         var last = withFrameNanos { it }
         while (true) {
             val now = withFrameNanos { it }
-            pulse = envelope.step(PlaybackBeat.pulse(), energy = 1f, dtSec = (now - last) / 1_000_000_000f)
+            val dt = (now - last) / 1_000_000_000f
+            punch = envelope.step(PlaybackBeat.pulse(now), energy = 1f, dtSec = dt)
+            macro = PlaybackBeat.macro(now)
             last = now
         }
     }
-    Box(Modifier.padding(start = 8.dp).size(8.dp).graphicsLayer {
-        val p = pulse
-        alpha = 0.2f + 0.8f * p
-        scaleX = 0.6f + 0.6f * p
-        scaleY = scaleX
-    }.background(color, CircleShape))
+    Row(Modifier.padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(Modifier.size(width = 28.dp, height = 5.dp).background(colors.surfaceVariant, CircleShape)) {
+            Box(Modifier.size(width = 28.dp, height = 5.dp).graphicsLayer {
+                scaleX = 0.08f + 0.92f * macro
+                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f)
+            }.background(colors.primary.copy(alpha = 0.75f), CircleShape))
+        }
+        Box(Modifier.size(8.dp).graphicsLayer {
+            val p = punch
+            alpha = 0.2f + 0.8f * p
+            scaleX = 0.6f + 0.6f * p
+            scaleY = scaleX
+        }.background(colors.primary, CircleShape))
+    }
 }
