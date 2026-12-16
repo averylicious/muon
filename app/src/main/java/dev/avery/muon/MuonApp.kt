@@ -1072,7 +1072,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                     collapse = { if (playerShown) playerOpen = false },
                     morph = morph,
                     view = playerView, setView = { playerView = it }, viewBack = target == BackTarget.PlayerView,
-                    lyricsBody = { LyricsScreen(ui.item, embedded = true, position = position, seek = { player?.seekTo(it) }) { playerView = PlayerView.Cover } },
+                    lyricsBody = { LyricsScreen(ui.item, embedded = true, position = position, playing = ui.moving, seek = { player?.seekTo(it) }) { playerView = PlayerView.Cover } },
                     queueBody = { QueueScreen(player, revision, ui.moving, embedded = true) { playerView = PlayerView.Cover } })
             }
             if (backdropLab && playerShown) BackdropLabSheet(appearance, ui.playing,

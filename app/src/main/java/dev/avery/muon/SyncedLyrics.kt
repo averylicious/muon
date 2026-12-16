@@ -63,17 +63,45 @@ internal fun parseLrc(text: String): List<LyricLine>? {
     return lines.takeIf { it.isNotEmpty() }?.sortedBy { it.atMs }
 }
 
-/** The last line that has started by [positionMs], or -1 before the first. */
-internal fun currentLine(lines: List<LyricLine>, positionMs: Long): Int {
+/**
+ * While playing, a line is shown this early: an LRC stamp marks the first syllable, and the scroll
+ * and unblur take about this long to land on it.
+ */
+internal const val SYNCED_LYRICS_LEAD_MS = 300L
+
+/** The last line that has started by [positionMs] + [leadMs], or -1 before the first. */
+internal fun currentLine(lines: List<LyricLine>, positionMs: Long, leadMs: Long = 0L): Int {
+    val atMs = positionMs + leadMs
     var low = 0
     var high = lines.size - 1
     var found = -1
     while (low <= high) {
         val mid = (low + high) ushr 1
-        if (lines[mid].atMs <= positionMs) { found = mid; low = mid + 1 } else high = mid - 1
+        if (lines[mid].atMs <= atMs) { found = mid; low = mid + 1 } else high = mid - 1
     }
     return found
 }
+
+/**
+ * How far the lyrics clock may run past the player's last reading: one missed tick and some slack,
+ * so a stall the player has not reported yet cannot carry the lines on.
+ */
+internal const val LYRICS_EXTRAPOLATION_CAP_MS = POSITION_TICK_MS + 100L
+
+/**
+ * The player's position at [nowUptimeMs], extrapolated from [anchorPositionMs] read at
+ * [anchorUptimeMs]; held at the reading while not [playing].
+ */
+internal fun interpolatedPositionMs(anchorPositionMs: Long, anchorUptimeMs: Long, nowUptimeMs: Long, playing: Boolean): Long =
+    if (!playing) anchorPositionMs
+    else anchorPositionMs + (nowUptimeMs - anchorUptimeMs).coerceIn(0L, LYRICS_EXTRAPOLATION_CAP_MS)
+
+/** A fresh reading may land this far behind the extrapolated clock without being a seek. */
+internal const val LYRICS_JITTER_MS = 100L
+
+/** [nextMs], unless it is only jitter behind [shownMs]: a line boundary must not flicker back. */
+internal fun steadyPositionMs(shownMs: Long, nextMs: Long): Long =
+    if (nextMs < shownMs && shownMs - nextMs <= LYRICS_JITTER_MS) shownMs else nextMs
 
 /** How far LRCLIB's length for a search result may be from the song's own before it is another recording. */
 internal const val SYNCED_LENGTH_TOLERANCE_S = 8

@@ -20,6 +20,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
@@ -30,6 +31,8 @@ import androidx.compose.ui.unit.dp
 import androidx.media3.common.MediaItem
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.withContext
 
 /** Below this much room for the words, a large header is taking space the song needs. */
@@ -46,16 +49,17 @@ internal fun lyricsHeaderHeight(windowHeight: Float, fontScale: Float): Float? =
  */
 @Composable
 internal fun LyricsScreen(item: MediaItem?, embedded: Boolean = false, position: () -> Long = { 0L },
-    seek: (Long) -> Unit = {}, back: () -> Unit) {
+    playing: Boolean = false, seek: (Long) -> Unit = {}, back: () -> Unit) {
     key(item?.mediaId, item?.mediaMetadata?.title?.toString(),
         item?.mediaMetadata?.artist?.toString(), item?.mediaMetadata?.albumTitle?.toString()) {
-        Lyrics(item, embedded, position, seek, back)
+        Lyrics(item, embedded, position, playing, seek, back)
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Lyrics(item: MediaItem?, embedded: Boolean, position: () -> Long, seek: (Long) -> Unit, back: () -> Unit) {
+private fun Lyrics(item: MediaItem?, embedded: Boolean, position: () -> Long, playing: Boolean, seek: (Long) -> Unit,
+    back: () -> Unit) {
     var lyrics by remember { mutableStateOf("Loading lyrics…") }
     var failure by remember { mutableStateOf(false) }
     // Real text rather than a placeholder, which is set smaller and carries no footnote.
@@ -133,7 +137,7 @@ private fun Lyrics(item: MediaItem?, embedded: Boolean, position: () -> Long, se
                 windowInsets = WindowInsets(0, 0, 0, 0),
             )
             val lines = synced
-            if (lines != null) SyncedLines(lines, position, seek, top = if (embedded) PLAYER_VIEW_EDGE else 0.dp)
+            if (lines != null) SyncedLines(lines, position, playing, seek, top = if (embedded) PLAYER_VIEW_EDGE else 0.dp)
             // On the bar title's 16 dp keyline, so the words line up under the song's name.
             else Column(Modifier.verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp).padding(top = if (embedded) PLAYER_VIEW_EDGE else 0.dp, bottom = 32.dp),
@@ -169,10 +173,38 @@ private const val CREDIT_ITEMS = 1
 
 private const val LINES_ABOVE_NOW = 2
 
+private const val LYRICS_TICK_MS = 50L
+
+/**
+ * [position] extrapolated every [LYRICS_TICK_MS] while [playing], as the player's own reading comes only
+ * every [POSITION_TICK_MS]. Each reading restarts the ticks, which stop at [LYRICS_EXTRAPOLATION_CAP_MS]
+ * until the next, so nothing runs once readings stop.
+ */
+@Composable
+private fun rememberLyricsClock(position: () -> Long, playing: Boolean): LongState {
+    val clock = remember { mutableLongStateOf(Snapshot.withoutReadObservation(position)) }
+    LaunchedEffect(playing) {
+        snapshotFlow(position).collectLatest { reading ->
+            val readAt = SystemClock.uptimeMillis()
+            while (true) {
+                val time = SystemClock.uptimeMillis()
+                val next = interpolatedPositionMs(reading, readAt, time, playing)
+                clock.longValue = if (playing) steadyPositionMs(clock.longValue, next) else next
+                if (!playing || time - readAt >= LYRICS_EXTRAPOLATION_CAP_MS) break
+                delay(LYRICS_TICK_MS)
+            }
+        }
+    }
+    return clock
+}
+
 /** Lyrics in Focus: lines blur the further they are from the sung one (Blur switch on, Android 12+). */
 @Composable
-private fun SyncedLines(lines: List<LyricLine>, position: () -> Long, seek: (Long) -> Unit, top: Dp) {
-    val now by remember(lines) { derivedStateOf { currentLine(lines, position()) } }
+private fun SyncedLines(lines: List<LyricLine>, position: () -> Long, playing: Boolean, seek: (Long) -> Unit, top: Dp) {
+    val clock = rememberLyricsClock(position, playing)
+    // Paused, the exact position, so a tapped line is the one shown rather than its successor.
+    val lead = if (playing) SYNCED_LYRICS_LEAD_MS else 0L
+    val now by remember(lines, lead) { derivedStateOf { currentLine(lines, clock.longValue, lead) } }
     val list = rememberLazyListState()
     var heldUntil by remember { mutableLongStateOf(0L) }
     LaunchedEffect(list) {

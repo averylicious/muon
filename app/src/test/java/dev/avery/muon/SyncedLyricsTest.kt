@@ -48,6 +48,41 @@ class SyncedLyricsTest {
         assertEquals(-1, currentLine(emptyList(), 1_000))
     }
 
+    @Test fun aPlayingLineIsShownByTheLeadAndAPausedOneExactly() {
+        val lines = listOf(LyricLine(1_000, "a"), LyricLine(5_000, "b"), LyricLine(12_000, "c"))
+        assertEquals(0, currentLine(lines, 4_699, SYNCED_LYRICS_LEAD_MS))
+        assertEquals(1, currentLine(lines, 4_700, SYNCED_LYRICS_LEAD_MS))
+        assertEquals(0, currentLine(lines, 4_700, 0L))
+        assertEquals(1, currentLine(lines, 5_000, 0L))
+        assertEquals(2, currentLine(lines, 12_000, 0L))
+        assertEquals(-1, currentLine(lines, 0, SYNCED_LYRICS_LEAD_MS))
+        assertEquals(-1, currentLine(listOf(LyricLine(12_000, "late")), 0, SYNCED_LYRICS_LEAD_MS))
+        assertEquals(0, currentLine(listOf(LyricLine(200, "early")), 0, SYNCED_LYRICS_LEAD_MS))
+    }
+
+    @Test fun thePlayingClockAdvancesWithTimeUpToTheCap() {
+        assertEquals(10_000L, interpolatedPositionMs(10_000, 500, 500, playing = true))
+        assertEquals(10_050L, interpolatedPositionMs(10_000, 500, 550, playing = true))
+        assertEquals(10_250L, interpolatedPositionMs(10_000, 500, 750, playing = true))
+        assertEquals(10_000L + LYRICS_EXTRAPOLATION_CAP_MS, interpolatedPositionMs(10_000, 500, 60_000, playing = true))
+        assertEquals(10_000L, interpolatedPositionMs(10_000, 500, 400, playing = true))
+        assertEquals(2_000L, interpolatedPositionMs(2_000, 760, 760, playing = true))
+        assertEquals(90_100L, interpolatedPositionMs(90_000, 760, 860, playing = true))
+    }
+
+    @Test fun aPausedClockHoldsTheReading() {
+        assertEquals(10_000L, interpolatedPositionMs(10_000, 500, 900, playing = false))
+        assertEquals(10_000L, interpolatedPositionMs(10_000, 500, 60_000, playing = false))
+    }
+
+    @Test fun jitterBehindTheClockIsHeldButASeekIsTaken() {
+        assertEquals(10_260L, steadyPositionMs(10_260, 10_250))
+        assertEquals(10_260L, steadyPositionMs(10_260, 10_260 - LYRICS_JITTER_MS))
+        assertEquals(10_300L, steadyPositionMs(10_260, 10_300))
+        assertEquals(2_000L, steadyPositionMs(10_260, 2_000))
+        assertEquals(60_000L, steadyPositionMs(10_260, 60_000))
+    }
+
     @Test fun aSearchResultMustBeSyncedAndNearTheSongsLength() {
         val results = listOf(200.0 to null, 260.0 to "[00:01.00]far", 203.0 to "[00:01.00]near")
         assertEquals("[00:01.00]near", pickSearchResult(results, durationS = 200))
