@@ -197,9 +197,11 @@ class PlaybackBeatTest {
         val whisperMacro = t.macroAtUs(usAt(2 * rate, startUs))
         assertTrue("whisper macro stays calm: $whisperMacro", whisperMacro < 0.05f)
         assertTrue("whisper punch stays gentle: ${whisper.max()}", whisper.max() < 0.25f)
-        // Full loud drop (-5 dBFS) lifts both macro intensity and kick punch cleanly.
+        // Full loud drop (sustained bass bed + kicks) lifts both macro intensity and kick punch cleanly.
         val dropStart = startUs + 2_000_000L
-        val drop = feed(t, kicks(6, 80f, 0.75f), from = dropStart)
+        val bed = tone(3f, 60f, 0.45f)
+        val hits = kicks(6, 80f, 0.50f)
+        val drop = feed(t, FloatArray(bed.size) { (bed[it] + hits[it]).coerceIn(-1f, 1f) }, from = dropStart)
         val dropMacro = t.macroAtUs(usAt(3 * rate, dropStart))
         assertTrue("drop macro rises strongly: $dropMacro", dropMacro > 0.6f)
         assertTrue("drop punch hits hard: ${drop.max()}", drop.max() > 0.7f)
