@@ -19,12 +19,14 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.audio.ForwardingAudioSink
 import androidx.media3.exoplayer.audio.TeeAudioProcessor
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.util.EventLogger
 import androidx.media3.extractor.text.SubtitleParser
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import java.nio.ByteBuffer
 
 @androidx.annotation.OptIn(UnstableApi::class)
 class PlaybackService : MediaSessionService() {
@@ -146,9 +148,39 @@ fun TauonTrack.mediaItem(endpoint: ServerEndpoint): MediaItem = MediaItem.Builde
 private class BeatTapRenderersFactory(context: Context) : DefaultRenderersFactory(context) {
     override fun buildAudioSink(context: Context, enableFloatOutput: Boolean,
         enableAudioOutputPlaybackParams: Boolean): AudioSink =
-        DefaultAudioSink.Builder(context)
+        BeatClockAudioSink(DefaultAudioSink.Builder(context)
             .setAudioProcessors(arrayOf(TeeAudioProcessor(PlaybackBeat.audioSink)))
             .setEnableFloatOutput(enableFloatOutput)
             .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
-            .build()
+            .build())
+}
+
+// Tells PlaybackBeat which presentation time the tap is reading and which one is being heard. The
+// renderer asks for the position on every playback-loop pass, so the heard clock stays current.
+@androidx.annotation.OptIn(UnstableApi::class)
+private class BeatClockAudioSink(sink: AudioSink) : ForwardingAudioSink(sink) {
+    override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
+        PlaybackBeat.onSinkInput(presentationTimeUs)
+        try {
+            return super.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
+        } finally {
+            PlaybackBeat.onSinkInputDone()
+        }
+    }
+
+    override fun getCurrentPositionUs(sourceEnded: Boolean): Long {
+        val positionUs = super.getCurrentPositionUs(sourceEnded)
+        if (positionUs != AudioSink.CURRENT_POSITION_NOT_SET) PlaybackBeat.syncHeardPosition(positionUs, System.nanoTime())
+        return positionUs
+    }
+
+    override fun flush() {
+        super.flush()
+        PlaybackBeat.onSinkFlush()
+    }
+
+    override fun reset() {
+        super.reset()
+        PlaybackBeat.onSinkFlush()
+    }
 }

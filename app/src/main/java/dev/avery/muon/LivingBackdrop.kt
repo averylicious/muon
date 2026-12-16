@@ -25,6 +25,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -57,6 +58,8 @@ import androidx.graphics.shapes.Morph
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.hypot
@@ -93,20 +96,26 @@ internal fun stepBackdropEnergy(energy: Float, playing: Boolean, dtSec: Float, t
  * A [beat] hurries it forward and it coasts back to pace; it never runs backwards.
  */
 internal fun advanceBackdropPhase(phase: Float, energy: Float, dtSec: Float, beat: Float = 0f): Float =
-    phase + dtSec.coerceIn(0f, BACKDROP_MAX_FRAME_SEC) * energy * (1f + beat.coerceIn(0f, 1f) * 1.35f)
+    phase + dtSec.coerceIn(0f, BACKDROP_MAX_FRAME_SEC) * energy * (1f + beat.coerceIn(0f, 1f) * BACKDROP_BEAT_SURGE)
 
-private const val BACKDROP_BEAT_SMOOTH_SEC = 0.03f
+internal const val BACKDROP_BEAT_SURGE = 2.6f
+// Kicks land at once; the glide down is slower than a frame-to-frame flicker could follow.
+internal const val BACKDROP_BEAT_RISE_SEC = 0.025f
+internal const val BACKDROP_BEAT_FALL_SEC = 0.11f
+private const val BACKDROP_BEAT_LIFT = 2.2f
+private const val BACKDROP_BEAT_LIFT_MAX = 0.07f
 
 /** Eases toward [pulse] scaled by [energy], so a pause fades the beat out along with the motion. */
 internal fun smoothBackdropBeat(beat: Float, pulse: Float, energy: Float, dtSec: Float): Float {
     val dt = dtSec.coerceIn(0f, BACKDROP_MAX_FRAME_SEC)
     val target = pulse.coerceIn(0f, 1f) * energy.coerceIn(0f, 1f)
-    return beat + (target - beat) * (1f - exp(-dt / BACKDROP_BEAT_SMOOTH_SEC))
+    val ease = if (target > beat) BACKDROP_BEAT_RISE_SEC else BACKDROP_BEAT_FALL_SEC
+    return beat + (target - beat) * (1f - exp(-dt / ease))
 }
 
-/** Contour opacity lifted by a kick: 3% reaches about 7% on a full hit. */
+/** Contour opacity lifted by a kick: 3% reaches 9.6% on a full hit. */
 internal fun beatContourOpacity(opacity: Float, beat: Float): Float =
-    (opacity * (1f + beat.coerceIn(0f, 1f) * 1.4f)).coerceIn(0f, BACKDROP_OPACITY_MAX * 1.4f)
+    opacity + beat.coerceIn(0f, 1f) * min(opacity * BACKDROP_BEAT_LIFT, BACKDROP_BEAT_LIFT_MAX)
 
 /**
  * Outline alpha for the M3E shapes: 3% a whisper, the 8% default plain over either ground, 20% and up
@@ -172,7 +181,7 @@ private fun rememberBackdropClock(playing: Boolean, taperSec: Float, beatReactiv
 
 // The audio tap reads samples only while someone observes, so it lets go whenever the app is stopped.
 @Composable
-private fun ObserveBeatWhileStarted() {
+internal fun ObserveBeatWhileStarted() {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle) {
         var observing = false
@@ -310,7 +319,7 @@ private fun TopoContours(clock: BackdropClock, line: Color, opacity: Float) {
 
 // Two octaves of gradient noise drifting apart make the terrain. AGSL has no fwidth, so two extra
 // height taps one pixel over give the slope that turns band distance into pixels for anti-aliasing.
-// Every 4th band is an index contour, and only index contours brighten on uBeat. uOpacity is the
+// Every 4th band is an index contour, and index contours swell most on uBeat. uOpacity is the
 // user's setting, scaled up in the shader because a hairline at that alpha would not show.
 private const val TOPO_SHADER = """
 uniform float2 uResolution;
@@ -349,13 +358,13 @@ half4 main(float2 fragCoord) {
     float h = height(p, t);
     float dx = height(p + float2(unit, 0.0), t) - h;
     float dy = height(p + float2(0.0, unit), t) - h;
-    float v = h * 6.0;
+    float v = h * 6.0 + uBeat * 0.16;
     float slope = max(length(float2(dx, dy)) * 6.0, 0.0001);
     float gap = (0.5 - abs(fract(v) - 0.5)) / slope;
     float major = step(mod(floor(v + 0.5), 4.0), 0.5);
-    float width = mix(0.75, 1.4, major) * uDensity;
+    float width = mix(0.75 + 0.15 * uBeat, 1.4 + 0.65 * uBeat, major) * uDensity;
     float ink = 1.0 - smoothstep(0.5 * width - 0.5, 0.5 * width + 0.5, gap);
-    float alpha = clamp(ink * uOpacity * mix(1.8, 3.2 + 1.6 * uBeat, major) * uLineColor.a, 0.0, 1.0);
+    float alpha = clamp(ink * uOpacity * mix(1.8 + 0.6 * uBeat, 3.2 + 2.6 * uBeat, major) * uLineColor.a, 0.0, 1.0);
     return half4(half3(uLineColor.rgb * alpha), half(alpha));
 }
 """
@@ -366,10 +375,12 @@ half4 main(float2 fragCoord) {
 private fun welcomeMorphs(): Array<Morph> = arrayOf(
     Morph(MaterialShapes.Cookie12Sided, MaterialShapes.Cookie9Sided),
     Morph(MaterialShapes.Circle, MaterialShapes.Circle),
-    Morph(MaterialShapes.SoftBurst, MaterialShapes.Cookie7Sided),
     Morph(MaterialShapes.Clover8Leaf, MaterialShapes.Clover4Leaf),
-    Morph(MaterialShapes.Flower, MaterialShapes.Puffy),
+    Morph(MaterialShapes.SoftBurst, MaterialShapes.Flower),
 )
+
+// A bump squeezes the outline inward and it springs back: never past the bound the field keeps clear.
+private const val SHAPE_BUMP_SQUEEZE = 0.02f
 
 private val ShapeStrokeThin = 1.5.dp
 private val ShapeStrokeBold = 2.2.dp
@@ -379,15 +390,22 @@ private val ShapeStrokeBold = 2.2.dp
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun LivingShapes(clock: BackdropClock, colors: ColorScheme, opacity: Float, overWash: Boolean) {
-    val field = remember { ShapeField(welcomeBodies()) }
-    val morphs = remember { welcomeMorphs() }
+    // Morphs and their collision profiles take tens of milliseconds to build, so they are built off the main
+    // thread and the outlines appear once they are ready.
+    val ready by produceState<Pair<Array<Morph>, ShapeField>?>(null) {
+        value = withContext(Dispatchers.Default) {
+            val morphs = welcomeMorphs()
+            morphs to ShapeField(welcomeBodies(Array(morphs.size) { morphContour(morphs[it]) }))
+        }
+    }
+    val (morphs, field) = ready ?: return
     val outlines = remember { Array(morphs.size) { Path() } }
     val built = remember { FloatArray(morphs.size) { -1f } }
     val placed = remember { Path() }
     val matrix = remember { Matrix() }
     val stepped = remember { LongArray(1) }
     val drawnPhase = remember { FloatArray(1) }
-    val tints = arrayOf(colors.primary, colors.tertiary, colors.secondary, colors.primary, colors.tertiary)
+    val tints = arrayOf(colors.primary, colors.tertiary, colors.secondary, colors.tertiary)
     val weight = ((opacity - BACKDROP_OPACITY_MIN) / (BACKDROP_OPACITY_MAX - BACKDROP_OPACITY_MIN)).coerceIn(0f, 1f)
     Spacer(Modifier.fillMaxSize().drawWithCache {
         field.resize(size.width, size.height)
@@ -406,12 +424,12 @@ private fun LivingShapes(clock: BackdropClock, colors: ColorScheme, opacity: Flo
             val beat = clock.beat
             for (i in field.bodies.indices) {
                 val body = field.bodies[i]
-                val progress = smoothstep(body.morph)
+                val progress = body.progress
                 if (progress != built[i]) {
                     morphs[i].toPath(progress, outlines[i])
                     built[i] = progress
                 }
-                val side = 2f * body.radius * unit * (1f + 0.025f * body.bumpGlow)
+                val side = 2f * body.radius * unit * (1f - SHAPE_BUMP_SQUEEZE * body.bumpGlow)
                 matrix.setTranslate(-0.5f, -0.5f)
                 matrix.postScale(side, side)
                 matrix.postRotate(body.angle)
@@ -422,5 +440,3 @@ private fun LivingShapes(clock: BackdropClock, colors: ColorScheme, opacity: Flo
         }
     })
 }
-
-private fun smoothstep(x: Float): Float = x * x * (3f - 2f * x)

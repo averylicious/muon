@@ -1,14 +1,18 @@
 package dev.avery.muon
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -22,9 +26,16 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -71,7 +82,10 @@ internal fun BackdropLabSheet(appearance: AppearanceSettings, playing: Boolean, 
             if (style == BackdropStyle.Breathing)
                 LabSwitch("Topo veil", appearance.backdropTopoVeil) { appearance.chooseBackdropTopoVeil(it) }
             if (style != BackdropStyle.Static)
-                LabSwitch("Beat reactive", appearance.backdropBeatReactive) { appearance.chooseBackdropBeatReactive(it) }
+                LabSwitch("Beat reactive", appearance.backdropBeatReactive,
+                    indicator = { if (appearance.backdropBeatReactive && playing) BeatDot() }) {
+                    appearance.chooseBackdropBeatReactive(it)
+                }
             LabSwitch("Vibrant mini player", appearance.vibrantMiniPlayer) { appearance.chooseVibrantMiniPlayer(it) }
         }
     }
@@ -115,9 +129,35 @@ private fun LabSlider(headline: String, value: String, current: Float, range: Cl
 }
 
 @Composable
-private fun LabSwitch(headline: String, checked: Boolean, toggle: (Boolean) -> Unit) {
+private fun LabSwitch(headline: String, checked: Boolean, indicator: @Composable () -> Unit = {},
+    toggle: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(headline, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        Text(headline, style = MaterialTheme.typography.bodyLarge)
+        indicator()
+        Spacer(Modifier.weight(1f))
         Switch(checked = checked, onCheckedChange = toggle)
     }
+}
+
+// Flashes with the pulse the backdrop reads, so beats can be checked against the song by eye. It taps the
+// audio itself, so it works whatever the backdrop behind the sheet is doing.
+@Composable
+private fun BeatDot() {
+    ObserveBeatWhileStarted()
+    val color = MaterialTheme.colorScheme.primary
+    var pulse by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(Unit) {
+        var last = withFrameNanos { it }
+        while (true) {
+            val now = withFrameNanos { it }
+            pulse = smoothBackdropBeat(pulse, PlaybackBeat.pulse(), energy = 1f, dtSec = (now - last) / 1_000_000_000f)
+            last = now
+        }
+    }
+    Box(Modifier.padding(start = 8.dp).size(8.dp).graphicsLayer {
+        val p = pulse
+        alpha = 0.2f + 0.8f * p
+        scaleX = 0.6f + 0.6f * p
+        scaleY = scaleX
+    }.background(color, CircleShape))
 }

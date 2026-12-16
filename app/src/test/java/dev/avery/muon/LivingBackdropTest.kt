@@ -9,6 +9,7 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.abs
+import kotlin.math.exp
 
 class LivingBackdropTest {
     private val frame = 1f / 60f
@@ -76,8 +77,9 @@ class LivingBackdropTest {
 
     @Test fun aBeatHurriesThePhaseButNeverReversesIt() {
         assertEquals(1f + frame, advanceBackdropPhase(1f, 1f, frame, beat = 0f), 1e-6f)
-        assertEquals(1f + frame * 2.35f, advanceBackdropPhase(1f, 1f, frame, beat = 1f), 1e-6f)
-        assertEquals(1f + frame * 2.35f, advanceBackdropPhase(1f, 1f, frame, beat = 7f), 1e-6f)
+        val surged = 1f + frame * (1f + BACKDROP_BEAT_SURGE)
+        assertEquals(surged, advanceBackdropPhase(1f, 1f, frame, beat = 1f), 1e-6f)
+        assertEquals(surged, advanceBackdropPhase(1f, 1f, frame, beat = 7f), 1e-6f)
         assertEquals(1f + frame, advanceBackdropPhase(1f, 1f, frame, beat = -3f), 1e-6f)
         assertEquals(3f, advanceBackdropPhase(3f, 0f, frame, beat = 1f), 0f)
     }
@@ -86,16 +88,30 @@ class LivingBackdropTest {
         var beat = 0f
         repeat(30) { beat = smoothBackdropBeat(beat, pulse = 1f, energy = 1f, dtSec = frame) }
         assertTrue("half a second of hits: $beat", beat > 0.95f)
-        repeat(30) { beat = smoothBackdropBeat(beat, pulse = 1f, energy = 0f, dtSec = frame) }
+        repeat(60) { beat = smoothBackdropBeat(beat, pulse = 1f, energy = 0f, dtSec = frame) }
         assertTrue("paused: $beat", beat < 0.01f)
         assertEquals(0f, smoothBackdropBeat(0f, pulse = 1f, energy = 0f, dtSec = frame), 0f)
     }
 
+    @Test fun aKickRisesAtOnceAndGlidesDown() {
+        val rise = smoothBackdropBeat(0f, pulse = 1f, energy = 1f, dtSec = frame)
+        assertTrue("one frame into a kick: $rise", rise > 0.4f)
+        var beat = rise
+        repeat(2) { beat = smoothBackdropBeat(beat, pulse = 1f, energy = 1f, dtSec = frame) }
+        assertTrue("three frames in: $beat", beat > 0.85f)
+        val fall = smoothBackdropBeat(1f, pulse = 0f, energy = 1f, dtSec = frame)
+        assertTrue("one frame after the pulse drops: $fall", fall > 0.8f)
+        assertEquals(exp(-frame / BACKDROP_BEAT_FALL_SEC), fall, 1e-5f)
+        assertEquals(1f - exp(-frame / BACKDROP_BEAT_RISE_SEC), rise, 1e-5f)
+    }
+
     @Test fun aKickLiftsWhisperContoursWithoutRunningAway() {
         assertEquals(0.03f, beatContourOpacity(0.03f, 0f), 0f)
-        assertEquals(0.072f, beatContourOpacity(0.03f, 1f), 1e-6f)
+        assertEquals("3% reaches nearly 10% on a full hit", 0.096f, beatContourOpacity(0.03f, 1f), 1e-6f)
+        assertEquals(0.12f + 0.07f, beatContourOpacity(0.12f, 1f), 1e-6f)
         assertEquals(beatContourOpacity(BACKDROP_OPACITY_MAX, 1f), beatContourOpacity(BACKDROP_OPACITY_MAX, 5f), 0f)
-        assertTrue(beatContourOpacity(BACKDROP_OPACITY_MAX, 1f) <= 1f)
+        assertEquals(BACKDROP_OPACITY_MAX + 0.07f, beatContourOpacity(BACKDROP_OPACITY_MAX, 1f), 1e-6f)
+        assertEquals(0.08f, beatContourOpacity(0.08f, -2f), 0f)
     }
 
     @Test fun shapeLinesGoFromAWhisperToSolid() {

@@ -14,26 +14,26 @@ import kotlin.math.sin
 class PlaybackBeatTest {
     private val rate = 44_100
     private val chunk = 1024
-    private val start = 5_000_000_000L
+    private val startUs = 5_000_000L
 
-    /** Feeds [signal] in player-sized chunks, timed as if it arrived in real time; returns the pulse after every chunk. */
+    private fun usAt(frame: Int, from: Long = startUs) = from + frame.toLong() * 1_000_000L / rate
+
     private fun feed(tracker: BassBeatTracker, signal: FloatArray, channels: Int = 2,
-        encoding: Int = C.ENCODING_PCM_16BIT, from: Long = start): FloatArray {
+        encoding: Int = C.ENCODING_PCM_16BIT, from: Long = startUs, chunk: Int = this.chunk): FloatArray {
         val out = FloatArray((signal.size + chunk - 1) / chunk)
         var frame = 0
         var n = 0
         while (frame < signal.size) {
             val count = minOf(chunk, signal.size - frame)
-            val buffer = pcm(signal, frame, count, channels, encoding)
-            val now = from + (frame + count).toLong() * 1_000_000_000L / rate
-            tracker.process(buffer, now)
-            out[n++] = tracker.pulseAt(now)
+            tracker.process(pcm(signal, frame, count, channels, encoding))
             frame += count
+            out[n++] = tracker.pulseAtUs(usAt(frame, from))
         }
         return out
     }
 
-    private fun pcm(signal: FloatArray, from: Int, count: Int, channels: Int, encoding: Int): ByteBuffer {
+    private fun pcm(signal: FloatArray, from: Int = 0, count: Int = signal.size, channels: Int = 1,
+        encoding: Int = C.ENCODING_PCM_16BIT): ByteBuffer {
         val size = when (encoding) {
             C.ENCODING_PCM_16BIT -> 2
             C.ENCODING_PCM_24BIT -> 3
@@ -56,15 +56,18 @@ class PlaybackBeatTest {
         return buffer.asReadOnlyBuffer().order(ByteOrder.LITTLE_ENDIAN)
     }
 
-    private fun tracker(channels: Int = 2, encoding: Int = C.ENCODING_PCM_16BIT) =
-        BassBeatTracker().apply { configure(rate, channels, encoding) }
+    private fun tracker(channels: Int = 2, encoding: Int = C.ENCODING_PCM_16BIT, from: Long = startUs) =
+        BassBeatTracker().apply {
+            configure(rate, channels, encoding)
+            startAt(from)
+        }
 
     private fun silence(seconds: Float) = FloatArray((seconds * rate).toInt())
 
     private fun tone(seconds: Float, hz: Float, amplitude: Float) =
         FloatArray((seconds * rate).toInt()) { amplitude * sin(2.0 * PI * hz * it / rate).toFloat() }
 
-    /** Kick-like bursts: [hits] of [hz] lasting 120 ms, one every half second. */
+    // 120 ms decaying bursts, one every half second.
     private fun kicks(hits: Int, hz: Float, amplitude: Float): FloatArray {
         val period = rate / 2
         val length = (0.12f * rate).toInt()
@@ -79,21 +82,44 @@ class PlaybackBeatTest {
         assertTrue(pulses.all { it == 0f })
     }
 
-    @Test fun aBassHitPulsesThenFadesSmoothly() {
+    @Test fun aBassHitPulsesThenGlidesSmoothlyBackToRest() {
         val t = tracker()
         feed(t, silence(1f))
-        val hit = feed(t, tone(0.12f, 100f, 0.5f), from = start + 1_000_000_000L)
+        val hit = feed(t, tone(0.12f, 100f, 0.5f), from = startUs + 1_000_000L)
         val peak = hit.max()
         assertTrue("peak $peak", peak > 0.5f)
-        val after = feed(t, silence(1f), from = start + 1_120_000_000L)
-        assertTrue("a moment later, still fading: ${after[2]}", after[2] in 0.05f..peak)
+        val after = feed(t, silence(1.5f), from = startUs + 1_120_000L)
+        assertTrue("a moment later, still gliding: ${after[4]}", after[4] in 0.3f..peak)
         for (i in 1 until after.size) assertTrue(after[i] <= after[i - 1] + 1e-6f)
-        assertTrue("a second later: ${after.last()}", after.last() < 0.05f)
+        assertTrue("a second and a half later: ${after.last()}", after.last() < 0.05f)
+    }
+
+    @Test fun theReleaseTakesAboutFourHundredMilliseconds() {
+        val t = tracker()
+        feed(t, silence(0.5f))
+        val hitAtUs = startUs + 500_000L
+        feed(t, tone(0.12f, 100f, 0.5f), from = hitAtUs)
+        feed(t, silence(1f), from = hitAtUs + 120_000L)
+        val endUs = hitAtUs + 120_000L
+        val atEnd = t.pulseAtUs(endUs)
+        assertTrue("end of the hit $atEnd", atEnd > 0.5f)
+        assertEquals(BEAT_RELEASE_SEC, 0.44f, 0.02f)
+        assertEquals(atEnd * exp(-1f), t.pulseAtUs(endUs + (BEAT_RELEASE_SEC * 1e6f).toLong()), 0.05f)
+    }
+
+    @Test fun aKickOverAHeldBassLineStillHitsHard() {
+        val seconds = 4f
+        val bass = tone(seconds, 55f, 0.35f)
+        val hits = kicks((seconds * 2).toInt(), 70f, 0.6f)
+        val mix = FloatArray(bass.size) { bass[it] + hits[it] }
+        val pulses = feed(tracker(), mix).takeLast(80)
+        assertTrue("kicks ${pulses.max()}", pulses.max() > 0.6f)
+        assertTrue("between kicks ${pulses.min()}", pulses.min() < 0.3f)
     }
 
     @Test fun trebleBarelyRegisters() {
-        val bass = tracker().let { t -> feed(t, silence(1f)); feed(t, kicks(4, 100f, 0.5f)).max() }
-        val treble = tracker().let { t -> feed(t, silence(1f)); feed(t, kicks(4, 3000f, 0.5f)).max() }
+        val bass = tracker().let { t -> feed(t, silence(1f)); feed(t, kicks(4, 100f, 0.5f), from = startUs + 1_000_000L).max() }
+        val treble = tracker().let { t -> feed(t, silence(1f)); feed(t, kicks(4, 3000f, 0.5f), from = startUs + 1_000_000L).max() }
         assertTrue("bass $bass, treble $treble", treble < bass * 0.1f)
     }
 
@@ -110,27 +136,58 @@ class PlaybackBeatTest {
         assertTrue("${pulses.last()}", pulses.last() < 0.1f)
     }
 
-    @Test fun clearingForgetsEveryPulse() {
-        val t = tracker()
-        feed(t, silence(0.5f))
-        feed(t, tone(0.12f, 100f, 0.5f))
-        t.clear()
-        assertEquals(0f, t.pulseAt(Long.MAX_VALUE), 0f)
-        assertEquals(0f, t.pulseAt(start), 0f)
+    // A decoder hands over a quarter second in one go, then nothing until the output drains.
+    @Test fun burstyDeliveryKeepsEveryWindowOnTheStreamClock() {
+        val signal = silence(0.5f) + kicks(4, 90f, 0.5f)
+        val steady = tracker().also { feed(it, signal, chunk = 1024) }
+        val bursty = tracker().also { feed(it, signal, chunk = rate / 4) }
+        val ragged = tracker().also { t ->
+            var frame = 0
+            var size = 97
+            while (frame < signal.size) {
+                val count = minOf(size, signal.size - frame)
+                t.process(pcm(signal, frame, count, channels = 2))
+                frame += count
+                size = (size * 7 + 1531) % 9000 + 1
+            }
+        }
+        var us = startUs
+        while (us < usAt(signal.size)) {
+            val expected = steady.pulseAtUs(us)
+            assertEquals("bursts at $us", expected, bursty.pulseAtUs(us), 1e-6f)
+            assertEquals("ragged at $us", expected, ragged.pulseAtUs(us), 1e-6f)
+            us += 7_000L
+        }
     }
 
-    @Test fun theRingAnswersForEarlierMomentsAndDecaysPastTheNewest() {
+    @Test fun windowsAreDatedByTheirFramesNotByWhenTheyArrived() {
+        val t = tracker()
+        feed(t, silence(1f) + tone(0.12f, 100f, 0.5f) + silence(1f), chunk = rate / 4)
+        val hitUs = startUs + 1_000_000L
+        assertEquals("just before the hit", 0f, t.pulseAtUs(hitUs - 30_000L), 0f)
+        assertTrue("on the hit: ${t.pulseAtUs(hitUs + 60_000L)}", t.pulseAtUs(hitUs + 60_000L) > 0.4f)
+        assertTrue("before anything was kept", t.pulseAtUs(0L) == 0f)
+    }
+
+    @Test fun clearingForgetsEveryPulseButKeepsTheClock() {
         val t = tracker()
         feed(t, silence(0.5f))
-        val hitAt = start + 500_000_000L
-        feed(t, tone(0.12f, 100f, 0.5f), from = hitAt)
-        val end = hitAt + 120_000_000L
-        assertEquals("before the hit", 0f, t.pulseAt(hitAt - 100_000_000L), 0f)
-        val atEnd = t.pulseAt(end)
-        assertTrue("end of the hit $atEnd", atEnd > 0.5f)
-        val later = t.pulseAt(end + (BEAT_RELEASE_SEC * 1e9f).toLong())
-        assertEquals(atEnd * exp(-1f), later, 0.02f)
-        assertEquals("before anything was kept", 0f, t.pulseAt(0L), 0f)
+        feed(t, tone(0.12f, 100f, 0.5f), from = startUs + 500_000L)
+        t.clear()
+        assertEquals(0f, t.pulseAtUs(Long.MAX_VALUE), 0f)
+        assertEquals(0f, t.pulseAtUs(startUs + 560_000L), 0f)
+        feed(t, silence(0.3f) + tone(0.12f, 100f, 0.5f), from = startUs + 620_000L)
+        assertTrue(t.pulseAtUs(startUs + 980_000L) > 0.4f)
+    }
+
+    @Test fun aStreamThatRestartsEarlierStartsAFreshRing() {
+        val t = tracker()
+        feed(t, silence(0.5f) + tone(0.12f, 100f, 0.5f))
+        t.configure(rate, 2, C.ENCODING_PCM_16BIT)
+        t.startAt(1_000_000L)
+        feed(t, silence(0.5f), from = 1_000_000L)
+        assertEquals("the old song's hit is gone", 0f, t.pulseAtUs(startUs + 560_000L), 0f)
+        assertEquals(0f, t.pulseAtUs(1_300_000L), 0f)
     }
 
     @Test fun everyIntegerAndFloatEncodingReadsTheSame() {
@@ -150,13 +207,85 @@ class PlaybackBeatTest {
         assertTrue(pulses.all { it == 0f })
     }
 
-    @Test fun theTapReadsNothingUntilObserved() {
+    // As DefaultAudioSink does it: the processor flush lands inside handleBuffer.
+    private fun sinkStream(fromUs: Long) {
+        PlaybackBeat.onSinkFlush()
+        PlaybackBeat.onSinkInput(fromUs)
         PlaybackBeat.audioSink.flush(rate, 1, C.ENCODING_PCM_16BIT)
-        PlaybackBeat.audioSink.handleBuffer(pcm(kicks(2, 100f, 0.5f), 0, rate, 1, C.ENCODING_PCM_16BIT))
-        assertEquals(0f, PlaybackBeat.pulse(), 0f)
+        PlaybackBeat.onSinkInputDone()
+    }
+
+    private fun sinkBuffer(presentationUs: Long, signal: FloatArray) {
+        PlaybackBeat.onSinkInput(presentationUs)
+        PlaybackBeat.audioSink.handleBuffer(pcm(signal))
+        PlaybackBeat.onSinkInputDone()
+    }
+
+    @Test fun theTapReadsNothingUntilObserved() {
+        sinkStream(0L)
+        sinkBuffer(0L, kicks(2, 100f, 0.5f))
+        PlaybackBeat.syncHeardPosition(60_000L, 1_000L)
+        assertEquals(0f, PlaybackBeat.pulse(1_000L), 0f)
         PlaybackBeat.observe()
         try {
-            assertEquals("nothing was read while unobserved", 0f, PlaybackBeat.pulse(), 0f)
+            assertEquals("nothing was read while unobserved", 0f, PlaybackBeat.pulse(1_000L), 0f)
+        } finally {
+            PlaybackBeat.release()
+        }
+    }
+
+    @Test fun observingMidSongStaysOnTheStreamClock() {
+        sinkStream(10_000_000L)
+        // Unobserved: frames are only counted.
+        sinkBuffer(10_000_000L, silence(1f))
+        PlaybackBeat.observe()
+        try {
+            sinkBuffer(11_000_000L, silence(0.5f) + tone(0.12f, 100f, 0.5f) + silence(0.5f))
+            val now = 50_000_000_000L
+            PlaybackBeat.syncHeardPosition(11_560_000L, now)
+            assertTrue("on the kick: ${PlaybackBeat.pulse(now)}", PlaybackBeat.pulse(now) > 0.4f)
+            PlaybackBeat.syncHeardPosition(11_300_000L, now + 1_000L)
+            assertEquals("before it", 0f, PlaybackBeat.pulse(now + 1_000L), 0f)
+        } finally {
+            PlaybackBeat.release()
+        }
+    }
+
+    @Test fun theHeardClockRunsOnBetweenReportsThenReleasesWhenTheyStop() {
+        sinkStream(0L)
+        PlaybackBeat.observe()
+        try {
+            sinkBuffer(0L, silence(0.5f) + tone(0.12f, 100f, 0.5f) + silence(1f))
+            val now = 70_000_000_000L
+            PlaybackBeat.syncHeardPosition(450_000L, now)
+            assertEquals("still before the kick", 0f, PlaybackBeat.pulse(now), 0f)
+            val later = now + 80_000_000L
+            assertTrue("80 ms on, the kick is heard: ${PlaybackBeat.pulse(later)}", PlaybackBeat.pulse(later) > 0.2f)
+            PlaybackBeat.syncHeardPosition(560_000L, later)
+            val held = PlaybackBeat.pulse(later)
+            // A pause: the position stops moving, so the same report changes nothing.
+            PlaybackBeat.syncHeardPosition(560_000L, later + 500_000_000L)
+            val paused = PlaybackBeat.pulse(later + 2_000_000_000L)
+            assertTrue("held $held, two seconds into a pause $paused", paused < held * 0.05f)
+        } finally {
+            PlaybackBeat.release()
+        }
+    }
+
+    @Test fun aSinkFlushForgetsWhereItWas() {
+        sinkStream(0L)
+        PlaybackBeat.observe()
+        try {
+            sinkBuffer(0L, silence(0.5f) + tone(0.12f, 100f, 0.5f))
+            PlaybackBeat.syncHeardPosition(560_000L, 1_000L)
+            assertTrue(PlaybackBeat.pulse(1_000L) > 0.2f)
+            PlaybackBeat.onSinkFlush()
+            assertEquals(0f, PlaybackBeat.pulse(1_000L), 0f)
+            // A seek: the next buffer handled dates the stream again.
+            PlaybackBeat.audioSink.flush(rate, 1, C.ENCODING_PCM_16BIT)
+            sinkBuffer(30_000_000L, silence(0.5f) + tone(0.12f, 100f, 0.5f))
+            PlaybackBeat.syncHeardPosition(30_560_000L, 2_000L)
+            assertTrue(PlaybackBeat.pulse(2_000L) > 0.2f)
         } finally {
             PlaybackBeat.release()
         }
