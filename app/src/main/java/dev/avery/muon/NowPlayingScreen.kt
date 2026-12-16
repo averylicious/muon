@@ -46,6 +46,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
@@ -57,6 +58,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.draw.drawWithContent
@@ -368,11 +370,18 @@ private fun ViewCapsule(view: PlayerView, setView: (PlayerView) -> Unit, lyricsA
         val slot = when (view) { PlayerView.Lyrics -> 0f; PlayerView.Queue -> 1f; PlayerView.Cover -> return@LaunchedEffect }
         if (pill < 0.5f) at.snapTo(slot) else at.animateTo(slot, motionSpatial())
     }
-    Row(sharedPart("capsule", shared).fillMaxWidth().clip(CircleShape).background(colors.surfaceContainerHigh.copy(alpha = 0.7f))
+    val dark = colors.background.luminance() < 0.5f
+    val rim = Brush.verticalGradient(listOf(
+        Color.White.copy(alpha = if (dark) 0.16f else 0.55f),
+        colors.outlineVariant.copy(alpha = if (dark) 0.25f else 0.35f),
+    ))
+    Row(sharedPart("capsule", shared).fillMaxWidth().clip(CircleShape)
+        .background(colors.surfaceContainerHigh.copy(alpha = 0.72f))
+        .border(0.75.dp, rim, CircleShape)
         .padding(5.dp)
         .drawBehind {
             val width = size.width / 2
-            drawRoundRect(colors.secondaryContainer.copy(alpha = pill), topLeft = Offset(width * at.value, 0f),
+            drawRoundRect(colors.primary.copy(alpha = pill), topLeft = Offset(width * at.value, 0f),
                 size = Size(width, size.height), cornerRadius = CornerRadius(size.height / 2))
         }
         .selectableGroup()) {
@@ -388,14 +397,16 @@ private fun ViewCapsule(view: PlayerView, setView: (PlayerView) -> Unit, lyricsA
 @Composable
 private fun RowScope.ViewButton(icon: String, label: String, chosen: Boolean, state: String?, choose: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    val ink by animateColorAsState(if (chosen) colors.onSecondaryContainer else colors.onSurface, motionMedium(), label = "view")
+    val ink by animateColorAsState(if (chosen) colors.onPrimary else colors.onSurface, motionMedium(), label = "view")
     Row(Modifier.weight(1f).heightIn(min = 44.dp).clip(CircleShape)
         .selectable(selected = chosen, role = Role.Tab, onClick = choose)
         .semantics { if (state != null) stateDescription = state },
         horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-        MuonIcon(icon, Modifier.size(18.dp))
-        Spacer(Modifier.width(8.dp))
-        Text(label, style = MaterialTheme.typography.labelLarge, color = ink)
+        CompositionLocalProvider(LocalContentColor provides ink) {
+            MuonIcon(icon, Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(label, style = MaterialTheme.typography.labelLarge, color = ink)
+        }
     }
 }
 
