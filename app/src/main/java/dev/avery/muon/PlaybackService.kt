@@ -1,6 +1,7 @@
 package dev.avery.muon
 
 import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.ApplicationInfo
@@ -14,7 +15,11 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.session.CacheBitmapLoader
 import androidx.media3.session.DefaultMediaNotificationProvider
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.audio.TeeAudioProcessor
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.util.EventLogger
 import androidx.media3.extractor.text.SubtitleParser
@@ -31,7 +36,7 @@ class PlaybackService : MediaSessionService() {
         setMediaNotificationProvider(DefaultMediaNotificationProvider.Builder(this).build().apply {
             setSmallIcon(R.drawable.ic_notification)
         })
-        val player = ExoPlayer.Builder(this)
+        val player = ExoPlayer.Builder(this, BeatTapRenderersFactory(this))
             .setMediaSourceFactory(DefaultMediaSourceFactory(
                 OfflineStore.playbackSource(this, OkHttpDataSource.Factory(Transport.client)),
                 audioExtractorsFactory())
@@ -135,3 +140,15 @@ fun TauonTrack.mediaItem(endpoint: ServerEndpoint): MediaItem = MediaItem.Builde
             putBoolean(LYRICS_EXTRA, hasLyrics)
         }).build())
     .build().let(::queueOccurrence)
+
+// DefaultRenderersFactory's own sink plus the backdrop's beat tap.
+@androidx.annotation.OptIn(UnstableApi::class)
+private class BeatTapRenderersFactory(context: Context) : DefaultRenderersFactory(context) {
+    override fun buildAudioSink(context: Context, enableFloatOutput: Boolean,
+        enableAudioOutputPlaybackParams: Boolean): AudioSink =
+        DefaultAudioSink.Builder(context)
+            .setAudioProcessors(arrayOf(TeeAudioProcessor(PlaybackBeat.audioSink)))
+            .setEnableFloatOutput(enableFloatOutput)
+            .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
+            .build()
+}

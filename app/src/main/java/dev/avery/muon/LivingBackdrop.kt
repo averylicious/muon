@@ -1,6 +1,7 @@
 package dev.avery.muon
 
 import android.content.Context
+import android.graphics.Matrix
 import android.graphics.RuntimeShader
 import android.os.Build
 import android.provider.Settings
@@ -19,6 +20,7 @@ import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.toPath
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -29,10 +31,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
@@ -40,23 +40,27 @@ import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.ShaderBrush
-import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.asAndroidPath
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 import androidx.graphics.shapes.Morph
-import androidx.graphics.shapes.RoundedPolygon
-import kotlin.math.PI
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlin.math.cos
 import kotlin.math.exp
-import kotlin.math.floor
 import kotlin.math.hypot
+import kotlin.math.min
 import kotlin.math.sin
 
 // A resume or a long stall counts as this long, so the phase never leaps.
@@ -84,9 +88,34 @@ internal fun stepBackdropEnergy(energy: Float, playing: Boolean, dtSec: Float, t
     }
 }
 
-/** Seconds at full energy: everything that moves reads this, so a pause coasts down rather than freezing. */
-internal fun advanceBackdropPhase(phase: Float, energy: Float, dtSec: Float): Float =
-    phase + dtSec.coerceIn(0f, BACKDROP_MAX_FRAME_SEC) * energy
+/**
+ * Seconds at full energy: everything that moves reads this, so a pause coasts down rather than freezing.
+ * A [beat] hurries it forward and it coasts back to pace; it never runs backwards.
+ */
+internal fun advanceBackdropPhase(phase: Float, energy: Float, dtSec: Float, beat: Float = 0f): Float =
+    phase + dtSec.coerceIn(0f, BACKDROP_MAX_FRAME_SEC) * energy * (1f + beat.coerceIn(0f, 1f) * 1.35f)
+
+private const val BACKDROP_BEAT_SMOOTH_SEC = 0.03f
+
+/** Eases toward [pulse] scaled by [energy], so a pause fades the beat out along with the motion. */
+internal fun smoothBackdropBeat(beat: Float, pulse: Float, energy: Float, dtSec: Float): Float {
+    val dt = dtSec.coerceIn(0f, BACKDROP_MAX_FRAME_SEC)
+    val target = pulse.coerceIn(0f, 1f) * energy.coerceIn(0f, 1f)
+    return beat + (target - beat) * (1f - exp(-dt / BACKDROP_BEAT_SMOOTH_SEC))
+}
+
+/** Contour opacity lifted by a kick: 3% reaches about 7% on a full hit. */
+internal fun beatContourOpacity(opacity: Float, beat: Float): Float =
+    (opacity * (1f + beat.coerceIn(0f, 1f) * 1.4f)).coerceIn(0f, BACKDROP_OPACITY_MAX * 1.4f)
+
+/**
+ * Outline alpha for the M3E shapes: 3% a whisper, the 8% default plain over either ground, 20% and up
+ * solid line art. A wash is busier than the tonal ground, so lines over it are a little stronger.
+ */
+internal fun shapeLineAlpha(opacity: Float, overWash: Boolean, beat: Float, glow: Float): Float {
+    val base = opacity * if (overWash) 6.5f else 5.5f
+    return (base * (1f + 0.5f * beat.coerceIn(0f, 1f)) + 0.35f * base * glow.coerceIn(0f, 1f)).coerceIn(0f, 1f)
+}
 
 /** Never [BackdropGround.Auto]: a clean tonal ground in dark mode, the cover's wash in light mode. */
 internal fun resolveBackdropGround(ground: BackdropGround, dark: Boolean): BackdropGround = when (ground) {
@@ -103,6 +132,10 @@ internal fun miniPlayerTint(colors: ColorScheme, vibrant: Boolean): Color =
 internal class BackdropClock(energy: Float) {
     var phase by mutableFloatStateOf(0f)
     var energy by mutableFloatStateOf(energy)
+    /** 0..1, the bass pulse already scaled by [energy]. */
+    var beat by mutableFloatStateOf(0f)
+    /** Frame time of the latest [phase], for drawing that steps its own simulation. */
+    var frameNanos = 0L
 }
 
 // "Remove animations" sets the animator scale to 0.
@@ -112,11 +145,14 @@ private fun systemAnimationsOn(context: Context): Boolean =
 // The frame loop ends once paused and at rest, or at once with animations off, so a still backdrop
 // costs no frames until Play.
 @Composable
-private fun rememberBackdropClock(playing: Boolean, taperSec: Float): BackdropClock {
+private fun rememberBackdropClock(playing: Boolean, taperSec: Float, beatReactive: Boolean): BackdropClock {
     val context = LocalContext.current
     val clock = remember { BackdropClock(if (playing) 1f else 0f) }
     val taper by rememberUpdatedState(taperSec)
     val animate = remember(context) { systemAnimationsOn(context) }
+    val listen = beatReactive && playing && animate
+    if (listen) ObserveBeatWhileStarted()
+    val listening by rememberUpdatedState(listen)
     LaunchedEffect(playing, animate) {
         if (!animate) return@LaunchedEffect
         var last = withFrameNanos { it }
@@ -125,10 +161,40 @@ private fun rememberBackdropClock(playing: Boolean, taperSec: Float): BackdropCl
             val dt = (now - last) / 1_000_000_000f
             last = now
             clock.energy = stepBackdropEnergy(clock.energy, playing, dt, taper)
-            clock.phase = advanceBackdropPhase(clock.phase, clock.energy, dt)
+            clock.beat = smoothBackdropBeat(clock.beat, if (listening) PlaybackBeat.pulse() else 0f, clock.energy, dt)
+            clock.frameNanos = now
+            clock.phase = advanceBackdropPhase(clock.phase, clock.energy, dt, clock.beat)
         }
+        clock.beat = 0f
     }
     return clock
+}
+
+// The audio tap reads samples only while someone observes, so it lets go whenever the app is stopped.
+@Composable
+private fun ObserveBeatWhileStarted() {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle) {
+        var observing = false
+        fun observe(on: Boolean) {
+            if (on == observing) return
+            observing = on
+            if (on) PlaybackBeat.observe() else PlaybackBeat.release()
+        }
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> observe(true)
+                Lifecycle.Event.ON_STOP -> observe(false)
+                else -> Unit
+            }
+        }
+        lifecycle.addObserver(observer)
+        observe(lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
+        onDispose {
+            lifecycle.removeObserver(observer)
+            observe(false)
+        }
+    }
 }
 
 /**
@@ -137,7 +203,7 @@ private fun rememberBackdropClock(playing: Boolean, taperSec: Float): BackdropCl
  */
 @Composable
 internal fun NowPlayingBackdrop(url: String?, style: BackdropStyle, ground: BackdropGround, opacity: Float,
-    taperSec: Float, topoVeil: Boolean, playing: Boolean, modifier: Modifier = Modifier) {
+    taperSec: Float, topoVeil: Boolean, beatReactive: Boolean, playing: Boolean, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
     if (colors.background == Color.Black) return
     val cover = showCoverBackdrop(Expressive.blur, colors.background)
@@ -147,7 +213,7 @@ internal fun NowPlayingBackdrop(url: String?, style: BackdropStyle, ground: Back
     }
     if (style == BackdropStyle.Breathing && !cover && !topoVeil) return
     val dark = colors.background.luminance() < 0.5f
-    val clock = rememberBackdropClock(playing, taperSec)
+    val clock = rememberBackdropClock(playing, taperSec, beatReactive)
     val washed = cover && when (style) {
         BackdropStyle.Breathing -> true
         else -> resolveBackdropGround(ground, dark) == BackdropGround.VibrantCover
@@ -158,7 +224,7 @@ internal fun NowPlayingBackdrop(url: String?, style: BackdropStyle, ground: Back
         when (style) {
             BackdropStyle.Breathing -> if (topoVeil) Contours(clock, colors.primary, opacity)
             BackdropStyle.Topographic -> Contours(clock, colors.primary, opacity)
-            BackdropStyle.M3eShapes -> LivingShapes(clock, colors, opacity, overWash = washed, dark = dark)
+            BackdropStyle.M3eShapes -> LivingShapes(clock, colors, opacity, overWash = washed)
             BackdropStyle.Static -> Unit
         }
     }
@@ -188,7 +254,7 @@ private fun CoverWash(url: String?, dark: Boolean, clock: BackdropClock, layers:
                 rotationZ = t * if (layers > 1) 2.4f else 1.2f
                 translationX = cos(t * 0.21f) * drift
                 translationY = sin(t * 0.17f) * drift
-                val breathe = 1f + 0.04f * sin(t * 0.3f)
+                val breathe = 1f + 0.04f * sin(t * 0.3f) + 0.025f * clock.beat
                 scaleX = breathe
                 scaleY = breathe
             }
@@ -199,7 +265,7 @@ private fun CoverWash(url: String?, dark: Boolean, clock: BackdropClock, layers:
                 rotationZ = 40f - t * 3.1f
                 translationX = sin(t * 0.19f + 1.3f) * drift
                 translationY = cos(t * 0.23f + 0.6f) * drift
-                val breathe = 1.05f + 0.05f * sin(t * 0.26f + 2f)
+                val breathe = 1.05f + 0.05f * sin(t * 0.26f + 2f) + 0.02f * clock.beat
                 scaleX = -breathe
                 scaleY = breathe
             }
@@ -232,8 +298,10 @@ private fun TopoContours(clock: BackdropClock, line: Color, opacity: Float) {
         shader.setFloatUniform("uResolution", size.width, size.height)
         shader.setFloatUniform("uDensity", density)
         onDrawBehind {
+            val beat = clock.beat
             shader.setFloatUniform("uTime", clock.phase)
-            shader.setFloatUniform("uOpacity", opacity)
+            shader.setFloatUniform("uOpacity", beatContourOpacity(opacity, beat))
+            shader.setFloatUniform("uBeat", beat)
             shader.setFloatUniform("uLineColor", line.red, line.green, line.blue, line.alpha)
             drawRect(brush)
         }
@@ -242,13 +310,14 @@ private fun TopoContours(clock: BackdropClock, line: Color, opacity: Float) {
 
 // Two octaves of gradient noise drifting apart make the terrain. AGSL has no fwidth, so two extra
 // height taps one pixel over give the slope that turns band distance into pixels for anti-aliasing.
-// Every 4th band is an index contour. uOpacity is the user's setting, scaled up in the shader because
-// a hairline at that alpha would not show.
+// Every 4th band is an index contour, and only index contours brighten on uBeat. uOpacity is the
+// user's setting, scaled up in the shader because a hairline at that alpha would not show.
 private const val TOPO_SHADER = """
 uniform float2 uResolution;
 uniform float uDensity;
 uniform float uTime;
 uniform float uOpacity;
+uniform float uBeat;
 uniform float4 uLineColor;
 
 float2 hash2(float2 p) {
@@ -286,69 +355,70 @@ half4 main(float2 fragCoord) {
     float major = step(mod(floor(v + 0.5), 4.0), 0.5);
     float width = mix(0.75, 1.4, major) * uDensity;
     float ink = 1.0 - smoothstep(0.5 * width - 0.5, 0.5 * width + 0.5, gap);
-    float alpha = clamp(ink * uOpacity * mix(1.8, 3.2, major) * uLineColor.a, 0.0, 1.0);
+    float alpha = clamp(ink * uOpacity * mix(1.8, 3.2 + 1.6 * uBeat, major) * uLineColor.a, 0.0, 1.0);
     return half4(half3(uLineColor.rgb * alpha), half(alpha));
 }
 """
 
-// Positions and orbit sizes are shares of the screen, radius of its mean side; orbit is turns and spin
-// degrees per second of phase. Shapes index livingShapeSet() and are visited in turn.
-private class Blob(val shapes: IntArray, val cx: Float, val cy: Float, val rx: Float, val ry: Float,
-    val radius: Float, val orbit: Float, val spin: Float, val hueShift: Float, val offset: Float)
-
-private val Blobs = listOf(
-    Blob(intArrayOf(0, 1, 2), 0.12f, 0.16f, 0.07f, 0.05f, 0.34f, 0.020f, 5f, 0f, 0f),
-    Blob(intArrayOf(3, 4, 0), 0.98f, 0.40f, 0.06f, 0.07f, 0.30f, -0.016f, -4f, 24f, 1.7f),
-    Blob(intArrayOf(2, 5, 6), 0.06f, 0.74f, 0.07f, 0.04f, 0.28f, 0.018f, -6f, -20f, 3.1f),
-    Blob(intArrayOf(1, 7, 3), 0.86f, 0.96f, 0.05f, 0.05f, 0.36f, -0.014f, 3.5f, 38f, 4.4f),
-    Blob(intArrayOf(6, 2, 5), 0.55f, 0.52f, 0.12f, 0.09f, 0.17f, 0.024f, 7f, -34f, 2.2f),
+// Pairs for welcomeBodies(), in its order: each outline morphs to its partner on a bump and back on the
+// next. The great circle stays a circle.
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+private fun welcomeMorphs(): Array<Morph> = arrayOf(
+    Morph(MaterialShapes.Cookie12Sided, MaterialShapes.Cookie9Sided),
+    Morph(MaterialShapes.Circle, MaterialShapes.Circle),
+    Morph(MaterialShapes.SoftBurst, MaterialShapes.Cookie7Sided),
+    Morph(MaterialShapes.Clover8Leaf, MaterialShapes.Clover4Leaf),
+    Morph(MaterialShapes.Flower, MaterialShapes.Puffy),
 )
 
-private val DarkBlobLightness = floatArrayOf(0.17f, 0.21f, 0.14f, 0.24f, 0.19f)
-private val LightBlobLightness = floatArrayOf(0.87f, 0.83f, 0.90f, 0.81f, 0.86f)
+private val ShapeStrokeThin = 1.5.dp
+private val ShapeStrokeBold = 2.2.dp
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-private fun livingShapeSet(): List<RoundedPolygon> = listOf(MaterialShapes.SoftBurst, MaterialShapes.Cookie7Sided,
-    MaterialShapes.Clover4Leaf, MaterialShapes.Puffy, MaterialShapes.Arch, MaterialShapes.Cookie9Sided,
-    MaterialShapes.Flower, MaterialShapes.Oval)
-
-private val ShapeSoftness = 12.dp
-
-// Each shape morphs into the next of its set over the last stretch of every cycle.
+// Each outline is built in the shapes' unit box and only rebuilt while it morphs; every frame it is
+// mapped into pixels before stroking, so the line stays its width in dp however large the shape.
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun LivingShapes(clock: BackdropClock, colors: ColorScheme, opacity: Float, overWash: Boolean, dark: Boolean) {
-    val morphs = remember {
-        val set = livingShapeSet()
-        Blobs.map { blob -> List(blob.shapes.size) { i -> Morph(set[blob.shapes[i]], set[blob.shapes[(i + 1) % blob.shapes.size]]) } }
-    }
-    val paths = remember { List(Blobs.size) { Path() } }
-    val (hue, saturation) = hueAndSaturation(colors.primary.toArgb())
-    val lightness = if (dark) DarkBlobLightness else LightBlobLightness
-    val tints = Blobs.mapIndexed { i, blob ->
-        Color(hsl(hue + blob.hueShift, saturation.coerceIn(0.2f, if (dark) 0.5f else 0.55f), lightness[i]))
-    }
-    // Tuned so the 8% default reads as a whisper; a wash is busier, so shapes over it stay fainter.
-    val alpha = (opacity * if (overWash) 2.6f else 5f).coerceIn(0f, 0.9f)
-    val soft = Expressive.blur && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-    Spacer(Modifier.fillMaxSize().then(if (soft) Modifier.blur(ShapeSoftness) else Modifier).drawBehind {
-        val t = clock.phase
-        val base = (size.width + size.height) / 2f
-        Blobs.forEachIndexed { i, blob ->
-            val orbit = blob.offset + t * blob.orbit * 2f * PI.toFloat()
-            val cx = blob.cx * size.width + cos(orbit) * blob.rx * size.width
-            val cy = blob.cy * size.height + sin(orbit) * blob.ry * size.height
-            val cycle = t * 0.11f + blob.offset
-            val turn = floor(cycle)
-            val progress = smoothstep(((cycle - turn - 0.55f) / 0.45f).coerceIn(0f, 1f))
-            val morph = morphs[i][turn.toInt().mod(blob.shapes.size)]
-            val r = blob.radius * base * (1f + 0.03f * sin(t * 0.5f + i))
-            val path = morph.toPath(progress, paths[i])
-            withTransform({
-                translate(cx - r, cy - r)
-                rotate(blob.spin * t + blob.offset * 40f, pivot = Offset(r, r))
-                scale(2f * r, 2f * r, pivot = Offset.Zero)
-            }) { drawPath(path, tints[i], alpha = alpha) }
+private fun LivingShapes(clock: BackdropClock, colors: ColorScheme, opacity: Float, overWash: Boolean) {
+    val field = remember { ShapeField(welcomeBodies()) }
+    val morphs = remember { welcomeMorphs() }
+    val outlines = remember { Array(morphs.size) { Path() } }
+    val built = remember { FloatArray(morphs.size) { -1f } }
+    val placed = remember { Path() }
+    val matrix = remember { Matrix() }
+    val stepped = remember { LongArray(1) }
+    val drawnPhase = remember { FloatArray(1) }
+    val tints = arrayOf(colors.primary, colors.tertiary, colors.secondary, colors.primary, colors.tertiary)
+    val weight = ((opacity - BACKDROP_OPACITY_MIN) / (BACKDROP_OPACITY_MAX - BACKDROP_OPACITY_MIN)).coerceIn(0f, 1f)
+    Spacer(Modifier.fillMaxSize().drawWithCache {
+        field.resize(size.width, size.height)
+        val stroke = Stroke(width = lerp(ShapeStrokeThin, ShapeStrokeBold, weight).toPx(), cap = StrokeCap.Round,
+            join = StrokeJoin.Round)
+        val unit = min(size.width, size.height)
+        onDrawBehind {
+            // Phase is state that moves every frame the backdrop does, so reading it redraws the shapes then.
+            val phase = clock.phase
+            if (phase != drawnPhase[0]) {
+                drawnPhase[0] = phase
+                val now = clock.frameNanos
+                if (stepped[0] != 0L) field.step((now - stepped[0]) / 1_000_000_000f, clock.energy, clock.beat)
+                stepped[0] = now
+            }
+            val beat = clock.beat
+            for (i in field.bodies.indices) {
+                val body = field.bodies[i]
+                val progress = smoothstep(body.morph)
+                if (progress != built[i]) {
+                    morphs[i].toPath(progress, outlines[i])
+                    built[i] = progress
+                }
+                val side = 2f * body.radius * unit * (1f + 0.025f * body.bumpGlow)
+                matrix.setTranslate(-0.5f, -0.5f)
+                matrix.postScale(side, side)
+                matrix.postRotate(body.angle)
+                matrix.postTranslate(body.x * unit, body.y * unit)
+                outlines[i].asAndroidPath().transform(matrix, placed.asAndroidPath())
+                drawPath(placed, tints[i], alpha = shapeLineAlpha(opacity, overWash, beat, body.bumpGlow), style = stroke)
+            }
         }
     })
 }

@@ -70,6 +70,8 @@ internal fun BackdropLabSheet(appearance: AppearanceSettings, playing: Boolean, 
                     { appearance.saveBackdropTuning() })
             if (style == BackdropStyle.Breathing)
                 LabSwitch("Topo veil", appearance.backdropTopoVeil) { appearance.chooseBackdropTopoVeil(it) }
+            if (style != BackdropStyle.Static)
+                LabSwitch("Beat reactive", appearance.backdropBeatReactive) { appearance.chooseBackdropBeatReactive(it) }
             LabSwitch("Vibrant mini player", appearance.vibrantMiniPlayer) { appearance.chooseVibrantMiniPlayer(it) }
         }
     }

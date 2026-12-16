@@ -168,6 +168,9 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
     /** Breathing only: contour lines over the moving cover. */
     var backdropTopoVeil by mutableStateOf(prefs.getBoolean(KEY_BACKDROP_TOPO_VEIL, true))
         private set
+    /** Moving styles pulse with the song's bass, read from the player's own audio. */
+    var backdropBeatReactive by mutableStateOf(prefs.getBoolean(KEY_BACKDROP_BEAT_REACTIVE, true))
+        private set
     /** The mini player in the song's container colours rather than its plain surface variant. */
     var vibrantMiniPlayer by mutableStateOf(prefs.getBoolean(KEY_VIBRANT_MINI_PLAYER, true))
         private set
@@ -236,6 +239,12 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
         prefs.edit().putBoolean(KEY_BACKDROP_TOPO_VEIL, enabled).apply()
     }
 
+    fun chooseBackdropBeatReactive(enabled: Boolean) {
+        if (enabled == backdropBeatReactive) return
+        backdropBeatReactive = enabled
+        prefs.edit().putBoolean(KEY_BACKDROP_BEAT_REACTIVE, enabled).apply()
+    }
+
     fun chooseVibrantMiniPlayer(enabled: Boolean) {
         if (enabled == vibrantMiniPlayer) return
         vibrantMiniPlayer = enabled
@@ -249,9 +258,11 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
         backdropOpacity = BACKDROP_OPACITY_DEFAULT
         backdropTaperSec = BACKDROP_TAPER_DEFAULT_SEC
         backdropTopoVeil = true
+        backdropBeatReactive = true
         vibrantMiniPlayer = true
         prefs.edit().remove(KEY_BACKDROP_STYLE).remove(KEY_BACKDROP_GROUND).remove(KEY_BACKDROP_OPACITY)
-            .remove(KEY_BACKDROP_TAPER).remove(KEY_BACKDROP_TOPO_VEIL).remove(KEY_VIBRANT_MINI_PLAYER).apply()
+            .remove(KEY_BACKDROP_TAPER).remove(KEY_BACKDROP_TOPO_VEIL).remove(KEY_BACKDROP_BEAT_REACTIVE)
+            .remove(KEY_VIBRANT_MINI_PLAYER).apply()
     }
 
     fun chooseBarSurface(choice: BarSurface) {
@@ -294,6 +305,7 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
         const val KEY_BACKDROP_OPACITY = "backdrop_opacity"
         const val KEY_BACKDROP_TAPER = "backdrop_taper"
         const val KEY_BACKDROP_TOPO_VEIL = "backdrop_topo_veil"
+        const val KEY_BACKDROP_BEAT_REACTIVE = "backdrop_beat_reactive"
         const val KEY_VIBRANT_MINI_PLAYER = "vibrant_mini_player"
     }
 }

@@ -74,6 +74,42 @@ class LivingBackdropTest {
         assertEquals(3f, advanceBackdropPhase(3f, 0f, frame), 0f)
     }
 
+    @Test fun aBeatHurriesThePhaseButNeverReversesIt() {
+        assertEquals(1f + frame, advanceBackdropPhase(1f, 1f, frame, beat = 0f), 1e-6f)
+        assertEquals(1f + frame * 2.35f, advanceBackdropPhase(1f, 1f, frame, beat = 1f), 1e-6f)
+        assertEquals(1f + frame * 2.35f, advanceBackdropPhase(1f, 1f, frame, beat = 7f), 1e-6f)
+        assertEquals(1f + frame, advanceBackdropPhase(1f, 1f, frame, beat = -3f), 1e-6f)
+        assertEquals(3f, advanceBackdropPhase(3f, 0f, frame, beat = 1f), 0f)
+    }
+
+    @Test fun theBeatFadesWithTheEnergy() {
+        var beat = 0f
+        repeat(30) { beat = smoothBackdropBeat(beat, pulse = 1f, energy = 1f, dtSec = frame) }
+        assertTrue("half a second of hits: $beat", beat > 0.95f)
+        repeat(30) { beat = smoothBackdropBeat(beat, pulse = 1f, energy = 0f, dtSec = frame) }
+        assertTrue("paused: $beat", beat < 0.01f)
+        assertEquals(0f, smoothBackdropBeat(0f, pulse = 1f, energy = 0f, dtSec = frame), 0f)
+    }
+
+    @Test fun aKickLiftsWhisperContoursWithoutRunningAway() {
+        assertEquals(0.03f, beatContourOpacity(0.03f, 0f), 0f)
+        assertEquals(0.072f, beatContourOpacity(0.03f, 1f), 1e-6f)
+        assertEquals(beatContourOpacity(BACKDROP_OPACITY_MAX, 1f), beatContourOpacity(BACKDROP_OPACITY_MAX, 5f), 0f)
+        assertTrue(beatContourOpacity(BACKDROP_OPACITY_MAX, 1f) <= 1f)
+    }
+
+    @Test fun shapeLinesGoFromAWhisperToSolid() {
+        for (wash in listOf(false, true)) {
+            assertTrue(shapeLineAlpha(0.03f, wash, 0f, 0f) < 0.25f)
+            assertTrue(shapeLineAlpha(BACKDROP_OPACITY_DEFAULT, wash, 0f, 0f) in 0.4f..0.6f)
+            assertEquals(1f, shapeLineAlpha(0.2f, wash, 0f, 0f), 0f)
+            assertTrue(shapeLineAlpha(0.03f, wash, 1f, 0f) > shapeLineAlpha(0.03f, wash, 0f, 0f))
+            assertTrue(shapeLineAlpha(0.03f, wash, 0f, 1f) > shapeLineAlpha(0.03f, wash, 0f, 0f))
+            assertEquals(1f, shapeLineAlpha(BACKDROP_OPACITY_MAX, wash, 1f, 1f), 0f)
+        }
+        assertTrue(shapeLineAlpha(BACKDROP_OPACITY_DEFAULT, true, 0f, 0f) > shapeLineAlpha(BACKDROP_OPACITY_DEFAULT, false, 0f, 0f))
+    }
+
     @Test fun autoGroundFollowsTheTheme() {
         assertEquals(BackdropGround.CleanTonal, resolveBackdropGround(BackdropGround.Auto, dark = true))
         assertEquals(BackdropGround.VibrantCover, resolveBackdropGround(BackdropGround.Auto, dark = false))

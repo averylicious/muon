@@ -119,6 +119,7 @@ class AppearanceSettingsTest {
         assertEquals(BACKDROP_OPACITY_DEFAULT, settings.backdropOpacity, 0f)
         assertEquals(BACKDROP_TAPER_DEFAULT_SEC, settings.backdropTaperSec, 0f)
         assertEquals(true, settings.backdropTopoVeil)
+        assertEquals(true, settings.backdropBeatReactive)
         assertEquals(true, settings.vibrantMiniPlayer)
     }
 
@@ -130,6 +131,7 @@ class AppearanceSettingsTest {
         settings.previewBackdropTaper(1.5f)
         settings.saveBackdropTuning()
         settings.chooseBackdropTopoVeil(false)
+        settings.chooseBackdropBeatReactive(false)
         settings.chooseVibrantMiniPlayer(false)
         val restarted = AppearanceSettings(prefs)
         assertEquals(BackdropStyle.M3eShapes, restarted.backdropStyle)
@@ -137,6 +139,7 @@ class AppearanceSettingsTest {
         assertEquals(0.2f, restarted.backdropOpacity, 0f)
         assertEquals(1.5f, restarted.backdropTaperSec, 0f)
         assertEquals(false, restarted.backdropTopoVeil)
+        assertEquals(false, restarted.backdropBeatReactive)
         assertEquals(false, restarted.vibrantMiniPlayer)
     }
 
@@ -163,10 +166,22 @@ class AppearanceSettingsTest {
         settings.chooseNavBar(NavBarStyle.Floating)
         settings.chooseBackdropStyle(BackdropStyle.Static)
         settings.chooseVibrantMiniPlayer(false)
+        settings.chooseBackdropBeatReactive(false)
         settings.resetBackdrop()
+        assertEquals(true, settings.backdropBeatReactive)
         val restarted = AppearanceSettings(prefs)
         assertEquals(BackdropStyle.Topographic, restarted.backdropStyle)
+        assertEquals(true, restarted.backdropBeatReactive)
         assertEquals(true, restarted.vibrantMiniPlayer)
         assertEquals(NavBarStyle.Floating, restarted.navBar)
+    }
+
+    @Test fun beatReactionTogglesAndPersists() {
+        val settings = AppearanceSettings(prefs)
+        settings.chooseBackdropBeatReactive(false)
+        assertEquals(false, settings.backdropBeatReactive)
+        assertEquals(false, AppearanceSettings(prefs).backdropBeatReactive)
+        settings.chooseBackdropBeatReactive(true)
+        assertEquals(true, AppearanceSettings(prefs).backdropBeatReactive)
     }
 }
