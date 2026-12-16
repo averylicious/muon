@@ -27,8 +27,8 @@ private const val FIELD_SPIN_SETTLE_SEC = 3.5f
 internal const val FIELD_OVERHANG = 0.45f
 private const val FIELD_GLOW_SEC = 0.15f
 private const val FIELD_MORPH_SEC = 1.4f
-internal const val FIELD_SPEED_CRUISE = 0.55f
-internal const val FIELD_SPEED_SURGE = 3.25f
+internal const val FIELD_SPEED_CRUISE = 0.35f
+internal const val FIELD_SPEED_SURGE = 4.65f
 // Air left between two outlines' collision bounds, in field units.
 internal const val FIELD_CONTACT_MARGIN = 0.001f
 private const val FIELD_SOLVER_PASSES = 6

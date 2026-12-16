@@ -141,7 +141,7 @@ class ShapeFieldTest {
             assertEquals("drift at beat speed $beatSpeed", drift * pace, d, 1e-4f)
             assertEquals("spin at beat speed $beatSpeed", turn * pace, t, 1e-3f)
         }
-        assertEquals("about 3.8 times on a full kick", 3.8f, FIELD_SPEED_CRUISE + FIELD_SPEED_SURGE, 1e-6f)
+        assertEquals("about 5 times on a full kick", 5.0f, FIELD_SPEED_CRUISE + FIELD_SPEED_SURGE, 1e-5f)
     }
 
     @Test fun theReachFollowsLobesAndValleys() {

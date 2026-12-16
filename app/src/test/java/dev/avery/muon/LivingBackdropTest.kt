@@ -9,7 +9,6 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.abs
-import kotlin.math.exp
 
 class LivingBackdropTest {
     private val frame = 1f / 60f
@@ -51,16 +50,19 @@ class LivingBackdropTest {
         assertTrue(settle(1f, playing = false, 1f, taper = 4f) > settle(1f, playing = false, 1f, taper = 1f))
     }
 
-    @Test fun playingRampsUpSmoothlyToFull() {
+    @Test fun playingRampsUpBrisklyAndSmoothlyRegardlessOfPauseTaper() {
         var e = 0f
         var previous = 0f
-        repeat(60) {
-            e = stepBackdropEnergy(e, playing = true, frame, 2.8f)
+        repeat(21) { // ~0.35 s at 60 Hz
+            e = stepBackdropEnergy(e, playing = true, frame, taperSec = 4f)
             assertTrue(e >= previous)
             previous = e
         }
-        assertTrue("a second in, still easing rather than snapping", e in 0.3f..0.99f)
-        assertEquals(1f, settle(e, playing = true, 10f, 2.8f), 0f)
+        assertTrue("0.35 s in, nearly clear even with a 4 s pause taper: $e", e in 0.92f..0.99f)
+        assertEquals("ramp-up does not depend on pause taper",
+            stepBackdropEnergy(0f, playing = true, frame, 1f),
+            stepBackdropEnergy(0f, playing = true, frame, 4f), 0f)
+        assertEquals(1f, settle(e, playing = true, 2f, 4f), 0f)
     }
 
     @Test fun aResumeJumpCountsAsOneShortFrame() {
@@ -84,49 +86,38 @@ class LivingBackdropTest {
         val cruise = 1f + frame * BACKDROP_SPEED_CRUISE
         assertEquals(cruise, advanceBackdropPhase(1f, 1f, frame, beatSpeed = 0f, speedReactive = true), 1e-6f)
         val surged = 1f + frame * (BACKDROP_SPEED_CRUISE + BACKDROP_SPEED_SURGE)
-        assertEquals("about 5.2 times cruise on a full kick", 5.22f, BACKDROP_SPEED_CRUISE + BACKDROP_SPEED_SURGE, 1e-6f)
+        assertEquals("strong forward wave push on a full kick", 14.3f, BACKDROP_SPEED_CRUISE + BACKDROP_SPEED_SURGE, 1e-5f)
         assertEquals(surged, advanceBackdropPhase(1f, 1f, frame, beatSpeed = 1f, speedReactive = true), 1e-6f)
         assertEquals(surged, advanceBackdropPhase(1f, 1f, frame, beatSpeed = 7f, speedReactive = true), 1e-6f)
         assertEquals(cruise, advanceBackdropPhase(1f, 1f, frame, beatSpeed = -3f, speedReactive = true), 1e-6f)
         assertEquals(3f, advanceBackdropPhase(3f, 0f, frame, beatSpeed = 1f, speedReactive = true), 0f)
     }
 
-    @Test fun theFlywheelSnapsUpOnAKickAndCoastsToTheNext() {
-        var speed = stepBackdropBeatSpeed(0f, pulse = 1f, energy = 1f, dtSec = frame)
-        assertEquals(1f - exp(-frame / BACKDROP_SPEED_RISE_SEC), speed, 1e-5f)
-        assertTrue("one frame into a kick: $speed", speed > 0.7f)
-        speed = stepBackdropBeatSpeed(speed, pulse = 1f, energy = 1f, dtSec = frame)
-        assertTrue("two frames in: $speed", speed > 0.9f)
-        assertEquals(exp(-frame / BACKDROP_SPEED_COAST_SEC), stepBackdropBeatSpeed(1f, 0f, 1f, frame), 1e-5f)
-        // 128 BPM: still coasting halfway to the next kick, nearly back to cruise as it lands.
-        speed = 1f
-        repeat(14) { speed = stepBackdropBeatSpeed(speed, pulse = 0f, energy = 1f, dtSec = frame) }
-        assertTrue("half a beat on: $speed", speed in 0.3f..0.6f)
-        repeat(14) { speed = stepBackdropBeatSpeed(speed, pulse = 0f, energy = 1f, dtSec = frame) }
-        assertTrue("a beat on: $speed", speed < 0.25f)
-        assertEquals(0f, stepBackdropBeatSpeed(0f, pulse = 1f, energy = 0f, dtSec = frame), 0f)
-    }
-
-    @Test fun theBeatFadesWithTheEnergy() {
-        var beat = 0f
-        repeat(30) { beat = smoothBackdropBeat(beat, pulse = 1f, energy = 1f, dtSec = frame) }
-        assertTrue("half a second of hits: $beat", beat > 0.95f)
-        repeat(60) { beat = smoothBackdropBeat(beat, pulse = 1f, energy = 0f, dtSec = frame) }
-        assertTrue("paused: $beat", beat < 0.01f)
-        assertEquals(0f, smoothBackdropBeat(0f, pulse = 1f, energy = 0f, dtSec = frame), 0f)
-    }
-
-    @Test fun aKickRisesAtOnceAndFallsBeforeTheNext() {
-        val rise = smoothBackdropBeat(0f, pulse = 1f, energy = 1f, dtSec = frame)
-        assertTrue("one frame into a kick: $rise", rise > 0.85f)
-        val fall = smoothBackdropBeat(1f, pulse = 0f, energy = 1f, dtSec = frame)
-        assertTrue("one frame after the pulse drops: $fall", fall in 0.6f..0.8f)
-        assertEquals(exp(-frame / BACKDROP_BEAT_FALL_SEC), fall, 1e-5f)
-        assertEquals(1f - exp(-frame / BACKDROP_BEAT_RISE_SEC), rise, 1e-5f)
-        var beat = 1f
-        // 160 BPM puts the next kick 375 ms on.
-        repeat(22) { beat = smoothBackdropBeat(beat, pulse = 0f, energy = 1f, dtSec = frame) }
-        assertTrue("by the next kick: $beat", beat < 0.01f)
+    @Test fun beatEnvelopeClimbsSmoothlyDecaysWithoutJitterAndRetriggersOnNextKick() {
+        val env = BeatEnvelope()
+        assertEquals(0f, env.step(pulse = 0.2f, energy = 1f, dtSec = frame), 0f)
+        // A real beat starts a smooth 75 ms ease-out climb rather than a 1-frame snap.
+        val first = env.step(pulse = 0.95f, energy = 1f, dtSec = frame)
+        assertTrue("first frame eases in rather than snapping: $first", first in 0.35f..0.75f)
+        var level = first
+        repeat(4) { level = env.step(pulse = 0.1f, energy = 1f, dtSec = frame) }
+        assertEquals("reaches peak after attack", 0.95f, level, 0.02f)
+        // Sub-threshold ripples and in-cooldown spikes during decay never make the envelope jitter upward.
+        var previous = level
+        repeat(7) {
+            val next = env.step(pulse = if (it % 2 == 0) 0.55f else 0.1f, energy = 1f, dtSec = frame)
+            assertTrue("smooth monotonic decay inside cooldown: $next < $previous", next < previous)
+            previous = next
+        }
+        repeat(6) {
+            val next = env.step(pulse = if (it % 2 == 0) 0.35f else 0.05f, energy = 1f, dtSec = frame)
+            assertTrue("smooth monotonic decay on sub-threshold ripples: $next < $previous", next < previous)
+            previous = next
+        }
+        // Once past cooldown and a valley, the next real kick immediately catches it and climbs smoothly back up.
+        val caught = env.step(pulse = 1f, energy = 1f, dtSec = frame)
+        assertTrue("re-triggered immediately: $caught > $previous", caught > previous)
+        assertEquals(0f, env.step(pulse = 1f, energy = 0f, dtSec = frame), 0f)
     }
 
     @Test fun pauseFadeKeepsDimsOrHidesTheLines() {

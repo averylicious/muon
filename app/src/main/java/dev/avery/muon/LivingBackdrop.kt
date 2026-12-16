@@ -70,22 +70,22 @@ import kotlin.math.sin
 
 // A resume or a long stall counts as this long, so the phase never leaps.
 private const val BACKDROP_MAX_FRAME_SEC = 0.1f
-// Ramp-up's time constant as a share of the taper: quick enough to feel like it answers Play.
-private const val BACKDROP_RISE_SHARE = 0.35f
+// Play clears the blur and resumes motion briskly (~0.35 s to 96%), however slow the pause taper is.
+internal const val BACKDROP_PLAY_RISE_SEC = 0.11f
 // A little over ln(1000), so a pause falls below BACKDROP_REST_ENERGY just before the taper ends.
 private const val BACKDROP_FALL_RATE = 7.5f
 internal const val BACKDROP_REST_ENERGY = 0.001f
 
 /**
- * Energy is how fast the backdrop moves, 0 at rest to 1 while playing. It eases up toward 1 while
- * [playing] and decays toward 0 otherwise, landing on 0 about [taperSec] after a pause; [dtSec] is
- * clamped to 0..0.1 s.
+ * Energy is how fast the backdrop moves, 0 at rest to 1 while playing. Play ramps smoothly back to 1
+ * over ~0.35 s regardless of [taperSec]; pausing decays slowly to 0 over [taperSec]. [dtSec] is clamped
+ * to 0..0.1 s.
  */
 internal fun stepBackdropEnergy(energy: Float, playing: Boolean, dtSec: Float, taperSec: Float): Float {
     val dt = dtSec.coerceIn(0f, BACKDROP_MAX_FRAME_SEC)
     val taper = taperSec.coerceAtLeast(BACKDROP_TAPER_MIN_SEC)
     return if (playing) {
-        val next = 1f - (1f - energy) * exp(-dt / (taper * BACKDROP_RISE_SHARE))
+        val next = 1f - (1f - energy) * exp(-dt / BACKDROP_PLAY_RISE_SEC)
         if (1f - next < BACKDROP_REST_ENERGY) 1f else next
     } else {
         val next = energy * exp(-dt * BACKDROP_FALL_RATE / taper)
@@ -103,31 +103,71 @@ internal fun advanceBackdropPhase(phase: Float, energy: Float, dtSec: Float, bea
     return phase + dtSec.coerceIn(0f, BACKDROP_MAX_FRAME_SEC) * energy * pace
 }
 
-internal const val BACKDROP_SPEED_CRUISE = 0.42f
-internal const val BACKDROP_SPEED_SURGE = 4.8f
-// The tracker's pulse is already crisp, so the beat only smooths frame-to-frame steps and never smears a kick.
-internal const val BACKDROP_BEAT_RISE_SEC = 0.008f
-internal const val BACKDROP_BEAT_FALL_SEC = 0.055f
-internal const val BACKDROP_SPEED_RISE_SEC = 0.012f
-internal const val BACKDROP_SPEED_COAST_SEC = 0.28f
+internal const val BACKDROP_SPEED_CRUISE = 0.30f
+internal const val BACKDROP_SPEED_SURGE = 14.0f
+internal const val BEAT_TRIGGER_THRESHOLD = 0.42f
+internal const val BEAT_TRIGGER_COOLDOWN_SEC = 0.20f
+internal const val BEAT_ATTACK_DURATION_SEC = 0.075f
+internal const val BEAT_DECAY_SEC = 0.55f
 private const val BACKDROP_BEAT_LIFT = 2.2f
 private const val BACKDROP_BEAT_LIFT_MAX = 0.07f
 private const val BACKDROP_PAUSE_DIM = 0.25f
 private const val BACKDROP_PAUSE_BLUR_DP = 8f
 
-private fun easeBeat(value: Float, pulse: Float, energy: Float, dtSec: Float, riseSec: Float, fallSec: Float): Float {
-    val dt = dtSec.coerceIn(0f, BACKDROP_MAX_FRAME_SEC)
-    val target = pulse.coerceIn(0f, 1f) * energy.coerceIn(0f, 1f)
-    return value + (target - value) * (1f - exp(-dt / if (target > value) riseSec else fallSec))
+/**
+ * Two-phase animation state machine for beat reactions: a rising beat crossing [BEAT_TRIGGER_THRESHOLD]
+ * (after [BEAT_TRIGGER_COOLDOWN_SEC]) starts a smooth 75 ms ease-out climb to peak, then hands off to a
+ * noise-immune 550 ms exponential decay until the next beat immediately catches it again.
+ */
+internal class BeatEnvelope {
+    private var rawValue = 0f
+    private var rising = false
+    private var startValue = 0f
+    private var targetPeak = 0f
+    private var riseElapsed = 0f
+    private var cooldown = 0f
+    private var armed = true
+
+    fun step(pulse: Float, energy: Float, dtSec: Float): Float {
+        val dt = dtSec.coerceIn(0f, BACKDROP_MAX_FRAME_SEC)
+        val e = energy.coerceIn(0f, 1f)
+        val p = pulse.coerceIn(0f, 1f)
+        if (cooldown > 0f) cooldown = (cooldown - dt).coerceAtLeast(0f)
+        if (p < BEAT_TRIGGER_THRESHOLD * 0.7f) armed = true
+        if (e > 0f && p >= BEAT_TRIGGER_THRESHOLD && cooldown <= 0f && (armed || p > rawValue + 0.15f)) {
+            rising = true
+            startValue = rawValue
+            targetPeak = p.coerceIn(0.8f, 1f)
+            riseElapsed = 0f
+            cooldown = BEAT_TRIGGER_COOLDOWN_SEC
+            armed = false
+        }
+        if (rising) {
+            riseElapsed += dt
+            val t = (riseElapsed / BEAT_ATTACK_DURATION_SEC).coerceIn(0f, 1f)
+            val inv = 1f - t
+            rawValue = startValue + (targetPeak - startValue) * (1f - inv * inv * inv)
+            if (t >= 1f) {
+                rawValue = targetPeak
+                rising = false
+            }
+        } else if (rawValue > 0f) {
+            rawValue *= exp(-dt / BEAT_DECAY_SEC)
+            if (rawValue < BACKDROP_REST_ENERGY) rawValue = 0f
+        }
+        return rawValue * e
+    }
+
+    fun reset() {
+        rawValue = 0f
+        rising = false
+        startValue = 0f
+        targetPeak = 0f
+        riseElapsed = 0f
+        cooldown = 0f
+        armed = true
+    }
 }
-
-/** Eases toward [pulse] scaled by [energy], so a pause fades the beat out along with the motion. */
-internal fun smoothBackdropBeat(beat: Float, pulse: Float, energy: Float, dtSec: Float): Float =
-    easeBeat(beat, pulse, energy, dtSec, BACKDROP_BEAT_RISE_SEC, BACKDROP_BEAT_FALL_SEC)
-
-/** The flywheel: snaps up on a kick, then coasts down until the next; scaled by [energy] like the beat. */
-internal fun stepBackdropBeatSpeed(speed: Float, pulse: Float, energy: Float, dtSec: Float): Float =
-    easeBeat(speed, pulse, energy, dtSec, BACKDROP_SPEED_RISE_SEC, BACKDROP_SPEED_COAST_SEC)
 
 /** Opacity of the lines and shapes: [energy] 1 while playing, easing to 0 over the pause taper. */
 internal fun pauseVisibilityAlpha(energy: Float, fade: BackdropPauseFade): Float {
@@ -173,7 +213,7 @@ internal class BackdropClock(energy: Float) {
     var energy by mutableFloatStateOf(energy)
     /** 0..1, the bass pulse already scaled by [energy]. */
     var beat by mutableFloatStateOf(0f)
-    /** 0..1, [stepBackdropBeatSpeed]'s flywheel; set with [speedReactive] before each [phase]. */
+    /** 0..1, [BeatEnvelope]'s level when [speedReactive] is on; set before each [phase]. */
     var beatSpeed = 0f
     var speedReactive = false
     /** Frame time of the latest [phase], for drawing that steps its own simulation. */
@@ -198,6 +238,7 @@ private fun rememberBackdropClock(playing: Boolean, taperSec: Float, beatReactiv
     val listening by rememberUpdatedState(listen)
     val pulsing by rememberUpdatedState(beatReactive && beatPulse)
     val surging by rememberUpdatedState(beatReactive && beatSpeed)
+    val envelope = remember { BeatEnvelope() }
     LaunchedEffect(playing, animate) {
         if (!animate) return@LaunchedEffect
         var last = withFrameNanos { it }
@@ -206,13 +247,15 @@ private fun rememberBackdropClock(playing: Boolean, taperSec: Float, beatReactiv
             val dt = (now - last) / 1_000_000_000f
             last = now
             clock.energy = stepBackdropEnergy(clock.energy, playing, dt, taper)
-            val pulse = if (listening) PlaybackBeat.pulse() else 0f
-            clock.beat = smoothBackdropBeat(clock.beat, if (pulsing) pulse else 0f, clock.energy, dt)
-            clock.beatSpeed = stepBackdropBeatSpeed(clock.beatSpeed, if (surging) pulse else 0f, clock.energy, dt)
+            val raw = if (listening) PlaybackBeat.pulse() else 0f
+            val level = envelope.step(raw, clock.energy, dt)
+            clock.beat = if (pulsing) level else 0f
+            clock.beatSpeed = if (surging) level else 0f
             clock.speedReactive = surging
             clock.frameNanos = now
             clock.phase = advanceBackdropPhase(clock.phase, clock.energy, dt, clock.beatSpeed, surging)
         }
+        envelope.reset()
         clock.beat = 0f
         clock.beatSpeed = 0f
     }
@@ -414,7 +457,7 @@ half4 main(float2 fragCoord) {
     float h = height(p, t);
     float dx = height(p + float2(unit, 0.0), t) - h;
     float dy = height(p + float2(0.0, unit), t) - h;
-    float v = h * 6.0 + uBeat * 0.16;
+    float v = h * 6.0;
     float slope = max(length(float2(dx, dy)) * 6.0, 0.0001);
     float gap = (0.5 - abs(fract(v) - 0.5)) / slope;
     float major = step(mod(floor(v + 0.5), 4.0), 0.5);

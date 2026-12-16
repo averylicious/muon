@@ -90,7 +90,7 @@ internal fun BackdropLabSheet(appearance: AppearanceSettings, playing: Boolean, 
             if (style != BackdropStyle.Static && appearance.backdropBeatReactive) Column(Modifier.padding(start = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 LabSwitch("Beat pulse", appearance.backdropBeatPulse,
-                    supporting = "Opacity, glow and ripple on kicks") { appearance.chooseBackdropBeatPulse(it) }
+                    supporting = "Opacity and ridge glow on kicks") { appearance.chooseBackdropBeatPulse(it) }
                 LabSwitch("Beat speed", appearance.backdropBeatSpeed,
                     supporting = "Kicks speed it up, then it coasts") { appearance.chooseBackdropBeatSpeed(it) }
             }
@@ -166,12 +166,13 @@ private fun LabSwitch(headline: String, checked: Boolean, enabled: Boolean = tru
 private fun BeatDot() {
     ObserveBeatWhileStarted()
     val color = MaterialTheme.colorScheme.primary
+    val envelope = remember { BeatEnvelope() }
     var pulse by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(Unit) {
         var last = withFrameNanos { it }
         while (true) {
             val now = withFrameNanos { it }
-            pulse = smoothBackdropBeat(pulse, PlaybackBeat.pulse(), energy = 1f, dtSec = (now - last) / 1_000_000_000f)
+            pulse = envelope.step(PlaybackBeat.pulse(), energy = 1f, dtSec = (now - last) / 1_000_000_000f)
             last = now
         }
     }
