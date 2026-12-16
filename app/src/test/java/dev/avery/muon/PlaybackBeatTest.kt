@@ -132,14 +132,22 @@ class PlaybackBeatTest {
         assertTrue("between kicks ${pulses.min()}", pulses.min() < 0.3f)
     }
 
-    // Four on the floor at 128 BPM over a held bass line, after a bar of the bass alone.
+    // Four on the floor at 128 BPM with a ringing 808 sub tail, after a bar of sub bass alone.
     @Test fun aSteadyKickAt128BpmNeverFlattensOut() {
         val lead = rate
         val beat = 60f / 128f
         val period = (beat * rate).toInt()
-        val hits = kicks(16, 70f, 0.6f, periodSec = beat)
-        val mix = FloatArray(lead + hits.size) { 0.35f * sin(2.0 * PI * 55.0 * it / rate).toFloat() }
-        for (i in hits.indices) mix[lead + i] += hits[i]
+        val punchLen = (0.12f * rate).toInt()
+        val mix = FloatArray(lead + 16 * period) { i ->
+            if (i < lead) 0.35f * sin(2.0 * PI * 50.0 * i / rate).toFloat()
+            else {
+                val t = (i - lead) % period
+                val sec = t.toFloat() / rate
+                val sub = 0.45f * exp(-sec / 0.32f) * sin(2.0 * PI * 50.0 * sec).toFloat()
+                val punch = if (t < punchLen) 0.55f * exp(-sec / 0.04f) * sin(2.0 * PI * 140.0 * sec).toFloat() else 0f
+                sub + punch
+            }
+        }
         val pulse = trace(tracker(), mix)
         fun kickMs(k: Int) = ((lead + k * period).toLong() * 1000 / rate).toInt()
         fun peak(k: Int) = (0 until 150).maxOf { pulse[kickMs(k) + it] }
