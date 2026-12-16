@@ -27,7 +27,7 @@ class ShapeFieldTest {
 
     private fun runUntilBump(field: ShapeField, seconds: Float = 20f): Boolean {
         repeat((seconds / frame).toInt()) {
-            field.step(frame, energy = 1f, beat = 0f)
+            field.step(frame, energy = 1f)
             if (field.bodies.any { it.bumpGlow == 1f }) return true
         }
         return false
@@ -122,17 +122,26 @@ class ShapeFieldTest {
     @Test fun nothingMovesAtRest() {
         val field = welcomeField(1080f, 2400f)
         val before = field.bodies.map { listOf(it.x, it.y, it.angle, it.morph) }
-        repeat(600) { field.step(frame, energy = 0f, beat = 1f) }
+        repeat(600) { field.step(frame, energy = 0f, beatSpeed = 1f, speedReactive = true) }
         assertEquals(before, field.bodies.map { listOf(it.x, it.y, it.angle, it.morph) })
     }
 
-    @Test fun aBeatHurriesTheDrift() {
-        fun travel(beat: Float): Float {
-            val field = field(body(1f, 0.5f, 0.05f))
-            repeat(30) { field.step(frame, 1f, beat) }
-            return field.bodies[0].x - 1f
+    @Test fun beatSpeedGlidesBetweenKicksAndSurgesOnThem() {
+        // Drift and spin over half a second, at a steady beat speed.
+        fun motion(beatSpeed: Float, speedReactive: Boolean): Pair<Float, Float> {
+            val body = BumpingBody(1f / 3f, 0.5f, heading = 0f, radius = 0.3f, restSpin = 10f)
+            val field = field(body)
+            repeat(30) { field.step(frame, 1f, beatSpeed, speedReactive) }
+            return body.x - 1f to body.angle
         }
-        assertTrue(travel(1f) > travel(0f) * 1.5f)
+        val (drift, turn) = motion(0f, speedReactive = false)
+        assertEquals("off, a beat changes nothing", drift to turn, motion(1f, speedReactive = false))
+        for ((beatSpeed, pace) in listOf(0f to FIELD_SPEED_CRUISE, 1f to FIELD_SPEED_CRUISE + FIELD_SPEED_SURGE)) {
+            val (d, t) = motion(beatSpeed, speedReactive = true)
+            assertEquals("drift at beat speed $beatSpeed", drift * pace, d, 1e-4f)
+            assertEquals("spin at beat speed $beatSpeed", turn * pace, t, 1e-3f)
+        }
+        assertEquals("about 3.8 times on a full kick", 3.8f, FIELD_SPEED_CRUISE + FIELD_SPEED_SURGE, 1e-6f)
     }
 
     @Test fun theReachFollowsLobesAndValleys() {
@@ -179,7 +188,7 @@ class ShapeFieldTest {
             val field = welcomeField(w, h)
             var bumps = 0
             repeat(3 * 60 * 60) {
-                field.step(frame, 1f, if (it % 30 < 3) 1f else 0f)
+                field.step(frame, 1f, if (it % 30 < 3) 1f else 0f, speedReactive = true)
                 if (field.bodies.any { b -> b.bumpGlow == 1f }) bumps++
                 outlinesCross(field)?.let { crossed -> throw AssertionError("${w}x$h frame $it: $crossed") }
             }
@@ -203,7 +212,7 @@ class ShapeFieldTest {
                 b.vx -= 0.02f
                 b.vy -= 0.02f
             }
-            field.step(frame, 1f, 1f)
+            field.step(frame, 1f, 1f, speedReactive = true)
             outlinesCross(field)?.let { crossed -> throw AssertionError("frame $it: $crossed") }
         }
     }
@@ -212,7 +221,7 @@ class ShapeFieldTest {
         for ((w, h) in listOf(1080f to 2400f, 2400f to 1080f)) {
             val field = welcomeField(w, h)
             repeat(20 * 60 * 60) {
-                field.step(frame, 1f, if (it % 30 < 3) 1f else 0f)
+                field.step(frame, 1f, if (it % 30 < 3) 1f else 0f, speedReactive = true)
                 for (b in field.bodies) {
                     val pad = b.radius * FIELD_OVERHANG + 1e-3f
                     assertTrue(b.x in -pad..field.width + pad && b.y in -pad..field.height + pad)

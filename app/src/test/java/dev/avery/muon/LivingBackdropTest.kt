@@ -75,13 +75,36 @@ class LivingBackdropTest {
         assertEquals(3f, advanceBackdropPhase(3f, 0f, frame), 0f)
     }
 
-    @Test fun aBeatHurriesThePhaseButNeverReversesIt() {
-        assertEquals(1f + frame, advanceBackdropPhase(1f, 1f, frame, beat = 0f), 1e-6f)
-        val surged = 1f + frame * (1f + BACKDROP_BEAT_SURGE)
-        assertEquals(surged, advanceBackdropPhase(1f, 1f, frame, beat = 1f), 1e-6f)
-        assertEquals(surged, advanceBackdropPhase(1f, 1f, frame, beat = 7f), 1e-6f)
-        assertEquals(1f + frame, advanceBackdropPhase(1f, 1f, frame, beat = -3f), 1e-6f)
-        assertEquals(3f, advanceBackdropPhase(3f, 0f, frame, beat = 1f), 0f)
+    @Test fun withoutBeatSpeedThePhaseKeepsAConstantPace() {
+        for (beatSpeed in listOf(0f, 0.5f, 1f)) assertEquals(1f + frame,
+            advanceBackdropPhase(1f, 1f, frame, beatSpeed, speedReactive = false), 1e-6f)
+    }
+
+    @Test fun beatSpeedCruisesSlowlyAndSurgesOnKicksButNeverReverses() {
+        val cruise = 1f + frame * BACKDROP_SPEED_CRUISE
+        assertEquals(cruise, advanceBackdropPhase(1f, 1f, frame, beatSpeed = 0f, speedReactive = true), 1e-6f)
+        val surged = 1f + frame * (BACKDROP_SPEED_CRUISE + BACKDROP_SPEED_SURGE)
+        assertEquals("about 5.2 times cruise on a full kick", 5.22f, BACKDROP_SPEED_CRUISE + BACKDROP_SPEED_SURGE, 1e-6f)
+        assertEquals(surged, advanceBackdropPhase(1f, 1f, frame, beatSpeed = 1f, speedReactive = true), 1e-6f)
+        assertEquals(surged, advanceBackdropPhase(1f, 1f, frame, beatSpeed = 7f, speedReactive = true), 1e-6f)
+        assertEquals(cruise, advanceBackdropPhase(1f, 1f, frame, beatSpeed = -3f, speedReactive = true), 1e-6f)
+        assertEquals(3f, advanceBackdropPhase(3f, 0f, frame, beatSpeed = 1f, speedReactive = true), 0f)
+    }
+
+    @Test fun theFlywheelSnapsUpOnAKickAndCoastsToTheNext() {
+        var speed = stepBackdropBeatSpeed(0f, pulse = 1f, energy = 1f, dtSec = frame)
+        assertEquals(1f - exp(-frame / BACKDROP_SPEED_RISE_SEC), speed, 1e-5f)
+        assertTrue("one frame into a kick: $speed", speed > 0.7f)
+        speed = stepBackdropBeatSpeed(speed, pulse = 1f, energy = 1f, dtSec = frame)
+        assertTrue("two frames in: $speed", speed > 0.9f)
+        assertEquals(exp(-frame / BACKDROP_SPEED_COAST_SEC), stepBackdropBeatSpeed(1f, 0f, 1f, frame), 1e-5f)
+        // 128 BPM: still coasting halfway to the next kick, nearly back to cruise as it lands.
+        speed = 1f
+        repeat(14) { speed = stepBackdropBeatSpeed(speed, pulse = 0f, energy = 1f, dtSec = frame) }
+        assertTrue("half a beat on: $speed", speed in 0.3f..0.6f)
+        repeat(14) { speed = stepBackdropBeatSpeed(speed, pulse = 0f, energy = 1f, dtSec = frame) }
+        assertTrue("a beat on: $speed", speed < 0.25f)
+        assertEquals(0f, stepBackdropBeatSpeed(0f, pulse = 1f, energy = 0f, dtSec = frame), 0f)
     }
 
     @Test fun theBeatFadesWithTheEnergy() {
@@ -93,16 +116,37 @@ class LivingBackdropTest {
         assertEquals(0f, smoothBackdropBeat(0f, pulse = 1f, energy = 0f, dtSec = frame), 0f)
     }
 
-    @Test fun aKickRisesAtOnceAndGlidesDown() {
+    @Test fun aKickRisesAtOnceAndFallsBeforeTheNext() {
         val rise = smoothBackdropBeat(0f, pulse = 1f, energy = 1f, dtSec = frame)
-        assertTrue("one frame into a kick: $rise", rise > 0.4f)
-        var beat = rise
-        repeat(2) { beat = smoothBackdropBeat(beat, pulse = 1f, energy = 1f, dtSec = frame) }
-        assertTrue("three frames in: $beat", beat > 0.85f)
+        assertTrue("one frame into a kick: $rise", rise > 0.85f)
         val fall = smoothBackdropBeat(1f, pulse = 0f, energy = 1f, dtSec = frame)
-        assertTrue("one frame after the pulse drops: $fall", fall > 0.8f)
+        assertTrue("one frame after the pulse drops: $fall", fall in 0.6f..0.8f)
         assertEquals(exp(-frame / BACKDROP_BEAT_FALL_SEC), fall, 1e-5f)
         assertEquals(1f - exp(-frame / BACKDROP_BEAT_RISE_SEC), rise, 1e-5f)
+        var beat = 1f
+        // 160 BPM puts the next kick 375 ms on.
+        repeat(22) { beat = smoothBackdropBeat(beat, pulse = 0f, energy = 1f, dtSec = frame) }
+        assertTrue("by the next kick: $beat", beat < 0.01f)
+    }
+
+    @Test fun pauseFadeKeepsDimsOrHidesTheLines() {
+        for (energy in listOf(0f, 0.5f, 1f)) assertEquals(1f, pauseVisibilityAlpha(energy, BackdropPauseFade.Keep), 0f)
+        assertEquals(1f, pauseVisibilityAlpha(1f, BackdropPauseFade.Dim), 1e-6f)
+        assertEquals(0.625f, pauseVisibilityAlpha(0.5f, BackdropPauseFade.Dim), 1e-6f)
+        assertEquals(0.25f, pauseVisibilityAlpha(0f, BackdropPauseFade.Dim), 1e-6f)
+        assertEquals(1f, pauseVisibilityAlpha(1f, BackdropPauseFade.Hide), 0f)
+        assertEquals(0.5f, pauseVisibilityAlpha(0.5f, BackdropPauseFade.Hide), 0f)
+        assertEquals(0f, pauseVisibilityAlpha(0f, BackdropPauseFade.Hide), 0f)
+        assertEquals(1f, pauseVisibilityAlpha(3f, BackdropPauseFade.Dim), 1e-6f)
+        assertEquals(0f, pauseVisibilityAlpha(-1f, BackdropPauseFade.Hide), 0f)
+    }
+
+    @Test fun pauseBlurIsNoneWhilePlayingAndSoftAtRest() {
+        assertEquals(0f, pauseBlurDp(1f, enabled = true), 0f)
+        assertEquals(4f, pauseBlurDp(0.5f, enabled = true), 1e-6f)
+        assertEquals(8f, pauseBlurDp(0f, enabled = true), 0f)
+        assertEquals(8f, pauseBlurDp(-2f, enabled = true), 0f)
+        for (energy in listOf(0f, 0.5f, 1f)) assertEquals(0f, pauseBlurDp(energy, enabled = false), 0f)
     }
 
     @Test fun aKickLiftsWhisperContoursWithoutRunningAway() {
@@ -214,6 +258,10 @@ class LivingBackdropTest {
         assertEquals(BackdropStyle.M3eShapes, backdropStyleFrom("M3eShapes"))
         assertEquals(BackdropGround.Auto, backdropGroundFrom(null))
         assertEquals(BackdropGround.VibrantCover, backdropGroundFrom("VibrantCover"))
+        assertEquals(BackdropPauseFade.Dim, backdropPauseFadeFrom(null))
+        assertEquals(BackdropPauseFade.Dim, backdropPauseFadeFrom("Hide"))
+        assertEquals(BackdropPauseFade.Hide, backdropPauseFadeFrom("hide"))
+        assertEquals(BackdropPauseFade.Keep, backdropPauseFadeFrom("keep"))
     }
 
     @Test fun theVibrantMiniPlayerIsTintedTheOtherIsNot() {

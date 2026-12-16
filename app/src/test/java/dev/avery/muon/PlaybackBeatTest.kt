@@ -67,14 +67,29 @@ class PlaybackBeatTest {
     private fun tone(seconds: Float, hz: Float, amplitude: Float) =
         FloatArray((seconds * rate).toInt()) { amplitude * sin(2.0 * PI * hz * it / rate).toFloat() }
 
-    // 120 ms decaying bursts, one every half second.
-    private fun kicks(hits: Int, hz: Float, amplitude: Float): FloatArray {
-        val period = rate / 2
+    // 120 ms decaying bursts, one every half second unless [periodSec] says otherwise.
+    private fun kicks(hits: Int, hz: Float, amplitude: Float, periodSec: Float = 0.5f): FloatArray {
+        val period = (periodSec * rate).toInt()
         val length = (0.12f * rate).toInt()
         return FloatArray(hits * period) { i ->
             val t = i % period
             if (t < length) amplitude * sin(2.0 * PI * hz * t / rate).toFloat() * (1f - t.toFloat() / length) else 0f
         }
+    }
+
+    // The pulse at each millisecond of [signal], read as it is fed while the ring still holds it.
+    private fun trace(tracker: BassBeatTracker, signal: FloatArray): FloatArray {
+        val ms = FloatArray((signal.size.toLong() * 1000 / rate).toInt())
+        var next = 0
+        var frame = 0
+        while (frame < signal.size) {
+            val count = minOf(chunk, signal.size - frame)
+            tracker.process(pcm(signal, frame, count, channels = 2))
+            frame += count
+            val settled = frame.toLong() * 1000 / rate - 20
+            while (next < ms.size && next <= settled) ms[next] = tracker.pulseAtUs(startUs + next++ * 1000L)
+        }
+        return ms
     }
 
     @Test fun silenceNeverPulses() {
@@ -94,7 +109,7 @@ class PlaybackBeatTest {
         assertTrue("a second and a half later: ${after.last()}", after.last() < 0.05f)
     }
 
-    @Test fun theReleaseTakesAboutFourHundredMilliseconds() {
+    @Test fun theReleaseTakesUnderTwoHundredMilliseconds() {
         val t = tracker()
         feed(t, silence(0.5f))
         val hitAtUs = startUs + 500_000L
@@ -103,7 +118,7 @@ class PlaybackBeatTest {
         val endUs = hitAtUs + 120_000L
         val atEnd = t.pulseAtUs(endUs)
         assertTrue("end of the hit $atEnd", atEnd > 0.5f)
-        assertEquals(BEAT_RELEASE_SEC, 0.44f, 0.02f)
+        assertEquals(BEAT_RELEASE_SEC, 0.18f, 0.02f)
         assertEquals(atEnd * exp(-1f), t.pulseAtUs(endUs + (BEAT_RELEASE_SEC * 1e6f).toLong()), 0.05f)
     }
 
@@ -115,6 +130,35 @@ class PlaybackBeatTest {
         val pulses = feed(tracker(), mix).takeLast(80)
         assertTrue("kicks ${pulses.max()}", pulses.max() > 0.6f)
         assertTrue("between kicks ${pulses.min()}", pulses.min() < 0.3f)
+    }
+
+    // Four on the floor at 128 BPM over a held bass line, after a bar of the bass alone.
+    @Test fun aSteadyKickAt128BpmNeverFlattensOut() {
+        val lead = rate
+        val beat = 60f / 128f
+        val period = (beat * rate).toInt()
+        val hits = kicks(16, 70f, 0.6f, periodSec = beat)
+        val mix = FloatArray(lead + hits.size) { 0.35f * sin(2.0 * PI * 55.0 * it / rate).toFloat() }
+        for (i in hits.indices) mix[lead + i] += hits[i]
+        val pulse = trace(tracker(), mix)
+        fun kickMs(k: Int) = ((lead + k * period).toLong() * 1000 / rate).toInt()
+        fun peak(k: Int) = (0 until 150).maxOf { pulse[kickMs(k) + it] }
+        val second = peak(1)
+        val twelfth = peak(11)
+        assertTrue("kick 2: $second", second >= 0.7f)
+        assertTrue("kick 12: $twelfth", twelfth >= 0.7f)
+        assertEquals("kick 12 as strong as kick 2", second, twelfth, 0.05f)
+        for (k in 1 until 16) {
+            val valley = pulse[kickMs(k) - 20]
+            assertTrue("just before kick ${k + 1}: $valley", valley <= 0.2f)
+        }
+    }
+
+    @Test fun aHitJumpsStraightToItsHeight() {
+        val t = tracker()
+        val pulse = trace(t, silence(1f) + tone(0.12f, 100f, 0.5f) + silence(0.5f))
+        assertEquals("before the hit", 0f, pulse[985], 0f)
+        assertTrue("15 ms in: ${pulse[1015]}", pulse[1015] > 0.9f)
     }
 
     @Test fun trebleBarelyRegisters() {
@@ -267,6 +311,21 @@ class PlaybackBeatTest {
             PlaybackBeat.syncHeardPosition(560_000L, later + 500_000_000L)
             val paused = PlaybackBeat.pulse(later + 2_000_000_000L)
             assertTrue("held $held, two seconds into a pause $paused", paused < held * 0.05f)
+        } finally {
+            PlaybackBeat.release()
+        }
+    }
+
+    @Test fun thePulseIsReadAheadOfTheSpeakerByTheDisplayLead() {
+        sinkStream(0L)
+        PlaybackBeat.observe()
+        try {
+            sinkBuffer(0L, silence(0.5f) + tone(0.12f, 100f, 0.5f) + silence(0.5f))
+            val now = 90_000_000_000L
+            PlaybackBeat.syncHeardPosition(500_000L - BEAT_DISPLAY_LEAD_US + 15_000L, now)
+            assertTrue("drawn as the kick reaches the screen: ${PlaybackBeat.pulse(now)}", PlaybackBeat.pulse(now) > 0.4f)
+            PlaybackBeat.syncHeardPosition(500_000L - BEAT_DISPLAY_LEAD_US - 20_000L, now + 1_000L)
+            assertEquals("not before", 0f, PlaybackBeat.pulse(now + 1_000L), 0f)
         } finally {
             PlaybackBeat.release()
         }

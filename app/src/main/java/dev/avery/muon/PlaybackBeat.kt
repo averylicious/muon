@@ -12,10 +12,13 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 private const val BASS_CUTOFF_HZ = 120f
-private const val BEAT_WINDOW_SEC = 0.02f
-private const val BEAT_AVERAGE_SEC = 0.9f
-private const val BEAT_ATTACK_SEC = 0.02f
-internal const val BEAT_RELEASE_SEC = 0.44f
+private const val BEAT_WINDOW_SEC = 0.01f
+// The running average sinks quickly into the gaps between kicks and climbs slowly on them, so a steady
+// four-on-the-floor never raises it enough to dull the next kick.
+private const val BEAT_AVERAGE_FALL_SEC = 0.35f
+private const val BEAT_AVERAGE_RISE_SEC = 1.6f
+// Short enough that a hit has visibly fallen before the next one at 160 BPM.
+internal const val BEAT_RELEASE_SEC = 0.18f
 // Bass power (mean square, full scale 1) below which nothing counts as a hit, so near-silence never pulses.
 private const val BEAT_NOISE_FLOOR = 1e-5f
 // A window with this many times its running average power starts to pulse; ONSET_RATIO + ONSET_SPAN
@@ -25,23 +28,25 @@ private const val BEAT_ONSET_SPAN = 1.35f
 // The sink reports where playback is every 10-15 ms while playing; a position that stops moving (a pause,
 // a stall) is extrapolated this far and then the pulse releases from there.
 internal const val BEAT_HEARD_COAST_US = 100_000L
+// What is drawn now reaches the screen a frame or two later, so the pulse is read that far ahead.
+internal const val BEAT_DISPLAY_LEAD_US = 35_000L
 
 /**
  * Kick and sub-bass pulses, 0..1, from interleaved little-endian PCM. Two one-pole low-passes keep
- * the bass; each 20 ms window's power is compared with its running average, so loud and quiet masters
+ * the bass; each 10 ms window's power is compared with its running average, so loud and quiet masters
  * pulse alike and a sustained bass line fades back to 0.
  *
  * [pulseAtUs] may be called from any thread; everything else runs on one.
  */
-internal class BassBeatTracker(private val slots: Int = 128) {
+internal class BassBeatTracker(private val slots: Int = 256) {
     private var rate = 0
     private var channels = 0
     private var encoding = C.ENCODING_INVALID
     private var bytesPerSample = 0
     private var lowPass = 0f
     private var windowFrames = 0
-    private var averageStep = 0f
-    private var attackStep = 0f
+    private var averageFall = 0f
+    private var averageRise = 0f
     private var releaseKeep = 0f
     private var stage1 = 0f
     private var stage2 = 0f
@@ -77,8 +82,8 @@ internal class BassBeatTracker(private val slots: Int = 128) {
             lowPass = 1f - exp(-2f * PI.toFloat() * BASS_CUTOFF_HZ / sampleRateHz)
             windowFrames = max(1, (sampleRateHz * BEAT_WINDOW_SEC).roundToInt())
             val window = windowFrames.toFloat() / sampleRateHz
-            averageStep = 1f - exp(-window / BEAT_AVERAGE_SEC)
-            attackStep = 1f - exp(-window / BEAT_ATTACK_SEC)
+            averageFall = 1f - exp(-window / BEAT_AVERAGE_FALL_SEC)
+            averageRise = 1f - exp(-window / BEAT_AVERAGE_RISE_SEC)
             releaseKeep = exp(-window / BEAT_RELEASE_SEC)
         }
         forgetLevels()
@@ -160,9 +165,8 @@ internal class BassBeatTracker(private val slots: Int = 128) {
         val ratio = power / max(average, BEAT_NOISE_FLOOR)
         val x = ((ratio - BEAT_ONSET_RATIO) / BEAT_ONSET_SPAN).coerceIn(0f, 1f)
         val target = x * x * (3f - 2f * x)
-        average += (power - average) * averageStep
-        envelope = if (target > envelope) envelope + (target - envelope) * attackStep
-            else max(target, envelope * releaseKeep)
+        average += (power - average) * if (power < average) averageFall else averageRise
+        envelope = max(target, envelope * releaseKeep)
         var n = written
         // The search needs rising stamps; a stream that restarts earlier without a flush starts a new ring.
         if (n > 0L && stampUs <= stamps[((n - 1) % slots).toInt()]) n = 0L
@@ -280,7 +284,7 @@ internal object PlaybackBeat {
         }
         if (us == C.TIME_UNSET) return 0f
         val sinceUs = max(0L, (nowNanos - at) / 1000L)
-        val pulse = tracker.pulseAtUs(us + min(sinceUs, BEAT_HEARD_COAST_US))
+        val pulse = tracker.pulseAtUs(us + min(sinceUs, BEAT_HEARD_COAST_US) + BEAT_DISPLAY_LEAD_US)
         return if (sinceUs <= BEAT_HEARD_COAST_US) pulse
             else pulse * exp(-(sinceUs - BEAT_HEARD_COAST_US) / 1e6f / BEAT_RELEASE_SEC)
     }

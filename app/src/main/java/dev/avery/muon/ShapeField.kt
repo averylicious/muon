@@ -27,7 +27,8 @@ private const val FIELD_SPIN_SETTLE_SEC = 3.5f
 internal const val FIELD_OVERHANG = 0.45f
 private const val FIELD_GLOW_SEC = 0.15f
 private const val FIELD_MORPH_SEC = 1.4f
-private const val FIELD_BEAT_SURGE = 0.8f
+internal const val FIELD_SPEED_CRUISE = 0.55f
+internal const val FIELD_SPEED_SURGE = 3.25f
 // Air left between two outlines' collision bounds, in field units.
 internal const val FIELD_CONTACT_MARGIN = 0.001f
 private const val FIELD_SOLVER_PASSES = 6
@@ -173,7 +174,7 @@ private const val DEGREE = (PI / 180.0).toFloat()
 private val RIM_COS = FloatArray(CONTOUR_SECTORS * 3) { cos((it / 3 + (it % 3 - 1) * 0.5f) * CONTOUR_SECTOR) }
 private val RIM_SIN = FloatArray(CONTOUR_SECTORS * 3) { sin((it / 3 + (it % 3 - 1) * 0.5f) * CONTOUR_SECTOR) }
 
-/** Elastic drift for [bodies]; a pause slows it to a stop and a beat hurries it a little. */
+/** Elastic drift for [bodies]; a pause slows it to a stop. */
 internal class ShapeField(val bodies: Array<BumpingBody>) {
     var width = 0f
         private set
@@ -197,13 +198,17 @@ internal class ShapeField(val bodies: Array<BumpingBody>) {
         solve(FIELD_SPAWN_PASSES, bounce = false)
     }
 
-    /** [dtSec] is real time, clamped to 0.1 s; motion runs at [energy], quickened by [beat]. */
-    fun step(dtSec: Float, energy: Float, beat: Float) {
+    /**
+     * [dtSec] is real time, clamped to 0.1 s; motion and spin run at [energy]. With [speedReactive] they
+     * glide slower between beats and [beatSpeed] hurries them.
+     */
+    fun step(dtSec: Float, energy: Float, beatSpeed: Float = 0f, speedReactive: Boolean = false) {
         if (width == 0f) return
         val real = dtSec.coerceIn(0f, 0.1f)
         val glowKeep = exp(-real / FIELD_GLOW_SEC)
         for (b in bodies) b.bumpGlow *= glowKeep
-        val dt = real * energy.coerceIn(0f, 1f) * (1f + beat.coerceIn(0f, 1f) * FIELD_BEAT_SURGE)
+        val pace = if (speedReactive) FIELD_SPEED_CRUISE + beatSpeed.coerceIn(0f, 1f) * FIELD_SPEED_SURGE else 1f
+        val dt = real * energy.coerceIn(0f, 1f) * pace
         if (dt <= 0f) return
         val speedEase = 1f - exp(-dt / FIELD_SPEED_SETTLE_SEC)
         val spinEase = 1f - exp(-dt / FIELD_SPIN_SETTLE_SEC)

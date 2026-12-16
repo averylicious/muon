@@ -1,12 +1,12 @@
 package dev.avery.muon
 
+import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -54,6 +54,7 @@ internal fun BackdropLabSheet(appearance: AppearanceSettings, playing: Boolean, 
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val style = appearance.backdropStyle
     val veiled = style == BackdropStyle.Breathing && appearance.backdropTopoVeil
+    val lined = style == BackdropStyle.Topographic || style == BackdropStyle.M3eShapes || veiled
     ModalBottomSheet(onDismissRequest = dismiss, sheetState = sheet, scrimColor = Color.Black.copy(alpha = 0.08f)) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
             .padding(start = 20.dp, end = 20.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -71,7 +72,7 @@ internal fun BackdropLabSheet(appearance: AppearanceSettings, playing: Boolean, 
                 LabChoice("Ground", BackdropGround.entries, appearance.backdropGround, ::backdropGroundLabel) {
                     appearance.chooseBackdropGround(it)
                 }
-            if (style == BackdropStyle.Topographic || style == BackdropStyle.M3eShapes || veiled)
+            if (lined)
                 LabSlider("Opacity", "${(appearance.backdropOpacity * 100).roundToInt()}%", appearance.backdropOpacity,
                     BACKDROP_OPACITY_MIN..BACKDROP_OPACITY_MAX, { appearance.previewBackdropOpacity(it) },
                     { appearance.saveBackdropTuning() })
@@ -86,6 +87,21 @@ internal fun BackdropLabSheet(appearance: AppearanceSettings, playing: Boolean, 
                     indicator = { if (appearance.backdropBeatReactive && playing) BeatDot() }) {
                     appearance.chooseBackdropBeatReactive(it)
                 }
+            if (style != BackdropStyle.Static && appearance.backdropBeatReactive) Column(Modifier.padding(start = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                LabSwitch("Beat pulse", appearance.backdropBeatPulse,
+                    supporting = "Opacity, glow and ripple on kicks") { appearance.chooseBackdropBeatPulse(it) }
+                LabSwitch("Beat speed", appearance.backdropBeatSpeed,
+                    supporting = "Kicks speed it up, then it coasts") { appearance.chooseBackdropBeatSpeed(it) }
+            }
+            if (lined) {
+                LabChoice("On pause", BackdropPauseFade.entries, appearance.backdropPauseFade,
+                    ::backdropPauseFadeLabel) { appearance.chooseBackdropPauseFade(it) }
+                // Compose blurs from Android 12.
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+                    LabSwitch("Blur on pause", appearance.backdropPauseBlur, enabled = Expressive.blur,
+                        supporting = if (Expressive.blur) null else "Needs Blur") { appearance.chooseBackdropPauseBlur(it) }
+            }
             LabSwitch("Vibrant mini player", appearance.vibrantMiniPlayer) { appearance.chooseVibrantMiniPlayer(it) }
         }
     }
@@ -129,13 +145,18 @@ private fun LabSlider(headline: String, value: String, current: Float, range: Cl
 }
 
 @Composable
-private fun LabSwitch(headline: String, checked: Boolean, indicator: @Composable () -> Unit = {},
-    toggle: (Boolean) -> Unit) {
+private fun LabSwitch(headline: String, checked: Boolean, enabled: Boolean = true, supporting: String? = null,
+    indicator: @Composable () -> Unit = {}, toggle: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(headline, style = MaterialTheme.typography.bodyLarge)
-        indicator()
-        Spacer(Modifier.weight(1f))
-        Switch(checked = checked, onCheckedChange = toggle)
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(headline, style = MaterialTheme.typography.bodyLarge)
+                indicator()
+            }
+            if (supporting != null) Text(supporting, style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(checked = checked, onCheckedChange = toggle, enabled = enabled)
     }
 }
 

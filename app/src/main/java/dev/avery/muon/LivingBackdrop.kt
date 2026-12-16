@@ -34,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
@@ -43,6 +44,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -93,25 +95,53 @@ internal fun stepBackdropEnergy(energy: Float, playing: Boolean, dtSec: Float, t
 
 /**
  * Seconds at full energy: everything that moves reads this, so a pause coasts down rather than freezing.
- * A [beat] hurries it forward and it coasts back to pace; it never runs backwards.
+ * [beatSpeed] surges it from a slow cruise if [speedReactive]; never backwards.
  */
-internal fun advanceBackdropPhase(phase: Float, energy: Float, dtSec: Float, beat: Float = 0f): Float =
-    phase + dtSec.coerceIn(0f, BACKDROP_MAX_FRAME_SEC) * energy * (1f + beat.coerceIn(0f, 1f) * BACKDROP_BEAT_SURGE)
+internal fun advanceBackdropPhase(phase: Float, energy: Float, dtSec: Float, beatSpeed: Float = 0f,
+    speedReactive: Boolean = false): Float {
+    val pace = if (speedReactive) BACKDROP_SPEED_CRUISE + beatSpeed.coerceIn(0f, 1f) * BACKDROP_SPEED_SURGE else 1f
+    return phase + dtSec.coerceIn(0f, BACKDROP_MAX_FRAME_SEC) * energy * pace
+}
 
-internal const val BACKDROP_BEAT_SURGE = 2.6f
-// Kicks land at once; the glide down is slower than a frame-to-frame flicker could follow.
-internal const val BACKDROP_BEAT_RISE_SEC = 0.025f
-internal const val BACKDROP_BEAT_FALL_SEC = 0.11f
+internal const val BACKDROP_SPEED_CRUISE = 0.42f
+internal const val BACKDROP_SPEED_SURGE = 4.8f
+// The tracker's pulse is already crisp, so the beat only smooths frame-to-frame steps and never smears a kick.
+internal const val BACKDROP_BEAT_RISE_SEC = 0.008f
+internal const val BACKDROP_BEAT_FALL_SEC = 0.055f
+internal const val BACKDROP_SPEED_RISE_SEC = 0.012f
+internal const val BACKDROP_SPEED_COAST_SEC = 0.28f
 private const val BACKDROP_BEAT_LIFT = 2.2f
 private const val BACKDROP_BEAT_LIFT_MAX = 0.07f
+private const val BACKDROP_PAUSE_DIM = 0.25f
+private const val BACKDROP_PAUSE_BLUR_DP = 8f
 
-/** Eases toward [pulse] scaled by [energy], so a pause fades the beat out along with the motion. */
-internal fun smoothBackdropBeat(beat: Float, pulse: Float, energy: Float, dtSec: Float): Float {
+private fun easeBeat(value: Float, pulse: Float, energy: Float, dtSec: Float, riseSec: Float, fallSec: Float): Float {
     val dt = dtSec.coerceIn(0f, BACKDROP_MAX_FRAME_SEC)
     val target = pulse.coerceIn(0f, 1f) * energy.coerceIn(0f, 1f)
-    val ease = if (target > beat) BACKDROP_BEAT_RISE_SEC else BACKDROP_BEAT_FALL_SEC
-    return beat + (target - beat) * (1f - exp(-dt / ease))
+    return value + (target - value) * (1f - exp(-dt / if (target > value) riseSec else fallSec))
 }
+
+/** Eases toward [pulse] scaled by [energy], so a pause fades the beat out along with the motion. */
+internal fun smoothBackdropBeat(beat: Float, pulse: Float, energy: Float, dtSec: Float): Float =
+    easeBeat(beat, pulse, energy, dtSec, BACKDROP_BEAT_RISE_SEC, BACKDROP_BEAT_FALL_SEC)
+
+/** The flywheel: snaps up on a kick, then coasts down until the next; scaled by [energy] like the beat. */
+internal fun stepBackdropBeatSpeed(speed: Float, pulse: Float, energy: Float, dtSec: Float): Float =
+    easeBeat(speed, pulse, energy, dtSec, BACKDROP_SPEED_RISE_SEC, BACKDROP_SPEED_COAST_SEC)
+
+/** Opacity of the lines and shapes: [energy] 1 while playing, easing to 0 over the pause taper. */
+internal fun pauseVisibilityAlpha(energy: Float, fade: BackdropPauseFade): Float {
+    val e = energy.coerceIn(0f, 1f)
+    return when (fade) {
+        BackdropPauseFade.Keep -> 1f
+        BackdropPauseFade.Dim -> BACKDROP_PAUSE_DIM + (1f - BACKDROP_PAUSE_DIM) * e
+        BackdropPauseFade.Hide -> e
+    }
+}
+
+/** Blur radius over the lines and shapes: none while playing, growing as a pause tapers [energy] to 0. */
+internal fun pauseBlurDp(energy: Float, enabled: Boolean): Float =
+    if (enabled) (1f - energy.coerceIn(0f, 1f)) * BACKDROP_PAUSE_BLUR_DP else 0f
 
 /** Contour opacity lifted by a kick: 3% reaches 9.6% on a full hit. */
 internal fun beatContourOpacity(opacity: Float, beat: Float): Float =
@@ -143,6 +173,9 @@ internal class BackdropClock(energy: Float) {
     var energy by mutableFloatStateOf(energy)
     /** 0..1, the bass pulse already scaled by [energy]. */
     var beat by mutableFloatStateOf(0f)
+    /** 0..1, [stepBackdropBeatSpeed]'s flywheel; set with [speedReactive] before each [phase]. */
+    var beatSpeed = 0f
+    var speedReactive = false
     /** Frame time of the latest [phase], for drawing that steps its own simulation. */
     var frameNanos = 0L
 }
@@ -154,14 +187,17 @@ private fun systemAnimationsOn(context: Context): Boolean =
 // The frame loop ends once paused and at rest, or at once with animations off, so a still backdrop
 // costs no frames until Play.
 @Composable
-private fun rememberBackdropClock(playing: Boolean, taperSec: Float, beatReactive: Boolean): BackdropClock {
+private fun rememberBackdropClock(playing: Boolean, taperSec: Float, beatReactive: Boolean, beatPulse: Boolean,
+    beatSpeed: Boolean): BackdropClock {
     val context = LocalContext.current
     val clock = remember { BackdropClock(if (playing) 1f else 0f) }
     val taper by rememberUpdatedState(taperSec)
     val animate = remember(context) { systemAnimationsOn(context) }
-    val listen = beatReactive && playing && animate
+    val listen = beatReactive && (beatPulse || beatSpeed) && playing && animate
     if (listen) ObserveBeatWhileStarted()
     val listening by rememberUpdatedState(listen)
+    val pulsing by rememberUpdatedState(beatReactive && beatPulse)
+    val surging by rememberUpdatedState(beatReactive && beatSpeed)
     LaunchedEffect(playing, animate) {
         if (!animate) return@LaunchedEffect
         var last = withFrameNanos { it }
@@ -170,11 +206,15 @@ private fun rememberBackdropClock(playing: Boolean, taperSec: Float, beatReactiv
             val dt = (now - last) / 1_000_000_000f
             last = now
             clock.energy = stepBackdropEnergy(clock.energy, playing, dt, taper)
-            clock.beat = smoothBackdropBeat(clock.beat, if (listening) PlaybackBeat.pulse() else 0f, clock.energy, dt)
+            val pulse = if (listening) PlaybackBeat.pulse() else 0f
+            clock.beat = smoothBackdropBeat(clock.beat, if (pulsing) pulse else 0f, clock.energy, dt)
+            clock.beatSpeed = stepBackdropBeatSpeed(clock.beatSpeed, if (surging) pulse else 0f, clock.energy, dt)
+            clock.speedReactive = surging
             clock.frameNanos = now
-            clock.phase = advanceBackdropPhase(clock.phase, clock.energy, dt, clock.beat)
+            clock.phase = advanceBackdropPhase(clock.phase, clock.energy, dt, clock.beatSpeed, surging)
         }
         clock.beat = 0f
+        clock.beatSpeed = 0f
     }
     return clock
 }
@@ -212,7 +252,8 @@ internal fun ObserveBeatWhileStarted() {
  */
 @Composable
 internal fun NowPlayingBackdrop(url: String?, style: BackdropStyle, ground: BackdropGround, opacity: Float,
-    taperSec: Float, topoVeil: Boolean, beatReactive: Boolean, playing: Boolean, modifier: Modifier = Modifier) {
+    taperSec: Float, topoVeil: Boolean, beatReactive: Boolean, beatPulse: Boolean, beatSpeed: Boolean,
+    pauseFade: BackdropPauseFade, pauseBlur: Boolean, playing: Boolean, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
     if (colors.background == Color.Black) return
     val cover = showCoverBackdrop(Expressive.blur, colors.background)
@@ -222,7 +263,7 @@ internal fun NowPlayingBackdrop(url: String?, style: BackdropStyle, ground: Back
     }
     if (style == BackdropStyle.Breathing && !cover && !topoVeil) return
     val dark = colors.background.luminance() < 0.5f
-    val clock = rememberBackdropClock(playing, taperSec, beatReactive)
+    val clock = rememberBackdropClock(playing, taperSec, beatReactive, beatPulse, beatSpeed)
     val washed = cover && when (style) {
         BackdropStyle.Breathing -> true
         else -> resolveBackdropGround(ground, dark) == BackdropGround.VibrantCover
@@ -230,13 +271,28 @@ internal fun NowPlayingBackdrop(url: String?, style: BackdropStyle, ground: Back
     Box(modifier.fillMaxSize().clearAndSetSemantics {}) {
         if (washed) CoverWash(url, dark, clock, layers = if (style == BackdropStyle.Breathing) 2 else 1)
         else TonalGround(colors)
-        when (style) {
-            BackdropStyle.Breathing -> if (topoVeil) Contours(clock, colors.primary, opacity)
-            BackdropStyle.Topographic -> Contours(clock, colors.primary, opacity)
-            BackdropStyle.M3eShapes -> LivingShapes(clock, colors, opacity, overWash = washed)
-            BackdropStyle.Static -> Unit
+        PauseLayer(clock, pauseFade, pauseBlur) {
+            when (style) {
+                BackdropStyle.Breathing -> if (topoVeil) Contours(clock, colors.primary, opacity)
+                BackdropStyle.Topographic -> Contours(clock, colors.primary, opacity)
+                BackdropStyle.M3eShapes -> LivingShapes(clock, colors, opacity, overWash = washed)
+                BackdropStyle.Static -> Unit
+            }
         }
     }
+}
+
+// Read in the layer block, so a pause fades and softens the lines without recomposing; while playing
+// there is no blur pass at all. The ground under them stays solid.
+@Composable
+private fun PauseLayer(clock: BackdropClock, fade: BackdropPauseFade, blur: Boolean, content: @Composable () -> Unit) {
+    Box(Modifier.fillMaxSize().graphicsLayer {
+        val energy = clock.energy
+        alpha = pauseVisibilityAlpha(energy, fade)
+        val soften = blur && Expressive.blur && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+        val radius = pauseBlurDp(energy, soften).dp.toPx()
+        renderEffect = if (radius < 0.5f) null else BlurEffect(radius, radius, TileMode.Clamp)
+    }) { content() }
 }
 
 @Composable
@@ -418,7 +474,8 @@ private fun LivingShapes(clock: BackdropClock, colors: ColorScheme, opacity: Flo
             if (phase != drawnPhase[0]) {
                 drawnPhase[0] = phase
                 val now = clock.frameNanos
-                if (stepped[0] != 0L) field.step((now - stepped[0]) / 1_000_000_000f, clock.energy, clock.beat)
+                if (stepped[0] != 0L) field.step((now - stepped[0]) / 1_000_000_000f, clock.energy, clock.beatSpeed,
+                    clock.speedReactive)
                 stepped[0] = now
             }
             val beat = clock.beat

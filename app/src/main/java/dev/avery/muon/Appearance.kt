@@ -107,6 +107,18 @@ internal fun backdropGroundLabel(ground: BackdropGround): String = when (ground)
     BackdropGround.VibrantCover -> "Vibrant"
 }
 
+/** How the moving lines and shapes show once paused, reached over the pause taper. */
+enum class BackdropPauseFade(val stored: String) { Keep("keep"), Dim("dim"), Hide("hide") }
+
+internal fun backdropPauseFadeFrom(stored: String?): BackdropPauseFade =
+    BackdropPauseFade.entries.firstOrNull { it.stored == stored } ?: BackdropPauseFade.Dim
+
+internal fun backdropPauseFadeLabel(fade: BackdropPauseFade): String = when (fade) {
+    BackdropPauseFade.Keep -> "Keep"
+    BackdropPauseFade.Dim -> "Dim"
+    BackdropPauseFade.Hide -> "Hide"
+}
+
 internal const val BACKDROP_OPACITY_MIN = 0.02f
 internal const val BACKDROP_OPACITY_MAX = 0.30f
 internal const val BACKDROP_OPACITY_DEFAULT = 0.08f
@@ -170,6 +182,17 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
         private set
     /** Moving styles pulse with the song's bass, read from the player's own audio. */
     var backdropBeatReactive by mutableStateOf(prefs.getBoolean(KEY_BACKDROP_BEAT_REACTIVE, true))
+        private set
+    /** Under [backdropBeatReactive]: kicks lift the lines' opacity and glow. */
+    var backdropBeatPulse by mutableStateOf(prefs.getBoolean(KEY_BACKDROP_BEAT_PULSE, true))
+        private set
+    /** Under [backdropBeatReactive]: kicks speed the motion up and it coasts down between them. */
+    var backdropBeatSpeed by mutableStateOf(prefs.getBoolean(KEY_BACKDROP_BEAT_SPEED, true))
+        private set
+    var backdropPauseFade by mutableStateOf(backdropPauseFadeFrom(prefs.getString(KEY_BACKDROP_PAUSE_FADE, null)))
+        private set
+    /** The lines and shapes go soft as a pause tapers, where blur is on. */
+    var backdropPauseBlur by mutableStateOf(prefs.getBoolean(KEY_BACKDROP_PAUSE_BLUR, true))
         private set
     /** The mini player in the song's container colours rather than its plain surface variant. */
     var vibrantMiniPlayer by mutableStateOf(prefs.getBoolean(KEY_VIBRANT_MINI_PLAYER, true))
@@ -245,6 +268,30 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
         prefs.edit().putBoolean(KEY_BACKDROP_BEAT_REACTIVE, enabled).apply()
     }
 
+    fun chooseBackdropBeatPulse(enabled: Boolean) {
+        if (enabled == backdropBeatPulse) return
+        backdropBeatPulse = enabled
+        prefs.edit().putBoolean(KEY_BACKDROP_BEAT_PULSE, enabled).apply()
+    }
+
+    fun chooseBackdropBeatSpeed(enabled: Boolean) {
+        if (enabled == backdropBeatSpeed) return
+        backdropBeatSpeed = enabled
+        prefs.edit().putBoolean(KEY_BACKDROP_BEAT_SPEED, enabled).apply()
+    }
+
+    fun chooseBackdropPauseFade(fade: BackdropPauseFade) {
+        if (fade == backdropPauseFade) return
+        backdropPauseFade = fade
+        prefs.edit().putString(KEY_BACKDROP_PAUSE_FADE, fade.stored).apply()
+    }
+
+    fun chooseBackdropPauseBlur(enabled: Boolean) {
+        if (enabled == backdropPauseBlur) return
+        backdropPauseBlur = enabled
+        prefs.edit().putBoolean(KEY_BACKDROP_PAUSE_BLUR, enabled).apply()
+    }
+
     fun chooseVibrantMiniPlayer(enabled: Boolean) {
         if (enabled == vibrantMiniPlayer) return
         vibrantMiniPlayer = enabled
@@ -259,10 +306,15 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
         backdropTaperSec = BACKDROP_TAPER_DEFAULT_SEC
         backdropTopoVeil = true
         backdropBeatReactive = true
+        backdropBeatPulse = true
+        backdropBeatSpeed = true
+        backdropPauseFade = backdropPauseFadeFrom(null)
+        backdropPauseBlur = true
         vibrantMiniPlayer = true
         prefs.edit().remove(KEY_BACKDROP_STYLE).remove(KEY_BACKDROP_GROUND).remove(KEY_BACKDROP_OPACITY)
             .remove(KEY_BACKDROP_TAPER).remove(KEY_BACKDROP_TOPO_VEIL).remove(KEY_BACKDROP_BEAT_REACTIVE)
-            .remove(KEY_VIBRANT_MINI_PLAYER).apply()
+            .remove(KEY_BACKDROP_BEAT_PULSE).remove(KEY_BACKDROP_BEAT_SPEED).remove(KEY_BACKDROP_PAUSE_FADE)
+            .remove(KEY_BACKDROP_PAUSE_BLUR).remove(KEY_VIBRANT_MINI_PLAYER).apply()
     }
 
     fun chooseBarSurface(choice: BarSurface) {
@@ -306,6 +358,10 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
         const val KEY_BACKDROP_TAPER = "backdrop_taper"
         const val KEY_BACKDROP_TOPO_VEIL = "backdrop_topo_veil"
         const val KEY_BACKDROP_BEAT_REACTIVE = "backdrop_beat_reactive"
+        const val KEY_BACKDROP_BEAT_PULSE = "backdrop_beat_pulse"
+        const val KEY_BACKDROP_BEAT_SPEED = "backdrop_beat_speed"
+        const val KEY_BACKDROP_PAUSE_FADE = "backdrop_pause_fade"
+        const val KEY_BACKDROP_PAUSE_BLUR = "backdrop_pause_blur"
         const val KEY_VIBRANT_MINI_PLAYER = "vibrant_mini_player"
     }
 }
