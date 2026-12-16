@@ -123,14 +123,26 @@ internal const val BACKDROP_OPACITY_MIN = 0.02f
 internal const val BACKDROP_OPACITY_MAX = 0.30f
 internal const val BACKDROP_OPACITY_DEFAULT = 0.08f
 internal const val BACKDROP_TAPER_MIN_SEC = 1f
-internal const val BACKDROP_TAPER_MAX_SEC = 4f
+internal const val BACKDROP_TAPER_MAX_SEC = 8f
 internal const val BACKDROP_TAPER_DEFAULT_SEC = 2.8f
+internal const val BACKDROP_PLAY_RISE_MIN_SEC = 0.15f
+internal const val BACKDROP_PLAY_RISE_MAX_SEC = 2.0f
+internal const val BACKDROP_PLAY_RISE_DEFAULT_SEC = 0.35f
+internal const val BACKDROP_PAUSE_BLUR_MIN_DP = 1f
+internal const val BACKDROP_PAUSE_BLUR_MAX_DP = 8f
+internal const val BACKDROP_PAUSE_BLUR_DEFAULT_DP = 3f
 
 internal fun backdropOpacityFrom(stored: Float): Float =
     if (stored.isNaN()) BACKDROP_OPACITY_DEFAULT else stored.coerceIn(BACKDROP_OPACITY_MIN, BACKDROP_OPACITY_MAX)
 
 internal fun backdropTaperFrom(stored: Float): Float =
     if (stored.isNaN()) BACKDROP_TAPER_DEFAULT_SEC else stored.coerceIn(BACKDROP_TAPER_MIN_SEC, BACKDROP_TAPER_MAX_SEC)
+
+internal fun backdropPlayRiseFrom(stored: Float): Float =
+    if (stored.isNaN()) BACKDROP_PLAY_RISE_DEFAULT_SEC else stored.coerceIn(BACKDROP_PLAY_RISE_MIN_SEC, BACKDROP_PLAY_RISE_MAX_SEC)
+
+internal fun backdropPauseBlurDpFrom(stored: Float): Float =
+    if (stored.isNaN()) BACKDROP_PAUSE_BLUR_DEFAULT_DP else stored.coerceIn(BACKDROP_PAUSE_BLUR_MIN_DP, BACKDROP_PAUSE_BLUR_MAX_DP)
 
 /**
  * Held here rather than in [AppearanceSettings] because draw-phase blur code reads it outside
@@ -177,6 +189,9 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
     /** Seconds the backdrop takes to come to rest after a pause. */
     var backdropTaperSec by mutableStateOf(backdropTaperFrom(prefs.getFloat(KEY_BACKDROP_TAPER, BACKDROP_TAPER_DEFAULT_SEC)))
         private set
+    /** Seconds Play takes to clear pause blur/dim and return to full pace. */
+    var backdropPlayRiseSec by mutableStateOf(backdropPlayRiseFrom(prefs.getFloat(KEY_BACKDROP_PLAY_RISE, BACKDROP_PLAY_RISE_DEFAULT_SEC)))
+        private set
     /** Breathing only: contour lines over the moving cover. */
     var backdropTopoVeil by mutableStateOf(prefs.getBoolean(KEY_BACKDROP_TOPO_VEIL, true))
         private set
@@ -193,6 +208,9 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
         private set
     /** The lines and shapes go soft as a pause tapers, where blur is on. */
     var backdropPauseBlur by mutableStateOf(prefs.getBoolean(KEY_BACKDROP_PAUSE_BLUR, true))
+        private set
+    /** Peak blur radius in dp reached at rest when [backdropPauseBlur] is on. */
+    var backdropPauseBlurDp by mutableStateOf(backdropPauseBlurDpFrom(prefs.getFloat(KEY_BACKDROP_PAUSE_BLUR_DP, BACKDROP_PAUSE_BLUR_DEFAULT_DP)))
         private set
     /** The mini player in the song's container colours rather than its plain surface variant. */
     var vibrantMiniPlayer by mutableStateOf(prefs.getBoolean(KEY_VIBRANT_MINI_PLAYER, true))
@@ -252,8 +270,13 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
 
     fun previewBackdropTaper(seconds: Float) { backdropTaperSec = backdropTaperFrom(seconds) }
 
+    fun previewBackdropPlayRise(seconds: Float) { backdropPlayRiseSec = backdropPlayRiseFrom(seconds) }
+
+    fun previewBackdropPauseBlurDp(dp: Float) { backdropPauseBlurDp = backdropPauseBlurDpFrom(dp) }
+
     fun saveBackdropTuning() {
-        prefs.edit().putFloat(KEY_BACKDROP_OPACITY, backdropOpacity).putFloat(KEY_BACKDROP_TAPER, backdropTaperSec).apply()
+        prefs.edit().putFloat(KEY_BACKDROP_OPACITY, backdropOpacity).putFloat(KEY_BACKDROP_TAPER, backdropTaperSec)
+            .putFloat(KEY_BACKDROP_PLAY_RISE, backdropPlayRiseSec).putFloat(KEY_BACKDROP_PAUSE_BLUR_DP, backdropPauseBlurDp).apply()
     }
 
     fun chooseBackdropTopoVeil(enabled: Boolean) {
@@ -304,17 +327,20 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
         backdropGround = backdropGroundFrom(null)
         backdropOpacity = BACKDROP_OPACITY_DEFAULT
         backdropTaperSec = BACKDROP_TAPER_DEFAULT_SEC
+        backdropPlayRiseSec = BACKDROP_PLAY_RISE_DEFAULT_SEC
         backdropTopoVeil = true
         backdropBeatReactive = true
         backdropBeatPulse = true
         backdropBeatSpeed = true
         backdropPauseFade = backdropPauseFadeFrom(null)
         backdropPauseBlur = true
+        backdropPauseBlurDp = BACKDROP_PAUSE_BLUR_DEFAULT_DP
         vibrantMiniPlayer = true
         prefs.edit().remove(KEY_BACKDROP_STYLE).remove(KEY_BACKDROP_GROUND).remove(KEY_BACKDROP_OPACITY)
-            .remove(KEY_BACKDROP_TAPER).remove(KEY_BACKDROP_TOPO_VEIL).remove(KEY_BACKDROP_BEAT_REACTIVE)
-            .remove(KEY_BACKDROP_BEAT_PULSE).remove(KEY_BACKDROP_BEAT_SPEED).remove(KEY_BACKDROP_PAUSE_FADE)
-            .remove(KEY_BACKDROP_PAUSE_BLUR).remove(KEY_VIBRANT_MINI_PLAYER).apply()
+            .remove(KEY_BACKDROP_TAPER).remove(KEY_BACKDROP_PLAY_RISE).remove(KEY_BACKDROP_TOPO_VEIL)
+            .remove(KEY_BACKDROP_BEAT_REACTIVE).remove(KEY_BACKDROP_BEAT_PULSE).remove(KEY_BACKDROP_BEAT_SPEED)
+            .remove(KEY_BACKDROP_PAUSE_FADE).remove(KEY_BACKDROP_PAUSE_BLUR).remove(KEY_BACKDROP_PAUSE_BLUR_DP)
+            .remove(KEY_VIBRANT_MINI_PLAYER).apply()
     }
 
     fun chooseBarSurface(choice: BarSurface) {
@@ -356,12 +382,14 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
         const val KEY_BACKDROP_GROUND = "backdrop_ground"
         const val KEY_BACKDROP_OPACITY = "backdrop_opacity"
         const val KEY_BACKDROP_TAPER = "backdrop_taper"
+        const val KEY_BACKDROP_PLAY_RISE = "backdrop_play_rise"
         const val KEY_BACKDROP_TOPO_VEIL = "backdrop_topo_veil"
         const val KEY_BACKDROP_BEAT_REACTIVE = "backdrop_beat_reactive"
         const val KEY_BACKDROP_BEAT_PULSE = "backdrop_beat_pulse"
         const val KEY_BACKDROP_BEAT_SPEED = "backdrop_beat_speed"
         const val KEY_BACKDROP_PAUSE_FADE = "backdrop_pause_fade"
         const val KEY_BACKDROP_PAUSE_BLUR = "backdrop_pause_blur"
+        const val KEY_BACKDROP_PAUSE_BLUR_DP = "backdrop_pause_blur_dp"
         const val KEY_VIBRANT_MINI_PLAYER = "vibrant_mini_player"
     }
 }

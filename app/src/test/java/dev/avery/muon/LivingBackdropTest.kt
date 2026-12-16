@@ -54,15 +54,18 @@ class LivingBackdropTest {
         var e = 0f
         var previous = 0f
         repeat(21) { // ~0.35 s at 60 Hz
-            e = stepBackdropEnergy(e, playing = true, frame, taperSec = 4f)
+            e = stepBackdropEnergy(e, playing = true, frame, taperSec = 8f, playRiseSec = 0.35f)
             assertTrue(e >= previous)
             previous = e
         }
-        assertTrue("0.35 s in, nearly clear even with a 4 s pause taper: $e", e in 0.92f..0.99f)
+        assertTrue("0.35 s in, nearly clear even with an 8 s pause taper: $e", e in 0.92f..0.99f)
         assertEquals("ramp-up does not depend on pause taper",
             stepBackdropEnergy(0f, playing = true, frame, 1f),
-            stepBackdropEnergy(0f, playing = true, frame, 4f), 0f)
-        assertEquals(1f, settle(e, playing = true, 2f, 4f), 0f)
+            stepBackdropEnergy(0f, playing = true, frame, 8f), 0f)
+        assertTrue("shorter play ramp clears faster",
+            stepBackdropEnergy(0f, playing = true, frame, 4f, playRiseSec = 0.25f) >
+                stepBackdropEnergy(0f, playing = true, frame, 4f, playRiseSec = 1.5f))
+        assertEquals(1f, settle(e, playing = true, 2f, 8f), 0f)
     }
 
     @Test fun aResumeJumpCountsAsOneShortFrame() {
@@ -96,20 +99,20 @@ class LivingBackdropTest {
     @Test fun beatEnvelopeClimbsSmoothlyDecaysWithoutJitterAndRetriggersOnNextKick() {
         val env = BeatEnvelope()
         assertEquals(0f, env.step(pulse = 0.2f, energy = 1f, dtSec = frame), 0f)
-        // A real beat starts a smooth 75 ms ease-out climb rather than a 1-frame snap.
+        // A real beat starts a smooth 55 ms ease-out climb rather than a 1-frame snap.
         val first = env.step(pulse = 0.95f, energy = 1f, dtSec = frame)
-        assertTrue("first frame eases in rather than snapping: $first", first in 0.35f..0.75f)
+        assertTrue("first frame eases in rather than snapping: $first", first in 0.35f..0.80f)
         var level = first
-        repeat(4) { level = env.step(pulse = 0.1f, energy = 1f, dtSec = frame) }
+        repeat(3) { level = env.step(pulse = 0.1f, energy = 1f, dtSec = frame) }
         assertEquals("reaches peak after attack", 0.95f, level, 0.02f)
-        // Sub-threshold ripples and in-cooldown spikes during decay never make the envelope jitter upward.
+        // In-cooldown spikes and sub-threshold ripples during decay never make the envelope jitter upward.
         var previous = level
-        repeat(7) {
+        repeat(3) {
             val next = env.step(pulse = if (it % 2 == 0) 0.55f else 0.1f, energy = 1f, dtSec = frame)
             assertTrue("smooth monotonic decay inside cooldown: $next < $previous", next < previous)
             previous = next
         }
-        repeat(6) {
+        repeat(4) {
             val next = env.step(pulse = if (it % 2 == 0) 0.35f else 0.05f, energy = 1f, dtSec = frame)
             assertTrue("smooth monotonic decay on sub-threshold ripples: $next < $previous", next < previous)
             previous = next
@@ -123,8 +126,8 @@ class LivingBackdropTest {
     @Test fun pauseFadeKeepsDimsOrHidesTheLines() {
         for (energy in listOf(0f, 0.5f, 1f)) assertEquals(1f, pauseVisibilityAlpha(energy, BackdropPauseFade.Keep), 0f)
         assertEquals(1f, pauseVisibilityAlpha(1f, BackdropPauseFade.Dim), 1e-6f)
-        assertEquals(0.625f, pauseVisibilityAlpha(0.5f, BackdropPauseFade.Dim), 1e-6f)
-        assertEquals(0.25f, pauseVisibilityAlpha(0f, BackdropPauseFade.Dim), 1e-6f)
+        assertEquals(0.675f, pauseVisibilityAlpha(0.5f, BackdropPauseFade.Dim), 1e-6f)
+        assertEquals(0.35f, pauseVisibilityAlpha(0f, BackdropPauseFade.Dim), 1e-6f)
         assertEquals(1f, pauseVisibilityAlpha(1f, BackdropPauseFade.Hide), 0f)
         assertEquals(0.5f, pauseVisibilityAlpha(0.5f, BackdropPauseFade.Hide), 0f)
         assertEquals(0f, pauseVisibilityAlpha(0f, BackdropPauseFade.Hide), 0f)
@@ -134,9 +137,11 @@ class LivingBackdropTest {
 
     @Test fun pauseBlurIsNoneWhilePlayingAndSoftAtRest() {
         assertEquals(0f, pauseBlurDp(1f, enabled = true), 0f)
-        assertEquals(4f, pauseBlurDp(0.5f, enabled = true), 1e-6f)
-        assertEquals(8f, pauseBlurDp(0f, enabled = true), 0f)
-        assertEquals(8f, pauseBlurDp(-2f, enabled = true), 0f)
+        assertEquals(1.5f, pauseBlurDp(0.5f, enabled = true), 1e-6f)
+        assertEquals(3f, pauseBlurDp(0f, enabled = true), 0f)
+        assertEquals(3f, pauseBlurDp(-2f, enabled = true), 0f)
+        assertEquals(4f, pauseBlurDp(0.5f, enabled = true, maxDp = 8f), 1e-6f)
+        assertEquals(8f, pauseBlurDp(0f, enabled = true, maxDp = 8f), 0f)
         for (energy in listOf(0f, 0.5f, 1f)) assertEquals(0f, pauseBlurDp(energy, enabled = false), 0f)
     }
 
@@ -241,6 +246,12 @@ class LivingBackdropTest {
         assertEquals(BACKDROP_TAPER_DEFAULT_SEC, backdropTaperFrom(Float.NaN), 0f)
         assertEquals(BACKDROP_TAPER_MIN_SEC, backdropTaperFrom(0.2f), 0f)
         assertEquals(BACKDROP_TAPER_MAX_SEC, backdropTaperFrom(9f), 0f)
+        assertEquals(BACKDROP_PLAY_RISE_DEFAULT_SEC, backdropPlayRiseFrom(Float.NaN), 0f)
+        assertEquals(BACKDROP_PLAY_RISE_MIN_SEC, backdropPlayRiseFrom(0.01f), 0f)
+        assertEquals(BACKDROP_PLAY_RISE_MAX_SEC, backdropPlayRiseFrom(9f), 0f)
+        assertEquals(BACKDROP_PAUSE_BLUR_DEFAULT_DP, backdropPauseBlurDpFrom(Float.NaN), 0f)
+        assertEquals(BACKDROP_PAUSE_BLUR_MIN_DP, backdropPauseBlurDpFrom(0f), 0f)
+        assertEquals(BACKDROP_PAUSE_BLUR_MAX_DP, backdropPauseBlurDpFrom(20f), 0f)
     }
 
     @Test fun unknownStoredStylesFallBackToTheLabDefaults() {

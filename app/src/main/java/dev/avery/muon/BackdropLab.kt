@@ -76,10 +76,14 @@ internal fun BackdropLabSheet(appearance: AppearanceSettings, playing: Boolean, 
                 LabSlider("Opacity", "${(appearance.backdropOpacity * 100).roundToInt()}%", appearance.backdropOpacity,
                     BACKDROP_OPACITY_MIN..BACKDROP_OPACITY_MAX, { appearance.previewBackdropOpacity(it) },
                     { appearance.saveBackdropTuning() })
-            if (style != BackdropStyle.Static)
+            if (style != BackdropStyle.Static) {
                 LabSlider("Pause taper", "%.1f s".format(appearance.backdropTaperSec), appearance.backdropTaperSec,
                     BACKDROP_TAPER_MIN_SEC..BACKDROP_TAPER_MAX_SEC, { appearance.previewBackdropTaper(it) },
                     { appearance.saveBackdropTuning() })
+                LabSlider("Play ramp", "%.2f s".format(appearance.backdropPlayRiseSec), appearance.backdropPlayRiseSec,
+                    BACKDROP_PLAY_RISE_MIN_SEC..BACKDROP_PLAY_RISE_MAX_SEC, { appearance.previewBackdropPlayRise(it) },
+                    { appearance.saveBackdropTuning() })
+            }
             if (style == BackdropStyle.Breathing)
                 LabSwitch("Topo veil", appearance.backdropTopoVeil) { appearance.chooseBackdropTopoVeil(it) }
             if (style != BackdropStyle.Static)
@@ -98,9 +102,15 @@ internal fun BackdropLabSheet(appearance: AppearanceSettings, playing: Boolean, 
                 LabChoice("On pause", BackdropPauseFade.entries, appearance.backdropPauseFade,
                     ::backdropPauseFadeLabel) { appearance.chooseBackdropPauseFade(it) }
                 // Compose blurs from Android 12.
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     LabSwitch("Blur on pause", appearance.backdropPauseBlur, enabled = Expressive.blur,
                         supporting = if (Expressive.blur) null else "Needs Blur") { appearance.chooseBackdropPauseBlur(it) }
+                    if (appearance.backdropPauseBlur && Expressive.blur) Column(Modifier.padding(start = 16.dp)) {
+                        LabSlider("Pause blur", "%.1f dp".format(appearance.backdropPauseBlurDp),
+                            appearance.backdropPauseBlurDp, BACKDROP_PAUSE_BLUR_MIN_DP..BACKDROP_PAUSE_BLUR_MAX_DP,
+                            { appearance.previewBackdropPauseBlurDp(it) }, { appearance.saveBackdropTuning() })
+                    }
+                }
             }
             LabSwitch("Vibrant mini player", appearance.vibrantMiniPlayer) { appearance.chooseVibrantMiniPlayer(it) }
         }

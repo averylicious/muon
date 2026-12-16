@@ -14,6 +14,7 @@ import kotlin.math.sqrt
 
 private const val BASS_CUTOFF_HZ = 160f
 private const val PUNCH_CUTOFF_HZ = 520f
+private const val SNARE_CUTOFF_HZ = 1050f
 private const val BEAT_WINDOW_SEC = 0.01f
 // The running average sinks quickly into the gaps between kicks and climbs slowly on them, so a steady
 // four-on-the-floor never raises it enough to dull the next kick.
@@ -29,7 +30,7 @@ private const val BEAT_RMS_FLOOR = 0.006f
 private const val BEAT_FLUX_DEADZONE = 0.24f
 private const val BEAT_FLUX_SPAN = 0.40f
 private const val BEAT_MIN_TARGET = 0.15f
-private const val BEAT_REFRACTORY_US = 100_000L
+private const val BEAT_REFRACTORY_US = 85_000L
 // The sink reports where playback is every 10-15 ms while playing; a position that stops moving (a pause,
 // a stall) is extrapolated this far and then the pulse releases from there.
 internal const val BEAT_HEARD_COAST_US = 100_000L
@@ -37,10 +38,10 @@ internal const val BEAT_HEARD_COAST_US = 100_000L
 internal const val BEAT_DISPLAY_LEAD_US = 35_000L
 
 /**
- * Kick and slap onset pulses, 0..1, from interleaved little-endian PCM. Two low-pass chains isolate
- * sub-bass (<160 Hz) and kick/slap body (160-520 Hz) and track positive 10 ms RMS jumps against each
- * band's running level, so ringing 808 sub tails drop back to rest between hits and loud and quiet
- * masters pulse alike.
+ * Kick, punch and snare onset pulses, 0..1, from interleaved little-endian PCM. Three low-pass chains
+ * isolate sub-bass (<160 Hz), punch (160-520 Hz) and snare body (520-1050 Hz) and take the strongest
+ * positive 10 ms RMS jump against each band's running level, so ringing 808 tails settle between hits
+ * and high-passed buildups still register while >3 kHz treble stays quiet.
  *
  * [pulseAtUs] may be called from any thread; everything else runs on one.
  */
@@ -51,6 +52,7 @@ internal class BassBeatTracker(private val slots: Int = 256) {
     private var bytesPerSample = 0
     private var lowPass = 0f
     private var punchPass = 0f
+    private var snarePass = 0f
     private var windowFrames = 0
     private var averageFall = 0f
     private var averageRise = 0f
@@ -61,14 +63,19 @@ internal class BassBeatTracker(private val slots: Int = 256) {
     private var low2 = 0f
     private var punch1 = 0f
     private var punch2 = 0f
+    private var snare1 = 0f
+    private var snare2 = 0f
     private var lowSum = 0f
     private var punchSum = 0f
+    private var snareSum = 0f
     private var fullSum = 0f
     private var windowCount = 0
     private var prevLow = 0f
     private var prevPunch = 0f
+    private var prevSnare = 0f
     private var averageLow = 0f
     private var averagePunch = 0f
+    private var averageSnare = 0f
     private var averageFull = 0f
     private var warmedUp = false
     private var envelope = 0f
@@ -99,6 +106,7 @@ internal class BassBeatTracker(private val slots: Int = 256) {
         if (bytesPerSample != 0) {
             lowPass = 1f - exp(-2f * PI.toFloat() * BASS_CUTOFF_HZ / sampleRateHz)
             punchPass = 1f - exp(-2f * PI.toFloat() * PUNCH_CUTOFF_HZ / sampleRateHz)
+            snarePass = 1f - exp(-2f * PI.toFloat() * SNARE_CUTOFF_HZ / sampleRateHz)
             windowFrames = max(1, (sampleRateHz * BEAT_WINDOW_SEC).roundToInt())
             val window = windowFrames.toFloat() / sampleRateHz
             averageFall = 1f - exp(-window / BEAT_AVERAGE_FALL_SEC)
@@ -131,14 +139,19 @@ internal class BassBeatTracker(private val slots: Int = 256) {
         low2 = 0f
         punch1 = 0f
         punch2 = 0f
+        snare1 = 0f
+        snare2 = 0f
         lowSum = 0f
         punchSum = 0f
+        snareSum = 0f
         fullSum = 0f
         windowCount = 0
         prevLow = 0f
         prevPunch = 0f
+        prevSnare = 0f
         averageLow = 0f
         averagePunch = 0f
+        averageSnare = 0f
         averageFull = 0f
         warmedUp = false
         envelope = 0f
@@ -168,9 +181,13 @@ internal class BassBeatTracker(private val slots: Int = 256) {
             low2 += (low1 - low2) * lowPass
             punch1 += (mono - punch1) * punchPass
             punch2 += (punch1 - punch2) * punchPass
+            snare1 += (mono - snare1) * snarePass
+            snare2 += (snare1 - snare2) * snarePass
             val punch = punch2 - low2
+            val snare = snare2 - punch2
             lowSum += low2 * low2
             punchSum += punch * punch
+            snareSum += snare * snare
             fullSum += mono * mono
             frames++
             if (++windowCount == windowFrames) endWindow(startUs + (frames - windowFrames / 2) * 1_000_000L / rate)
@@ -192,17 +209,21 @@ internal class BassBeatTracker(private val slots: Int = 256) {
     private fun endWindow(stampUs: Long) {
         val lowRms = sqrt(lowSum / windowCount)
         val punchRms = sqrt(punchSum / windowCount)
+        val snareRms = sqrt(snareSum / windowCount)
         val fullRms = sqrt(fullSum / windowCount)
         lowSum = 0f
         punchSum = 0f
+        snareSum = 0f
         fullSum = 0f
         windowCount = 0
         // A seek lands mid-song: its first window sets the level rather than reading as a hit.
         if (!warmedUp) {
             prevLow = lowRms
             prevPunch = punchRms
+            prevSnare = snareRms
             averageLow = lowRms
             averagePunch = punchRms
+            averageSnare = snareRms
             averageFull = fullRms
             warmedUp = true
         }
@@ -210,11 +231,14 @@ internal class BassBeatTracker(private val slots: Int = 256) {
         val broadband = max(averageFull, fullRms) * 0.25f
         val lowFlux = max(0f, lowRms - prevLow) / max(max(averageLow, broadband), BEAT_RMS_FLOOR)
         val punchFlux = max(0f, punchRms - prevPunch) / max(max(averagePunch, broadband), BEAT_RMS_FLOOR)
-        val flux = 0.7f * lowFlux + 0.3f * punchFlux
+        val snareFlux = max(0f, snareRms - prevSnare) / max(max(averageSnare, broadband * 1.4f), BEAT_RMS_FLOOR)
+        val flux = max(lowFlux, max(punchFlux * 0.9f, snareFlux * 0.6f))
         prevLow += (lowRms - prevLow) * prevStep
         prevPunch += (punchRms - prevPunch) * prevStep
+        prevSnare += (snareRms - prevSnare) * prevStep
         averageLow += (lowRms - averageLow) * if (lowRms < averageLow) averageFall else averageRise
         averagePunch += (punchRms - averagePunch) * if (punchRms < averagePunch) averageFall else averageRise
+        averageSnare += (snareRms - averageSnare) * if (snareRms < averageSnare) averageFall else averageRise
         averageFull += (fullRms - averageFull) * fullAverageStep
         val x = ((flux - BEAT_FLUX_DEADZONE) / BEAT_FLUX_SPAN).coerceIn(0f, 1f)
         val target = x * x * (3f - 2f * x)

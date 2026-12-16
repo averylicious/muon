@@ -169,6 +169,21 @@ class PlaybackBeatTest {
         assertTrue("15 ms in: ${pulse[1015]}", pulse[1015] > 0.9f)
     }
 
+    @Test fun highPassedBuildupRollsWithoutSubBassStillRegister() {
+        val period = (0.12f * rate).toInt()
+        val len = (0.045f * rate).toInt()
+        val roll = FloatArray(12 * period) { i ->
+            val t = i % period
+            if (t < len) {
+                val sec = t.toFloat() / rate
+                val env = exp(-sec / 0.02f)
+                env * (0.4f * sin(2.0 * PI * 320.0 * sec).toFloat() + 0.35f * sin(2.0 * PI * 720.0 * sec).toFloat())
+            } else 0f
+        }
+        val pulses = feed(tracker(), silence(0.5f) + roll)
+        assertTrue("high-passed buildup peak: ${pulses.max()}", pulses.max() >= 0.7f)
+    }
+
     @Test fun trebleBarelyRegisters() {
         val bass = tracker().let { t -> feed(t, silence(1f)); feed(t, kicks(4, 100f, 0.5f), from = startUs + 1_000_000L).max() }
         val treble = tracker().let { t -> feed(t, silence(1f)); feed(t, kicks(4, 3000f, 0.5f), from = startUs + 1_000_000L).max() }
