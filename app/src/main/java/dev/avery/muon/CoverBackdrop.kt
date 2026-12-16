@@ -41,7 +41,7 @@ internal fun CoverBackdrop(url: String?, modifier: Modifier = Modifier) {
     val dark = colors.background.luminance() < 0.5f
     val image = rememberCoverWash(url, vibrant = false, dark = dark)
     Box(modifier.fillMaxSize().clearAndSetSemantics {}) {
-        Crossfade(image, animationSpec = motionMedium(), label = "cover backdrop") { shown ->
+        Crossfade(image, animationSpec = motionAmbient(), label = "cover backdrop") { shown ->
             if (shown != null) Image(shown, contentDescription = null, contentScale = ContentScale.Crop,
                 filterQuality = FilterQuality.High, modifier = Modifier.fillMaxSize())
         }

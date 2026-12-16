@@ -253,7 +253,7 @@ private fun TonalGround(colors: ColorScheme) {
 private fun CoverWash(url: String?, dark: Boolean, clock: BackdropClock, layers: Int) {
     val image = rememberCoverWash(url, vibrant = true, dark = dark)
     val scrim = MaterialTheme.colorScheme.background.copy(alpha = vibrantScrimAlpha(dark))
-    Crossfade(image, animationSpec = motionMedium(), label = "cover wash") { shown ->
+    Crossfade(image, animationSpec = motionAmbient(), label = "cover wash") { shown ->
         if (shown != null) BoxWithConstraints(Modifier.fillMaxSize()) {
             // Past the screen's diagonal, so turning never brings a corner into view.
             val side = (hypot(maxWidth.value, maxHeight.value) * 1.15f).dp
