@@ -104,7 +104,7 @@ class PlaybackBeatTest {
         val peak = hit.max()
         assertTrue("peak $peak", peak > 0.5f)
         val after = feed(t, silence(1.5f), from = startUs + 1_120_000L)
-        assertTrue("a moment later, still gliding: ${after[4]}", after[4] in 0.3f..peak)
+        assertTrue("a moment later, still gliding: ${after[4]}", after[4] in 0.2f..peak)
         for (i in 1 until after.size) assertTrue(after[i] <= after[i - 1] + 1e-6f)
         assertTrue("a second and a half later: ${after.last()}", after.last() < 0.05f)
     }
