@@ -421,6 +421,7 @@ internal fun Modifier.dismissDrag(state: PlayerSheet?, height: Float, collapse: 
 
 internal val PLAYER_EDGE_BLUR: Dp = 16.dp
 internal val PLAYER_EDGE_BAND: Dp = 72.dp
+internal val PLAYER_EDGE_SIDE_FADE: Dp = 24.dp
 
 /** The band's full height is reached once the player is this share of the way open. */
 internal const val PLAYER_EDGE_BAND_GROWS = 0.25f
@@ -435,15 +436,17 @@ internal data class EdgeBand(val left: Float, val right: Float, val top: Float, 
  * As wide as the panel, which grows out of the floating mini player's [capsule] when there is one, and
  * reaching [under] past the edge, behind the panel's rounded corners, so no straight line shows beside
  * them. It shortens to nothing as the player closes, so it goes into the mini player rather than vanishing.
+ * It reaches [sideFade] past each side of the panel, where the blur fades out: a narrowing floating panel
+ * would otherwise leave hard vertical edges over the sharp library.
  */
 internal fun playerEdgeBand(dropped: Float, open: Float, width: Float, band: Float, under: Float,
-    capsule: Rect?): EdgeBand? {
+    capsule: Rect?, sideFade: Float = 0f): EdgeBand? {
     val shown = (open / PLAYER_EDGE_BAND_GROWS).coerceIn(0f, 1f)
     if (dropped <= 0f || shown <= 0f || width <= 0f) return null
     val reach = open.coerceIn(0f, 1f)
     val left = if (capsule == null) 0f else lerp(capsule.left, 0f, reach)
     val right = if (capsule == null) width else lerp(capsule.right, width, reach)
-    return EdgeBand(left, right, dropped - band * shown, dropped + under)
+    return EdgeBand(left - sideFade, right + sideFade, dropped - band * shown, dropped + under)
 }
 
 /**
@@ -459,7 +462,7 @@ internal fun PlayerEdgeBlur(sheet: PlayerSheet, morph: PlayerMorph) {
         val capsule = if (morph.floating && morph.travel() != null) morph.miniBox() else null
         val under = maxOf(PLAYER_SHEET_CORNER.toPx(), (capsule?.height ?: 0f) / 2f)
         val at = playerEdgeBand(dropped, 1f - sheet.position.value, constraints.maxWidth.toFloat(),
-            PLAYER_EDGE_BAND.toPx(), under, capsule)
+            PLAYER_EDGE_BAND.toPx(), under, capsule, PLAYER_EDGE_SIDE_FADE.toPx())
         // Kept measured when hidden, so the backdrop's cached effect survives between gestures.
         val w = at?.let { (it.right - it.left).roundToInt() } ?: constraints.maxWidth
         val h = at?.let { (it.bottom - it.top).roundToInt() } ?: PLAYER_EDGE_BAND.roundToPx()
@@ -467,5 +470,5 @@ internal fun PlayerEdgeBlur(sheet: PlayerSheet, morph: PlayerMorph) {
         layout(constraints.maxWidth, 0) {
             if (at == null) placeable.place(0, -h * 2) else placeable.place(at.left.roundToInt(), at.top.roundToInt())
         }
-    }.fadedBackdropBlur(PLAYER_EDGE_BLUR, holdUntil = 0.4f, fromBottom = true))
+    }.fadedBackdropBlur(PLAYER_EDGE_BLUR, holdUntil = 0.4f, fromBottom = true, sideFade = PLAYER_EDGE_SIDE_FADE))
 }

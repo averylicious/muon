@@ -98,7 +98,7 @@ internal fun Modifier.backdropBlur(blur: BlurRadiusSpec, shape: Shape, enabled: 
  * over the sharp page rather than narrowing the blur radius.
  */
 internal fun Modifier.fadedBackdropBlur(radius: Dp, holdUntil: Float, enabled: Boolean = true,
-    fromBottom: Boolean = false): Modifier =
+    fromBottom: Boolean = false, sideFade: Dp = 0.dp): Modifier =
     if (!enabled || !backdropOnThisPhone) this else drawWithCache {
         val px = radius.toPx()
         if (px <= 0f || size.width <= 0f || size.height <= 0f) return@drawWithCache onDrawBehind {}
@@ -106,8 +106,13 @@ internal fun Modifier.fadedBackdropBlur(radius: Dp, holdUntil: Float, enabled: B
         val (start, end) = if (fromBottom) size.height to 0f else 0f to size.height
         val fade = RenderEffect.createShaderEffect(LinearGradient(0f, start, 0f, end, colors, positions, Shader.TileMode.CLAMP))
         // DST_IN keeps the blur (dst) where the gradient (src) is opaque.
-        val backdrop = Backdrop(RenderEffect.createBlendModeEffect(
-            RenderEffect.createBlurEffect(px, px, Shader.TileMode.CLAMP), fade, BlendMode.DST_IN), 1f)
+        val faded = RenderEffect.createBlendModeEffect(
+            RenderEffect.createBlurEffect(px, px, Shader.TileMode.CLAMP), fade, BlendMode.DST_IN)
+        val side = (sideFade.toPx() / size.width).coerceAtMost(0.5f)
+        val backdrop = Backdrop(if (side <= 0f) faded else RenderEffect.createBlendModeEffect(faded,
+            RenderEffect.createShaderEffect(LinearGradient(0f, 0f, size.width, 0f,
+                intArrayOf(0, OPAQUE, OPAQUE, 0), floatArrayOf(0f, side, 1f - side, 1f), Shader.TileMode.CLAMP)),
+            BlendMode.DST_IN), 1f)
         val outline = RectangleShape.createOutline(size, layoutDirection, this)
         val edge = Path().apply { addOutline(outline) }
         onDrawBehind { backdrop.draw(this, outline, edge) }
@@ -126,6 +131,7 @@ internal fun searchFadeStops(holdUntil: Float): Pair<IntArray, FloatArray> {
 }
 
 private const val SEARCH_FADE_STEPS = 5
+private const val OPAQUE = 0xFF000000.toInt()
 
 /**
  * Several shapes behind one backdrop node: the window is copied and blurred once a frame for all of them,

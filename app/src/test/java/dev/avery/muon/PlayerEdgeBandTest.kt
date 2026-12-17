@@ -31,4 +31,12 @@ class PlayerEdgeBandTest {
         assertEquals(0f, open.left, 0f)
         assertEquals(1080f, open.right, 0f)
     }
+
+    @Test fun itReachesPastThePanelsSidesToFadeOut() {
+        val capsule = Rect(40f, 1900f, 1040f, 2060f)
+        val band = playerEdgeBand(dropped = 1800f, open = 0.1f, width = 1080f, band = 200f, under = 80f,
+            capsule = capsule, sideFade = 60f)!!
+        assertEquals(-24f, band.left, 1e-3f)
+        assertEquals(1104f, band.right, 1e-3f)
+    }
 }
