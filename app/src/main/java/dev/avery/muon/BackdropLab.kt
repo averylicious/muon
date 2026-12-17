@@ -87,6 +87,9 @@ internal fun BackdropLabSheet(appearance: AppearanceSettings, playing: Boolean, 
             }
             if (style == BackdropStyle.Breathing)
                 LabSwitch("Topo veil", appearance.backdropTopoVeil) { appearance.chooseBackdropTopoVeil(it) }
+            if (style == BackdropStyle.M3eShapes)
+                LabSwitch("Filled", appearance.backdropShapesFilled,
+                    supporting = "Solid shapes instead of outlines") { appearance.chooseBackdropShapesFilled(it) }
             if (style != BackdropStyle.Static)
                 LabSwitch("Beat reactive", appearance.backdropBeatReactive,
                     indicator = { if (appearance.backdropBeatReactive && playing) BeatMeter() }) {

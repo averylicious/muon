@@ -131,6 +131,7 @@ class AppearanceSettingsTest {
         assertEquals(false, settings.backdropFocusZone)
         assertEquals(false, settings.backdropSoftInk)
         assertEquals(false, settings.backdropLowerBlur)
+        assertEquals(false, settings.backdropShapesFilled)
         assertEquals(ThemeChoice.System, settings.theme)
     }
 
@@ -154,6 +155,7 @@ class AppearanceSettingsTest {
         settings.chooseBackdropFocusZone(true)
         settings.chooseBackdropSoftInk(true)
         settings.chooseBackdropLowerBlur(true)
+        settings.chooseBackdropShapesFilled(true)
         settings.chooseTheme(ThemeChoice.Dark)
         val restarted = AppearanceSettings(prefs)
         assertEquals(BackdropStyle.M3eShapes, restarted.backdropStyle)
@@ -173,6 +175,7 @@ class AppearanceSettingsTest {
         assertEquals(true, restarted.backdropFocusZone)
         assertEquals(true, restarted.backdropSoftInk)
         assertEquals(true, restarted.backdropLowerBlur)
+        assertEquals(true, restarted.backdropShapesFilled)
         assertEquals(ThemeChoice.Dark, restarted.theme)
         assertEquals("hide", prefs.getString("backdrop_pause_fade", null))
     }
@@ -209,6 +212,7 @@ class AppearanceSettingsTest {
         settings.chooseBackdropFocusZone(true)
         settings.chooseBackdropSoftInk(true)
         settings.chooseBackdropLowerBlur(true)
+        settings.chooseBackdropShapesFilled(true)
         settings.chooseTheme(ThemeChoice.Light)
         settings.previewBackdropPlayRise(1.8f)
         settings.previewBackdropPauseBlurDp(7f)
@@ -223,6 +227,7 @@ class AppearanceSettingsTest {
         assertEquals(false, settings.backdropFocusZone)
         assertEquals(false, settings.backdropSoftInk)
         assertEquals(false, settings.backdropLowerBlur)
+        assertEquals(false, settings.backdropShapesFilled)
         assertEquals(ThemeChoice.Light, settings.theme)
         assertEquals(BACKDROP_PLAY_RISE_DEFAULT_SEC, settings.backdropPlayRiseSec, 0f)
         assertEquals(BACKDROP_PAUSE_BLUR_DEFAULT_DP, settings.backdropPauseBlurDp, 0f)

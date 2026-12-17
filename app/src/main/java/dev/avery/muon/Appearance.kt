@@ -247,6 +247,9 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
     /** Visual separation lab toggle C (Android 17 QPR2): progressive blur behind the lower controls. */
     var backdropLowerBlur by mutableStateOf(prefs.getBoolean(KEY_BACKDROP_LOWER_BLUR, false))
         private set
+    /** M3eShapes only: solid shapes in the container colours instead of outlines. */
+    var backdropShapesFilled by mutableStateOf(prefs.getBoolean(KEY_BACKDROP_SHAPES_FILLED, false))
+        private set
 
     init {
         Expressive.blur = prefs.getBoolean(KEY_EXPRESSIVE_BLUR, true)
@@ -377,6 +380,12 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
         prefs.edit().putBoolean(KEY_BACKDROP_LOWER_BLUR, enabled).apply()
     }
 
+    fun chooseBackdropShapesFilled(enabled: Boolean) {
+        if (enabled == backdropShapesFilled) return
+        backdropShapesFilled = enabled
+        prefs.edit().putBoolean(KEY_BACKDROP_SHAPES_FILLED, enabled).apply()
+    }
+
     /** Every backdrop choice back to its default; the rest of Appearance is left alone. */
     fun resetBackdrop() {
         backdropStyle = backdropStyleFrom(null)
@@ -396,12 +405,14 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
         backdropFocusZone = false
         backdropSoftInk = false
         backdropLowerBlur = false
+        backdropShapesFilled = false
         prefs.edit().remove(KEY_BACKDROP_STYLE).remove(KEY_BACKDROP_GROUND).remove(KEY_BACKDROP_OPACITY)
             .remove(KEY_BACKDROP_TAPER).remove(KEY_BACKDROP_PLAY_RISE).remove(KEY_BACKDROP_TOPO_VEIL)
             .remove(KEY_BACKDROP_BEAT_REACTIVE).remove(KEY_BACKDROP_BEAT_PULSE).remove(KEY_BACKDROP_BEAT_SPEED)
             .remove(KEY_BACKDROP_PAUSE_FADE).remove(KEY_BACKDROP_PAUSE_BLUR).remove(KEY_BACKDROP_PAUSE_BLUR_DP)
             .remove(KEY_VIBRANT_MINI_PLAYER).remove(KEY_BACKDROP_GLASS_CONTROLS).remove(KEY_BACKDROP_FOCUS_ZONE)
-            .remove(KEY_BACKDROP_SOFT_INK).remove(KEY_BACKDROP_LOWER_BLUR).apply()
+            .remove(KEY_BACKDROP_SOFT_INK).remove(KEY_BACKDROP_LOWER_BLUR)
+            .remove(KEY_BACKDROP_SHAPES_FILLED).apply()
     }
 
     fun chooseBarSurface(choice: BarSurface) {
@@ -463,6 +474,7 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
         const val KEY_BACKDROP_FOCUS_ZONE = "backdrop_focus_zone"
         const val KEY_BACKDROP_SOFT_INK = "backdrop_soft_ink"
         const val KEY_BACKDROP_LOWER_BLUR = "backdrop_lower_blur"
+        const val KEY_BACKDROP_SHAPES_FILLED = "backdrop_shapes_filled"
     }
 }
 

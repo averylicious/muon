@@ -49,6 +49,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.asAndroidPath
+import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -345,7 +346,7 @@ internal fun NowPlayingBackdrop(url: String?, style: BackdropStyle, ground: Back
     taperSec: Float, playRiseSec: Float, topoVeil: Boolean, beatReactive: Boolean, beatPulse: Boolean,
     beatSpeed: Boolean, pauseFade: BackdropPauseFade, pauseBlur: Boolean, pauseBlurDp: Float, playing: Boolean,
     modifier: Modifier = Modifier, focusZone: Boolean = false, softInk: Boolean = false,
-    lowerBlur: Boolean = false, readingView: Boolean = false) {
+    lowerBlur: Boolean = false, readingView: Boolean = false, shapesFilled: Boolean = false) {
     val colors = MaterialTheme.colorScheme
     if (colors.background == Color.Black) return
     val cover = showCoverBackdrop(Expressive.blur, colors.background)
@@ -369,7 +370,7 @@ internal fun NowPlayingBackdrop(url: String?, style: BackdropStyle, ground: Back
                 BackdropStyle.Breathing -> if (topoVeil) Contours(clock, lineInk, opacity, focusZone, readingView)
                 BackdropStyle.Topographic -> Contours(clock, lineInk, opacity, focusZone, readingView)
                 BackdropStyle.M3eShapes -> LivingShapes(clock, colors, opacity, overWash = washed,
-                    focusZone = focusZone, softInk = softInk, readingView = readingView)
+                    focusZone = focusZone, softInk = softInk, readingView = readingView, filled = shapesFilled)
                 BackdropStyle.Static -> Unit
             }
         }
@@ -584,7 +585,7 @@ private val ShapeStrokeBold = 2.2.dp
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun LivingShapes(clock: BackdropClock, colors: ColorScheme, opacity: Float, overWash: Boolean,
-    focusZone: Boolean, softInk: Boolean, readingView: Boolean) {
+    focusZone: Boolean, softInk: Boolean, readingView: Boolean, filled: Boolean) {
     // Morphs and their collision profiles take tens of milliseconds to build, so they are built off the main
     // thread and the outlines appear once they are ready.
     val ready by produceState<Pair<Array<Morph>, ShapeField>?>(null) {
@@ -601,7 +602,9 @@ private fun LivingShapes(clock: BackdropClock, colors: ColorScheme, opacity: Flo
     val stepped = remember { LongArray(1) }
     val drawnPhase = remember { FloatArray(1) }
     val primaryTint = if (softInk) lerp(colors.outline, colors.primary, 0.50f) else colors.primary
-    val tints = arrayOf(primaryTint, colors.tertiary, colors.secondary, colors.tertiary)
+    // Filled, the container colours: solid shapes in the line colours would compete with the controls.
+    val tints = if (filled) arrayOf(colors.primaryContainer, colors.tertiaryContainer, colors.secondaryContainer,
+        colors.tertiaryContainer) else arrayOf(primaryTint, colors.tertiary, colors.secondary, colors.tertiary)
     val weight = ((opacity - BACKDROP_OPACITY_MIN) / (BACKDROP_OPACITY_MAX - BACKDROP_OPACITY_MIN)).coerceIn(0f, 1f)
     Spacer(Modifier.fillMaxSize().drawWithCache {
         field.resize(size.width, size.height)
@@ -626,7 +629,8 @@ private fun LivingShapes(clock: BackdropClock, colors: ColorScheme, opacity: Flo
             }
             val punch = clock.beat
             val macro = clock.macro
-            val stroke = Stroke(width = baseStrokePx + punchStrokePx * punch, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            val drawStyle = if (filled) Fill
+                else Stroke(width = baseStrokePx + punchStrokePx * punch, cap = StrokeCap.Round, join = StrokeJoin.Round)
             for (i in field.bodies.indices) {
                 val body = field.bodies[i]
                 // Flexes toward the morph partner on kicks and settles back cleanly without expanding past clearance.
@@ -643,8 +647,8 @@ private fun LivingShapes(clock: BackdropClock, colors: ColorScheme, opacity: Flo
                 matrix.postTranslate(body.x * unit, body.y * unit)
                 outlines[i].asAndroidPath().transform(matrix, placed.asAndroidPath())
                 val alpha = shapeLineAlpha(opacity, overWash, punch, body.bumpGlow, macro)
-                if (focusBrushes != null) drawPath(placed, focusBrushes[i], alpha = alpha, style = stroke)
-                else drawPath(placed, tints[i], alpha = alpha, style = stroke)
+                if (focusBrushes != null) drawPath(placed, focusBrushes[i], alpha = alpha, style = drawStyle)
+                else drawPath(placed, tints[i], alpha = alpha, style = drawStyle)
             }
         }
     })
