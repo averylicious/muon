@@ -1,6 +1,7 @@
 package dev.avery.muon
 
 import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.ApplicationInfo
@@ -14,12 +15,18 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.session.CacheBitmapLoader
 import androidx.media3.session.DefaultMediaNotificationProvider
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.audio.ForwardingAudioSink
+import androidx.media3.exoplayer.audio.TeeAudioProcessor
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.util.EventLogger
 import androidx.media3.extractor.text.SubtitleParser
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import java.nio.ByteBuffer
 
 @androidx.annotation.OptIn(UnstableApi::class)
 class PlaybackService : MediaSessionService() {
@@ -31,7 +38,7 @@ class PlaybackService : MediaSessionService() {
         setMediaNotificationProvider(DefaultMediaNotificationProvider.Builder(this).build().apply {
             setSmallIcon(R.drawable.ic_notification)
         })
-        val player = ExoPlayer.Builder(this)
+        val player = ExoPlayer.Builder(this, BeatTapRenderersFactory(this))
             .setMediaSourceFactory(DefaultMediaSourceFactory(
                 OfflineStore.playbackSource(this, OkHttpDataSource.Factory(Transport.client)),
                 audioExtractorsFactory())
@@ -47,6 +54,7 @@ class PlaybackService : MediaSessionService() {
         if ((applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0) player.addAnalyticsListener(EventLogger("MuonPlayer"))
         player.addListener(object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                PlaybackBeat.onTrackChanged(mediaItem?.mediaId)
                 if (mediaItem == null || OfflineStore.phoneOnlyView || isSavedHandle(mediaItem.mediaId)) return
                 val extras = mediaItem.mediaMetadata.extras
                 OfflineStore.copyPlayed(this@PlaybackService, mediaItem.mediaId, extras?.getByteArray(SONG_EXTRA),
@@ -71,6 +79,7 @@ class PlaybackService : MediaSessionService() {
             if (id != null && applied != null) loudness.remember(id, applied)
             val gain = loudness.playbackGainFor(id, applied)
             player.volume = loudness.volumeFor(id, applied)
+            PlaybackBeat.setReplayGainDb(gain ?: 0f)
             val selectedAudio = tracks.groups.any { it.type == C.TRACK_TYPE_AUDIO && it.isSelected }
             // Empty/unselected tracks mean loading, not missing tags.
             PlaybackLoudness.current = loudnessPlayback(id, id != null && selectedAudio,
@@ -135,3 +144,45 @@ fun TauonTrack.mediaItem(endpoint: ServerEndpoint): MediaItem = MediaItem.Builde
             putBoolean(LYRICS_EXTRA, hasLyrics)
         }).build())
     .build().let(::queueOccurrence)
+
+// DefaultRenderersFactory's own sink plus the backdrop's beat tap.
+@androidx.annotation.OptIn(UnstableApi::class)
+private class BeatTapRenderersFactory(context: Context) : DefaultRenderersFactory(context) {
+    override fun buildAudioSink(context: Context, enableFloatOutput: Boolean,
+        enableAudioOutputPlaybackParams: Boolean): AudioSink =
+        BeatClockAudioSink(DefaultAudioSink.Builder(context)
+            .setAudioProcessors(arrayOf(TeeAudioProcessor(PlaybackBeat.audioSink)))
+            .setEnableFloatOutput(enableFloatOutput)
+            .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
+            .build())
+}
+
+// Tells PlaybackBeat which presentation time the tap is reading and which one is being heard. The
+// renderer asks for the position on every playback-loop pass, so the heard clock stays current.
+@androidx.annotation.OptIn(UnstableApi::class)
+private class BeatClockAudioSink(sink: AudioSink) : ForwardingAudioSink(sink) {
+    override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
+        PlaybackBeat.onSinkInput(presentationTimeUs)
+        try {
+            return super.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
+        } finally {
+            PlaybackBeat.onSinkInputDone()
+        }
+    }
+
+    override fun getCurrentPositionUs(sourceEnded: Boolean): Long {
+        val positionUs = super.getCurrentPositionUs(sourceEnded)
+        if (positionUs != AudioSink.CURRENT_POSITION_NOT_SET) PlaybackBeat.syncHeardPosition(positionUs, System.nanoTime())
+        return positionUs
+    }
+
+    override fun flush() {
+        super.flush()
+        PlaybackBeat.onSinkFlush()
+    }
+
+    override fun reset() {
+        super.reset()
+        PlaybackBeat.onSinkFlush()
+    }
+}

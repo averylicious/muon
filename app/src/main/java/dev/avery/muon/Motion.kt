@@ -69,6 +69,9 @@ internal val PageBackEasing: Easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 internal fun <T> motionShort(): FiniteAnimationSpec<T> = spring(dampingRatio = 1f, stiffness = 3800f)
 internal fun <T> motionMedium(): FiniteAnimationSpec<T> = spring(dampingRatio = 1f, stiffness = 1600f)
 
+/** Ambient track-to-track colour and wash melt: ~700 ms critically damped settle with no overshoot. */
+internal fun <T> motionAmbient(): FiniteAnimationSpec<T> = spring(dampingRatio = 1f, stiffness = 75f)
+
 /**
  * For what moves or changes size; overshoots a little. Like the effects springs, its values are copied
  * from Material's `ExpressiveMotionTokens`, which are internal.

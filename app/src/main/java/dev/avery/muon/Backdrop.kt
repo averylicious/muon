@@ -144,8 +144,8 @@ internal class BackdropGroup {
 internal fun Modifier.backdropMember(group: BackdropGroup?, shape: Shape): Modifier =
     if (group == null || !backdropOnThisPhone) this else then(BackdropMemberElement(group, shape))
 
-internal fun Modifier.backdropGroup(group: BackdropGroup?, radius: Dp): Modifier =
-    if (group == null || !backdropOnThisPhone) this else then(BackdropGroupElement(group, radius))
+internal fun Modifier.backdropGroup(group: BackdropGroup?, radius: Dp, saturation: Float = 1f): Modifier =
+    if (group == null || !backdropOnThisPhone) this else then(BackdropGroupElement(group, radius, saturation))
 
 /** The smallest rect holding every rect with an area, or null when none has one. */
 internal fun unionOf(rects: List<Rect>): Rect? = rects.filter { it.width > 0f && it.height > 0f }
@@ -190,13 +190,14 @@ internal class BackdropMemberNode(private var group: BackdropGroup, shape: Shape
 }
 
 @RequiresApi(Build.VERSION_CODES.BAKLAVA)
-private data class BackdropGroupElement(val group: BackdropGroup, val radius: Dp) : ModifierNodeElement<BackdropGroupNode>() {
-    override fun create() = BackdropGroupNode(group, radius)
-    override fun update(node: BackdropGroupNode) = node.update(group, radius)
+private data class BackdropGroupElement(val group: BackdropGroup, val radius: Dp, val saturation: Float) :
+    ModifierNodeElement<BackdropGroupNode>() {
+    override fun create() = BackdropGroupNode(group, radius, saturation)
+    override fun update(node: BackdropGroupNode) = node.update(group, radius, saturation)
 }
 
 @RequiresApi(Build.VERSION_CODES.BAKLAVA)
-private class BackdropGroupNode(private var group: BackdropGroup, private var radius: Dp) :
+private class BackdropGroupNode(private var group: BackdropGroup, private var radius: Dp, private var saturation: Float) :
     Modifier.Node(), DrawModifierNode, GlobalPositionAwareModifierNode {
     private var coordinates: LayoutCoordinates? = null
     private var backdrop: Backdrop? = null
@@ -219,7 +220,7 @@ private class BackdropGroupNode(private var group: BackdropGroup, private var ra
         invalidateDraw()
     }
 
-    fun update(group: BackdropGroup, radius: Dp) {
+    fun update(group: BackdropGroup, radius: Dp, saturation: Float) {
         var changed = false
         if (group !== this.group) {
             if (this.group.host === this) this.group.host = null
@@ -227,8 +228,9 @@ private class BackdropGroupNode(private var group: BackdropGroup, private var ra
             if (isAttached) group.host = this
             changed = true
         }
-        if (radius != this.radius) {
+        if (radius != this.radius || saturation != this.saturation) {
             this.radius = radius
+            this.saturation = saturation
             backdrop = null
             changed = true
         }
@@ -255,7 +257,7 @@ private class BackdropGroupNode(private var group: BackdropGroup, private var ra
             shape.set(edge.asAndroidPath())
             shape.offset(-union.left, -union.top)
             if (backdrop == null || backdropDensity != density) {
-                backdrop = Backdrop(BlurRadiusSpec.uniform(radius).createRenderEffect(size, this).asAndroidRenderEffect(), 1f)
+                backdrop = Backdrop(BlurRadiusSpec.uniform(radius).createRenderEffect(size, this).asAndroidRenderEffect(), saturation)
                 backdropDensity = density
             }
             backdrop?.draw(this, union, edge, shape)

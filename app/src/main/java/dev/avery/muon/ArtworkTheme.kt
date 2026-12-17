@@ -120,7 +120,7 @@ private fun animated(target: ColorScheme): ColorScheme {
             fade.from = lerpColorScheme(fade.from, fade.to, fade.progress.value)
             fade.to = next
             fade.progress.snapTo(0f)
-            fade.progress.animateTo(1f, motionMedium())
+            fade.progress.animateTo(1f, motionAmbient())
         }
     }
     val progress = fade.progress.value

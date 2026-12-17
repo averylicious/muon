@@ -112,7 +112,7 @@ internal fun SavedCopies(library: SavedLibraryState, current: String?, playing: 
     val banner = remember(retryable) { retryBannerText(retryable) }
     @Composable
     fun LazyItemScope.row(entry: SavedEntry, index: Int, size: Int) {
-        SavedRow(entry, current == entry.ref.handle, playing, ready, groupPlace(index, size),
+        SavedRow(entry, current == entry.ref.handle, playing && current == entry.ref.handle, ready, groupPlace(index, size),
             progress = progress[entry.ref.requestId], retryBlocked = retryBlocker(entry.from),
             retry = if (entry.canRetry) ({ retry(listOf(entry)) }) else null,
             open = { details = entry }, play = { play(shown, entry) },
