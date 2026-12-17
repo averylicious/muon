@@ -24,7 +24,7 @@ internal fun blurBehindAmount(sheetPosition: Float, menu: Float, edgeBand: Boole
 }
 
 /** Android 17 QPR2's backdrop blurs just the library above the player's edge ([PlayerEdgeBlur]). */
-internal fun playerEdgeBlurOn(): Boolean = Expressive.blur && backdropOnThisPhone
+internal fun playerEdgeBlurOn(): Boolean = Expressive.blur && backdropOnThisPhone && Expressive.behindPlayer == BehindPlayer.Band
 
 /**
  * Both the sheet and [menu] (0 to 1, the song actions sheet) are read in the draw phase, so a moving sheet
@@ -33,7 +33,8 @@ internal fun playerEdgeBlurOn(): Boolean = Expressive.blur && backdropOnThisPhon
  */
 internal fun Modifier.blurBehind(sheet: PlayerSheet, menu: () -> Float): Modifier =
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) this else graphicsLayer {
-        val amount = if (Expressive.blur) blurBehindAmount(sheet.position.value, menu(), playerEdgeBlurOn()) else 0f
+        val amount = if (Expressive.blur) blurBehindAmount(sheet.position.value, menu(),
+            playerEdgeBlurOn() || Expressive.behindPlayer == BehindPlayer.Dim) else 0f
         val radius = amount * BLUR_BEHIND_RADIUS.toPx()
         // Under half a pixel the blur cannot be seen, and leaving it off spares the GPU its pass.
         renderEffect = if (radius < 0.5f) null else BlurEffect(radius, radius, TileMode.Clamp)

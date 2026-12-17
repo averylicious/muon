@@ -89,7 +89,11 @@ internal fun barSurfaceLabel(choice: BarSurface): String = when (choice) {
 internal object Expressive {
     /** The switch for every blur Muon draws. */
     var blur by mutableStateOf(true)
+    // Disposable test of what sits behind a moving player; removed once one is chosen.
+    var behindPlayer by mutableStateOf(BehindPlayer.Band)
 }
+
+internal enum class BehindPlayer { Band, Blur, Dim }
 
 /**
  * Stored apart from the connection preferences on purpose: disconnecting clears those, and an
@@ -121,6 +125,13 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
 
     init {
         Expressive.blur = prefs.getBoolean(KEY_EXPRESSIVE_BLUR, true)
+        Expressive.behindPlayer = BehindPlayer.entries.firstOrNull { it.name == prefs.getString(KEY_BEHIND_PLAYER, null) }
+            ?: BehindPlayer.Band
+    }
+
+    fun chooseBehindPlayer(choice: BehindPlayer) {
+        Expressive.behindPlayer = choice
+        prefs.edit().putString(KEY_BEHIND_PLAYER, choice.name).apply()
     }
 
     fun chooseNavBar(style: NavBarStyle) {
@@ -183,6 +194,7 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
         const val KEY_PALETTE = "palette"
         const val KEY_AMOLED = "amoled"
         const val KEY_EXPRESSIVE_BLUR = "expressive_blur"
+        const val KEY_BEHIND_PLAYER = "behind_player_test"
         const val KEY_BAR_SURFACE = "bar_surface"
         const val KEY_NAV_BAR = "nav_bar"
         const val KEY_TUCK_IN = "tuck_in"
