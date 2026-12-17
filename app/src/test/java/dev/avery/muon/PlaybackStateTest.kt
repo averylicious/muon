@@ -1,7 +1,9 @@
 package dev.avery.muon
 
 import androidx.media3.common.Player
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -26,5 +28,16 @@ class PlaybackStateTest {
         assertFalse(PlaybackUi(playing = true, buffering = true, stalled = true).moving)
         assertFalse(PlaybackUi(playing = false, buffering = false, stalled = false).moving)
         assertFalse(PlaybackUi(playing = false, buffering = true, stalled = true).moving)
+    }
+
+    @Test fun withoutPlayStateIsEqualAcrossPlayAndPauseButNotAcrossSongs() {
+        val playing = PlaybackUi(playing = true, sounding = true, duration = 1_000, occurrenceKey = "a")
+        val paused = playing.copy(playing = false, sounding = false)
+        val stalled = playing.copy(stalled = true)
+        assertEquals(playing.withoutPlayState(), paused.withoutPlayState())
+        assertEquals(playing.withoutPlayState(), stalled.withoutPlayState())
+        assertFalse(playing.withoutPlayState().moving)
+        assertNotEquals(playing.withoutPlayState(), playing.copy(occurrenceKey = "b").withoutPlayState())
+        assertNotEquals(playing.withoutPlayState(), playing.copy(shuffle = true).withoutPlayState())
     }
 }
