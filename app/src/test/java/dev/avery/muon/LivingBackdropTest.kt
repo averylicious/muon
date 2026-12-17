@@ -46,6 +46,28 @@ class LivingBackdropTest {
         assertEquals(0f, settle(1f, playing = false, taper, taper), 0f)
     }
 
+    @Test fun pausingSpreadsOverTheWholeTaperAndStartsAndLandsGently() {
+        val taper = 8f
+        assertEquals(0.5f, settle(1f, playing = false, taper / 2f, taper), 0.03f)
+        val firstFrame = 1f - stepBackdropEnergy(1f, playing = false, frame, taper)
+        var e = 1f
+        var steepest = 0f
+        repeat((taper / frame).toInt()) {
+            val next = stepBackdropEnergy(e, playing = false, frame, taper)
+            steepest = maxOf(steepest, e - next)
+            e = next
+        }
+        assertTrue("first frame barely moves: $firstFrame vs $steepest", firstFrame < steepest / 20f)
+        assertTrue("never drops faster than a straight line by more than pi/2: $steepest",
+            steepest <= frame / taper * 1.6f)
+    }
+
+    @Test fun resumingMidTaperContinuesFromTheSameEnergy() {
+        val half = settle(1f, playing = false, 1.4f, 2.8f)
+        val resumed = stepBackdropEnergy(half, playing = true, frame, 2.8f, playRiseSec = 0.35f)
+        assertTrue("resume rises from where the pause was: $half -> $resumed", resumed > half && resumed - half < 0.2f)
+    }
+
     @Test fun aLongerTaperCoastsLonger() {
         assertTrue(settle(1f, playing = false, 1f, taper = 4f) > settle(1f, playing = false, 1f, taper = 1f))
     }
@@ -58,7 +80,9 @@ class LivingBackdropTest {
             assertTrue(e >= previous)
             previous = e
         }
-        assertTrue("0.35 s in, nearly clear even with an 8 s pause taper: $e", e in 0.92f..0.99f)
+        assertEquals("clear at the 0.35 s play ramp even with an 8 s pause taper", 1f, e, 0f)
+        assertTrue("first frame of Play eases in: ${stepBackdropEnergy(0f, playing = true, frame, 8f)}",
+            stepBackdropEnergy(0f, playing = true, frame, 8f) < 0.03f)
         assertEquals("ramp-up does not depend on pause taper",
             stepBackdropEnergy(0f, playing = true, frame, 1f),
             stepBackdropEnergy(0f, playing = true, frame, 8f), 0f)
@@ -111,23 +135,33 @@ class LivingBackdropTest {
         assertEquals(0f, env.step(pulse = 0f, energy = 1f, dtSec = frame), 0f)
         // Soft ghost note stays proportionally soft (no binary 0.8 jump).
         var soft = 0f
-        repeat(6) { soft = env.step(pulse = 0.35f, energy = 1f, dtSec = frame) }
+        repeat(8) { soft = env.step(pulse = 0.35f, energy = 1f, dtSec = frame) }
         assertTrue("ghost note stays proportional: $soft", soft in 0.30f..0.36f)
-        // Strong kick rises smoothly over ~25 ms rather than snapping in one frame.
-        val first = env.step(pulse = 0.95f, energy = 1f, dtSec = frame)
-        assertTrue("first frame eases in: $first", first in 0.50f..0.85f)
-        var peak = first
-        repeat(5) { peak = env.step(pulse = 0.95f, energy = 1f, dtSec = frame) }
-        assertTrue("climbs to full hit: $peak", peak > 0.90f)
+        // A strong kick starts from zero speed: one 120 Hz frame moves it only a little.
+        val first = BeatEnvelope().step(pulse = 0.95f, energy = 1f, dtSec = 1f / 120f)
+        assertTrue("first 120 Hz frame eases in: $first", first < 0.1f)
+        var peak = 0f
+        val kick = BeatEnvelope()
+        repeat(8) { peak = kick.step(pulse = 0.95f, energy = 1f, dtSec = frame) }
+        assertTrue("climbs to full hit within ~130 ms: $peak", peak > 0.90f)
         // Decays monotonically back near rest within ~500 ms so the next beat breathes.
         var previous = peak
         repeat(30) {
-            val next = env.step(pulse = 0f, energy = 1f, dtSec = frame)
+            val next = kick.step(pulse = 0f, energy = 1f, dtSec = frame)
             assertTrue("smooth monotonic decay: $next < $previous", next < previous)
             previous = next
         }
         assertTrue("mostly settled after half a second: $previous", previous < 0.08f)
         assertEquals(0f, env.step(pulse = 1f, energy = 0f, dtSec = frame), 0f)
+    }
+
+    @Test fun songLevelsGlideInsteadOfJumping() {
+        val step = glideBackdropLevel(0.8f, 0f, 1f / 120f)
+        assertTrue("one frame moves a level only a little: $step", step > 0.77f)
+        var level = 0.8f
+        repeat(60) { level = glideBackdropLevel(level, 0f, frame) }
+        assertTrue("settles within a second: $level", level < 0.04f)
+        assertEquals(0.5f, glideBackdropLevel(0.5f, 0.9f, -1f), 0f)
     }
 
     @Test fun pauseFadeKeepsDimsOrHidesTheLines() {

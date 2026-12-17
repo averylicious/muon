@@ -64,6 +64,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlin.math.PI
+import kotlin.math.acos
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.hypot
@@ -73,30 +75,36 @@ import kotlin.math.sin
 
 // A resume or a long stall counts as this long, so the phase never leaps.
 private const val BACKDROP_MAX_FRAME_SEC = 0.1f
-// 3 time constants lands at 95% clear right at playRiseSec.
-private const val BACKDROP_RISE_RATE = 3f
-// A little over ln(1000), so a pause falls below BACKDROP_REST_ENERGY just before the taper ends.
-private const val BACKDROP_FALL_RATE = 7.5f
 internal const val BACKDROP_REST_ENERGY = 0.001f
 
 /**
- * Energy is how fast the backdrop moves, 0 at rest to 1 while playing. Play eases smoothly to 95%
- * clear in [playRiseSec] regardless of [taperSec]; pausing decays slowly to 0 over [taperSec]. [dtSec]
- * is clamped to 0..0.1 s.
+ * Energy is how fast the backdrop moves, 0 at rest to 1 while playing. Play reaches 1 in [playRiseSec]
+ * regardless of [taperSec]; a pause reaches 0 in [taperSec], both along a half-cosine. [dtSec] is
+ * clamped to 0..0.1 s.
  */
 internal fun stepBackdropEnergy(energy: Float, playing: Boolean, dtSec: Float, taperSec: Float,
     playRiseSec: Float = BACKDROP_PLAY_RISE_DEFAULT_SEC): Float {
     val dt = dtSec.coerceIn(0f, BACKDROP_MAX_FRAME_SEC)
-    return if (playing) {
-        val rise = playRiseSec.coerceAtLeast(BACKDROP_PLAY_RISE_MIN_SEC)
-        val next = 1f - (1f - energy) * exp(-dt * BACKDROP_RISE_RATE / rise)
-        if (1f - next < BACKDROP_REST_ENERGY) 1f else next
-    } else {
-        val taper = taperSec.coerceAtLeast(BACKDROP_TAPER_MIN_SEC)
-        val next = energy * exp(-dt * BACKDROP_FALL_RATE / taper)
-        if (next < BACKDROP_REST_ENERGY) 0f else next
+    if (dt == 0f) return energy
+    val along = acos(1.0 - 2.0 * energy.coerceIn(0f, 1f)) / PI
+    val next = if (playing) along + dt / playRiseSec.coerceAtLeast(BACKDROP_PLAY_RISE_MIN_SEC)
+        else along - dt / taperSec.coerceAtLeast(BACKDROP_TAPER_MIN_SEC)
+    val e = ((1.0 - cos(PI * next.coerceIn(0.0, 1.0))) / 2.0).toFloat()
+    // Snapping only towards the destination: near the start the curve moves too little per frame to leave it.
+    return when {
+        playing && 1f - e < BACKDROP_REST_ENERGY -> 1f
+        !playing && e < BACKDROP_REST_ENERGY -> 0f
+        else -> e
     }
 }
+
+// Macro and tempo levels glide this long, so a pause, a resume or a jump in the song never moves the map in one frame.
+private const val BACKDROP_LEVEL_GLIDE_SEC = 0.3f
+// Until audio after a resume reaches the speaker the tap reads 0; the last levels hold that long at most.
+private const val BACKDROP_HEARD_WARMUP_SEC = 0.8f
+
+internal fun glideBackdropLevel(current: Float, target: Float, dtSec: Float): Float =
+    current + (target - current) * (1f - exp(-dtSec.coerceIn(0f, BACKDROP_MAX_FRAME_SEC) / BACKDROP_LEVEL_GLIDE_SEC))
 
 /** Target pace under beat speed: calm on whisper/slow songs, driving on fast/bassy ramps and drops. */
 internal fun targetBackdropPace(macro: Float, punch: Float, speedReactive: Boolean, activity: Float = 1f): Float {
@@ -126,17 +134,19 @@ internal const val BACKDROP_SPEED_PUNCH = 0.75f
 internal const val BACKDROP_PACE_SLEW_PER_SEC = 4.0f
 internal const val BEAT_ATTACK_SEC = 0.025f
 internal const val BEAT_DECAY_SEC = 0.18f
+internal const val BEAT_GLIDE_SEC = 0.03f
 private const val BACKDROP_BEAT_LIFT = 2.2f
 private const val BACKDROP_BEAT_LIFT_MAX = 0.07f
 private const val BACKDROP_PAUSE_DIM = 0.35f
 
 /**
  * Proportional display smoother for kick punches: preserves the full 0..1 dynamic range (no binary floor),
- * softens sudden rises over [BEAT_ATTACK_SEC] so 120 Hz frames never pop, and glides back to rest in
- * [BEAT_DECAY_SEC] so each kick reads as a distinct breath.
+ * rises over [BEAT_ATTACK_SEC] then [BEAT_GLIDE_SEC] so 120 Hz frames never pop, and glides back to rest
+ * in [BEAT_DECAY_SEC] so each kick reads as a distinct breath.
  */
 internal class BeatEnvelope {
     private var rawValue = 0f
+    private var shown = 0f
 
     fun step(pulse: Float, energy: Float, dtSec: Float): Float {
         val dt = dtSec.coerceIn(0f, BACKDROP_MAX_FRAME_SEC)
@@ -148,11 +158,14 @@ internal class BeatEnvelope {
             val next = rawValue * exp(-dt / BEAT_DECAY_SEC)
             if (next < BACKDROP_REST_ENERGY) 0f else next
         } else 0f
-        return rawValue * e
+        val next = shown + (rawValue - shown) * (1f - exp(-dt / BEAT_GLIDE_SEC))
+        shown = if (rawValue == 0f && next < BACKDROP_REST_ENERGY) 0f else next
+        return shown * e
     }
 
     fun reset() {
         rawValue = 0f
+        shown = 0f
     }
 }
 
@@ -217,6 +230,12 @@ internal class BackdropClock(energy: Float) {
     var speedReactive = false
     /** Frame time of the latest [phase], for drawing that steps its own simulation. */
     var frameNanos = 0L
+    // Kept across play and pause, so neither restarts the drift speed or drops the song's levels.
+    internal var pace = 1f
+    internal var heardMacro = 0f
+    internal var heardActivity = 0f
+    internal var glidedMacro = 0f
+    internal var glidedActivity = 0f
 }
 
 // "Remove animations" sets the animator scale to 0.
@@ -242,18 +261,27 @@ private fun rememberBackdropClock(playing: Boolean, taperSec: Float, playRiseSec
     LaunchedEffect(playing, animate) {
         if (!animate) return@LaunchedEffect
         var last = withFrameNanos { it }
-        var pace = 1f
+        var heardFor = 0f
         while (playing || clock.energy > 0f) {
             val now = withFrameNanos { it }
             val dt = (now - last) / 1_000_000_000f
             last = now
             clock.energy = stepBackdropEnergy(clock.energy, playing, dt, taper, rise)
             val rawPunch = if (listening) PlaybackBeat.pulse(now) else 0f
-            val rawMacro = if (listening) PlaybackBeat.macro(now) else 0f
-            val rawActivity = if (listening) PlaybackBeat.activity(now) else 0f
+            if (listening) {
+                heardFor += dt
+                val macro = PlaybackBeat.macro(now)
+                if (macro > 0f || heardFor > BACKDROP_HEARD_WARMUP_SEC) {
+                    clock.heardMacro = macro
+                    clock.heardActivity = PlaybackBeat.activity(now)
+                }
+            }
+            // While paused the last heard levels hold and fade with energy instead of dropping to 0.
+            clock.glidedMacro = glideBackdropLevel(clock.glidedMacro, clock.heardMacro, dt)
+            clock.glidedActivity = glideBackdropLevel(clock.glidedActivity, clock.heardActivity, dt)
             val punchLevel = envelope.step(rawPunch, clock.energy, dt)
-            val macroLevel = rawMacro * clock.energy
-            val activityLevel = rawActivity * clock.energy
+            val macroLevel = clock.glidedMacro * clock.energy
+            val activityLevel = clock.glidedActivity * clock.energy
             clock.beat = if (pulsing) punchLevel else 0f
             clock.macro = if (pulsing) macroLevel else 0f
             clock.beatSpeed = if (surging) punchLevel else 0f
@@ -262,8 +290,8 @@ private fun rememberBackdropClock(playing: Boolean, taperSec: Float, playRiseSec
             clock.speedReactive = surging
             clock.frameNanos = now
             val targetPace = targetBackdropPace(clock.macroSpeed, clock.beatSpeed, surging, clock.activitySpeed)
-            pace = stepBackdropPace(pace, targetPace, dt)
-            clock.phaseDouble = advanceBackdropPhase(clock.phaseDouble, clock.energy, dt, pace)
+            clock.pace = stepBackdropPace(clock.pace, targetPace, dt)
+            clock.phaseDouble = advanceBackdropPhase(clock.phaseDouble, clock.energy, dt, clock.pace)
             clock.phase = clock.phaseDouble.toFloat()
         }
         envelope.reset()
