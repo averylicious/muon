@@ -26,13 +26,12 @@ internal data class PlaybackUi(val item: MediaItem? = null, val playing: Boolean
     // MediaItem.equals ignores Bundle extras; without this, switching between duplicate occurrences
     // of the same song would not recompose list highlights.
     val occurrenceKey: String? = null,
-    val sounding: Boolean = false,
     val stalled: Boolean = false) {
     val moving: Boolean get() = playing && !stalled
 }
 
 /** Equal across Play and Pause: its play fields always read false. */
-internal fun PlaybackUi.withoutPlayState(): PlaybackUi = copy(playing = false, sounding = false, stalled = false)
+internal fun PlaybackUi.withoutPlayState(): PlaybackUi = copy(playing = false, stalled = false)
 
 /** So the brief stall of an ordinary seek or skip does not flicker buffering UI. */
 internal const val BUFFERING_SHOW_DELAY_MS = 300L
@@ -50,6 +49,8 @@ internal fun playbackActive(playWhenReady: Boolean, @Player.State playbackState:
 internal class PlaybackState {
     var ui by mutableStateOf(PlaybackUi())
     var position by mutableLongStateOf(0L)
+    /** Whether sound is coming out now (Media3's isPlaying), apart from [ui] so its change alone recomposes nothing. */
+    var sounding by mutableStateOf(false)
     /**
      * Bumped when the queue, its order or what the player will accept changes, never by the ticker.
      * Replacing a queue with one of the same length, or toggling shuffle, changes the next cover without
@@ -98,7 +99,8 @@ internal fun rememberPlayback(player: MediaController?): PlaybackState {
                 player.playerError?.let(::playbackErrorMessage),
                 player.hasPreviousMediaItem(), player.hasNextMediaItem(), player.shuffleModeEnabled,
                 player.repeatMode, player.isCommandAvailable(Player.COMMAND_SEEK_TO_PREVIOUS),
-                item?.let(::queueOccurrenceKey), player.isPlaying, keepStalled)
+                item?.let(::queueOccurrenceKey), keepStalled)
+            state.sounding = player?.isPlaying == true
             state.position = player?.currentPosition?.coerceAtLeast(0) ?: 0L
         }
         val listener = object : Player.Listener {
@@ -118,7 +120,7 @@ internal fun rememberPlayback(player: MediaController?): PlaybackState {
     // would recompose the whole caller on every Play and Pause.
     LaunchedEffect(player) {
         if (player == null) return@LaunchedEffect
-        snapshotFlow { state.ui.sounding }.collectLatest { sounding ->
+        snapshotFlow { state.sounding }.collectLatest { sounding ->
             if (!sounding) return@collectLatest
             // In the background the released controller stays published (MainActivity.onStop) and would answer
             // 0 for the position on every tick.

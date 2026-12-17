@@ -31,8 +31,8 @@ class PlaybackStateTest {
     }
 
     @Test fun withoutPlayStateIsEqualAcrossPlayAndPauseButNotAcrossSongs() {
-        val playing = PlaybackUi(playing = true, sounding = true, duration = 1_000, occurrenceKey = "a")
-        val paused = playing.copy(playing = false, sounding = false)
+        val playing = PlaybackUi(playing = true, duration = 1_000, occurrenceKey = "a")
+        val paused = playing.copy(playing = false)
         val stalled = playing.copy(stalled = true)
         assertEquals(playing.withoutPlayState(), paused.withoutPlayState())
         assertEquals(playing.withoutPlayState(), stalled.withoutPlayState())
