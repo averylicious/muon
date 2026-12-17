@@ -24,6 +24,7 @@ import androidx.compose.material3.toPath
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -258,15 +259,19 @@ private fun rememberBackdropClock(playing: Boolean, taperSec: Float, playRiseSec
     val pulsing by rememberUpdatedState(beatReactive && beatPulse)
     val surging by rememberUpdatedState(beatReactive && beatSpeed)
     val envelope = remember { BeatEnvelope() }
-    LaunchedEffect(playing, animate) {
-        if (!animate) return@LaunchedEffect
+    val isPlaying by rememberUpdatedState(playing)
+    // One loop runs from Play until a pause comes to rest; Play and Pause in between only steer it, since
+    // relaunching it holds the backdrop still for the frames a new effect takes to start.
+    val running by remember { derivedStateOf { isPlaying || clock.energy > 0f } }
+    LaunchedEffect(running, animate) {
+        if (!running || !animate) return@LaunchedEffect
         var last = withFrameNanos { it }
         var heardFor = 0f
-        while (playing || clock.energy > 0f) {
+        while (isPlaying || clock.energy > 0f) {
             val now = withFrameNanos { it }
             val dt = (now - last) / 1_000_000_000f
             last = now
-            clock.energy = stepBackdropEnergy(clock.energy, playing, dt, taper, rise)
+            clock.energy = stepBackdropEnergy(clock.energy, isPlaying, dt, taper, rise)
             val rawPunch = if (listening) PlaybackBeat.pulse(now) else 0f
             if (listening) {
                 heardFor += dt
@@ -275,7 +280,7 @@ private fun rememberBackdropClock(playing: Boolean, taperSec: Float, playRiseSec
                     clock.heardMacro = macro
                     clock.heardActivity = PlaybackBeat.activity(now)
                 }
-            }
+            } else heardFor = 0f
             // While paused the last heard levels hold and fade with energy instead of dropping to 0.
             clock.glidedMacro = glideBackdropLevel(clock.glidedMacro, clock.heardMacro, dt)
             clock.glidedActivity = glideBackdropLevel(clock.glidedActivity, clock.heardActivity, dt)
