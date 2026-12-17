@@ -5,6 +5,7 @@ This directory separates what the app draws today from proposals, so coding and 
 - [`current/`](current/README.md) — **Real device screenshots** of the currently implemented app (Pixel 8, Gen 3 — M3 Expressive, frozen RC `.1420`). Always treat `current/` — then the Compose code — as ground truth for the existing UI. **Never place unimplemented proposals or drawn mockups inside `current/`.**
 - [`icons/`](icons/README.md) — **Active vector icon generator** (`muon_icons.py`) that produces `app/src/main/res/drawable/ic_*.xml`.
 - [`gen-4-progressive-blur/`](gen-4-progressive-blur/README.md) — **Proposal / target mockups** for Gen 4 - Progressive Blur (plan: [#796](https://github.com/averylicious/muon/issues/796)). Not the current app.
+- [`gen-5-explorations/`](gen-5-explorations/README.md) — **On-hold proposals** for reconnect, first run and the Library header, in two directions (M3 Expressive shapes or topographic lines). Not the current app and not yet a named generation.
 
 ## Design generations
 
