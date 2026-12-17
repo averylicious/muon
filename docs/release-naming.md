@@ -12,7 +12,8 @@ Name redesigns **`Gen N`** or **`Gen N - <descriptor>`**, never release-like num
 | Gen 2 | Collection redesign | "Muon 2.0", "UI 2.0" | `main` (`v0.2.0`) | Shipped, mockups retired | none |
 | Gen 3 | M3 Expressive (Refined) | "M3E", "Expressive alpha" | `main` (`v0.3.0`; retired `claude/m3-expressive-alpha`) | Current shipped baseline | `docs/design/current/` |
 | Gen 4 | Progressive Blur | — | `gen-4-progressive-blur` (from `v0.3.0`) | Proposal mockups, active branch | `docs/design/gen-4-progressive-blur/` |
-| Gen 5+ | `Gen N` / `Gen N - <descriptor>` | — | Dedicated branch off `main` | Future | `docs/design/gen-N*/` |
+| Gen 5 | Living Surfaces | "Gen 5 explorations" | `gen-5-living-surfaces`, cut from `main` after Gen 4 promotes | Proposal mockups, on hold | `docs/design/gen-5-living-surfaces/` |
+| Gen 6+ | `Gen N` / `Gen N - <descriptor>` | — | Dedicated branch off `main` | Future | `docs/design/gen-N*/` |
 
 - `docs/design/current/` holds **only real device screenshots** of what the app draws today, never proposals.
 - **Retire on ship:** retake `docs/design/current/` from real hardware and delete the superseded `docs/design/gen-N*/` folder.

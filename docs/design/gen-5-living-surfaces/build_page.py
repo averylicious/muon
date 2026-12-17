@@ -157,9 +157,9 @@ CSS = open(sys.argv[1]).read()
 body = ''.join(f'<section><h2>{t}</h2><p class="lead">{d}</p><div class="grid">{"".join(figs)}</div></section>' for t, d, figs in sections)
 print(f'''<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Muon: Connect, first run and Library header explorations</title>
+<title>Muon Gen 5 - Living Surfaces: Connect, first run and Library header</title>
 <style>{CSS}</style></head><body>
-<header><h1>Connect, first run and Library header explorations</h1>
+<header><h1>Gen 5 - Living Surfaces: Connect, first run and Library header</h1>
 <p><b>Proposal, not the current app.</b> Direction undecided: solid Material 3 Expressive shapes or Muon’s topographic lines. Motion stops under Reduce motion.</p></header>
 {body}
 </body></html>''')
