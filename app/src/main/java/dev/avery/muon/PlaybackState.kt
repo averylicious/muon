@@ -6,6 +6,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 
 /**
  * The moving position is deliberately excluded: this is compared for equality on every event, so
@@ -25,10 +26,12 @@ internal data class PlaybackUi(val item: MediaItem? = null, val playing: Boolean
     // MediaItem.equals ignores Bundle extras; without this, switching between duplicate occurrences
     // of the same song would not recompose list highlights.
     val occurrenceKey: String? = null,
-    val sounding: Boolean = false,
     val stalled: Boolean = false) {
     val moving: Boolean get() = playing && !stalled
 }
+
+/** Equal across Play and Pause: its play fields always read false. */
+internal fun PlaybackUi.withoutPlayState(): PlaybackUi = copy(playing = false, stalled = false)
 
 /** So the brief stall of an ordinary seek or skip does not flicker buffering UI. */
 internal const val BUFFERING_SHOW_DELAY_MS = 300L
@@ -46,6 +49,8 @@ internal fun playbackActive(playWhenReady: Boolean, @Player.State playbackState:
 internal class PlaybackState {
     var ui by mutableStateOf(PlaybackUi())
     var position by mutableLongStateOf(0L)
+    /** Whether sound is coming out now (Media3's isPlaying), apart from [ui] so its change alone recomposes nothing. */
+    var sounding by mutableStateOf(false)
     /**
      * Bumped when the queue, its order or what the player will accept changes, never by the ticker.
      * Replacing a queue with one of the same length, or toggling shuffle, changes the next cover without
@@ -94,7 +99,8 @@ internal fun rememberPlayback(player: MediaController?): PlaybackState {
                 player.playerError?.let(::playbackErrorMessage),
                 player.hasPreviousMediaItem(), player.hasNextMediaItem(), player.shuffleModeEnabled,
                 player.repeatMode, player.isCommandAvailable(Player.COMMAND_SEEK_TO_PREVIOUS),
-                item?.let(::queueOccurrenceKey), player.isPlaying, keepStalled)
+                item?.let(::queueOccurrenceKey), keepStalled)
+            state.sounding = player?.isPlaying == true
             state.position = player?.currentPosition?.coerceAtLeast(0) ?: 0L
         }
         val listener = object : Player.Listener {
@@ -110,23 +116,29 @@ internal fun rememberPlayback(player: MediaController?): PlaybackState {
         player?.addListener(listener); update()
         onDispose { player?.removeListener(listener) }
     }
-    val sounding = state.ui.sounding
-    LaunchedEffect(player, sounding) {
-        if (player == null || !sounding) return@LaunchedEffect
-        // In the background the released controller stays published (MainActivity.onStop) and would answer
-        // 0 for the position on every tick.
-        while (player.isConnected) {
-            state.position = player.currentPosition.coerceAtLeast(0)
-            delay(POSITION_TICK_MS)
+    // The effects read ui themselves: this function has no recomposition scope of its own, so a read here
+    // would recompose the whole caller on every Play and Pause.
+    LaunchedEffect(player) {
+        if (player == null) return@LaunchedEffect
+        snapshotFlow { state.sounding }.collectLatest { sounding ->
+            if (!sounding) return@collectLatest
+            // In the background the released controller stays published (MainActivity.onStop) and would answer
+            // 0 for the position on every tick.
+            while (player.isConnected) {
+                state.position = player.currentPosition.coerceAtLeast(0)
+                delay(POSITION_TICK_MS)
+            }
         }
     }
-    LaunchedEffect(state.ui.item?.mediaId, state.ui.buffering) {
-        if (!state.ui.buffering) {
-            if (state.ui.stalled) state.ui = state.ui.copy(stalled = false)
-            return@LaunchedEffect
+    LaunchedEffect(state) {
+        snapshotFlow { state.ui.item?.mediaId to state.ui.buffering }.collectLatest { (_, buffering) ->
+            if (!buffering) {
+                if (state.ui.stalled) state.ui = state.ui.copy(stalled = false)
+                return@collectLatest
+            }
+            delay(BUFFERING_SHOW_DELAY_MS)
+            if (state.ui.buffering) state.ui = state.ui.copy(stalled = true)
         }
-        delay(BUFFERING_SHOW_DELAY_MS)
-        if (state.ui.buffering) state.ui = state.ui.copy(stalled = true)
     }
     return state
 }

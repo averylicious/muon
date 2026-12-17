@@ -81,7 +81,7 @@ internal fun ArtistPage(artist: LibraryArtist?, name: String, albums: List<Libra
                     listOfNotNull(credits.takeIf { !it.equals(displayCredits(artist.name), ignoreCase = true) && it.isNotBlank() },
                         track.album.trim().ifBlank { null }).joinToString(" · ")
                 }
-                TrackRow(track, endpoint, index == currentIndex, playing, ready,
+                TrackRow(track, endpoint, index == currentIndex, playing && index == currentIndex, ready,
                     subtitle = if (track.playable) subtitle else trackSubtitle(track.artist, track.album, false),
                     actions = { actions(track) }, place = groupPlace(index, artist.tracks.size)) { play(track, index) }
             }
