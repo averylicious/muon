@@ -157,7 +157,9 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
         // The controller as it is now, for callbacks that outlive the composition that made them.
         val currentPlayer by rememberUpdatedState(player)
         val playback = rememberPlayback(player)
-        val ui = playback.ui
+        // Without the fields Play and Pause change, so a toggle recomposes only the places that read
+        // playback.ui themselves rather than the whole app.
+        val song by remember(playback) { derivedStateOf(structuralEqualityPolicy()) { playback.ui.withoutPlayState() } }
         val position = remember(playback) { { playback.position } }
         // Read through a lambda so a player event reaches a gesture already in progress, without
         // waiting for a recomposition to carry the new value down.
@@ -227,11 +229,11 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
         }
         val albumView = albumOrderKey?.let { key -> albumProjection?.takeIf { it.owner == key } }
         val sortedAlbums = albumView?.value
-        val playingId = trackIdFromMediaId(ui.item?.mediaId, origin)
+        val playingId = trackIdFromMediaId(song.item?.mediaId, origin)
         // Read from the library: the player's item doesn't say whether Tauon has lyrics.
         val playingTrack = remember(playingId, snapshot) { playingId?.let { id -> snapshot.tracks.firstOrNull { it.id == id } } }
         // A saved copy has no library row; its lyrics are the ones kept with it.
-        val playingMediaId = ui.item?.mediaId
+        val playingMediaId = song.item?.mediaId
         val savedLyricsKept by produceState(false, playingMediaId) {
             value = false
             val id = playingMediaId?.takeIf { isSavedHandle(it) } ?: return@produceState
@@ -293,12 +295,12 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
         }
         // Closes an overlay whose queue was emptied. Reads the controller directly, because the snapshot
         // above can still be the empty one for a frame after a controller reconnects.
-        LaunchedEffect(player, ui.item) {
+        LaunchedEffect(player, song.item) {
             if (overlayShouldClose(player != null, player?.currentMediaItem != null)) {
                 playerOpen = false
             }
         }
-        val overlayOpen = connected && playerOpen && ui.item != null
+        val overlayOpen = connected && playerOpen && song.item != null
         val playerShown = overlayOpen
         // The player's one vertical position, held outside its composition so it outlives the
         // closing animation. Opening and closing drive it from the logical state; progress never
@@ -582,7 +584,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                 } },
                     // The player panel, when it is there, takes the end inset in the same way.
                     contentWindowInsets = if (rail && connected) ScaffoldDefaults.contentWindowInsets
-                        .only(if (ui.item != null) WindowInsetsSides.Top + WindowInsetsSides.Bottom
+                        .only(if (song.item != null) WindowInsetsSides.Top + WindowInsetsSides.Bottom
                             else WindowInsetsSides.Top + WindowInsetsSides.End + WindowInsetsSides.Bottom)
                         else ScaffoldDefaults.contentWindowInsets, bottomBar = {
                     // Without the navigation bar under it, the mini player keeps clear of the system
@@ -592,20 +594,20 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                     val miniBar: @Composable () -> Unit = {
                         // Sideways, the player is a panel beside the list instead. Kept while the player is open, which
                         // grows out of it and shrinks back into it (PlayerMorph).
-                        AnimatedVisibility(visible = ui.item != null && !(rail && connected),
+                        AnimatedVisibility(visible = song.item != null && !(rail && connected),
                             enter = slideInVertically(motionSpatial()) { it } + fadeIn(motionShort()),
                             exit = slideOutVertically(motionSpatial()) { it } + fadeOut(motionShort())) {
                             // In the song cover's colours, as Now Playing is, so the player grows out of a
                             // mini player already wearing them; the navigation bar keeps the library's.
-                            ArtworkTheme(ui.item) {
-                                MiniPlayer(ui, position, player != null,
-                                    active = connected && player != null && ui.item != null && !overlayOpen,
+                            ArtworkTheme(song.item) {
+                                MiniPlayer(playback.ui, position, player != null,
+                                    active = connected && player != null && song.item != null && !overlayOpen,
                                     sheet = sheet,
                                     open = {
                                         if (connected && player != null && playback.ui.item != null && !overlayOpen)
                                             playerOpen = true
                                     },
-                                    toggle = { if (ui.playing) player?.pause() else player?.play() },
+                                    toggle = { if (playback.ui.playing) player?.pause() else player?.play() },
                                     next = { player?.seekToNextMediaItem() },
                                     previous = { player?.seekToPreviousMediaItem() }, morph = morph,
                                     color = miniPlayerTint(MaterialTheme.colorScheme, appearance.vibrantMiniPlayer).copy(alpha = barTint),
@@ -744,7 +746,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                         val entering = !leaving && transition.currentState != transition.targetState
                                         Box(Modifier.fillMaxSize().leaving(leaving)
                                             .then(if (savedPeek.active) Modifier.peekPage(savedPeek, open, entering, direction) else Modifier)) {
-                                            if (open) SavedCopies(savedLibrary, ui.item?.mediaId, ui.playing, player != null, model.offline, savedCardUnavailable,
+                                            if (open) SavedCopies(savedLibrary, song.item?.mediaId, playback.ui.playing, player != null, model.offline, savedCardUnavailable,
                                                 ::playSaved, ::playAllSaved, ::removeSaved, model::refreshSaved, back = { savedOpen = false },
                                                 retryBlocker = ::retryBlockerFor, retry = ::retrySaved)
                                             else SettingsScreen(model, appearance, openSaved = { savedOpen = true }) {
@@ -763,7 +765,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                     }
                                 }
                                 Tab.Library -> if (model.offline) {
-                                    SavedCopies(savedLibrary, ui.item?.mediaId, ui.playing, player != null, model.offline, savedCardUnavailable,
+                                    SavedCopies(savedLibrary, song.item?.mediaId, playback.ui.playing, player != null, model.offline, savedCardUnavailable,
                                         ::playSaved, ::playAllSaved, ::removeSaved, model::refreshSaved,
                                         retryBlocker = ::retryBlockerFor, retry = ::retrySaved)
                                 } else {
@@ -826,13 +828,13 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                                     val title = keptWhileLeaving(leaving, albumTitle.orEmpty())
                                                     val sourceKey = "album:${shown.albumKey}"
                                                     val albumTracks = album?.tracks.orEmpty()
-                                                    val activeIndex = remember(albumTracks, model.endpoint, ui.item?.mediaId,
-                                                        ui.occurrenceKey, sourceKey, model.activeQueueOrigin) {
-                                                        activeTrackIndex(albumTracks, model.endpoint, ui.item?.mediaId,
-                                                            ui.occurrenceKey, sourceKey, model.activeQueueOrigin)
+                                                    val activeIndex = remember(albumTracks, model.endpoint, song.item?.mediaId,
+                                                        song.occurrenceKey, sourceKey, model.activeQueueOrigin) {
+                                                        activeTrackIndex(albumTracks, model.endpoint, song.item?.mediaId,
+                                                            song.occurrenceKey, sourceKey, model.activeQueueOrigin)
                                                     }
                                                     LibraryPane(model.busy, { model.connect() }) {
-                                                        AlbumPage(album, title, model.endpoint, activeIndex, ui.moving, player != null,
+                                                        AlbumPage(album, title, model.endpoint, activeIndex, playback.ui.moving, player != null,
                                                             saveKey = sourceKey, backLabel = when {
                                                                 shown.fromArtist != null -> "Back to artist"
                                                                 openedFromSearch -> "Back to search"
@@ -853,13 +855,13 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                                     }
                                                     val sourceKey = "artist:${shown.artistKey}"
                                                     val artistTracks = artist?.tracks.orEmpty()
-                                                    val activeIndex = remember(artistTracks, model.endpoint, ui.item?.mediaId,
-                                                        ui.occurrenceKey, sourceKey, model.activeQueueOrigin) {
-                                                        activeTrackIndex(artistTracks, model.endpoint, ui.item?.mediaId,
-                                                            ui.occurrenceKey, sourceKey, model.activeQueueOrigin)
+                                                    val activeIndex = remember(artistTracks, model.endpoint, song.item?.mediaId,
+                                                        song.occurrenceKey, sourceKey, model.activeQueueOrigin) {
+                                                        activeTrackIndex(artistTracks, model.endpoint, song.item?.mediaId,
+                                                            song.occurrenceKey, sourceKey, model.activeQueueOrigin)
                                                     }
                                                     LibraryPane(model.busy, { model.connect() }) {
-                                                        ArtistPage(artist, name, appearsOn, model.endpoint, activeIndex, ui.moving,
+                                                        ArtistPage(artist, name, appearsOn, model.endpoint, activeIndex, playback.ui.moving,
                                                             player != null, keptWhileLeaving(leaving, artistPageList),
                                                             backLabel = if (openedFromSearch) "Back to search" else "Back to artists", saveKey = sourceKey,
                                                             actions = { actionTrack = it; actionList = artistTracks; actionSourceKey = sourceKey }, back = { closePage() },
@@ -878,10 +880,10 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                                             // wherever the previous first row now sits.
                                                             LibraryView.Songs -> Column {
                                                                 val songsSource = "songs:${library.songOrder.name}"
-                                                                val activeIndex = remember(songs, model.endpoint, ui.item?.mediaId,
-                                                                    ui.occurrenceKey, songsSource, model.activeQueueOrigin) {
-                                                                    if (songs == null) -1 else activeTrackIndex(songs, model.endpoint, ui.item?.mediaId,
-                                                                        ui.occurrenceKey, songsSource, model.activeQueueOrigin)
+                                                                val activeIndex = remember(songs, model.endpoint, song.item?.mediaId,
+                                                                    song.occurrenceKey, songsSource, model.activeQueueOrigin) {
+                                                                    if (songs == null) -1 else activeTrackIndex(songs, model.endpoint, song.item?.mediaId,
+                                                                        song.occurrenceKey, songsSource, model.activeQueueOrigin)
                                                                 }
                                                                 if (!songs.isNullOrEmpty()) SortBar("${songs.size} ${if (songs.size == 1) "song" else "songs"}",
                                                                     SongOrder.entries, library.songOrder, { it.label }) {
@@ -889,7 +891,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                                                 }
                                                                 // Plays on in the order shown; an order still being sorted is
                                                                 // loading, not empty, and starts nothing.
-                                                                TrackList(songs.orEmpty(), model.endpoint, activeIndex, player != null, ui.moving, actions = { actionTrack = it; actionList = songs.orEmpty(); actionSourceKey = songsSource },
+                                                                TrackList(songs.orEmpty(), model.endpoint, activeIndex, player != null, playback.ui.moving, actions = { actionTrack = it; actionList = songs.orEmpty(); actionSourceKey = songsSource },
                                                                     emptyText = "No music yet. Add local music in Tauon, then refresh.",
                                                                     loading = model.busy || songs == null, state = songList,
                                                                     // A–Z only: in Recently added there are no letters to jump to.
@@ -936,12 +938,12 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                                         PlaylistBar(open.name, open.count) { closePage() }
                                                         LibraryPane(model.busy, { model.connect() }) {
                                                             val tracks = model.tracksByPlaylist[open.id].orEmpty()
-                                                            val activeIndex = remember(tracks, model.endpoint, ui.item?.mediaId,
-                                                                ui.occurrenceKey, sourceKey, model.activeQueueOrigin) {
-                                                                activeTrackIndex(tracks, model.endpoint, ui.item?.mediaId,
-                                                                    ui.occurrenceKey, sourceKey, model.activeQueueOrigin)
+                                                            val activeIndex = remember(tracks, model.endpoint, song.item?.mediaId,
+                                                                song.occurrenceKey, sourceKey, model.activeQueueOrigin) {
+                                                                activeTrackIndex(tracks, model.endpoint, song.item?.mediaId,
+                                                                    song.occurrenceKey, sourceKey, model.activeQueueOrigin)
                                                             }
-                                                            TrackList(tracks, model.endpoint, activeIndex, player != null, ui.moving, actions = { actionTrack = it; actionList = tracks; actionSourceKey = sourceKey },
+                                                            TrackList(tracks, model.endpoint, activeIndex, player != null, playback.ui.moving, actions = { actionTrack = it; actionList = tracks; actionSourceKey = sourceKey },
                                                                 emptyText = "This playlist is empty. Add local music in Tauon, then refresh.",
                                                                 header = {
                                                                     item(key = "actions", contentType = "actions") {
@@ -966,15 +968,15 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                     val openAlbumPage = { a: LibraryAlbum -> recentSearches.remember(query); openFromOtherTab { albumOrigin = origin; albumKey = a.key; albumTitle = a.title } }
                                     val keyboard = LocalSoftwareKeyboardController.current
                                     val songsSource = "songs:${library.songOrder.name}"
-                                    val searchActiveIndex = remember(search.tracks, model.endpoint, ui.item?.mediaId,
-                                        ui.occurrenceKey, model.activeQueueOrigin) {
-                                        activeTrackIndex(search.tracks, model.endpoint, ui.item?.mediaId,
-                                            ui.occurrenceKey, "search", model.activeQueueOrigin)
+                                    val searchActiveIndex = remember(search.tracks, model.endpoint, song.item?.mediaId,
+                                        song.occurrenceKey, model.activeQueueOrigin) {
+                                        activeTrackIndex(search.tracks, model.endpoint, song.item?.mediaId,
+                                            song.occurrenceKey, "search", model.activeQueueOrigin)
                                     }
                                     SearchScreen(query, { query = it }, searchOpen, { searchOpen = it }, search.searching,
                                         browseArtists, browseAlbums, model.endpoint, openArtistPage, openAlbumPage,
                                         recent = recentSearches.items, submit = { recentSearches.remember(it) }, clearRecent = { recentSearches.clear() }) {
-                                        TrackList(search.tracks, model.endpoint, searchActiveIndex, player != null && songs != null, ui.moving, actions = { actionTrack = it; actionList = songs.orEmpty(); actionSourceKey = songsSource },
+                                        TrackList(search.tracks, model.endpoint, searchActiveIndex, player != null && songs != null, playback.ui.moving, actions = { actionTrack = it; actionList = songs.orEmpty(); actionSourceKey = songsSource },
                                             emptyText = searchEmptyText(query, search.searching, search.completed), state = searchList,
                                             header = { searchCollection(foundArtists, foundAlbums, model.endpoint, openArtistPage, openAlbumPage) }) { track, _ ->
                                             // A search finds where to start, not what to play: the song plays on
@@ -992,15 +994,15 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                     }
                     }
                 }
-                AnimatedVisibility(visible = rail && connected && ui.item != null,
+                AnimatedVisibility(visible = rail && connected && song.item != null,
                     enter = slideInHorizontally(motionSpatial()) { it } + fadeIn(motionShort()),
                     exit = slideOutHorizontally(motionSpatial()) { it } + fadeOut(motionShort())) {
                     fun openPlayer(): Boolean {
                         if (connected && player != null && playback.ui.item != null) playerOpen = true
                         return playerOpen
                     }
-                    ArtworkTheme(ui.item) {
-                    PlayerPanel(ui, position, revision, player,
+                    ArtworkTheme(song.item) {
+                    PlayerPanel(playback.ui, position, revision, player,
                         open = { if (!overlayOpen) openPlayer() },
                         lyrics = { if (openPlayer()) playerView = PlayerView.Lyrics },
                         queue = { if (openPlayer()) playerView = PlayerView.Queue },
@@ -1034,15 +1036,15 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                 exit = fadeOut(motionMedium())) {
                 PlayerScrim { morph.scrimFactor() }
             }
-            ArtworkTheme(ui.item) {
+            ArtworkTheme(song.item) {
             // Captured here, where the cover's scheme is in force, for the mini player's face below.
             val tinted = MaterialTheme.colorScheme
             PlayerHost(sheet, open = playerShown, backdrop = { modifier ->
-                    NowPlayingBackdrop(ui.item?.mediaMetadata?.artworkUri?.toString(), appearance.backdropStyle,
+                    NowPlayingBackdrop(song.item?.mediaMetadata?.artworkUri?.toString(), appearance.backdropStyle,
                         appearance.backdropGround, appearance.backdropOpacity, appearance.backdropTaperSec,
                         appearance.backdropPlayRiseSec, appearance.backdropTopoVeil, appearance.backdropBeatReactive,
                         appearance.backdropBeatPulse, appearance.backdropBeatSpeed, appearance.backdropPauseFade,
-                        appearance.backdropPauseBlur, appearance.backdropPauseBlurDp, ui.playing, modifier,
+                        appearance.backdropPauseBlur, appearance.backdropPauseBlurDp, playback.ui.playing, modifier,
                         focusZone = appearance.backdropFocusZone, softInk = appearance.backdropSoftInk,
                         lowerBlur = appearance.backdropLowerBlur, readingView = playerView != PlayerView.Cover)
                 }, morph = morph,
@@ -1054,7 +1056,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                         CompositionLocalProvider(LocalContentColor provides tinted.onSurfaceVariant) {
                             // Its cover shows until the flying one takes over, which needs Now Playing laid
                             // out first; hiding it sooner would leave a drag's first frame without a cover.
-                            MiniPlayerFace(ui, position, ready = player != null, toggle = {}, next = {}, floating = floating,
+                            MiniPlayerFace(playback.ui, position, ready = player != null, toggle = {}, next = {}, floating = floating,
                                 cover = Modifier.graphicsLayer { alpha = if (morph.frame() != null) 0f else 1f })
                         }
                     }
@@ -1068,7 +1070,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
             }) {
                 // Only a player that is actually on screen carries the drag: an outgoing one hands
                 // nothing down, so its detector goes with it rather than moving what comes next.
-                NowPlayingOverlay(ui, position, revision, player, sheet.takeIf { playerShown },
+                NowPlayingOverlay(playback.ui, position, revision, player, sheet.takeIf { playerShown },
                     lyricsAvailable = playingLyrics,
                     more = playingTrack?.let { track -> { actionTrack = track; actionList = emptyList(); actionFromPlayer = true } },
                     tune = { backdropLab = true },
@@ -1078,13 +1080,13 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                     collapse = { if (playerShown) playerOpen = false },
                     morph = morph,
                     view = playerView, setView = { playerView = it }, viewBack = target == BackTarget.PlayerView,
-                    lyricsBody = { LyricsScreen(ui.item, embedded = true, position = position, playing = ui.moving, seek = { player?.seekTo(it) }) { playerView = PlayerView.Cover } },
-                    queueBody = { QueueScreen(player, revision, ui.moving, embedded = true) { playerView = PlayerView.Cover } })
+                    lyricsBody = { LyricsScreen(song.item, embedded = true, position = position, playing = playback.ui.moving, seek = { player?.seekTo(it) }) { playerView = PlayerView.Cover } },
+                    queueBody = { QueueScreen(player, revision, playback.ui.moving, embedded = true) { playerView = PlayerView.Cover } })
             }
-            if (backdropLab && playerShown) BackdropLabSheet(appearance, ui.playing,
-                togglePlay = { if (ui.playing) player?.pause() else player?.play() }, dismiss = { backdropLab = false })
+            if (backdropLab && playerShown) BackdropLabSheet(appearance, playback.ui.playing,
+                togglePlay = { if (playback.ui.playing) player?.pause() else player?.play() }, dismiss = { backdropLab = false })
             }
-            if (playerSheetPresent(playerShown, sheet.onScreen)) MorphingCover(morph, ui.item?.mediaMetadata?.artworkUri?.toString())
+            if (playerSheetPresent(playerShown, sheet.onScreen)) MorphingCover(morph, song.item?.mediaMetadata?.artworkUri?.toString())
             // Overlay notices stay above the player instead of resizing artwork or hiding behind it.
             if (playerShown) SnackbarHost(snackbar,
                 Modifier.align(androidx.compose.ui.Alignment.BottomCenter).safeDrawingPadding().padding(12.dp)) { data ->

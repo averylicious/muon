@@ -30,6 +30,9 @@ internal data class PlaybackUi(val item: MediaItem? = null, val playing: Boolean
     val moving: Boolean get() = playing && !stalled
 }
 
+/** Equal across Play and Pause: its play fields always read false. */
+internal fun PlaybackUi.withoutPlayState(): PlaybackUi = copy(playing = false, sounding = false, stalled = false)
+
 /** So the brief stall of an ordinary seek or skip does not flicker buffering UI. */
 internal const val BUFFERING_SHOW_DELAY_MS = 300L
 
