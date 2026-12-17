@@ -53,3 +53,27 @@ release link. Flag behaviour changes that need retesting. No Stable.
 - Branch and main builds share the Canary signing identity. If Android rejects an older APK, rerun that branch rather than uninstalling.
 - Docs-only changes report a lightweight check with no APK: write "No APK generated; device QA not needed".
 - Any contributor resuming work starts from the [resume order](STATE.md#resume-order) and live GitHub state.
+
+## Device testing notes
+
+Only with the user's go-ahead in the current task ([STATE.md](STATE.md#standing-permissions)). Pixel 8 coordinates assume 1080 × 2400; find the wireless serial with `adb devices`.
+
+- **Holding predictive Back works over ADB.** Inject the edge swipe yourself and screenshot mid-hold:
+
+  ```sh
+  adb shell "input motionevent DOWN 1078 1100; input motionevent MOVE 900 1100; input motionevent MOVE 600 1100; sleep 0.8"
+  adb exec-out screencap -p > held.png
+  adb shell "input motionevent MOVE 1070 1100; input motionevent UP 1078 1100"   # cancel; UP further in commits
+  ```
+
+  Start at x≈1078 for the right edge or x≈3 for the left. Injected swipes have perfectly even timing, so they check how the held, cancelled and committed states look; the user still judges feel.
+- **Muting media:** `adb shell cmd audio set-volume 3 0` works. `cmd media_session volume --stream 3 --set N` and volume key events report success but leave the Pixel's media volume unchanged. Volume is kept per output (speaker, Bluetooth), so a headset can still play. Check before any playback, and read back after changing it:
+
+  ```sh
+  adb shell dumpsys audio | grep -A6 'STREAM_MUSIC:'   # expect "Muted: true" and "(speaker): 0"
+  ```
+
+  If it still isn't muted, ask the user. Restore their volume afterwards, with `cmd audio set-volume` or Muon's own Now Playing volume slider.
+- **Reopening Muon:** `adb shell monkey -p <package> -c android.intent.category.LAUNCHER 1` brings the existing task forward. `am start -n …/MainActivity` stacks a second MainActivity with its own state.
+- **Inspecting the screen:** prefer `screencap` and `input tap`. UiAutomator (`uiautomator dump`) switches off accessibility services such as the Accessibility Menu, so check `settings get secure enabled_accessibility_services` afterwards.
+- **Installing:** `versionCode` is the Actions run number, so an older run's APK cannot replace a newer one ([build notes](#build-notes)).
