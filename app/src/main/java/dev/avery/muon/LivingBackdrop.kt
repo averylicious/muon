@@ -390,8 +390,7 @@ private fun PauseLayer(clock: BackdropClock, fade: BackdropPauseFade, blur: Bool
         alpha = pauseVisibilityAlpha(energy, fade)
         val soften = blur && Expressive.blur && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
         val radius = pauseBlurDp(energy, soften, blurDp).dp.toPx()
-        // From any radius: a blur that only switches on at half a pixel softens the lines in one visible step.
-        renderEffect = if (radius < 0.01f) null else BlurEffect(radius, radius, TileMode.Clamp)
+        renderEffect = if (radius < 0.5f) null else BlurEffect(radius, radius, TileMode.Clamp)
     }) { content() }
 }
 
