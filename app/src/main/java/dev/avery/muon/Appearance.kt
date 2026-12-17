@@ -129,7 +129,7 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
             ?: BehindPlayer.Band
     }
 
-    fun chooseBehindPlayer(choice: BehindPlayer) {
+    internal fun chooseBehindPlayer(choice: BehindPlayer) {
         Expressive.behindPlayer = choice
         prefs.edit().putString(KEY_BEHIND_PLAYER, choice.name).apply()
     }
