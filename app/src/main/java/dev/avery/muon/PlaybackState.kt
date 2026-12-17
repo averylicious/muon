@@ -6,6 +6,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 
 /**
  * The moving position is deliberately excluded: this is compared for equality on every event, so
@@ -113,23 +114,29 @@ internal fun rememberPlayback(player: MediaController?): PlaybackState {
         player?.addListener(listener); update()
         onDispose { player?.removeListener(listener) }
     }
-    val sounding = state.ui.sounding
-    LaunchedEffect(player, sounding) {
-        if (player == null || !sounding) return@LaunchedEffect
-        // In the background the released controller stays published (MainActivity.onStop) and would answer
-        // 0 for the position on every tick.
-        while (player.isConnected) {
-            state.position = player.currentPosition.coerceAtLeast(0)
-            delay(POSITION_TICK_MS)
+    // The effects read ui themselves: this function has no recomposition scope of its own, so a read here
+    // would recompose the whole caller on every Play and Pause.
+    LaunchedEffect(player) {
+        if (player == null) return@LaunchedEffect
+        snapshotFlow { state.ui.sounding }.collectLatest { sounding ->
+            if (!sounding) return@collectLatest
+            // In the background the released controller stays published (MainActivity.onStop) and would answer
+            // 0 for the position on every tick.
+            while (player.isConnected) {
+                state.position = player.currentPosition.coerceAtLeast(0)
+                delay(POSITION_TICK_MS)
+            }
         }
     }
-    LaunchedEffect(state.ui.item?.mediaId, state.ui.buffering) {
-        if (!state.ui.buffering) {
-            if (state.ui.stalled) state.ui = state.ui.copy(stalled = false)
-            return@LaunchedEffect
+    LaunchedEffect(state) {
+        snapshotFlow { state.ui.item?.mediaId to state.ui.buffering }.collectLatest { (_, buffering) ->
+            if (!buffering) {
+                if (state.ui.stalled) state.ui = state.ui.copy(stalled = false)
+                return@collectLatest
+            }
+            delay(BUFFERING_SHOW_DELAY_MS)
+            if (state.ui.buffering) state.ui = state.ui.copy(stalled = true)
         }
-        delay(BUFFERING_SHOW_DELAY_MS)
-        if (state.ui.buffering) state.ui = state.ui.copy(stalled = true)
     }
     return state
 }
