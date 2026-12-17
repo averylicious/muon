@@ -603,9 +603,10 @@ private fun LivingShapes(clock: BackdropClock, colors: ColorScheme, opacity: Flo
     val stepped = remember { LongArray(1) }
     val drawnPhase = remember { FloatArray(1) }
     val primaryTint = if (softInk) lerp(colors.outline, colors.primary, 0.50f) else colors.primary
-    // Filled, the container colours: solid shapes in the line colours would compete with the controls.
-    val tints = if (filled) arrayOf(colors.primaryContainer, colors.tertiaryContainer, colors.secondaryContainer,
-        colors.tertiaryContainer) else arrayOf(primaryTint, colors.tertiary, colors.secondary, colors.tertiary)
+    // Filled, the containers of the cover's own hue: solid shapes in the line colours would compete with the
+    // controls, and tertiary is hue-shifted away from the cover.
+    val tints = if (filled) arrayOf(colors.primaryContainer, colors.secondaryContainer, colors.primaryContainer,
+        colors.secondaryContainer) else arrayOf(primaryTint, colors.tertiary, colors.secondary, colors.tertiary)
     val weight = ((opacity - BACKDROP_OPACITY_MIN) / (BACKDROP_OPACITY_MAX - BACKDROP_OPACITY_MIN)).coerceIn(0f, 1f)
     Spacer(Modifier.fillMaxSize().drawWithCache {
         field.resize(size.width, size.height)
