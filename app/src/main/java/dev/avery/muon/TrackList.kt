@@ -55,7 +55,7 @@ internal fun TrackList(tracks: List<TauonTrack>, endpoint: ServerEndpoint?, curr
                 state = state, contentPadding = PaddingValues(bottom = 12.dp + under)) {
                 header?.invoke(this)
                 itemsIndexed(tracks, key = { i, _ -> keys[i] }, contentType = { _, _ -> "track" }) { i, t ->
-                    TrackRow(t, endpoint, i == currentIndex, playing, ready,
+                    TrackRow(t, endpoint, i == currentIndex, playing && i == currentIndex, ready,
                         Modifier.animateItem(placementSpec = motionSpatial()), actions = actions?.let { { it(t) } },
                         place = groupPlace(i, tracks.size)) { play(t, i) }
                 }
