@@ -371,6 +371,7 @@ internal fun NowPlayingBackdrop(url: String?, style: BackdropStyle, ground: Back
                 BackdropStyle.Topographic -> Contours(clock, lineInk, opacity, focusZone, readingView)
                 BackdropStyle.M3eShapes -> LivingShapes(clock, colors, opacity, overWash = washed,
                     focusZone = focusZone, softInk = softInk, readingView = readingView, filled = shapesFilled)
+                BackdropStyle.BigShape -> BigShape(clock, colors, opacity, overWash = washed)
                 BackdropStyle.Static -> Unit
             }
         }
@@ -651,5 +652,43 @@ private fun LivingShapes(clock: BackdropClock, colors: ColorScheme, opacity: Flo
                 else drawPath(placed, tints[i], alpha = alpha, style = drawStyle)
             }
         }
+    })
+}
+
+// One solid shape, cropped by the top-right corner as on Pixel setup screens: it turns with the drift
+// and leans toward its partner shape on kicks.
+private const val BIG_SHAPE_TURN_DEG_PER_SEC = 4f
+private const val BIG_SHAPE_MORPH_CYCLE_SEC = 18f
+private const val BIG_SHAPE_KICK_MORPH = 0.22f
+private const val BIG_SHAPE_KICK_SWELL = 0.03f
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun BigShape(clock: BackdropClock, colors: ColorScheme, opacity: Float, overWash: Boolean) {
+    val morph by produceState<Morph?>(null) {
+        value = withContext(Dispatchers.Default) { Morph(MaterialShapes.Cookie9Sided, MaterialShapes.SoftBurst) }
+    }
+    val shape = morph ?: return
+    val outline = remember { Path() }
+    val placed = remember { Path() }
+    val matrix = remember { Matrix() }
+    val built = remember { FloatArray(1) { -1f } }
+    val fill = colors.primaryContainer
+    Spacer(Modifier.fillMaxSize().drawBehind {
+        val phase = clock.phase
+        val punch = clock.beat
+        val drift = 0.5f - 0.5f * cos(2f * PI.toFloat() * phase / BIG_SHAPE_MORPH_CYCLE_SEC)
+        val progress = (drift + BIG_SHAPE_KICK_MORPH * punch * (if (drift < 0.5f) 1f else -1f)).coerceIn(0f, 1f)
+        if (progress != built[0]) {
+            shape.toPath(progress, outline)
+            built[0] = progress
+        }
+        val side = size.width * 1.3f * (1f + BIG_SHAPE_KICK_SWELL * punch)
+        matrix.setTranslate(-0.5f, -0.5f)
+        matrix.postScale(side, side)
+        matrix.postRotate(phase * BIG_SHAPE_TURN_DEG_PER_SEC)
+        matrix.postTranslate(size.width * 0.92f, size.height * 0.12f)
+        outline.asAndroidPath().transform(matrix, placed.asAndroidPath())
+        drawPath(placed, fill, alpha = shapeLineAlpha(opacity, overWash, punch, 0f, clock.macro))
     })
 }

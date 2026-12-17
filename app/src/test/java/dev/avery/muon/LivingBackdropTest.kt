@@ -302,6 +302,7 @@ class LivingBackdropTest {
         assertEquals(BackdropStyle.Topographic, backdropStyleFrom(null))
         assertEquals(BackdropStyle.Topographic, backdropStyleFrom("Sparkles"))
         assertEquals(BackdropStyle.M3eShapes, backdropStyleFrom("M3eShapes"))
+        assertEquals(BackdropStyle.BigShape, backdropStyleFrom("BigShape"))
         assertEquals(BackdropGround.Auto, backdropGroundFrom(null))
         assertEquals(BackdropGround.VibrantCover, backdropGroundFrom("VibrantCover"))
         assertEquals(BackdropPauseFade.Dim, backdropPauseFadeFrom(null))

@@ -101,7 +101,7 @@ internal fun barSurfaceLabel(choice: BarSurface): String = when (choice) {
 }
 
 /** What fills Now Playing behind its controls. Static is the blurred cover alone. */
-enum class BackdropStyle { Static, Breathing, Topographic, M3eShapes }
+enum class BackdropStyle { Static, Breathing, Topographic, M3eShapes, BigShape }
 
 internal fun backdropStyleFrom(stored: String?): BackdropStyle =
     BackdropStyle.entries.firstOrNull { it.name == stored } ?: BackdropStyle.Topographic
@@ -111,9 +111,10 @@ internal fun backdropStyleLabel(style: BackdropStyle): String = when (style) {
     BackdropStyle.Breathing -> "Breathing"
     BackdropStyle.Topographic -> "Topo"
     BackdropStyle.M3eShapes -> "M3E"
+    BackdropStyle.BigShape -> "Shape"
 }
 
-/** Under Topographic and M3eShapes only. */
+/** Not under Static or Breathing. */
 enum class BackdropGround { Auto, CleanTonal, VibrantCover }
 
 internal fun backdropGroundFrom(stored: String?): BackdropGround =

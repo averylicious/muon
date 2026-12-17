@@ -54,7 +54,8 @@ internal fun BackdropLabSheet(appearance: AppearanceSettings, playing: Boolean, 
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val style = appearance.backdropStyle
     val veiled = style == BackdropStyle.Breathing && appearance.backdropTopoVeil
-    val lined = style == BackdropStyle.Topographic || style == BackdropStyle.M3eShapes || veiled
+    val lined = style == BackdropStyle.Topographic || style == BackdropStyle.M3eShapes ||
+        style == BackdropStyle.BigShape || veiled
     ModalBottomSheet(onDismissRequest = dismiss, sheetState = sheet, scrimColor = Color.Black.copy(alpha = 0.08f)) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
             .padding(start = 20.dp, end = 20.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -69,7 +70,7 @@ internal fun BackdropLabSheet(appearance: AppearanceSettings, playing: Boolean, 
             }
             LabChoice("Theme", ThemeChoice.entries, appearance.theme, ::themeChoiceLabel) { appearance.chooseTheme(it) }
             LabChoice("Style", BackdropStyle.entries, style, ::backdropStyleLabel) { appearance.chooseBackdropStyle(it) }
-            if (style == BackdropStyle.Topographic || style == BackdropStyle.M3eShapes)
+            if (style == BackdropStyle.Topographic || style == BackdropStyle.M3eShapes || style == BackdropStyle.BigShape)
                 LabChoice("Ground", BackdropGround.entries, appearance.backdropGround, ::backdropGroundLabel) {
                     appearance.chooseBackdropGround(it)
                 }
