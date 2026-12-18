@@ -15,6 +15,10 @@ object Transport {
         .connectTimeout(5, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS).build()
     // Whole-response bound for finite metadata and covers; audio and download streams use [client].
     internal val metadataClient = client.newBuilder().callTimeout(30, TimeUnit.SECONDS).build()
+    // Short reachability probe matching [LanProbeRound] timeouts.
+    internal val probeClient = client.newBuilder()
+        .connectTimeout(700, TimeUnit.MILLISECONDS).readTimeout(1500, TimeUnit.MILLISECONDS)
+        .callTimeout(2500, TimeUnit.MILLISECONDS).build()
 }
 data class TauonPlaylist(val id: String, val name: String, val count: Int)
 data class TauonTrack(
