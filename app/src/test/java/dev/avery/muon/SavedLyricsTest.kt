@@ -99,8 +99,13 @@ class SavedLyricsTest {
             cached = { order += "cached"; cached }, stored = { order += "stored"; stored })
 
         val synced = view(SyncedLookup.Found(lrc), "Plain")
-        assertEquals(SavedLyricsView.Synced(requireNotNull(parseLrc(lrc))), synced)
+        assertEquals(SavedLyricsView.Synced(requireNotNull(parseLrc(lrc)), LyricsSource.Lrclib), synced)
         assertEquals("Stored text is not read when timed lyrics are cached", listOf("cached"), order)
+        assertEquals(
+            SavedLyricsView.Synced(requireNotNull(parseLrc(lrc)), LyricsSource.Tauon),
+            view(SyncedLookup.Missing, lrc),
+        )
+        assertEquals(SavedLyricsView.Message("Instrumental"), view(null, "[instrumental:true]\n"))
         assertEquals(SavedLyricsView.Plain("Plain"), view(null, "Plain"))
         assertEquals(SavedLyricsView.Plain("Plain"), view(SyncedLookup.Instrumental, "Plain"))
         assertEquals(SavedLyricsView.Plain("Plain"), view(SyncedLookup.Missing, "Plain"))
