@@ -75,7 +75,7 @@ class RestoreSettingsTest(unittest.TestCase):
         self.assertEqual({'protected_branches': False, 'custom_branch_policies': True},
                          bodies['/environments/release']['deployment_branch_policy'])
         rulesets = [c['body'] for c in calls if c['method'] == 'POST' and c['path'].endswith('/rulesets')]
-        self.assertEqual(['refs/heads/gen-4-progressive-blur'], rulesets[0]['conditions']['ref_name']['include'])
+        self.assertEqual(['refs/heads/gen-5-living-surfaces'], rulesets[0]['conditions']['ref_name']['include'])
         checks = rulesets[0]['rules'][1]['parameters']['required_status_checks']
         self.assertEqual(['Build, test and sign', 'Branch direction'], [c['context'] for c in checks])
         self.assertEqual('tag', rulesets[1]['target'])
@@ -85,7 +85,7 @@ class RestoreSettingsTest(unittest.TestCase):
 
     def test_rerun_updates_in_place_keeps_reviewers_and_removes_other_policies(self):
         state = {
-            f'{REPO}/rulesets': [{'id': 7, 'name': 'Protect gen-4-progressive-blur'},
+            f'{REPO}/rulesets': [{'id': 7, 'name': 'Protect gen-5-living-surfaces'},
                                  {'id': 9, 'name': 'Protect Stable v* tags'}],
             f'{REPO}/environments/release': {'protection_rules': [
                 {'type': 'required_reviewers', 'prevent_self_review': False,

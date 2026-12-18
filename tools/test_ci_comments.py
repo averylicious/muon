@@ -101,9 +101,9 @@ class RepoTest(unittest.TestCase):
     def test_feature_branches_skip_lines_their_track_already_had(self):
         root = self.commit({'C.kt': 'val c = 1\n'})
         self.git('update-ref', 'refs/remotes/origin/main', root)
-        self.git('checkout', '-q', '-b', 'gen-4-progressive-blur')
+        self.git('checkout', '-q', '-b', 'gen-5-living-surfaces')
         track = self.commit({'C.kt': 'val c = 1\n// Track note (#45).\n'})
-        self.git('update-ref', 'refs/remotes/origin/gen-4-progressive-blur', track)
+        self.git('update-ref', 'refs/remotes/origin/gen-5-living-surfaces', track)
         self.git('checkout', '-q', '-b', 'claude/topic')
         head = self.commit({'C.kt': 'val c = 1\n// Track note (#45).\n// Branch note.\n'})
         bases = github_bases('push', 'refs/heads/claude/topic', head, {'before': track})
@@ -183,7 +183,7 @@ class RepoTest(unittest.TestCase):
     def test_local_bases_deduplicates_available_origin_tracks(self):
         root = self.commit({'H.kt': 'val h = 1\n'})
         self.git('update-ref', 'refs/remotes/origin/main', root)
-        self.git('update-ref', 'refs/remotes/origin/gen-4-progressive-blur', root)
+        self.git('update-ref', 'refs/remotes/origin/gen-5-living-surfaces', root)
         self.assertEqual(local_bases('HEAD'), [root])
 
 

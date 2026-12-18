@@ -25,7 +25,7 @@ git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push ht
 ## Workflow: implement and hand off
 
 1. Confirm scope and inspect the code. Preserve unrelated changes; do not grow a small fix into a refactor.
-2. Work on a dedicated branch in its own worktree. Main fixes use `codex/<topic>`, `claude/<topic>` or `gemini/<topic>` targeting `main`; experimental work targets `gen-4-progressive-blur`. Follow [parallel tracks](docs/parallel-tracks.md) for destination checks and forward syncs. Never push feature changes directly to `main`.
+2. Work on a dedicated branch in its own worktree. Main fixes use `codex/<topic>`, `claude/<topic>` or `gemini/<topic>` targeting `main`; experimental work targets `gen-5-living-surfaces`. Follow [parallel tracks](docs/parallel-tracks.md) for destination checks and forward syncs. Never push feature changes directly to `main`.
 3. Add meaningful tests where behaviour warrants them and update relevant docs.
 4. Push and use the **Android APKs** workflow. App/build changes build both signed variants and run unit tests, lint and publication/identity checks. Docs-only branches run lightweight checks with no APK. Manual dispatch always forces a full build. Fork PRs get no signed build; do not broaden secret access for them.
 5. Inspect the run for the **latest PR head**. Fix in-scope failures and push again. Never call an unrun or blocked check a pass.
