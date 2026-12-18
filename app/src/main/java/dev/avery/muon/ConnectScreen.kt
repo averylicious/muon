@@ -198,7 +198,10 @@ internal fun ConnectScreen(model: LibraryModel, allowLocalNetwork: () -> Unit) {
 
         if (downloaded > 0) {
             GroupHeading("On this phone")
-            GroupRow(groupShape(0, 1), onClick = { model.listenOffline() }, enabled = !model.busy, label = "Open saved copies") {
+            GroupRow(groupShape(0, 1), onClick = {
+                autoTried = true
+                model.listenOffline()
+            }, enabled = true, label = "Open saved copies") {
                 Column(Modifier.weight(1f)) {
                     Text("Saved copies", style = MaterialTheme.typography.titleMedium)
                     Text("$downloaded ${if (downloaded == 1L) "copy" else "copies"} · offline only",

@@ -101,11 +101,11 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * For the Connect screen: after Disconnect there is no saved address to fail over from. Remembers
-     * the saved copies' server, so Retry reconnects to it.
+     * Opens saved copies offline, cancelling any in-flight connect so copies stay reachable without
+     * cancelling first. Remembers the copies' server when known, so Retry reconnects to it.
      */
     fun listenOffline() {
-        if (busy) return
+        if (busy) cancelLoad()
         loads.start {
             try {
                 val entries = when (val saved = savedLibrary.load()) {

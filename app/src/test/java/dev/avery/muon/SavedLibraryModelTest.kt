@@ -29,8 +29,10 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
 import org.robolectric.annotation.SQLiteMode
+import java.io.IOException
 import java.net.InetAddress
 import java.net.ServerSocket
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
@@ -195,6 +197,45 @@ class SavedLibraryModelTest {
         val plan = requireNotNull(prepareSavedQueue(shown, shown[1].ref))
         assertEquals(shown.map { it.ref.handle }, plan.items.map { it.mediaId })
         assertEquals(1, plan.startIndex)
+    }
+
+    @Test fun openingSavedCopiesWhileConnectingCancelsTheStalledConnectImmediately() {
+        unknownCopy()
+        val socket = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))
+        socket.soTimeout = 5000
+        val worker = Executors.newSingleThreadExecutor()
+        val accepted = CountDownLatch(1)
+        val closed = CountDownLatch(1)
+        val serving = worker.submit {
+            try {
+                socket.accept().use { client ->
+                    client.soTimeout = 10_000
+                    val input = client.getInputStream().bufferedReader(Charsets.US_ASCII)
+                    input.readLine()
+                    while (!input.readLine().isNullOrEmpty()) { }
+                    client.getOutputStream().apply {
+                        write("HTTP/1.1 200 OK\r\nContent-Length: 100000\r\nConnection: close\r\n\r\n{".toByteArray())
+                        flush()
+                    }
+                    accepted.countDown()
+                    try { if (input.read() == -1) closed.countDown() }
+                    catch (_: IOException) { closed.countDown() }
+                }
+            } catch (_: IOException) { }
+        }
+        try {
+            model.address = "http://127.0.0.1:${socket.localPort}"
+            model.connect()
+            pumpUntil { accepted.count == 0L }
+            assertTrue(model.busy)
+            model.listenOffline()
+            assertTrue("Stalled connect socket should close on listenOffline()", closed.await(5, TimeUnit.SECONDS))
+            pumpUntil { !model.busy && model.offline }
+            assertEquals(1, saved().size)
+            assertTrue(model.allTracks.isEmpty())
+            assertEquals(OFFLINE_NOTE, model.error)
+            serving.get(5, TimeUnit.SECONDS)
+        } finally { socket.close(); worker.shutdownNow(); worker.awaitTermination(5, TimeUnit.SECONDS) }
     }
 
     private fun unknownCopy(): DownloadRequest {
