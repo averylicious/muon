@@ -411,7 +411,7 @@ class PlaybackSessionCallbackTest {
         val live = item(7)
         val persisted = PersistedQueue(listOf(missing, live, kept), index = 2, positionMs = 15_000L)
         val resumable = PlaybackSessionCallback(
-            admitSaved = { it.requestId == "kept" },
+            admitSaved = { it.requestId == "saved/kept" },
             restoreQueue = { persisted },
         )
         val result = resumable.onPlaybackResumption(session, sys, true).get(1, TimeUnit.SECONDS)
