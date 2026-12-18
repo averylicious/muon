@@ -35,7 +35,7 @@ import androidx.compose.ui.unit.dp
 
 @Composable
 internal fun TrackList(tracks: List<TauonTrack>, endpoint: ServerEndpoint?, currentIndex: Int, ready: Boolean,
-    playing: Boolean, emptyText: String, loading: Boolean = false, state: LazyListState = rememberLazyListState(),
+    playing: () -> Boolean, emptyText: String, loading: Boolean = false, state: LazyListState = rememberLazyListState(),
     sections: ((TauonTrack) -> String)? = null, header: (LazyListScope.() -> Unit)? = null,
     actions: ((TauonTrack) -> Unit)? = null, play: (TauonTrack, Int) -> Unit) {
     if (tracks.isEmpty() && loading) PlaceholderRows()
@@ -55,7 +55,8 @@ internal fun TrackList(tracks: List<TauonTrack>, endpoint: ServerEndpoint?, curr
                 state = state, contentPadding = PaddingValues(bottom = 12.dp + under)) {
                 header?.invoke(this)
                 itemsIndexed(tracks, key = { i, _ -> keys[i] }, contentType = { _, _ -> "track" }) { i, t ->
-                    TrackRow(t, endpoint, i == currentIndex, playing && i == currentIndex, ready,
+                    val current = i == currentIndex
+                    TrackRow(t, endpoint, current, if (current) playing() else false, ready,
                         Modifier.animateItem(placementSpec = motionSpatial()), actions = actions?.let { { it(t) } },
                         place = groupPlace(i, tracks.size)) { play(t, i) }
                 }

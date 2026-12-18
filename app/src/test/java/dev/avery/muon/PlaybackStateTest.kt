@@ -40,4 +40,12 @@ class PlaybackStateTest {
         assertNotEquals(playing.withoutPlayState(), playing.copy(occurrenceKey = "b").withoutPlayState())
         assertNotEquals(playing.withoutPlayState(), playing.copy(shuffle = true).withoutPlayState())
     }
+
+    @Test fun miniPlayerFreezesOnlyWhenNowPlayingFullyCoversIt() {
+        assertTrue(miniPlayerFrozen(playerShown = true, sheetPosition = 0f))
+        assertTrue(miniPlayerFrozen(playerShown = true, sheetPosition = -0.01f))
+        assertFalse(miniPlayerFrozen(playerShown = true, sheetPosition = 0.05f))
+        assertFalse(miniPlayerFrozen(playerShown = true, sheetPosition = 1f))
+        assertFalse(miniPlayerFrozen(playerShown = false, sheetPosition = 0f))
+    }
 }

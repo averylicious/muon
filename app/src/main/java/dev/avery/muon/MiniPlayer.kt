@@ -41,11 +41,16 @@ internal val MINI_SWIPE_MIN = 48.dp
 
 internal val MINI_SWIPE_FLICK_DP_PER_SECOND = 700.dp
 
+/** True while Now Playing fully covers the mini players so hidden copies skip Play/Pause work. */
+internal fun miniPlayerFrozen(playerShown: Boolean, sheetPosition: Float): Boolean =
+    playerShown && sheetPosition <= 0f
+
 @Composable
 internal fun MiniPlayer(p: PlaybackUi, position: () -> Long, ready: Boolean, active: Boolean,
     sheet: PlayerSheet?, open: () -> Unit, toggle: () -> Unit, next: () -> Unit, previous: () -> Unit,
     morph: PlayerMorph? = null, color: Color = MaterialTheme.colorScheme.surfaceVariant,
-    floating: Boolean = false, modifier: Modifier = Modifier) {
+    floating: Boolean = false, playing: () -> Boolean = { p.playing }, stalled: () -> Boolean = { p.stalled },
+    frozen: () -> Boolean = { false }, modifier: Modifier = Modifier) {
     val canOpen by rememberUpdatedState(active)
     // Read when a gesture ends, which can be a long time after its detector was set up.
     val current by rememberUpdatedState(open)
@@ -68,7 +73,7 @@ internal fun MiniPlayer(p: PlaybackUi, position: () -> Long, ready: Boolean, act
                     p.item?.mediaMetadata?.title?.toString()?.takeIf { it.isNotBlank() },
                     p.item?.mediaMetadata?.artist?.toString()?.takeIf { it.isNotBlank() },
                     if (p.error != null) "Playback interrupted; open player to retry"
-                    else if (p.stalled) "Buffering" else null).joinToString(", ")
+                    else if (!frozen() && stalled()) "Buffering" else null).joinToString(", ")
                 if (active && ready && p.previous) customActions = listOf(
                     CustomAccessibilityAction("Previous track") { previous(); true })
             }
@@ -197,7 +202,7 @@ internal fun MiniPlayer(p: PlaybackUi, position: () -> Long, ready: Boolean, act
                 }
             }) {
         MiniPlayerFace(p, position, ready, toggle, next, swipe = { swipe.value }, floating = floating,
-            cover = morph?.miniCoverModifier() ?: Modifier)
+            cover = morph?.miniCoverModifier() ?: Modifier, playing = playing, stalled = stalled, frozen = frozen)
     }
 }
 
@@ -207,7 +212,9 @@ internal fun MiniPlayer(p: PlaybackUi, position: () -> Long, ready: Boolean, act
  */
 @Composable
 internal fun MiniPlayerFace(p: PlaybackUi, position: () -> Long, ready: Boolean, toggle: () -> Unit,
-    next: () -> Unit, swipe: () -> Float = { 0f }, cover: Modifier? = Modifier, floating: Boolean = false) {
+    next: () -> Unit, swipe: () -> Float = { 0f }, cover: Modifier? = Modifier, floating: Boolean = false,
+    playing: () -> Boolean = { p.playing }, stalled: () -> Boolean = { p.stalled },
+    frozen: () -> Boolean = { false }) {
     Column {
         LinearProgressIndicator(progress = { progressFraction(position(), p.duration) },
             modifier = Modifier.fillMaxWidth().padding(horizontal = if (floating) FLOAT_PROGRESS_INSET else 0.dp)
@@ -226,19 +233,44 @@ internal fun MiniPlayerFace(p: PlaybackUi, position: () -> Long, ready: Boolean,
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                 Text(p.item?.mediaMetadata?.title?.toString().orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.titleSmall)
-                Text(if (p.error != null) "Playback interrupted · open player to retry" else if (p.stalled) "Buffering…" else p.item?.mediaMetadata?.artist?.toString().orEmpty(),
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                MiniSubtitle(p.error != null, p.item?.mediaMetadata?.artist?.toString().orEmpty(), stalled, frozen)
             }
             }
-            // Filled in the primary colour, so it does not blend into the mini player's tonal surface.
-            FilledIconButton(onClick = toggle, enabled = ready, shape = playButtonShape(p.playing),
-                modifier = Modifier.semantics { contentDescription = if (p.playing) "Pause" else "Play" }) {
-                Crossfade(p.playing, animationSpec = motionShort(), label = "mini play/pause") { playing ->
-                    MuonIcon(if (playing) "pause" else "play", Modifier.size(20.dp))
-                }
-            }
+            MiniPlayButton(playing, frozen, ready, toggle)
             Control("next", "Next track", p.next && ready, next)
+        }
+    }
+}
+
+@Composable
+private fun MiniSubtitle(hasError: Boolean, artist: String, stalled: () -> Boolean, frozen: () -> Boolean) {
+    // Plain holder so derivedStateOf never writes snapshot state while caching the last visible value.
+    val lastStalled = remember { BooleanArray(1) }
+    val shownStalled by remember(stalled, frozen) {
+        derivedStateOf {
+            if (frozen()) lastStalled[0] else stalled().also { lastStalled[0] = it }
+        }
+    }
+    Text(
+        if (hasError) "Playback interrupted · open player to retry" else if (shownStalled) "Buffering…" else artist,
+        maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+@Composable
+private fun MiniPlayButton(playing: () -> Boolean, frozen: () -> Boolean, ready: Boolean, toggle: () -> Unit) {
+    val lastPlaying = remember { BooleanArray(1) }
+    val shownPlaying by remember(playing, frozen) {
+        derivedStateOf {
+            if (frozen()) lastPlaying[0] else playing().also { lastPlaying[0] = it }
+        }
+    }
+    // Filled in the primary colour, so it does not blend into the mini player's tonal surface.
+    FilledIconButton(onClick = toggle, enabled = ready, shape = playButtonShape(shownPlaying),
+        modifier = Modifier.semantics { contentDescription = if (shownPlaying) "Pause" else "Play" }) {
+        Crossfade(shownPlaying, animationSpec = motionShort(), label = "mini play/pause") { isPlaying ->
+            MuonIcon(if (isPlaying) "pause" else "play", Modifier.size(20.dp))
         }
     }
 }
