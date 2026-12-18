@@ -116,7 +116,8 @@ class SyncedLyricsTest {
         assertFalse(isInstrumentalLrc("[ti:Track]\n"))
     }
 
-    @Test fun liveResolutionPrefersLrclibWhenOnlineAndMarksFallback() = runBlocking {
+    @Test fun liveResolutionPrefersLrclibWhenOnlineAndMarksFallback() {
+        runBlocking {
         var tauonCalls = 0
         val found = resolveLiveLyrics(
             online = true,
@@ -163,9 +164,11 @@ class SyncedLyricsTest {
             tauon = { "" },
         )
         assertEquals(LiveLyricsView.Message("No lyrics found"), noneAnywhere)
+        }
     }
 
-    @Test fun liveResolutionReportsLrclibFailureAndNeverAsksLrclibWhenOff() = runBlocking {
+    @Test fun liveResolutionReportsLrclibFailureAndNeverAsksLrclibWhenOff() {
+        runBlocking {
         val fallbackOnError = resolveLiveLyrics(
             online = true,
             lrclib = { throw IOException("timeout") },
@@ -213,6 +216,7 @@ class SyncedLyricsTest {
 
         assertThrows(CancellationException::class.java) {
             runBlocking { resolveLiveLyrics(online = true, lrclib = { throw CancellationException("cancelled") }, tauon = { "" }) }
+        }
         }
     }
 
