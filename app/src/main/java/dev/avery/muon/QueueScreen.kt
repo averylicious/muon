@@ -1,11 +1,13 @@
 package dev.avery.muon
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.DragInteraction
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.zIndex
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -26,6 +28,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -36,12 +39,13 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
 
-/** One song in the queue, at its position in the player's list, with a key that outlives that position. */
+/** [index] is its position in the player's list; [key] outlives that position. */
 private class QueueEntry(val index: Int, val item: MediaItem, val key: String = "")
 
-/** What the queue holds right now: the playing song and those after it, in playing order. */
+/** [upNext] is in playing order. */
 private class QueueSnapshot(val current: QueueEntry?, val upNext: List<QueueEntry>, val shuffle: Boolean = false,
     val repeatAll: Boolean = false, val stamp: QueueActionStamp? = null)
 
@@ -65,21 +69,21 @@ private fun queueSnapshot(player: Player, revision: Int): QueueSnapshot {
 }
 
 /**
- * The queue (#47): *Now playing*, then *Next up* in the order the player will play it, following
- * shuffle. Tap a song to play it; swipe it away to remove it, with Undo. Reordering by drag is a
- * later slice.
- *
  * Read from the controller whenever [revision] moves, which happens on every queue, order and mode
  * change, so the list never shows a queue the player no longer has.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun QueueScreen(player: MediaController?, revision: () -> Int, sounding: Boolean, back: () -> Unit) {
+internal fun QueueScreen(player: MediaController?, revision: () -> Int, sounding: Boolean, embedded: Boolean = false,
+    back: () -> Unit) {
     val rev = revision()
     val snapshot = remember(player, rev) { player?.let { queueSnapshot(it, rev) } ?: QueueSnapshot(null, emptyList()) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val notices = remember(scope, snackbar) { QueueNotices(scope, snackbar) }
+    val dragHandle = painterResource(iconRes("drag-handle"))
+    val more = LocalMenuIcon.current ?: painterResource(iconRes("more"))
+    val icons = remember(dragHandle, more) { QueueRowIcons(dragHandle, more) }
     val currentPlayer by rememberUpdatedState(player)
     val colors = MaterialTheme.colorScheme
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
@@ -87,7 +91,7 @@ internal fun QueueScreen(player: MediaController?, revision: () -> Int, sounding
     // The first [QUEUE_WINDOW] songs, unless asked for all; a removal pulls the next one into view.
     var showAll by rememberSaveable { mutableStateOf(false) }
     val shown = if (showAll) snapshot.upNext else snapshot.upNext.take(QUEUE_WINDOW)
-    // Reordering follows the list, which is the playing order only with shuffle off (#47).
+    // Reordering follows the list, which is the playing order only with shuffle off.
     val reorderable = editable && !snapshot.shuffle
     val listState = rememberLazyListState()
     val density = LocalDensity.current
@@ -199,11 +203,13 @@ internal fun QueueScreen(player: MediaController?, revision: () -> Int, sounding
     }
 
     Scaffold(
-        modifier = Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection),
-        containerColor = colors.background,
+        modifier = Modifier.fillMaxSize().then(if (embedded) Modifier else Modifier.nestedScroll(scrollBehavior.nestedScrollConnection)),
+        // Embedded in Now Playing (its Up next view), the player's own ground and header stand in.
+        containerColor = if (embedded) Color.Transparent else colors.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         snackbarHost = { SnackbarHost(snackbar) { data -> Snackbar(notices.observeAction(data)) } },
         topBar = {
+            if (embedded) return@Scaffold
             val backButton: @Composable () -> Unit = {
                 IconButton(onClick = back, modifier = Modifier.semantics { contentDescription = "Back to Now Playing" }) {
                     MuonIcon("back")
@@ -211,14 +217,7 @@ internal fun QueueScreen(player: MediaController?, revision: () -> Int, sounding
             }
             val barColors = TopAppBarDefaults.topAppBarColors(containerColor = colors.background,
                 scrolledContainerColor = colors.surfaceContainer)
-            // The Canary experiment: Material 3 Expressive's flexible bar, as in Settings.
-            if (Expressive.motion) LargeFlexibleTopAppBar(
-                title = { QueueTitle() },
-                navigationIcon = backButton,
-                colors = barColors,
-                windowInsets = WindowInsets(0, 0, 0, 0),
-                scrollBehavior = scrollBehavior,
-            ) else LargeTopAppBar(
+            LargeFlexibleTopAppBar(
                 title = { QueueTitle() },
                 navigationIcon = backButton,
                 colors = barColors,
@@ -228,11 +227,12 @@ internal fun QueueScreen(player: MediaController?, revision: () -> Int, sounding
             )
         },
     ) { padding ->
-        LazyColumn(Modifier.fillMaxSize().padding(padding), state = listState, contentPadding = PaddingValues(bottom = 24.dp)) {
-            item(key = "now-label", contentType = "label") { SectionLabel("Now playing") }
-            snapshot.current?.let { current ->
+        LazyColumn(Modifier.fillMaxSize().padding(padding), state = listState,
+            contentPadding = PaddingValues(top = if (embedded) PLAYER_VIEW_EDGE else 0.dp, bottom = 24.dp)) {
+            if (!embedded) item(key = "now-label", contentType = "label") { SectionLabel("Now playing") }
+            if (!embedded) snapshot.current?.let { current ->
                 item(key = "now:${current.index}:${current.item.mediaId}", contentType = "now") {
-                    QueueRow(current.item, playing = true, onClick = null, sounding = sounding)
+                    NowPlayingQueueRow(current.item, sounding)
                 }
             }
             item(key = "next-label", contentType = "label") {
@@ -246,34 +246,33 @@ internal fun QueueScreen(player: MediaController?, revision: () -> Int, sounding
                 }
                 if (editable && snapshot.shuffle && snapshot.upNext.size > 1) Text("Turn off shuffle to reorder",
                     style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 24.dp))
+                    modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 8.dp))
             }
             if (snapshot.upNext.isEmpty()) item(key = "empty", contentType = "empty") {
-                Text(if (snapshot.repeatAll) "Repeat is on, so the queue starts over after this song."
-                    else "Nothing after this song.", color = colors.onSurfaceVariant,
+                Text(if (snapshot.repeatAll) "Repeats after this song"
+                    else "End of queue", color = colors.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 24.dp, vertical = 16.dp))
             }
             items(rows, key = { "next:${it.key}" }, contentType = { "next" }) { entry ->
                 val state = rememberSwipeToDismissBoxState()
                 val held = entry.key == dragKey
                 val position = rows.indexOf(entry)
-                // With Expressive motion, Next up is one joined group (the Refined mockup).
-                val place = if (Expressive.motion) groupPlace(position, rows.size) else null
-                val shape = place?.let { groupShape(it, current = held) }
-                val gap = if (place == null || place.startsGroup) Modifier else Modifier.padding(top = GROUP_GAP)
+                val place = groupPlace(position, rows.size)
+                val shape = groupShape(place, current = false)
+                val gap = if (place.startsGroup) Modifier else Modifier.padding(top = GROUP_GAP)
                 SwipeToDismissBox(
                     state = state,
                     // The held row floats above the others and follows the finger; the rest slide
                     // aside. No swiping while any row is being dragged.
                     modifier = (if (held) Modifier.zIndex(1f).graphicsLayer {
-                        // A joined row casts its own shadow, inside its inset (QueueRow).
-                        translationY = dragOffset; if (shape == null) shadowElevation = 8.dp.toPx()
+                        // The list item lifts itself, inside its inset (UpNextQueueRow).
+                        translationY = dragOffset
                     } else Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)).then(gap),
                     gesturesEnabled = editable && dragKey == null,
                     // A refused removal (the queue changed under the finger) puts the row back.
                     onDismiss = { remove(entry) { scope.launch { state.reset() } } },
                     backgroundContent = {
-                        Box(Modifier.fillMaxSize().then(if (shape != null) Modifier.padding(horizontal = GROUP_INSET).clip(shape) else Modifier)
+                        Box(Modifier.fillMaxSize().padding(horizontal = GROUP_INSET).clip(shape)
                             .background(colors.errorContainer).padding(horizontal = 24.dp),
                             contentAlignment = if (state.dismissDirection == SwipeToDismissBoxValue.StartToEnd)
                                 Alignment.CenterStart else Alignment.CenterEnd) {
@@ -290,8 +289,8 @@ internal fun QueueScreen(player: MediaController?, revision: () -> Int, sounding
                     }
                     val dragBy by rememberUpdatedState { dy: Float -> dragOffset += dy; settleSwaps() }
                     val endDrag by rememberUpdatedState { drop() }
-                    QueueRow(entry.item, playing = false, shape = shape, lifted = held,
-                        onClick = {
+                    UpNextQueueRow(entry.item, icons, shape = shape, held = held,
+                        play = {
                             val p = player
                             if (p != null && queueEntryCurrent(p, snapshot.stamp, revision(), entry.index, entry.item)) {
                                 p.seekToDefaultPosition(entry.index); p.play()
@@ -321,7 +320,7 @@ internal fun QueueScreen(player: MediaController?, revision: () -> Int, sounding
                 }
             }
             if (snapshot.repeatAll && snapshot.upNext.isNotEmpty()) item(key = "repeat", contentType = "repeat") {
-                Text("Repeat is on, so the queue starts over after the last song.",
+                Text("Repeats after the last song",
                     style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp))
             }
@@ -329,10 +328,9 @@ internal fun QueueScreen(player: MediaController?, revision: () -> Int, sounding
     }
 }
 
-/** "Queue", large when expanded and in the bar's size once collapsed, as the other screens do. */
 @Composable
 private fun QueueTitle() {
-    val collapsed = LocalTextStyle.current.fontSize == MaterialTheme.typography.titleLarge.fontSize
+    val collapsed = inCollapsedBarSlot()
     Text("Queue", maxLines = 1, overflow = TextOverflow.Ellipsis,
         style = if (collapsed) MaterialTheme.typography.barTitle else MaterialTheme.typography.screenTitle)
 }
@@ -343,81 +341,122 @@ private fun SectionLabel(text: String) {
         modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 4.dp))
 }
 
+// One painter each for the whole list, as [LocalMenuIcon] explains.
+private class QueueRowIcons(val dragHandle: Painter, val more: Painter)
+
 @Composable
-private fun QueueRow(item: MediaItem, playing: Boolean, onClick: (() -> Unit)?, remove: (() -> Unit)? = null,
-    moveUp: (() -> Unit)? = null, moveDown: (() -> Unit)? = null, handle: Modifier? = null, sounding: Boolean = false,
-    shape: Shape? = null, lifted: Boolean = false) {
+private fun NowPlayingQueueRow(item: MediaItem, sounding: Boolean) {
     val colors = MaterialTheme.colorScheme
     val meta = item.mediaMetadata
-    // The playing song sits on the same tonal surface, with the same equalizer over its cover, as in
-    // every song list (#136), rather than only changing colour.
-    // With Expressive motion the playing row takes the joined groups' rounder pill, and a Next up row
-    // its group's [shape] on a tonal ground.
-    val pill = if (Expressive.motion) RoundedCornerShape(GROUP_END) else RoundedCornerShape(16.dp)
-    // The page's ground hides a swipe's action behind the row; a joined row hides it with its own
-    // ground, so it has none outside its shape (a held row's shadow would show a square edge).
-    Row(Modifier.fillMaxWidth().then(if (shape == null) Modifier.background(colors.background) else Modifier)
-        .then(when {
-            playing -> Modifier.padding(horizontal = if (Expressive.motion) GROUP_INSET else 12.dp).clip(pill)
-                .background(colors.secondaryContainer)
-            shape != null -> Modifier.padding(horizontal = GROUP_INSET).shadow(if (lifted) 8.dp else 0.dp, shape)
-                .clip(shape).background(colors.surfaceContainerLow)
-            else -> Modifier
-        })
-        .heightIn(min = 64.dp)
-        .then(if (onClick != null) Modifier.clickable(onClickLabel = "Play", onClick = onClick) else Modifier)
-        .padding(start = if (playing) 12.dp else if (shape != null) { if (handle != null) 4.dp else 12.dp } else 24.dp,
-            end = if (playing) 12.dp else if (shape != null) { if (remove != null) 0.dp else 12.dp } else 24.dp,
-            top = 8.dp, bottom = 8.dp)
-        .semantics(mergeDescendants = true) {
-            if (playing) stateDescription = "Now playing"
+    Row(Modifier.fillMaxWidth().background(colors.background)
+        .padding(horizontal = GROUP_INSET).clip(RoundedCornerShape(GROUP_END)).background(colors.secondaryContainer)
+        .heightIn(min = 64.dp).padding(horizontal = 12.dp, vertical = 8.dp)
+        .semantics(mergeDescendants = true) { stateDescription = "Now playing" },
+        verticalAlignment = Alignment.CenterVertically) {
+        QueueCover(meta.artworkUri?.toString(), playing = true, sounding = sounding)
+        Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+            Text(meta.title?.toString().orEmpty().ifBlank { "Untitled" }, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                color = colors.onSecondaryContainer, fontWeight = FontWeight.SemiBold)
+            val artist = meta.artist?.toString().orEmpty()
+            if (artist.isNotBlank()) Text(artist, style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        QueueDuration(meta.durationMs, colors.onSurfaceVariant)
+    }
+}
+
+/**
+ * Material's dragged state (lift, shadow and corners) follows drag interactions on the row's source.
+ * They follow [held], not the handle's gesture, so a drag the queue ends for any reason drops the row too.
+ */
+@Composable
+private fun UpNextQueueRow(item: MediaItem, icons: QueueRowIcons, shape: Shape, held: Boolean, play: () -> Unit,
+    remove: (() -> Unit)?, moveUp: (() -> Unit)?, moveDown: (() -> Unit)?, handle: Modifier?) {
+    val colors = MaterialTheme.colorScheme
+    val meta = item.mediaMetadata
+    val title = meta.title?.toString().orEmpty().ifBlank { "Untitled" }
+    val source = remember { MutableInteractionSource() }
+    LaunchedEffect(held) {
+        if (!held) return@LaunchedEffect
+        val start = DragInteraction.Start()
+        source.emit(start)
+        try { awaitCancellation() } finally { source.tryEmit(DragInteraction.Stop(start)) }
+    }
+    val defaultShapes = ListItemDefaults.shapes()
+    val shapes = remember(defaultShapes, shape) { defaultShapes.copy(shape = shape) }
+    val defaultColors = ListItemDefaults.segmentedColors()
+    // A held row keeps the group's ground: only its lift and corners change.
+    val rowColors = remember(defaultColors, colors) {
+        defaultColors.copy(containerColor = colors.surfaceContainerLow, contentColor = colors.onSurface,
+            leadingContentColor = colors.onSurfaceVariant, supportingContentColor = colors.onSurfaceVariant,
+            trailingContentColor = colors.onSurfaceVariant,
+            draggedContainerColor = colors.surfaceContainerLow, draggedContentColor = colors.onSurface,
+            draggedLeadingContentColor = colors.onSurfaceVariant, draggedSupportingContentColor = colors.onSurfaceVariant,
+            draggedTrailingContentColor = colors.onSurfaceVariant)
+    }
+    val artist = meta.artist?.toString().orEmpty()
+    SegmentedListItem(onClick = play, shapes = shapes, colors = rowColors, interactionSource = source,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = GROUP_INSET).semantics {
+            onClick(label = "Play") { play(); true }
             customActions = listOfNotNull(
                 moveUp?.let { CustomAccessibilityAction("Move up") { it(); true } },
                 moveDown?.let { CustomAccessibilityAction("Move down") { it(); true } },
                 remove?.let { CustomAccessibilityAction("Remove from queue") { it(); true } },
             )
         },
-        verticalAlignment = Alignment.CenterVertically) {
-        // In a joined group the handle leads and a ⋮ ends the row (the Refined mockup).
-        val joined = shape != null
-        if (joined && handle != null) Box(handle.padding(end = 6.dp).size(40.dp), contentAlignment = Alignment.Center) {
-            CompositionLocalProvider(LocalContentColor provides colors.onSurfaceVariant) { MuonIcon("drag-handle") }
-        }
-        Box(Modifier.size(52.dp).clip(RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
-            Artwork(meta.artworkUri?.toString(), Modifier.fillMaxSize())
-            if (playing) {
-                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)))
-                NowPlayingBars(sounding, color = Color.White)
+        contentPadding = PaddingValues(start = if (handle != null) 4.dp else 12.dp, end = if (remove != null) 0.dp else 12.dp,
+            top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        leadingContent = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                // Only the handle starts a drag, so the row still scrolls and swipes.
+                if (handle != null) Box(handle.padding(end = 6.dp).size(40.dp), contentAlignment = Alignment.Center) {
+                    Icon(icons.dragHandle, contentDescription = null, Modifier.size(24.dp))
+                }
+                QueueCover(meta.artworkUri?.toString(), playing = false, sounding = false)
             }
-        }
-        Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
-            Text(meta.title?.toString().orEmpty().ifBlank { "Untitled" }, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                color = if (playing) colors.onSecondaryContainer else colors.onSurface,
-                fontWeight = if (playing) FontWeight.SemiBold else FontWeight.Medium)
-            val artist = meta.artist?.toString().orEmpty()
-            if (artist.isNotBlank()) Text(artist, style = MaterialTheme.typography.bodySmall,
-                color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        // Tauon's reported length (#62), for display only; unknown lengths are left blank.
-        meta.durationMs?.takeIf { it > 0 }?.let {
-            Text(formatTime(it), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant,
-                textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.widthIn(min = 44.dp))
-        }
-        // Only the handle starts a drag, so scrolling and swiping the row keep working as before.
-        if (!joined && handle != null) Box(handle.padding(start = 4.dp).size(40.dp), contentAlignment = Alignment.Center) {
-            CompositionLocalProvider(LocalContentColor provides colors.onSurfaceVariant) { MuonIcon("drag-handle") }
-        }
-        if (joined && remove != null) {
-            var menu by remember { mutableStateOf(false) }
-            Box {
-                IconButton(onClick = { menu = true }, modifier = Modifier.size(48.dp).semantics {
-                    contentDescription = "More options for ${meta.title?.toString().orEmpty().ifBlank { "Untitled" }}"
-                }) { CompositionLocalProvider(LocalContentColor provides colors.onSurfaceVariant) { MuonIcon("more") } }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(text = { Text("Remove from queue") }, leadingIcon = { MuonIcon("delete") },
-                        onClick = { menu = false; remove() })
+        },
+        supportingContent = if (artist.isBlank()) null else {
+            { Text(artist, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        },
+        trailingContent = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                QueueDuration(meta.durationMs, LocalContentColor.current)
+                if (remove != null) {
+                    var menu by remember { mutableStateOf(false) }
+                    Box {
+                        IconButton(onClick = { menu = true }, modifier = Modifier.size(48.dp).semantics {
+                            contentDescription = "More options for $title"
+                        }) { Icon(icons.more, contentDescription = null, Modifier.size(24.dp)) }
+                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            DropdownMenuItem(text = { Text("Remove from queue") }, leadingIcon = { MuonIcon("delete") },
+                                onClick = { menu = false; remove() })
+                        }
+                    }
                 }
             }
+        },
+    ) {
+        Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
+    }
+}
+
+@Composable
+private fun QueueCover(artwork: String?, playing: Boolean, sounding: Boolean) {
+    Box(Modifier.size(52.dp).clip(RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
+        Artwork(artwork, Modifier.fillMaxSize())
+        if (playing) {
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)))
+            NowPlayingBars(sounding, color = Color.White)
         }
+    }
+}
+
+/** For display only; unknown lengths are left blank. */
+@Composable
+private fun QueueDuration(durationMs: Long?, color: Color) {
+    durationMs?.takeIf { it > 0 }?.let {
+        Text(formatTime(it), style = MaterialTheme.typography.labelSmall, color = color,
+            textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.widthIn(min = 44.dp))
     }
 }

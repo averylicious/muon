@@ -5,12 +5,6 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
-/**
- * Keyed by each copy's request ID; a live song is never matched to a copy by its number. What is kept
- * is Tauon's Opus transcode (`/api1/fileopus`, fixed by Tauon for now); the lossless originals
- * are streamed and never stored.
- */
-internal enum class DownloadMark { Queued, Downloading, Done }
 internal enum class DownloadSummaryStatus { Loading, Ready, Unavailable }
 
 /** A live song's media ID, "origin/track id"; older downloads used the same text as their key. */
@@ -44,21 +38,15 @@ internal fun formatBytes(bytes: Long): String = when {
     else -> "${(bytes + 500) / 1000} kB"
 }
 
-/**
- * Scalar download summaries for Compose. Per-ID badges live on private disk and are hydrated
- * with the bounded saved page; these signals are written by the application-looper listener.
- */
+/** Scalar download summaries for Compose, written by the application-looper listener. */
 internal object DownloadMarks {
     var done by mutableLongStateOf(0L)
     var countsKnown by mutableStateOf(true)
     var summary by mutableStateOf(DownloadSummaryStatus.Loading)
-    /** State/removal signal without copying every mark into a Compose effect key. */
+    /** State/removal signal without copying every row into a Compose effect key. */
     var revision by mutableLongStateOf(0L)
     var bytes by mutableLongStateOf(0L)
-    /** A derived tally failure hides stale sizes. */
     var bytesKnown by mutableStateOf(true)
-    /** Songs moved so far and how many are moving. */
-    var moving by mutableStateOf<Pair<Int, Int>?>(null)
 }
 
 /**
@@ -94,4 +82,6 @@ internal fun decodeSong(data: ByteArray): TauonTrack? {
 
 /** Where a song's record travels: in its media item's extras, and in its played-song copy's metadata. */
 internal const val SONG_EXTRA = "muon.song"
+/** Whether Tauon said the song has lyrics, so its played copy asks for them. */
+internal const val LYRICS_EXTRA = "muon.lyrics"
 internal const val SONG_METADATA = "muon-song"

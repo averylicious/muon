@@ -48,7 +48,9 @@ class PlaybackService : MediaSessionService() {
         player.addListener(object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 if (mediaItem == null || OfflineStore.phoneOnlyView || isSavedHandle(mediaItem.mediaId)) return
-                OfflineStore.copyPlayed(this@PlaybackService, mediaItem.mediaId, mediaItem.mediaMetadata.extras?.getByteArray(SONG_EXTRA))
+                val extras = mediaItem.mediaMetadata.extras
+                OfflineStore.copyPlayed(this@PlaybackService, mediaItem.mediaId, extras?.getByteArray(SONG_EXTRA),
+                    lyrics = extras?.getBoolean(LYRICS_EXTRA) == true)
             }
             override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
                 // From the playing song, so everything else is still to come.
@@ -99,17 +101,13 @@ class PlaybackService : MediaSessionService() {
                     })
                 }
             })
-        val queuePlayer = PlaybackQueuePlayer(player, refused = {
-            android.widget.Toast.makeText(this, "The queue is full. Choose fewer songs or remove some queued songs.",
-                android.widget.Toast.LENGTH_LONG).show()
-        })
-        session = MediaSession.Builder(this, queuePlayer)
+        session = MediaSession.Builder(this, player)
             .setBitmapLoader(CacheBitmapLoader(notificationBitmapLoader(this,
                 OkHttpDataSource.Factory(Transport.metadataClient))))
             .setSessionActivity(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
             .setCallback(PlaybackSessionCallback({ OfflineStore.admitsSaved(this, it) },
-                admission, player, queuePlayer)).build()
+                admission, player)).build()
     }
     // Admission reads an index row, so it stays off the session's main thread.
     private val admission = java.util.concurrent.Executors.newSingleThreadExecutor()
@@ -132,5 +130,8 @@ fun TauonTrack.mediaItem(endpoint: ServerEndpoint): MediaItem = MediaItem.Builde
         .setDurationMs(durationMs.takeIf { it > 0 })
         .setArtworkUri(android.net.Uri.parse(liveArtworkUrl(endpoint)))
         // Lets the service keep a played copy the offline library can list.
-        .setExtras(android.os.Bundle().apply { putByteArray(SONG_EXTRA, encodeSong(this@mediaItem)) }).build())
+        .setExtras(android.os.Bundle().apply {
+            putByteArray(SONG_EXTRA, encodeSong(this@mediaItem))
+            putBoolean(LYRICS_EXTRA, hasLyrics)
+        }).build())
     .build().let(::queueOccurrence)

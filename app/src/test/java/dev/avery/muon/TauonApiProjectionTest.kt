@@ -28,20 +28,18 @@ class TauonApiProjectionTest {
         }
     }
 
-    @Test fun playlistLabelsHaveAnIndividualEncodedBudgetBeforePublicationAndRetainedAdmission() {
+    @Test fun playlistLabelsHaveAnIndividualEncodedBudgetBeforePublication() {
         val exact=TauonPlaylist("1","x".repeat(PLAYLIST_LABEL_BYTES-1),0)
         val over=exact.copy(name=exact.name+"x")
         val unicode=exact.copy(name="二".repeat(PLAYLIST_LABEL_BYTES/2))
         fun payload(list:TauonPlaylist)=JSONObject().put("playlists",JSONArray().put(JSONObject()
             .put("id",list.id).put("name",list.name).put("count",0))).toString()
         Response(payload(exact)).use {server ->assertEquals(listOf(exact),runBlocking {server.api.playlists()})}
-        LibraryLoadBudget(listOf(exact))
         for(list in listOf(over,unicode,exact.copy(id="1".repeat(PLAYLIST_LABEL_BYTES+1),name=""))) {
             Response(payload(list)).use {server ->
                 val failure=assertThrows(LibraryResourceLimit::class.java) {runBlocking {server.api.playlists()}}
                 assertTrue(friendlyError(failure).contains("16 KiB"));assertTrue(friendlyError(failure).length<512)
             }
-            assertThrows(LibraryResourceLimit::class.java) {LibraryLoadBudget(listOf(list))}
         }
     }
 
@@ -78,16 +76,14 @@ class TauonApiProjectionTest {
         }
     }
 
-    @Test fun mergedPublicApiRejectsDeepIgnoredFieldsAfterCancellableRead() {
-        val nested = "[".repeat(TAUON_JSON_MAX_DEPTH + 1) + "0" + "]".repeat(TAUON_JSON_MAX_DEPTH + 1)
-        Response("{\"tracks\":[],\"ignored\":$nested}").use { server ->
-            val failure = assertThrows(java.io.IOException::class.java) { runBlocking { server.api.tracks("1") } }
-            assertTrue(failure.message.orEmpty().contains("nesting"))
+    @Test fun truncatedTracklistIsRejectedRatherThanPublishingAPrefix() {
+        Response("""{"tracks":[{"id":1},{"id":2}""").use { server ->
+            assertThrows(java.io.IOException::class.java) { runBlocking { server.api.tracks("1") } }
             assertEquals("GET /api1/tracklist/1 HTTP/1.1", server.requestLine)
         }
     }
 
-    @Test fun actualDiscoveryRequestAcceptsNormalVersionAndRejectsSmallDeepBody() {
+    @Test fun actualDiscoveryRequestAcceptsNormalVersionAndRejectsMalformedBody() {
         Response("{\"version\":1}").use { server ->
             val origin = server.api.endpoint.origin
             val found = LanProbeRound(SocketFactory.getDefault(), { true }).use { round ->
@@ -96,10 +92,7 @@ class TauonApiProjectionTest {
             assertEquals(DiscoveredServer("Tauon", origin), found)
             assertEquals("GET /api1/version HTTP/1.1", server.requestLine)
         }
-        val nested = "[".repeat(TAUON_JSON_MAX_DEPTH + 1) + "0" + "]".repeat(TAUON_JSON_MAX_DEPTH + 1)
-        val body = "{\"version\":1,\"ignored\":$nested}"
-        assertTrue(body.toByteArray().size < 4096)
-        Response(body).use { server ->
+        Response("{\"version\":").use { server ->
             val found = LanProbeRound(SocketFactory.getDefault(), { true }).use { round ->
                 runBlocking { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { round.answer(server.api.endpoint.origin) } }
             }

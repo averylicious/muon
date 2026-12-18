@@ -10,7 +10,7 @@
 ## Contributing
 
 - [Build instructions](building.md)
-- [Codebase map](codebase-map.md)
+- [Codebase map](codebase-map.md) and [UI microcopy](microcopy.md)
 - [Contributor instructions](../AGENTS.md) and [agent workflow](agent-workflow.md)
 - [Standing permissions](STATE.md), [release plan](release-plan.md) and [roadmap](roadmap.md)
 - [Version naming](release-naming.md) and [CI/signing](ci.md)

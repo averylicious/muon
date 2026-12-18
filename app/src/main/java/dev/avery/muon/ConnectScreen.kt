@@ -34,23 +34,21 @@ internal fun ConnectScreen(model: LibraryModel, allowLocalNetwork: () -> Unit) {
     // Check the actual grant as well as the observable resume/prompt snapshot.
     val allowed = LocalNetworkState.granted && localNetworkGranted(context)
     val scan = combineDiscovery(nsd, probe, allowed, networkCurrent)
-    // Downloads open without a server (#112): offered whenever any are on the phone.
     val storage by OfflineStore.availability.collectAsState()
     LaunchedEffect(Unit) {
-        try { OfflineStore.await(context) }
+        try {
+            OfflineStore.await(context)
+            model.refreshSaved()
+        }
         catch(cancelled:kotlinx.coroutines.CancellationException) { throw cancelled }
         catch(_:Exception) { /* Failed state is shown below; live server connection stays usable. */ }
     }
-    // Every playable saved copy counts, played copies and ones from an unknown server included (#213).
-    var downloaded by remember { mutableStateOf(0L) }
-    LaunchedEffect(storage, DownloadMarks.revision, PlayedCacheState.used) {
-        downloaded = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            runCatching { OfflineStore.savedCompleteCount(context) }.getOrDefault(0L)
-        }
-    }
-    // Looks for Tauon as soon as there is nothing to show (#39): first run, after Disconnect, or when
-    // the saved address stopped answering. Exactly one answer is connected to without asking, once
-    // per visit, and not over an address the user is typing; several are listed to choose from.
+    // Every playable saved copy counts, played copies and ones from an unknown server included.
+    val saved by model.savedLibrary.state.collectAsState()
+    val downloaded = (saved as? SavedLibraryState.Ready)?.completeCount?.toLong() ?: 0L
+    // Looks for Tauon as soon as there is nothing to show: first run, after Disconnect, or when the
+    // saved address stopped answering. Exactly one answer is connected to without asking, once per
+    // visit, and not over an address the user is typing; several are listed to choose from.
     var autoTried by rememberSaveable { mutableStateOf(false) }
     var typed by rememberSaveable { mutableStateOf(false) }
     // Nothing is looked for until Android 17 allows it; granting access starts the scan.
@@ -110,17 +108,16 @@ internal fun ConnectScreen(model: LibraryModel, allowLocalNetwork: () -> Unit) {
         }
     }
     val colors = MaterialTheme.colorScheme
-    // Mockup 17: a tinted page with the bold greeting — the one deliberate exception to the app's
-    // medium titles — then the address card, what was found on this network, and what is on this phone.
     Column(Modifier.fillMaxSize().background(colors.surfaceContainer).verticalScroll(rememberScrollState())
         .padding(horizontal = 16.dp).padding(bottom = 24.dp + LocalUnderBars.current)) {
         if(storage!=StorageAvailability.Ready) Text(
-            if(storage==StorageAvailability.Failed) "Saved copies couldn't open. Your files were kept. Fully restart Muon before trying again."
+            if(storage==StorageAvailability.Failed) "Couldn't open saved copies. Files are safe; restart Muon to retry."
             else "Opening saved copies…",style=MaterialTheme.typography.bodyMedium,
             modifier=Modifier.padding(top=12.dp))
+        // The greeting is bold, as Library's is, where the app's other titles are medium.
         Text("Bring your\nlibrary along.", style = MaterialTheme.typography.screenTitle, fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 40.dp))
-        Text("Play your Tauon library on this phone, over your own network.",
+        Text("Stream Tauon on your local network.",
             style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant,
             modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 12.dp, bottom = 24.dp))
         Surface(shape = RoundedCornerShape(28.dp), color = colors.surfaceContainerLowest, modifier = Modifier.fillMaxWidth()) {
@@ -143,8 +140,7 @@ internal fun ConnectScreen(model: LibraryModel, allowLocalNetwork: () -> Unit) {
                     Text("Connect", style = MaterialTheme.typography.titleMedium)
                 }
                 if (model.busy) {
-                    if (Expressive.motion) LinearWavyProgressIndicator(Modifier.fillMaxWidth())
-                    else LinearProgressIndicator(Modifier.fillMaxWidth())
+                    LinearWavyProgressIndicator(Modifier.fillMaxWidth())
                     if (model.progress.isNotEmpty()) Text(model.progress, style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceVariant)
                 }
@@ -154,9 +150,8 @@ internal fun ConnectScreen(model: LibraryModel, allowLocalNetwork: () -> Unit) {
             // Android 17 asks before apps reach devices on the local network; say why before it does.
             Surface(shape = RoundedCornerShape(24.dp), color = colors.secondaryContainer, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Allow Muon on your network", style = MaterialTheme.typography.titleMedium, color = colors.onSecondaryContainer)
-                    Text("Android asks before an app reaches devices on your Wi-Fi. Muon only talks to Tauon, " +
-                        "to find it, load your library and play your music.",
+                    Text("Allow local network access", style = MaterialTheme.typography.titleMedium, color = colors.onSecondaryContainer)
+                    Text("Needed to find Tauon and stream your music on Wi-Fi.",
                         style = MaterialTheme.typography.bodyMedium, color = colors.onSecondaryContainer)
                     FilledTonalButton(onClick = allowLocalNetwork, modifier = Modifier.align(Alignment.End)) {
                         Text(if (LocalNetworkState.denied) "Open settings" else "Allow")
@@ -188,28 +183,25 @@ internal fun ConnectScreen(model: LibraryModel, allowLocalNetwork: () -> Unit) {
         val searching = scan.status == DiscoveryStatus.SEARCHING
         GroupRow(groupShape(rows - 1, rows), onClick = { round++ }, enabled = allowed && !searching && !model.busy, label = "Scan again") {
             if (searching) {
-                // The Canary experiment: Material 3 Expressive's shape-morphing loader instead of the spinner.
-                if (Expressive.motion) ExpressiveLoader(Modifier.size(24.dp))
-                else CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                ExpressiveLoader(Modifier.size(24.dp))
                 Text("Looking for Tauon…", style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant,
                     modifier = Modifier.padding(start = 16.dp))
             } else Column {
                 Text(if (allowed) "Scan again" else "Network access needed",
                     style = MaterialTheme.typography.titleMedium, color = colors.primary)
-                if (!allowed) Text("Allow local network access above to look for Tauon.",
+                if (!allowed) Text("Allow local network access above.",
                     style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-                else if (found.isEmpty()) Text("Nothing found. Check that Tauon's remote control is on, or type its address.",
+                else if (found.isEmpty()) Text("No server found. Check Tauon's remote control or enter its address.",
                     style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
             }
         }
 
-        // Downloads open without a server (#112).
         if (downloaded > 0) {
             GroupHeading("On this phone")
             GroupRow(groupShape(0, 1), onClick = { model.listenOffline() }, enabled = !model.busy, label = "Open saved copies") {
                 Column(Modifier.weight(1f)) {
                     Text("Saved copies", style = MaterialTheme.typography.titleMedium)
-                    Text("$downloaded ${if (downloaded == 1L) "copy plays" else "copies play"} without Tauon · $UNVERIFIED",
+                    Text("$downloaded ${if (downloaded == 1L) "copy" else "copies"} · offline only",
                         style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
                 }
                 Text("Open", style = MaterialTheme.typography.labelLarge, color = colors.primary)
@@ -228,7 +220,6 @@ private fun GroupHeading(text: String) {
         modifier = Modifier.padding(start = 8.dp, top = 28.dp, bottom = 8.dp))
 }
 
-/** Rows of one group touch with small inner corners and round only at the group's ends, as in Settings. */
 private fun groupShape(index: Int, count: Int) = RoundedCornerShape(
     topStart = if (index == 0) 24.dp else 4.dp, topEnd = if (index == 0) 24.dp else 4.dp,
     bottomStart = if (index == count - 1) 24.dp else 4.dp, bottomEnd = if (index == count - 1) 24.dp else 4.dp)

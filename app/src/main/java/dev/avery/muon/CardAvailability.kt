@@ -15,7 +15,7 @@ import java.io.File
  * not a lock.
  */
 internal interface ShelfState {
-    /** False, even for the phone, while its storage gate or ownership refuses. */
+    /** False while its storage is observably gone. */
     fun available(): Boolean
     /** Index only; never reads the cache. */
     fun completed(id: String): Boolean
@@ -42,20 +42,4 @@ internal fun downloadTarget(card: ShelfState?, onCard: Boolean): DownloadTarget 
     !onCard -> DownloadTarget.Phone
     card != null && card.available() -> DownloadTarget.Card
     else -> DownloadTarget.CardUnavailable
-}
-
-/** Asked before every song of a move, not only the first. */
-internal fun canMove(from: ShelfState?, to: ShelfState?): Boolean =
-    from != null && to != null && from.available() && to.available()
-
-/**
- * Refused if either shelf became unavailable between the copy and this callback. Once handed over,
- * [to]'s completion can remove [from]'s copy ([OfflineStore.completeMovedCopyNow]), so a gone source
- * must stop it as much as a gone destination. Returns whether [send] ran. A snapshot: either can still
- * go just after.
- */
-internal fun deliverMovedCopy(from: ShelfState, to: ShelfState, send: () -> Unit): Boolean {
-    if (!canMove(from, to)) return false
-    send()
-    return true
 }

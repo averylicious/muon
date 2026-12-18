@@ -1,12 +1,51 @@
 package dev.avery.muon
 
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.BoundsTransform
+import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.SharedTransitionScope
+import androidx.compose.animation.core.SeekableTransitionState
+import androidx.compose.animation.core.rememberTransition
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.toRect
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import kotlinx.coroutines.CancellationException
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.blur.BlurRadiusSpec
+import androidx.compose.ui.graphics.blur.BlurStop
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.Dp
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
@@ -42,17 +81,22 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+enum class PlayerView { Cover, Lyrics, Queue }
+
+/** Room at each end of a view's body for its soft edge, so its first and last lines start clear of it. */
+internal val PLAYER_VIEW_EDGE: Dp = 24.dp
+
 /**
- * Now Playing, as the overlay that grows out of the mini player. The host closes it when the queue
- * is emptied — pausing and reaching the end both keep the current track — so there is no empty
- * state here.
+ * No empty state: the host closes this when the queue is emptied, and pausing and reaching the end
+ * both keep the current track.
  */
 @Composable
 internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: () -> Int,
-    player: MediaController?, dismiss: PlayerSheet?, collapse: () -> Unit, queue: () -> Unit,
-    morph: PlayerMorph? = null, lyricsAvailable: Boolean = false, more: (() -> Unit)? = null, lyrics: () -> Unit) {
-    // The song's panel from a ⋮ at the bar's end, as every song row has (the Refined mockup).
-    val menu: (@Composable RowScope.() -> Unit)? = if (more != null && Expressive.motion) ({
+    player: MediaController?, dismiss: PlayerSheet?, collapse: () -> Unit,
+    morph: PlayerMorph? = null, lyricsAvailable: Boolean = false, more: (() -> Unit)? = null,
+    view: PlayerView = PlayerView.Cover, setView: (PlayerView) -> Unit = {}, viewBack: Boolean = false,
+    lyricsBody: @Composable () -> Unit = {}, queueBody: @Composable () -> Unit = {}) {
+    val menu: (@Composable RowScope.() -> Unit)? = if (more != null) ({
         IconButton(onClick = more, modifier = Modifier.semantics { contentDescription = "More options for this song" }) {
             MuonIcon("more", Modifier.size(20.dp))
         }
@@ -60,80 +104,190 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
     if (p.item == null) return
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val fontScale = LocalDensity.current.fontScale
-        // Taken here, where this scope's own height is in reach, rather than down inside the
-        // column and a density block, where the outer receiver is no longer resolvable.
+        // Taken here: down inside the column and a density block, this scope's receiver is no longer
+        // resolvable.
         val tall = maxHeight
         val dragHeight = with(LocalDensity.current) { tall.toPx() }
         val away by rememberUpdatedState(collapse)
-        if (sidewaysLayout(maxWidth.value, maxHeight.value)) {
-            // Landscape: stacked, the controls fell off the bottom of a short screen. The cover takes
-            // the height on the start side and everything else sits beside it, scrolling only if
-            // large text still needs more room than the height gives.
-            val side = minOf(maxHeight - 24.dp, maxWidth * 0.45f).coerceAtLeast(0.dp)
-            Row(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(24.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                SwipeableArtwork(p, player, revision, Modifier.size(side))
-                BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
-                    val narrow = maxWidth < 360.dp
-                    // At least the pane's height, so the controls are centred beside the cover
-                    // whenever they fit, and scroll from the top when they do not.
-                    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight),
-                        verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically)) {
-                        // Lyrics and Queue join the top bar: along the bottom they fell below the fold,
-                        // where only a scroll with nothing hinting at it would find them.
-                        PlayerBar(dismiss, dragHeight, collapse, actions = {
-                            IconButton(onClick = lyrics, modifier = Modifier.semantics { contentDescription = "Lyrics" }) {
-                                MuonIcon("lyrics", Modifier.size(20.dp))
+        val sideways = sidewaysLayout(maxWidth.value, maxHeight.value)
+        val narrow = maxWidth < 360.dp
+        // Keep the compact portrait design, but allow every control to remain reachable in
+        // split screen, large text, or when an error needs additional space.
+        val scrollable = maxHeight < 600.dp * fontScale || narrow || p.error != null
+        val sidewaysCoverSize = minOf(maxHeight - 24.dp, maxWidth * 0.45f).coerceAtLeast(0.dp)
+        // Seekable, so a held Back gesture from a view scrubs the way back to the cover. Its parts are linear
+        // (PLAYER_VIEW_MILLIS), so a fraction shows as that much of the change; the fraction carries the spring.
+        val layouts = remember { SeekableTransitionState(view) }
+        // A gesture's own settle finishes the change it scrubbed, keeping the finger's speed. Choosing another
+        // view meanwhile takes over from it.
+        val gestureSettle = remember { mutableStateOf<Pair<Job, PlayerView>?>(null) }
+        LaunchedEffect(view) {
+            val running = gestureSettle.value
+            if (running != null && running.first.isActive) {
+                if (running.second == view) return@LaunchedEffect
+                running.first.cancel()
+            }
+            layouts.animateTo(view, PlayerViewSpring)
+        }
+        val settle = rememberCoroutineScope()
+        val follow = remember { Animatable(0f) }
+        PredictiveBackHandler(viewBack && view != PlayerView.Cover) { events ->
+            val from = view
+            gestureSettle.value?.first?.cancel()
+            // From wherever a cancelled gesture's settle had got to on its way back.
+            follow.snapTo(if (layouts.targetState == PlayerView.Cover) layouts.fraction else 0f)
+            val seeking = settle.launch {
+                snapshotFlow { follow.value }.collect { layouts.seekTo(it.coerceIn(0f, 1f), PlayerView.Cover) }
+            }
+            // Retargeted on every event, so the change trails the finger and keeps its speed.
+            fun toward(target: Float) = settle.launch { follow.animateTo(target, PlayerViewSpring) }
+            fun finish(target: Float, end: PlayerView) {
+                gestureSettle.value = settle.launch {
+                    try { toward(target).join() } finally { seeking.cancel() }
+                    layouts.snapTo(end)
+                } to end
+            }
+            try {
+                events.collect { toward(playerViewBackFraction(it.progress)) }
+                finish(1f, PlayerView.Cover)
+                setView(PlayerView.Cover)
+            } catch (cancelled: CancellationException) {
+                finish(0f, from)
+                throw cancelled
+            }
+        }
+        // Sideways there is no room for the capsule: Lyrics and Up next join the bar.
+        val sideActions: @Composable RowScope.() -> Unit = {
+            ViewToggle("lyrics", "Lyrics", view == PlayerView.Lyrics, if (lyricsAvailable) "Lyrics available" else null) {
+                setView(if (view == PlayerView.Lyrics) PlayerView.Cover else PlayerView.Lyrics)
+            }
+            ViewToggle("queue", "Up next", view == PlayerView.Queue, null) {
+                setView(if (view == PlayerView.Queue) PlayerView.Cover else PlayerView.Queue)
+            }
+            menu?.invoke(this)
+        }
+        SharedTransitionLayout(Modifier.fillMaxSize()) {
+            val scope = this
+            rememberTransition(layouts, label = "player view").AnimatedContent(Modifier.fillMaxSize(),
+                contentKey = { it == PlayerView.Cover },
+                transitionSpec = { fadeIn(playerViewTween(PLAYER_VIEW_MILLIS / 2, PLAYER_VIEW_MILLIS / 4)) togetherWith
+                    fadeOut(playerViewTween(PLAYER_VIEW_MILLIS / 2)) using null },
+            ) { shown ->
+                val shared = PlayerShared(scope, this)
+                val body: @Composable () -> Unit = {
+                    AnimatedContent(shown, transitionSpec = { fadeIn(motionMedium()) togetherWith fadeOut(motionShort()) using null },
+                        label = "player view body") { v -> if (v == PlayerView.Lyrics) lyricsBody() else queueBody() }
+                }
+                when {
+                    sideways && shown == PlayerView.Cover -> Row(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.CenterVertically) {
+                        SwipeableArtwork(p, player, revision, sharedPart("cover", shared).size(sidewaysCoverSize))
+                        BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
+                            val tight = maxWidth < 360.dp
+                            // At least the pane's height, so the controls are centred beside the cover
+                            // whenever they fit, and scroll from the top when they do not.
+                            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight),
+                                verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically)) {
+                                PlayerBar(dismiss, dragHeight, collapse, actions = sideActions, modifier = sharedPart("bar", shared)) { away() }
+                                // One line, scrolling when it is long: a second would push the volume row off the pane.
+                                PlayerTitles(p, shared, oneLine = true)
+                                PlayerControls(p, position, player, tight, gap = 8.dp, shared = shared)
                             }
-                            IconButton(onClick = queue, modifier = Modifier.semantics { contentDescription = "Queue" }) {
-                                MuonIcon("queue", Modifier.size(20.dp))
+                        }
+                    }
+                    sideways -> Row(Modifier.fillMaxSize().padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(Modifier.padding(start = 16.dp).width(sidewaysCoverSize).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            PlayerBar(dismiss, dragHeight, collapse, actions = sideActions, modifier = sharedPart("bar", shared)) { away() }
+                            SongRow(p, Modifier, shared)
+                            Spacer(Modifier.weight(1f))
+                            PlayerControls(p, position, player, narrow = true, volume = false, toggles = false, gap = 8.dp, shared = shared)
+                        }
+                        Box(Modifier.weight(1f).fillMaxHeight().softEdges()) { body() }
+                    }
+                    shown == PlayerView.Cover -> {
+                        val scroll = rememberScrollState()
+                        Column(Modifier.fillMaxSize()
+                            .then(if (scrollable) Modifier.verticalScroll(scroll) else Modifier)
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            PlayerBar(dismiss, dragHeight, collapse, actions = menu, modifier = sharedPart("bar", shared)) { away() }
+                            Box((if (scrollable) Modifier.height(160.dp) else Modifier.weight(1f)).fillMaxWidth(),
+                                contentAlignment = Alignment.Center) {
+                                // The cover the mini player's flies to while the player grows (PlayerMorph).
+                                SwipeableArtwork(p, player, revision, sharedPart("cover", shared)
+                                    .widthIn(max = 400.dp).aspectRatio(1f).then(morph?.coverModifier() ?: Modifier))
                             }
-                            menu?.invoke(this)
-                        }) { away() }
-                        PlayerTitles(p)
-                        PlayerControls(p, position, player, narrow, queue, lyrics, actions = false, lyricsAvailable = lyricsAvailable)
+                            PlayerTitles(p, shared)
+                            PlayerControls(p, position, player, narrow, shared = shared) { ViewCapsule(view, setView, lyricsAvailable, shared) }
+                        }
+                    }
+                    // The body runs edge to edge so the queue's rows keep their own insets; the rest keeps the player's.
+                    else -> Column(Modifier.fillMaxSize().padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Box(Modifier.padding(horizontal = 16.dp)) {
+                            PlayerBar(dismiss, dragHeight, collapse, actions = menu, modifier = sharedPart("bar", shared)) { away() }
+                        }
+                        SongRow(p, Modifier.padding(horizontal = 16.dp), shared)
+                        Box(Modifier.weight(1f).fillMaxWidth().softEdges()) { body() }
+                        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            PlayerControls(p, position, player, narrow, volume = false, shared = shared) {
+                                ViewCapsule(view, setView, lyricsAvailable, shared)
+                            }
+                        }
                     }
                 }
-            }
-        } else {
-            val narrow = maxWidth < 360.dp
-            // Keep the compact portrait design, but allow every control to remain reachable in
-            // split screen, large text, or when an error needs additional space.
-            val scrollable = maxHeight < 600.dp * fontScale || narrow || p.error != null
-            val scroll = rememberScrollState()
-            Column(Modifier.fillMaxSize()
-                .then(if (scrollable) Modifier.verticalScroll(scroll) else Modifier)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                PlayerBar(dismiss, dragHeight, collapse, actions = menu) { away() }
-                Box((if (scrollable) Modifier.height(160.dp) else Modifier.weight(1f)).fillMaxWidth(),
-                    contentAlignment = Alignment.Center) {
-                    // The cover the mini player's flies to while the player grows (PlayerMorph).
-                    SwipeableArtwork(p, player, revision, Modifier.widthIn(max = 400.dp).aspectRatio(1f)
-                        .then(morph?.coverModifier() ?: Modifier))
-                }
-                PlayerTitles(p)
-                PlayerControls(p, position, player, narrow, queue, lyrics, lyricsAvailable = lyricsAvailable)
             }
         }
     }
 }
 
+@Composable
+private fun ViewToggle(icon: String, label: String, chosen: Boolean, state: String?, choose: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    IconToggleButton(checked = chosen, onCheckedChange = { choose() },
+        colors = IconButtonDefaults.iconToggleButtonColors(checkedContainerColor = colors.secondaryContainer,
+            checkedContentColor = colors.onSecondaryContainer),
+        modifier = Modifier.semantics { contentDescription = label; if (state != null && !chosen) stateDescription = state }) {
+        MuonIcon(icon, Modifier.size(20.dp))
+    }
+}
+
+private class PlayerShared(val scope: SharedTransitionScope, val visibility: AnimatedVisibilityScope)
+
+private val PlayerBounds = BoundsTransform { _, _ -> playerViewTween(PLAYER_VIEW_MILLIS) }
+
+private fun <T> playerViewTween(millis: Int, delay: Int = 0) = tween<T>(millis, delay, LinearEasing)
+
+@Composable
+private fun sharedPart(key: String, shared: PlayerShared?): Modifier {
+    if (shared == null) return Modifier
+    return with(shared.scope) {
+        Modifier.sharedElement(rememberSharedContentState(key), shared.visibility, boundsTransform = PlayerBounds)
+    }
+}
+
+/** Bounds rather than an element: the text's size differs between the cover and the song row. */
+@Composable
+private fun sharedText(key: String, shared: PlayerShared?): Modifier {
+    if (shared == null) return Modifier
+    return with(shared.scope) {
+        Modifier.sharedBounds(rememberSharedContentState(key), shared.visibility,
+            enter = fadeIn(playerViewTween(PLAYER_VIEW_MILLIS / 2, PLAYER_VIEW_MILLIS / 4)),
+            exit = fadeOut(playerViewTween(PLAYER_VIEW_MILLIS / 2)), boundsTransform = PlayerBounds,
+            resizeMode = SharedTransitionScope.ResizeMode.scaleToBounds())
+    }
+}
+
 /**
- * A visible way out, so a gesture is never the only exit (#40). The bar is also the one place the
- * player can be dragged away from, which leaves the content below it scrolling, the artwork swiping
- * and the sliders seeking as they did.
+ * A visible way out, so a gesture is never the only exit. The bar is also the one place the player can
+ * be dragged away from, which leaves the content below it free to scroll, swipe and seek.
  */
 @Composable
 private fun PlayerBar(dismiss: PlayerSheet?, dragHeight: Float, collapse: () -> Unit,
-    actions: (@Composable RowScope.() -> Unit)? = null, away: () -> Unit) {
-    Box(Modifier.fillMaxWidth().dismissDrag(dismiss, dragHeight) { away() },
+    actions: (@Composable RowScope.() -> Unit)? = null, modifier: Modifier = Modifier, away: () -> Unit) {
+    Box(modifier.fillMaxWidth().dismissDrag(dismiss, dragHeight) { away() },
         contentAlignment = Alignment.Center) {
-        // A decorative grabber marks the existing draggable bar without adding another
-        // control or shrinking its touch area. Center it on the player, not the space
-        // left beside the collapse button, and use the active theme's surface contrast.
+        // Decorative, and centred on the player, not the space left beside the collapse button.
         // Painted rather than a Surface, which would add an empty node for a screen reader
         // to land on and a touch target of its own.
         Box(Modifier.size(width = 32.dp, height = 4.dp)
@@ -148,15 +302,16 @@ private fun PlayerBar(dismiss: PlayerSheet?, dragHeight: Float, collapse: () -> 
 }
 
 @Composable
-private fun PlayerTitles(p: PlaybackUi) {
+private fun PlayerTitles(p: PlaybackUi, shared: PlayerShared? = null, oneLine: Boolean = false) {
     val item = p.item ?: return
     Column(Modifier.fillMaxWidth()) {
-        // Medium, as the app's other titles are (#16 QA).
-        Text(item.mediaMetadata.title?.toString().orEmpty(), style = MaterialTheme.typography.headlineSmall,
+        Text(item.mediaMetadata.title?.toString().orEmpty(),
+            sharedText("title", shared).then(if (oneLine) Modifier.basicMarquee() else Modifier),
+            style = MaterialTheme.typography.headlineSmall,
             fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
-            maxLines = 2, overflow = TextOverflow.Ellipsis)
-        Text(item.mediaMetadata.artist?.toString().orEmpty(), color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1, overflow = TextOverflow.Ellipsis)
+            maxLines = if (oneLine) 1 else 2, overflow = if (oneLine) TextOverflow.Clip else TextOverflow.Ellipsis)
+        Text(item.mediaMetadata.artist?.toString().orEmpty(), sharedText("artist", shared),
+            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         // Left out for singles, whose album is usually the title again.
         albumLine(item.mediaMetadata.title?.toString(), item.mediaMetadata.albumTitle?.toString())?.let {
             Text(it, style = MaterialTheme.typography.bodySmall,
@@ -165,79 +320,108 @@ private fun PlayerTitles(p: PlaybackUi) {
     }
 }
 
-/** Everything under the titles: seek, transport, volume, then Lyrics and Queue unless [actions] is false. */
+/** Everything under the titles, [gap] apart. Shuffle and repeat sit beside the transport, or under it when [narrow]. */
 @Composable
 private fun ColumnScope.PlayerControls(p: PlaybackUi, position: () -> Long, player: MediaController?,
-    narrow: Boolean, queue: () -> Unit, lyrics: () -> Unit, actions: Boolean = true, lyricsAvailable: Boolean = false) {
+    narrow: Boolean, volume: Boolean = true, toggles: Boolean = true, gap: Dp = 12.dp, shared: PlayerShared? = null,
+    bottom: @Composable () -> Unit = {}) {
     val item = p.item ?: return
     if (p.error != null) ErrorCard(p.error, "Retry stream", modifier = Modifier) { player?.prepare(); player?.play() }
-    // Buffering shows in the seek bar's own place (SeekControls), not as a bar above it: inserting one
-    // pushed everything up and shrank the cover each time a track buffered.
-    SeekControls(item.mediaId, position, p.duration, p.seekable, p.buffering, player, p.playing)
-    if (Expressive.motion) ExpressiveTransport(p, player, toggles = !narrow)
-    else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly,
-        verticalAlignment = Alignment.CenterVertically) {
-        if (!narrow) ShuffleControl(p, player)
-        // The Previous button restarts the song first, and goes back a song when pressed again within
-        // Media3's three seconds (seekToPrevious); the swipes and their TalkBack actions still go
-        // straight to the song before, which is the cover they show.
-        Control("previous", "Previous", p.previousOrRestart && player != null) { player?.seekToPrevious() }
-        // Round while paused, a rounded square while playing (motion pass 2).
-        FilledIconButton(onClick = { if (p.playing) player?.pause() else player?.play() }, enabled = player != null,
-            shape = playButtonShape(p.playing, 72.dp),
-            modifier = Modifier.size(72.dp).semantics { contentDescription = if (p.playing) "Pause" else "Play" }) {
-            Crossfade(p.playing, animationSpec = motionShort(), label = "play/pause") { playing ->
-                MuonIcon(if (playing) "pause" else "play", Modifier.size(32.dp))
-            }
+    Column(sharedPart("controls", shared).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(gap)) {
+        SeekControls(item.mediaId, position, p.duration, p.seekable, p.buffering, player, p.moving)
+        ExpressiveTransport(p, player, toggles = toggles && !narrow)
+        if (toggles && narrow) Row(Modifier.align(Alignment.CenterHorizontally), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+            ShuffleControl(p, player)
+            RepeatControl(p, player)
         }
-        Control("next", "Next track", p.next && player != null) { player?.seekToNextMediaItem() }
-        if (!narrow) RepeatControl(p, player)
     }
-    if (narrow) Row(Modifier.align(Alignment.CenterHorizontally), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-        ShuffleControl(p, player)
-        RepeatControl(p, player)
-    }
-    VolumeRow()
-    // Wrapping preserves readable labels at large font/display sizes. Lyrics sits at the start
-    // and Queue at the end, as in the mockup; on a narrow width they wrap rather than clip.
-    if (actions) FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        // When Tauon has lyrics for the song, the button says so before it is opened (issue #661): a
-        // tonal pill rather than plain text. Synced or not, as most of the user's lyrics are plain.
-        if (lyricsAvailable && Expressive.motion) FilledTonalButton(onClick = lyrics,
-            modifier = Modifier.semantics { stateDescription = "Lyrics available" }) {
-            MuonIcon("lyrics", Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text("Lyrics")
-        } else TextButton(onClick = lyrics) {
-            MuonIcon("lyrics", Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text("Lyrics")
-        }
-        TextButton(onClick = queue) {
-            MuonIcon("queue", Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text("Queue")
+    if (volume) VolumeRow()
+    bottom()
+}
+
+@Composable
+private fun SongRow(p: PlaybackUi, modifier: Modifier, shared: PlayerShared?) {
+    val item = p.item ?: return
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Artwork(item.mediaMetadata.artworkUri?.toString(), sharedPart("cover", shared).size(52.dp).clip(CoverShape))
+        Column(Modifier.weight(1f).padding(start = 14.dp)) {
+            Text(item.mediaMetadata.title?.toString().orEmpty(), sharedText("title", shared),
+                style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(item.mediaMetadata.artist?.toString().orEmpty(), sharedText("artist", shared), style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
 
+/** Choosing the open view again goes back to the cover. Lyrics says when Tauon has some before it is opened. */
+@Composable
+private fun ViewCapsule(view: PlayerView, setView: (PlayerView) -> Unit, lyricsAvailable: Boolean, shared: PlayerShared?) {
+    val colors = MaterialTheme.colorScheme
+    val pill by animateFloatAsState(if (view == PlayerView.Cover) 0f else 1f, motionMedium(), label = "view pill")
+    // The pill slides between Lyrics and Up next, but appears in place when a view opens from the cover.
+    val at = remember { Animatable(if (view == PlayerView.Queue) 1f else 0f) }
+    LaunchedEffect(view) {
+        val slot = when (view) { PlayerView.Lyrics -> 0f; PlayerView.Queue -> 1f; PlayerView.Cover -> return@LaunchedEffect }
+        if (pill < 0.5f) at.snapTo(slot) else at.animateTo(slot, motionSpatial())
+    }
+    Row(sharedPart("capsule", shared).fillMaxWidth().clip(CircleShape).background(colors.surfaceContainerHigh.copy(alpha = 0.7f))
+        .padding(5.dp)
+        .drawBehind {
+            val width = size.width / 2
+            drawRoundRect(colors.secondaryContainer.copy(alpha = pill), topLeft = Offset(width * at.value, 0f),
+                size = Size(width, size.height), cornerRadius = CornerRadius(size.height / 2))
+        }
+        .selectableGroup()) {
+        ViewButton("lyrics", "Lyrics", view == PlayerView.Lyrics, if (lyricsAvailable) "Lyrics available" else null) {
+            setView(if (view == PlayerView.Lyrics) PlayerView.Cover else PlayerView.Lyrics)
+        }
+        ViewButton("queue", "Up next", view == PlayerView.Queue, null) {
+            setView(if (view == PlayerView.Queue) PlayerView.Cover else PlayerView.Queue)
+        }
+    }
+}
+
+@Composable
+private fun RowScope.ViewButton(icon: String, label: String, chosen: Boolean, state: String?, choose: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val ink by animateColorAsState(if (chosen) colors.onSecondaryContainer else colors.onSurface, motionMedium(), label = "view")
+    Row(Modifier.weight(1f).heightIn(min = 44.dp).clip(CircleShape)
+        .selectable(selected = chosen, role = Role.Tab, onClick = choose)
+        .semantics { if (state != null) stateDescription = state },
+        horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+        MuonIcon(icon, Modifier.size(18.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(label, style = MaterialTheme.typography.labelLarge, color = ink)
+    }
+}
+
 /**
- * Volume lives in the player now rather than behind a dialog. The slider keeps its floating
- * percentage, and the speakers mark the ends the way the mockup does.
+ * The ends of a view's body fade out over [PLAYER_VIEW_EDGE] instead of meeting the song row and the
+ * controls at an edge. With the Blur switch on they also blur there, on Android 13 and newer.
  */
+private fun Modifier.softEdges(): Modifier = this
+    .then(if (Expressive.blur) Modifier.blur(BlurRadiusSpec.verticalGradient(listOf(BlurStop(0f, 8.dp), BlurStop(0.08f, 0.dp),
+        BlurStop(0.92f, 0.dp), BlurStop(1f, 8.dp)))) else Modifier)
+    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+    .drawWithCache {
+        val edge = PLAYER_VIEW_EDGE.toPx() / size.height.coerceAtLeast(1f)
+        val fade = Brush.verticalGradient(0f to Color.Transparent, edge to Color.Black, 1f - edge to Color.Black, 1f to Color.Transparent)
+        onDrawWithContent {
+            drawContent()
+            drawRect(fade, blendMode = BlendMode.DstIn)
+        }
+    }
+
 @Composable
 private fun VolumeRow() {
     val volume = rememberMediaVolumeController()
     val state = volume.state
-    // The bubble needs room past each end of the track. Spending it between the speakers and the
-    // track pushed the speakers out to the screen edges and left a gap either side; spending it
-    // outside the row instead keeps them beside the track, and the bubble floats over them, which
-    // it can do because it rides above the track line rather than on it. Only the part the
-    // speakers do not already provide is added, so at ordinary text sizes there is none.
+    // The bubble needs room past each end of the track. It is spent outside the row, because between the
+    // speakers and the track it would push the speakers out to the screen edges; the bubble floats over
+    // them instead. Only the part the speakers do not already provide is added.
     val overhang = (volumeBubbleMargin() - (VolumeIconSize + VolumeIconGap)).coerceAtLeast(0.dp)
     Column(Modifier.fillMaxWidth()) {
-        // Aligned to the track the slider publishes, not to the middle of the control: the space
-        // it reserves above for the percentage bubble would otherwise push the speakers up.
+        // Aligned to the track line the slider publishes, wherever it puts its track.
         Row(Modifier.fillMaxWidth().padding(horizontal = overhang)) {
             MuonIcon("volume-low", Modifier.size(VolumeIconSize).alignBy { it.measuredHeight / 2 })
             MediaVolumeSlider(state, volume::setVolume,
@@ -252,7 +436,6 @@ private fun VolumeRow() {
     }
 }
 
-/** The speakers marking each end of the volume track, and their distance from it. */
 private val VolumeIconSize = 18.dp
 private val VolumeIconGap = 8.dp
 
@@ -265,8 +448,6 @@ private val SwipeSpring = spring<Float>(dampingRatio = Spring.DampingRatioLowBou
     stiffness = Spring.StiffnessMediumLow)
 
 /**
- * The player's own answer to "what is playing, what is either side of it, and would you move".
- *
  * The neighbour indices come from the player rather than from arithmetic, so shuffle is already
  * accounted for and Repeat One is ignored exactly as it is for the buttons.
  */
@@ -285,14 +466,13 @@ private fun swipeTarget(player: MediaController, revision: Int): SwipeTarget {
         queueSize = count,
         nextIndex = next ?: C.INDEX_UNSET,
         previousIndex = previous ?: C.INDEX_UNSET,
-        // A direction is available only if there is a track there *and* the player will move to it.
         canNext = next != null && player.isCommandAvailable(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM),
         canPrevious = previous != null
             && player.isCommandAvailable(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM),
     )
 }
 
-/** The covers either side of the current one. A null cover still means the track is there. */
+/** A null cover still means the track is there. */
 @Immutable
 private data class Neighbours(val previous: String?, val hasPrevious: Boolean,
     val next: String?, val hasNext: Boolean)
@@ -313,12 +493,8 @@ private fun neighbours(player: MediaController?, target: SwipeTarget?): Neighbou
 }
 
 /**
- * Artwork that follows a horizontal drag and changes track when the drag commits.
- *
- * The Previous and Next buttons remain the reliable way to do this; the gesture is the shortcut.
- *
- * The covers either side slide in with it, so what is revealed is the track that a release would
- * actually select — the player's own next and previous, shuffle included.
+ * The covers either side are the player's own next and previous, shuffle included, so what a drag
+ * reveals is the track a release would actually select.
  *
  * The drag distance lives inside the pointer handler, and all three covers read the offset in the
  * draw phase through [graphicsLayer] rather than in composition, so moving them does not recompose
@@ -353,6 +529,18 @@ internal fun SwipeableArtwork(p: PlaybackUi, player: MediaController?, revision:
     key(player, shown) { ArtworkGesture(p, player, shown, revision, accessible) }
 }
 
+/** The song row's cover, 12 dp on 52 dp, keeps its proportion up to the big cover's corner. */
+internal fun coverCorner(width: Float, largest: Float): Float = minOf(largest, width * 12f / 52f).coerceAtLeast(0f)
+
+/**
+ * A view change draws the big cover at the song row's size on its way, where a fixed corner would round
+ * it into a circle.
+ */
+internal val CoverShape: Shape = object : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline =
+        Outline.Rounded(RoundRect(size.toRect(), CornerRadius(coverCorner(size.width, with(density) { NOW_PLAYING_COVER_CORNER.toPx() }))))
+}
+
 /**
  * The gesture as it exists for one snapshot of the player. [shown] is the revision these covers
  * were chosen from; [revision] is read again live, to catch an event that has not yet reached
@@ -367,11 +555,10 @@ private fun ArtworkGesture(p: PlaybackUi, player: MediaController?, shown: Int,
     val scope = rememberCoroutineScope()
     // The snapshot these covers were chosen from. A gesture may only act on this exact state.
     val displayed = remember { player?.let { swipeTarget(it, shown) } }
-    // The covers load through the usual bounded Artwork cache, once per group.
     val sides = remember { neighbours(player, displayed) }
-    // Each cover is its own card rather than a window onto a strip (#65): the playing one is dealt
-    // off the top of the stack, tilting as it goes, and the neighbour it reveals grows into place.
-    val card = RoundedCornerShape(24.dp)
+    // Each cover is its own card rather than a window onto a strip: the playing one is dealt off the
+    // top of the stack, and the neighbour it reveals grows into place.
+    val card = CoverShape
     Box(modifier
         .pointerInput(Unit) {
             val minimum = SwipeMinimum.toPx()
@@ -404,7 +591,6 @@ private fun ArtworkGesture(p: PlaybackUi, player: MediaController?, shown: Int,
                 },
                 onDragEnd = {
                     val live = controller.value
-                    // Same controller, same track, same place in the same queue, or nothing.
                     val now = live?.let { swipeTarget(it, revision()) }
                     val valid = live != null && live === began && swipeTargetUnchanged(startedOn, now)
                     val action = if (!valid || now == null) SwipeAction.None
@@ -414,9 +600,8 @@ private fun ArtworkGesture(p: PlaybackUi, player: MediaController?, shown: Int,
                     if (action != SwipeAction.None && live != null) {
                         haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
                         // The top card is dealt off the side it was going first, and only then does the
-                        // player move on. The player answers within a frame or two, and its event
-                        // rebuilds this group with the revealed cover on top; skipping first took the
-                        // card away mid-flight, so a slow swipe's card vanished instead of leaving.
+                        // player move on: its event rebuilds this group within a frame or two with the
+                        // revealed cover on top, which would take the card away mid-flight.
                         val away = size.width * 1.3f * (if (action == SwipeAction.Next) -1 else 1)
                         moving?.cancel()
                         moving = scope.launch {
@@ -470,24 +655,16 @@ private fun ArtworkGesture(p: PlaybackUi, player: MediaController?, shown: Int,
                 translationX = offset.value
                 rotationZ = pose.cardTilt
                 scaleX = pose.cardScale; scaleY = pose.cardScale
-                // Lifted off the stack while it moves, flat again at rest.
                 shadowElevation = (kotlin.math.abs(offset.value) / 12f).coerceAtMost(12.dp.toPx())
                 shape = card; clip = true
             })
     }
 }
 
-/** The transport buttons' height, and the width of Previous and Next, which are wide pills. */
 private val TransportHeight = 64.dp
 private val TransportSideWidth = 72.dp
 private val PlaySide = 80.dp
 
-/**
- * The Canary experiment's transport: Previous, Play and Next as a Material 3 Expressive button group,
- * so the pressed button widens and squeezes its neighbours, with Shuffle and Repeat as toggle buttons
- * either side that change shape when on. Play morphs between Material shapes ([playButtonShape]).
- * Every button keeps the label and state a screen reader heard before.
- */
 @Composable
 private fun ExpressiveTransport(p: PlaybackUi, player: MediaController?, toggles: Boolean) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (toggles) Arrangement.SpaceBetween else Arrangement.Center,
@@ -511,7 +688,7 @@ private fun ExpressiveTransport(p: PlaybackUi, player: MediaController?, toggles
             customItem({
                 val press = remember { MutableInteractionSource() }
                 FilledIconButton(onClick = { if (p.playing) player?.pause() else player?.play() }, enabled = player != null,
-                    shape = playButtonShape(p.playing, PlaySide), interactionSource = press,
+                    shape = playButtonShape(p.playing), interactionSource = press,
                     modifier = Modifier.animateWidth(press).size(PlaySide)
                         .semantics { contentDescription = if (p.playing) "Pause" else "Play" }) {
                     Crossfade(p.playing, animationSpec = motionShort(), label = "play/pause") { playing ->
@@ -553,15 +730,8 @@ private fun RepeatControl(p: PlaybackUi, player: MediaController?) {
 }
 
 /**
- * How long buffering must last before the seek bar shows it, so the brief stall at nearly every skip
- * does not flicker the bar.
- */
-private const val BUFFERING_SHOW_DELAY_MS = 300L
-
-/**
- * The seek bar, which turns into a progress indicator in its own place while the track buffers and
- * back again when it plays, so nothing around it moves (the bar used to be inserted above, pushing the
- * cover smaller). A finger on the bar brings the seek bar back at once. The times stay put.
+ * Buffering shows in the seek bar's own place, so nothing around it moves. A finger on the bar brings
+ * the seek bar back at once.
  */
 @Composable
 private fun SeekControls(mediaId: String, position: () -> Long, duration: Long, seekable: Boolean,
@@ -579,7 +749,6 @@ private fun SeekControls(mediaId: String, position: () -> Long, duration: Long, 
     val seekPaint = remember { Paint() }
     Column {
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            // With Expressive motion the track is wavy (WavySeekTrack); the slider itself is the stock one.
             val state = remember(range) { SliderState(elapsed, 0, 0f..range) }
             state.value = elapsed
             val canSeek = seekable && player != null
@@ -587,8 +756,7 @@ private fun SeekControls(mediaId: String, position: () -> Long, duration: Long, 
                 onValueChangeFinished = { scrub?.let { player?.seekTo(it.toLong()) }; scrub = null },
                 enabled = canSeek,
                 track = { sliderState ->
-                    if (Expressive.motion) WavySeekTrack(sliderState, moving = playing && scrub == null && !waiting, enabled = canSeek)
-                    else SliderDefaults.Track(sliderState = sliderState, enabled = canSeek)
+                    WavySeekTrack(sliderState, moving = playing && scrub == null && !waiting, enabled = canSeek)
                 },
                 modifier = Modifier.drawWithContent {
                     // Fade only pixels. An alpha-zero layout layer would also hide the native
@@ -609,8 +777,7 @@ private fun SeekControls(mediaId: String, position: () -> Long, duration: Long, 
             if (waiting || shown > 0f) Box(Modifier.matchParentSize()
                 .graphicsLayer { alpha = shown }.clearAndSetSemantics {},
                 contentAlignment = Alignment.Center) {
-                if (Expressive.motion) LinearWavyProgressIndicator(Modifier.fillMaxWidth())
-                else LinearProgressIndicator(Modifier.fillMaxWidth())
+                LinearWavyProgressIndicator(Modifier.fillMaxWidth())
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {

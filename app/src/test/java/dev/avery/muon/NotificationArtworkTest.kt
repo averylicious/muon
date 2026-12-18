@@ -84,6 +84,28 @@ class NotificationArtworkTest {
         bitmap.recycle()
     }
 
+    @Test fun aPlayedCopysCoverIsReadFromItsOwnFileAndAMalformedOneNeverUsesNetwork() {
+        val key = playedKey("saved/2f1c3a8e-0f4e-4b8e-9b0e-6c1d2e3f4a5b")
+        val bytes = png(64)
+        val played = ArrayList<String>()
+        val saved = ArrayList<String>()
+        val source = Source(png(64), 0)
+        val own = notificationBitmapLoader(RuntimeEnvironment.getApplication(), DataSource.Factory { source },
+            playedArt = { played += it; bytes }) { saved += it; null }
+        val bitmap = own.loadBitmap(Uri.parse(playedArtUrl(key))).get(10, TimeUnit.SECONDS)
+        assertEquals(64, bitmap.width)
+        bitmap.recycle()
+        assertEquals(listOf(key), played)
+        assertEquals(emptyList<String>(), saved)
+        assertFalse(source.opened)
+        val failure = assertThrows(ExecutionException::class.java) {
+            own.loadBitmap(Uri.parse("$PLAYED_ART_SCHEME:***")).get(10, TimeUnit.SECONDS)
+        }
+        assertTrue(failure.cause is IOException)
+        assertEquals(listOf(key), played)
+        assertFalse(source.opened)
+    }
+
     @Test fun missingOversizedAndMalformedSavedArtNeverUsesNetwork() {
         for (mode in listOf("missing", "oversized", "malformed")) {
             val source = Source(png(64), 0)

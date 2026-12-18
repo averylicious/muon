@@ -6,92 +6,86 @@ import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
-import kotlin.math.abs
 
 /**
- * Muon's motion, defined once. Durations are deliberately short: the point is to show that a
- * surface changed, not to make the user wait for it.
- */
-internal const val MOTION_SHORT = 150
-internal const val MOTION_MEDIUM = 250
-
-/** Material's standard easing: quick to leave, gentle to arrive. */
-internal val MotionEasing: Easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
-
-/**
- * Predictive Back's numbers, in one place. Two kinds of surface preview it, and they are not yet
- * the same on purpose: the open player ([Modifier.playerBackPreview]) shrinks by a fixed distance
- * and keeps Material's curve, while a Library page, On this device, Queue and Lyrics ([peekCard])
- * shrink to a fraction, as Android's guidance draws a detached surface. Each keeps the look it had;
- * anything that brings them together starts here.
+ * Predictive Back differs by surface on purpose: the player ([PlayerBackPull]) and its views follow the
+ * gesture on this curve, while a page ([BackPeek]) creeps with the finger until the gesture passes a
+ * threshold and then plays a whole flat step ([peekStepTransform]).
  *
- * The player's curve is Material's easing for a back gesture's own progress, which moves most at the
- * start so the surface answers the finger immediately. The card's is the guidance's: decelerate,
- * never linear.
+ * A quadratic ease-out, so a short swipe moves twice its share. Material's predictive Back curve covers half
+ * its distance in the first sixth of a gesture, so a few pixels of swipe finish most of the change.
  */
-internal val PredictiveBackEasing: Easing = CubicBezierEasing(0.1f, 0.1f, 0f, 1f)
-internal val PageBackEasing: Easing = CubicBezierEasing(0f, 0f, 0f, 1f)
-
-/** The open player: how far it shrinks and drifts, and its corners, at the end of the gesture. */
-internal val PLAYER_BACK_SHRINK: Dp = 48.dp
-internal val PLAYER_BACK_SLIDE: Dp = 24.dp
-internal val PLAYER_BACK_CORNER: Dp = 28.dp
-
-/** A card: the fraction it shrinks to, its corners, and the dimming of what is underneath. */
-internal const val PAGE_BACK_SCALE = 0.9f
-internal val PAGE_BACK_CORNER: Dp = 32.dp
-internal const val PAGE_BACK_DIM = 0.22f
-
-/**
- * How far a previewing surface follows the finger up or down, from −1 (up) to 1 (down) of whatever
- * distance it is allowed: the finger's vertical travel since the gesture's first event, [drag],
- * counted over half the surface's [height] and decelerating, so the surface answers a small movement
- * and gives less and less to a large one. A Back with no finger behind it reports no position, and
- * an unmeasured surface has no height: both follow nothing.
- */
-internal fun backFollow(drag: Float, height: Float): Float {
-    if (drag.isNaN() || height.isNaN() || height <= 0f) return 0f
-    val left = 1f - (abs(drag) / (height / 2f)).coerceIn(0f, 1f)
-    val eased = 1f - left * left
-    return if (drag < 0f) -eased else eased
+internal val PlayerBackEasing: Easing = object : Easing {
+    override fun transform(fraction: Float): Float = 1f - (1f - fraction) * (1f - fraction)
 }
 
-/**
- * For what fades or changes colour. With [Expressive.motion] these are Material 3 Expressive's
- * effects springs (fast and default), which never overshoot; otherwise the eased tweens above.
- */
-internal fun <T> motionShort(): FiniteAnimationSpec<T> =
-    if (Expressive.motion) spring(dampingRatio = 1f, stiffness = 3800f) else tween(MOTION_SHORT, easing = MotionEasing)
-internal fun <T> motionMedium(): FiniteAnimationSpec<T> =
-    if (Expressive.motion) spring(dampingRatio = 1f, stiffness = 1600f) else tween(MOTION_MEDIUM, easing = MotionEasing)
+/** The player's views change over this long when nothing drives them faster ([PlayerViewSpring] does). */
+internal const val PLAYER_VIEW_MILLIS = 400
 
 /**
- * For what moves or changes size: Material 3 Expressive's default spatial spring, which overshoots a
- * little and settles, so a surface arrives with some life. Without [Expressive.motion], [motionMedium].
- * The values are material3 1.5.0-alpha29's `ExpressiveMotionTokens`, which are internal there.
+ * Drives the fraction of a change between the player's views. Critically damped, because the transition
+ * clamps the fraction: an overshoot would stop dead at the end instead of bouncing.
  */
-internal fun <T> motionSpatial(): FiniteAnimationSpec<T> =
-    if (Expressive.motion) spring(dampingRatio = 0.8f, stiffness = 380f) else tween(MOTION_MEDIUM, easing = MotionEasing)
+internal val PlayerViewSpring: SpringSpec<Float> = spring(dampingRatio = 1f, stiffness = Spring.StiffnessMediumLow)
+
+/** Half the gesture finishes a view's change back to the cover: the whole of it read as sluggish. */
+internal const val PLAYER_VIEW_BACK_REACH = 0.5f
+
+internal fun playerViewBackFraction(progress: Float): Float =
+    PlayerBackEasing.transform((progress / PLAYER_VIEW_BACK_REACH).coerceIn(0f, 1f))
+
+/** Half, so a whole gesture already shows that letting go closes the player. */
+internal const val PLAYER_BACK_PULL = 0.5f
 
 /**
- * The same spring without the overshoot, for motion that must not pass its target: a surface that
- * covers the whole screen, whose far edge would lift off and show a strip of what it covers, and any
- * size, padding or progress that settles at zero, where an overshoot goes negative. Negative padding
- * throws, which crashed Search as its bar widened (canary.297).
+ * Of the system's gesture progress: the step to the destination starts at the first, right after the
+ * system's chevron arms, and goes back at the second. The small gap only filters finger jitter.
  */
-internal fun <T> motionSpatialFull(): FiniteAnimationSpec<T> =
-    if (Expressive.motion) spring(dampingRatio = 1f, stiffness = 380f) else tween(MOTION_MEDIUM, easing = MotionEasing)
+internal const val PAGE_BACK_TRIGGER = 0.05f
+internal const val PAGE_BACK_CANCEL = 0.04f
+
+/** Before the step, the origin page creeps this share of the gesture's progress toward the layout's end. */
+internal const val PAGE_BACK_CREEP = 0.6f
+
+/** Fractions of the page's width that a gesture's step moves the leaving and the entering page. */
+internal const val PAGE_BACK_LEAVE_SHIFT = 0.35f
+internal const val PAGE_BACK_ENTER_SHIFT = 0.22f
+
+/** The destination's poised spot while the gesture is held over it, settling to rest on release. */
+internal const val PAGE_BACK_HELD_ALPHA = 0.90f
+internal const val PAGE_BACK_HELD_SHIFT = 0.06f
+/** Pulling on from the trigger to the gesture's end eases the held pose this share of the way to rest. */
+internal const val PAGE_BACK_HELD_PULL = 0.8f
+
+internal const val PAGE_BACK_STEP_MILLIS = 280
+internal const val PAGE_BACK_FADE_OUT_MILLIS = 150
+internal const val PAGE_BACK_FADE_IN_MILLIS = 220
+internal const val PAGE_BACK_FADE_IN_DELAY_MILLIS = 40
+
+/** Material's standard easing: launches promptly without spending almost all of its travel on frame 1. */
+internal val PageBackEasing: Easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
+
+/** For what fades or changes colour: Material's fast and default effects springs, which never overshoot. */
+internal fun <T> motionShort(): FiniteAnimationSpec<T> = spring(dampingRatio = 1f, stiffness = 3800f)
+internal fun <T> motionMedium(): FiniteAnimationSpec<T> = spring(dampingRatio = 1f, stiffness = 1600f)
 
 /**
- * The player sheet's settle: a spring rather than a fixed curve, so a release hands on the finger's
- * speed instead of restarting from rest. Not bouncy, so it comes to rest at open or closed rather than
- * overshooting either, and moderately stiff so it stays restrained. The threshold is a fraction of the
- * sheet's height, about a pixel on a phone, so the spring runs until it has arrived instead of ending
- * with a visible jump. Like every animation it follows the system animation scale, and finishes at
- * once when animations are off.
+ * For what moves or changes size; overshoots a little. Like the effects springs, its values are copied
+ * from Material's `ExpressiveMotionTokens`, which are internal.
+ */
+internal fun <T> motionSpatial(): FiniteAnimationSpec<T> = spring(dampingRatio = 0.8f, stiffness = 380f)
+
+/**
+ * [motionSpatial] without the overshoot, for motion that must not pass its target: a surface that covers
+ * the whole screen, whose far edge would lift off and show a strip of what it covers, and any size,
+ * padding or progress that settles at zero, where an overshoot goes negative. Negative padding throws.
+ */
+internal fun <T> motionSpatialFull(): FiniteAnimationSpec<T> = spring(dampingRatio = 1f, stiffness = 380f)
+
+/**
+ * A spring rather than a fixed curve, so a release hands on the finger's speed instead of restarting from
+ * rest. The threshold is a fraction of the sheet's travel, about a pixel on a phone, so the spring runs
+ * until it has arrived instead of ending with a visible jump.
  */
 internal val SheetSpring: SpringSpec<Float> = spring(dampingRatio = Spring.DampingRatioNoBouncy,
     stiffness = Spring.StiffnessMediumLow, visibilityThreshold = 0.0005f)

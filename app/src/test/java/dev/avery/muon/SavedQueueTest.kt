@@ -20,35 +20,13 @@ class SavedQueueTest {
         for ((copy, item) in listOf(first, second).zip(queue.items)) {
             assertEquals(copy.ref.handle, item.localConfiguration?.uri.toString())
             assertEquals(copy.title(), item.mediaMetadata.title.toString())
-            assertEquals(copy.subtitle(), item.mediaMetadata.artist.toString())
+            assertEquals("Artist", item.mediaMetadata.artist.toString())
+            assertEquals(copy.ref.source.token, item.mediaMetadata.extras?.getString(SAVED_SOURCE_EXTRA))
+            assertEquals(copy.ref.shelf.token, item.mediaMetadata.extras?.getString(SAVED_SHELF_EXTRA))
             assertEquals(copy.displaySong?.album, item.mediaMetadata.albumTitle.toString())
         }
         assertEquals(savedArtUrl(second.ref.requestId), queue.items[1].mediaMetadata.artworkUri.toString())
         assertNotEquals(queueOccurrenceKey(queue.items[0]), queueOccurrenceKey(queue.items[1]))
-    }
-
-    @Test fun aQueueBeyondTheCountLimitIsRefusedWholeAndAChosenSingleCopyStillPlays() {
-        val entries = listOf(entry("saved/a"), entry("saved/b"), entry("saved/c"))
-        assertThrows(SavedQueueLimit::class.java) { prepareSavedQueue(entries, entries[2].ref, SavedQueueLimits(items = 2)) }
-        assertEquals(3, entries.size) // No input truncated, removed or rewritten.
-        val smaller = requireNotNull(prepareSavedQueue(listOf(entries[2]), entries[2].ref, SavedQueueLimits(items = 2)))
-        assertEquals(listOf(entries[2].ref.handle), smaller.items.map { it.mediaId })
-        assertEquals(0, smaller.startIndex)
-        assertEquals(2, requireNotNull(prepareSavedQueue(entries.take(2), entries[1].ref, SavedQueueLimits(items = 2))).items.size)
-    }
-
-    @Test fun utf8MetadataBudgetIncludesLocatorsArtAndOccurrenceAndAcceptsItsExactBoundary() {
-        val selected = entry("saved/utf8", title = "宇多田🎵", cover = true)
-        val actual = requireNotNull(prepareSavedQueue(listOf(selected), selected.ref)).items.single()
-        val fields = listOf(actual.mediaId, actual.localConfiguration?.uri.toString(), actual.mediaMetadata.title.toString(),
-            actual.mediaMetadata.artist.toString(), actual.mediaMetadata.albumTitle.toString(), actual.mediaMetadata.artworkUri.toString(),
-            requireNotNull(queueOccurrenceKey(actual)))
-        val exact = fields.sumOf { it.toByteArray(Charsets.UTF_8).size.toLong() }
-        assertNotNull(prepareSavedQueue(listOf(selected), selected.ref, SavedQueueLimits(textBytes = exact)))
-        assertThrows(SavedQueueLimit::class.java) { prepareSavedQueue(listOf(selected), selected.ref, SavedQueueLimits(textBytes = exact - 1)) }
-        val charCount = fields.sumOf { it.length.toLong() }
-        assertTrue(exact > charCount)
-        assertThrows(SavedQueueLimit::class.java) { prepareSavedQueue(listOf(selected), selected.ref, SavedQueueLimits(textBytes = charCount)) }
     }
 
     @Test fun absentOrIncompleteSelectionNeverFallsBackToAnotherCopy() {
@@ -66,16 +44,14 @@ class SavedQueueTest {
         assertNotEquals(queueOccurrenceKey(queue.items[0]), queueOccurrenceKey(queue.items[1]))
     }
 
-    @Test fun theProductionCountBoundaryKeepsEveryItemAndRejectsTheNextWithoutTruncating() {
-        val entries = List(2_049) { entry("saved/$it") }
-        val allowed = requireNotNull(prepareSavedQueue(entries.take(2_048), entries[2_047].ref))
-        assertEquals(2_048, allowed.items.size)
-        assertEquals(2_047, allowed.startIndex)
-        assertThrows(SavedQueueLimit::class.java) { prepareSavedQueue(entries, entries.last().ref) }
-        assertEquals(2_049, entries.size)
+    @Test fun aLibraryOfThousandsQueuesEveryCompleteCopyInOrder() {
+        val entries = List(5_000) { entry("saved/$it") }
+        val queue = requireNotNull(prepareSavedQueue(entries, entries[4_321].ref))
+        assertEquals(entries.map { it.ref.handle }, queue.items.map { it.mediaId })
+        assertEquals(4_321, queue.startIndex)
     }
 
     private fun entry(id: String, title: String = "Same song", shelf: SavedShelf = SavedShelf.Phone, cover: Boolean = false): SavedEntry =
         SavedEntry(requireNotNull(SavedRef.download(shelf, id, id)), TauonTrack(42, title, "Artist", "Album", 1000, true, false),
-            "http://127.0.0.1:7814", androidx.media3.exoplayer.offline.Download.STATE_COMPLETED, SavedCoverage.Full, 4, cover, true)
+            "http://127.0.0.1:7814", androidx.media3.exoplayer.offline.Download.STATE_COMPLETED, SavedCoverage.Full, 4, cover)
 }

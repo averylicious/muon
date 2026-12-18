@@ -11,25 +11,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 
-/** Where Muon's colours come from. Material You is the default; the Muon palette is the opt-out. */
 enum class PaletteChoice { MaterialYou, Muon }
 
 internal fun paletteChoiceFrom(stored: String?): PaletteChoice =
     if (stored == PaletteChoice.Muon.name) PaletteChoice.Muon else PaletteChoice.MaterialYou
 
-/**
- * Pure black backgrounds only mean anything while the system is in dark mode, and they are a
- * modifier on the chosen palette rather than a third palette: accents stay where they came from.
- */
+/** A modifier on the chosen palette rather than a third palette: accents stay where they came from. */
 internal fun useBlackSurfaces(amoled: Boolean, darkTheme: Boolean): Boolean = amoled && darkTheme
 
 /** Dynamic colour arrived in Android 12; Muon still supports Android 9. */
 internal fun dynamicColorAvailable(sdkInt: Int): Boolean = sdkInt >= Build.VERSION_CODES.S
 
-/**
- * The palette that actually renders. A device without dynamic colour cannot honour Material You,
- * so the setting reports the Muon palette rather than offering a choice that does nothing.
- */
+/** The palette that renders, so the setting never offers a choice that does nothing. */
 internal fun effectivePalette(choice: PaletteChoice, dynamicAvailable: Boolean): PaletteChoice =
     if (choice == PaletteChoice.MaterialYou && !dynamicAvailable) PaletteChoice.Muon else choice
 
@@ -39,19 +32,62 @@ internal fun paletteLabel(choice: PaletteChoice): String = when (choice) {
 }
 
 internal fun paletteDescription(choice: PaletteChoice): String = when (choice) {
-    PaletteChoice.MaterialYou -> "Accents follow your wallpaper."
-    PaletteChoice.Muon -> "The app's own green palette."
+    PaletteChoice.MaterialYou -> "Matches your wallpaper"
+    PaletteChoice.Muon -> "Muon green palette"
+}
+
+/** Floating puts the mini player and the tabs in capsules over the list. */
+enum class NavBarStyle { EdgeToEdge, Floating }
+
+internal fun navBarStyleFrom(stored: String?): NavBarStyle =
+    NavBarStyle.entries.firstOrNull { it.name == stored } ?: NavBarStyle.EdgeToEdge
+
+/** A share of the width inside [FLOAT_MARGIN]. */
+internal const val FLOAT_WIDTH_MIN = 0.6f
+internal const val FLOAT_WIDTH_STEP = 0.05f
+
+internal const val FLOAT_TAB_HEIGHT_MIN_DP = 44
+internal const val FLOAT_TAB_HEIGHT_MAX_DP = 60
+internal const val FLOAT_TAB_HEIGHT_STEP_DP = 4
+internal const val FLOAT_TAB_HEIGHT_DEFAULT_DP = 52
+
+/** A stored width outside the range, or unreadable, must not draw a sliver. */
+internal fun floatWidthFrom(stored: Float): Float = if (stored.isNaN()) 1f else stored.coerceIn(FLOAT_WIDTH_MIN, 1f)
+
+internal fun floatTabHeightFrom(stored: Int): Int = stored.coerceIn(FLOAT_TAB_HEIGHT_MIN_DP, FLOAT_TAB_HEIGHT_MAX_DP)
+
+internal fun navBarStyleLabel(style: NavBarStyle): String = when (style) {
+    NavBarStyle.EdgeToEdge -> "Edge to edge"
+    NavBarStyle.Floating -> "Floating"
+}
+
+/** Edge to edge, the content scrolls on under Frosted and Tinted; Floating, under all three. */
+enum class BarSurface { Frosted, Tinted, Solid }
+
+internal fun barSurfaceFrom(stored: String?): BarSurface =
+    BarSurface.entries.firstOrNull { it.name == stored } ?: BarSurface.Frosted
+
+/**
+ * Blur is the kill switch for phones that struggle with it; `RenderEffect` needs Android 12. The stored
+ * choice is kept for when Frosted is possible again.
+ */
+internal fun frostedAvailable(blur: Boolean, sdkInt: Int): Boolean = blur && sdkInt >= Build.VERSION_CODES.S
+
+internal fun effectiveBarSurface(choice: BarSurface, blur: Boolean, sdkInt: Int): BarSurface =
+    if (choice == BarSurface.Frosted && !frostedAvailable(blur, sdkInt)) BarSurface.Solid else choice
+
+internal fun barSurfaceLabel(choice: BarSurface): String = when (choice) {
+    BarSurface.Frosted -> "Frosted"
+    BarSurface.Tinted -> "Tinted"
+    BarSurface.Solid -> "Solid"
 }
 
 /**
- * The Material 3 Expressive experiment's two switches (Canary only; see docs/archive/expressive-experiment.md).
- * Held here rather than in [AppearanceSettings] because the motion specs in Motion.kt are built
- * outside composition and read these directly; being snapshot state, a flip still re-animates.
+ * Held here rather than in [AppearanceSettings] because draw-phase blur code reads it outside
+ * composition; being snapshot state, a flip still redraws.
  */
 internal object Expressive {
-    /** Expressive springs for Material's components and Muon's own transitions, instead of eased tweens. */
-    var motion by mutableStateOf(true)
-    /** Blurs the library behind the player and the song actions sheet, as Android 17 does behind its shade. */
+    /** The switch for every blur Muon draws. */
     var blur by mutableStateOf(true)
 }
 
@@ -65,10 +101,65 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
         private set
     var amoled by mutableStateOf(prefs.getBoolean(KEY_AMOLED, false))
         private set
+    var barSurface by mutableStateOf(barSurfaceFrom(prefs.getString(KEY_BAR_SURFACE, null)))
+        private set
+    var navBar by mutableStateOf(navBarStyleFrom(prefs.getString(KEY_NAV_BAR, null)))
+        private set
+    /** Floating only: scrolling down folds the tabs to the current one, with the mini player beside it. */
+    var tuckIn by mutableStateOf(prefs.getBoolean(KEY_TUCK_IN, false))
+        private set
+    // On by default only where one node covers both floating capsules; edge to edge, Frost is cheaper.
+    // One switch carries over to edge to edge only.
+    private var backdropFloating by mutableStateOf(prefs.getBoolean(KEY_BACKDROP_FLOATING, true))
+    private var backdropEdge by mutableStateOf(prefs.getBoolean(KEY_BACKDROP_EDGE, prefs.getBoolean(KEY_BACKDROP_BARS, false)))
+    /** [backdropOnThisPhone] only: Frosted bars of the current [navBar] style blurred by the system's backdrop, not [Frost]. */
+    val backdropBars: Boolean get() = if (navBar == NavBarStyle.Floating) backdropFloating else backdropEdge
+    var floatWidth by mutableStateOf(floatWidthFrom(prefs.getFloat(KEY_FLOAT_WIDTH, 1f)))
+        private set
+    var floatTabHeight by mutableStateOf(floatTabHeightFrom(prefs.getInt(KEY_FLOAT_TAB_HEIGHT, FLOAT_TAB_HEIGHT_DEFAULT_DP)))
+        private set
 
     init {
-        Expressive.motion = prefs.getBoolean(KEY_EXPRESSIVE_MOTION, true)
         Expressive.blur = prefs.getBoolean(KEY_EXPRESSIVE_BLUR, true)
+    }
+
+    fun chooseNavBar(style: NavBarStyle) {
+        if (style == navBar) return
+        navBar = style
+        prefs.edit().putString(KEY_NAV_BAR, style.name).apply()
+    }
+
+    fun chooseTuckIn(enabled: Boolean) {
+        if (enabled == tuckIn) return
+        tuckIn = enabled
+        prefs.edit().putBoolean(KEY_TUCK_IN, enabled).apply()
+    }
+
+    /** Shown at once, for a slider being dragged; [saveFloatSize] stores it when the finger lifts. */
+    fun previewFloatWidth(share: Float) { floatWidth = floatWidthFrom(share) }
+
+    fun previewFloatTabHeight(dp: Int) { floatTabHeight = floatTabHeightFrom(dp) }
+
+    fun saveFloatSize() {
+        prefs.edit().putFloat(KEY_FLOAT_WIDTH, floatWidth).putInt(KEY_FLOAT_TAB_HEIGHT, floatTabHeight).apply()
+    }
+
+    /** For the current [navBar] style only. */
+    fun chooseBackdropBars(enabled: Boolean) {
+        if (enabled == backdropBars) return
+        if (navBar == NavBarStyle.Floating) {
+            backdropFloating = enabled
+            prefs.edit().putBoolean(KEY_BACKDROP_FLOATING, enabled).apply()
+        } else {
+            backdropEdge = enabled
+            prefs.edit().putBoolean(KEY_BACKDROP_EDGE, enabled).apply()
+        }
+    }
+
+    fun chooseBarSurface(choice: BarSurface) {
+        if (choice == barSurface) return
+        barSurface = choice
+        prefs.edit().putString(KEY_BAR_SURFACE, choice.name).apply()
     }
 
     fun choose(choice: PaletteChoice) {
@@ -83,11 +174,6 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
         prefs.edit().putBoolean(KEY_AMOLED, enabled).apply()
     }
 
-    fun chooseExpressiveMotion(enabled: Boolean) {
-        Expressive.motion = enabled
-        prefs.edit().putBoolean(KEY_EXPRESSIVE_MOTION, enabled).apply()
-    }
-
     fun chooseExpressiveBlur(enabled: Boolean) {
         Expressive.blur = enabled
         prefs.edit().putBoolean(KEY_EXPRESSIVE_BLUR, enabled).apply()
@@ -96,8 +182,15 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
     private companion object {
         const val KEY_PALETTE = "palette"
         const val KEY_AMOLED = "amoled"
-        const val KEY_EXPRESSIVE_MOTION = "expressive_motion"
         const val KEY_EXPRESSIVE_BLUR = "expressive_blur"
+        const val KEY_BAR_SURFACE = "bar_surface"
+        const val KEY_NAV_BAR = "nav_bar"
+        const val KEY_TUCK_IN = "tuck_in"
+        const val KEY_BACKDROP_BARS = "backdrop_bars"
+        const val KEY_BACKDROP_FLOATING = "backdrop_bars_floating"
+        const val KEY_BACKDROP_EDGE = "backdrop_bars_edge"
+        const val KEY_FLOAT_WIDTH = "float_width"
+        const val KEY_FLOAT_TAB_HEIGHT = "float_tab_height"
     }
 }
 

@@ -3,37 +3,25 @@
 package dev.avery.muon
 
 /**
- * Throws [PlaybackQueueLimit] rather than returning a prefix, so call before changing player modes.
  * [selectedIndex] names the clicked row in [tracks], before unplayable entries are removed, and
  * [selected] must still match it; [selected] alone takes the first match. Null when that fails or
  * nothing is playable.
  */
 internal fun prepareLiveQueue(tracks: List<TauonTrack>, endpoint: ServerEndpoint, selected: Long? = null,
-    limits: SavedQueueLimits = SavedQueueLimits(), selectedIndex: Int? = null): SavedQueuePlan? {
-    require(limits.items > 0 && limits.textBytes >= 0)
-    var count = 0
-    for (track in tracks) if (track.playable && ++count > limits.items) throw PlaybackQueueLimit()
-    if (count == 0) return null
+    selectedIndex: Int? = null): SavedQueuePlan? {
     if (selectedIndex != null && (selectedIndex !in tracks.indices || !tracks[selectedIndex].playable ||
             (selected != null && tracks[selectedIndex].id != selected))) return null
-    val budget = PlaybackItemBudget(limits)
-    val items = ArrayList<androidx.media3.common.MediaItem>(count)
-    val sourceRows = ArrayList<Int>(count)
+    val items = ArrayList<androidx.media3.common.MediaItem>()
+    val sourceRows = ArrayList<Int>()
     var start = if (selected == null && selectedIndex == null) 0 else -1
     for ((index, track) in tracks.withIndex()) {
         if (!track.playable) continue
-        // Refuse giant records before encodeSong/Bundles: song extras keep all original text, even what
-        // display credits drop.
-        if (listOf(track.title, track.artist, track.album, track.albumArtist, track.trackNumber)
-            .sumOf { it.length.toLong() } > limits.textBytes) throw PlaybackQueueLimit()
-        val item = track.mediaItem(endpoint)
-        if (!budget.add(item)) throw PlaybackQueueLimit()
         val chosen = if (selectedIndex != null) index == selectedIndex else track.id == selected
         if (start < 0 && chosen) start = items.size
-        items += item
+        items += track.mediaItem(endpoint)
         sourceRows += index
     }
-    return if (start < 0) null else SavedQueuePlan(items, start, sourceRows)
+    return if (items.isEmpty() || start < 0) null else SavedQueuePlan(items, start, sourceRows)
 }
 
 /** The source track IDs guard against stale highlights if Tauon reorders the list. */

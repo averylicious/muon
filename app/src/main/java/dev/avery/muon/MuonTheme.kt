@@ -52,14 +52,11 @@ fun MuonTheme(
         darkTheme -> MuonDarkColors
         else -> MuonLightColors
     }
-    // Only the ground goes black. Containers keep their own colour so cards, the mini player and
-    // artwork placeholders stay visible against it, and accents are left alone entirely.
+    // Only the ground goes black: containers keep their colour, so cards, the mini player and artwork
+    // placeholders stay visible against it.
     val scheme = if (blackSurfaces && darkTheme) {
         colors.copy(background = Color.Black, surface = Color.Black)
     } else colors
-    // Material's own controls (switches, sliders, sheets, the pull-to-refresh indicator) take their
-    // springs from the motion scheme; the expressive one is springier (the Canary experiment).
-    MaterialTheme(colorScheme = scheme, typography = MuonTypography,
-        motionScheme = if (Expressive.motion) MotionScheme.expressive() else MotionScheme.standard(),
+    MaterialTheme(colorScheme = scheme, typography = MuonTypography, motionScheme = MotionScheme.expressive(),
         content = content)
 }

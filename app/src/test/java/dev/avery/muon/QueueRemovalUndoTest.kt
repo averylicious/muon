@@ -309,18 +309,15 @@ class QueueRemovalUndoTest {
         assertEquals(item(2).mediaId, player.getMediaItemAt(queueShuffledOrder(player)[1]).mediaId)
     }
 
-    @Test fun undoTicketDoesNotCarryTheSurvivingSongsText() {
-        val many = (1..1_500).map(::item)
+    @Test fun ticketRoundTripsAndRestoresTheRowInAQueueOfThousands() {
+        val many = (1..3_000).map(::item)
         player.setMediaItems(many, 0, 0L)
-        val survivingChars = many.filterIndexed { i, _ -> i != 700 }
-            .sumOf { it.mediaId.length + requireNotNull(queueOccurrenceKey(it)).length }
-        val ticket = requireNotNull(QueueRemovalRequest.capture(player, 700, many[700]).applyTo(player))
-        assertNotNull(QueueRemovalTicket.fromBundle(ticket))
-        val parcel = android.os.Parcel.obtain()
-        try {
-            parcel.writeBundle(ticket)
-            assertTrue("${parcel.dataSize()} bytes", parcel.dataSize() < survivingChars)
-        } finally { parcel.recycle() }
+        val ticket = requireNotNull(QueueRemovalRequest.capture(player, 2_500, many[2_500]).applyTo(player))
+        assertEquals(2_999, player.mediaItemCount)
+        val restored = requireNotNull(QueueRemovalTicket.fromBundle(ticket))
+        assertTrue(restored.apply(player, player, restored.item))
+        assertEquals(many.map { it.mediaId }, ids(player))
+        assertFalse(restored.matches(player))
     }
 
     private fun undo(removal: QueueRemovalUndo): Boolean {

@@ -3,6 +3,7 @@
 package dev.avery.muon
 
 import android.net.Uri
+import android.os.Bundle
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -18,7 +19,7 @@ import java.util.UUID
  * card is named by where its bytes are (shelf, download row or played copy, request ID and cache key),
  * never by a Tauon track number, which the server may reuse for a different song. Nothing here proves a
  * copy is the song Tauon now has under any number: equal tags, IDs and keys are not audio identity, so
- * every saved copy is shown as Unverified and the live library always streams.
+ * no saved copy stands in for a live song, which always streams.
  */
 internal enum class SavedShelf(val token: String) { Phone("phone"), Card("card") }
 
@@ -104,13 +105,11 @@ internal enum class SavedCoverage { Full, Partial, Missing, UnknownLength }
  * row's state, null for a played copy.
  */
 internal data class SavedEntry(val ref: SavedRef, val song: TauonTrack?, val from: String?, val state: Int?,
-    val coverage: SavedCoverage, val bytes: Long, val ownCover: Boolean,
-    /** Whether Remove may delete its bytes now: they are claimed by it alone ([soleOwner], [PlayedClaims]). */
-    val removable: Boolean, val stoppedAfterRestart: Boolean = false,
+    val coverage: SavedCoverage, val bytes: Long, val ownCover: Boolean, val stoppedAfterRestart: Boolean = false,
     /** The retained encoded record exceeded the display budget, so it was never decoded. */
     val storedMetadataTooLarge: Boolean = false,
-    /** Combined-shelf badge hydrated with this page, never retained for the entire library. */
-    val mark: DownloadMark? = null) {
+    /** Orders Recently added: a download's start time, or a played copy's last play; 0 when unknown. */
+    val addedMs: Long = 0L) {
     /** Whether every byte is held and its download, if any, finished: what can be played. */
     val complete: Boolean get() = coverage == SavedCoverage.Full && (state == null || state == Download.STATE_COMPLETED || stoppedAfterRestart)
     // Old index/cache metadata predates incoming tag limits. Keep its record, but never put unsafe
@@ -128,11 +127,9 @@ internal fun keyOf(download: Download): String = download.request.customCacheKey
  * namespace, and named by no other row there. Older or unknown rows that alias a key, or use another
  * row's ID or a played-copy key, fail this and are kept.
  *
- * A census is a snapshot. It stays true until the removal runs because Muon has only two writers of
- * index rows, and neither can add another row naming this key: a new save uses a fresh `saved/<uuid>`
- * request ID and key found in no row of either index and no cache ([newSaveId] in [OfflineStore.add]), and a
- * move hands over only a row whose key is its own ID and that no other row on the target names
- * ([movable]), so a second row naming the key would have to carry the same ID, which merges into this one.
+ * A census is a snapshot. It stays true until the removal runs because Muon's only writer of index rows
+ * cannot add another row naming this key: a new save uses a fresh `saved/<uuid>` request ID and key found
+ * in no row of either index and no cache ([newSaveId] in [OfflineStore.add]).
  */
 internal fun soleOwner(rows: List<Download>, requestId: String): Boolean = IndexCensus.of(rows).soleOwner(requestId)
 
@@ -154,8 +151,6 @@ internal class IndexRow(val id: String, val key: String, val ownKey: Boolean, va
  */
 internal interface OwnershipCensus {
     fun soleOwner(id: String): Boolean
-    fun names(name: String): Boolean
-    fun onlyNaming(name: String): IndexRow?
 }
 
 internal class IndexCensus(val rows: List<IndexRow>) : OwnershipCensus {
@@ -179,15 +174,11 @@ internal class IndexCensus(val rows: List<IndexRow>) : OwnershipCensus {
 
     override fun soleOwner(id: String): Boolean = row(id)?.let { soleOwner(it) } == true
 
-    /** Whether any row has [name] as its ID or its key. */
-    override fun names(name: String): Boolean = name in singles || name in keys
-
-    /** The row with [name] as both ID and key, when no other row has it as either. */
-    override fun onlyNaming(name: String): IndexRow? = row(name)?.takeIf { it.key == name && keys[name] == 1 }
-
     companion object {
-        /** For fixtures holding full rows; production reads [DiskOwnershipCensus]. */
         fun of(downloads: List<Download>) = IndexCensus(downloads.map(IndexRow::of))
+
+        /** Every row of [index], one full record at a time; a failed read throws, never a partial census. */
+        fun read(index: DownloadIndex) = IndexCensus(ArrayList<IndexRow>().also { rows -> forEachIndexRow(index) { rows += it } })
     }
 }
 
@@ -232,45 +223,6 @@ internal fun forEachIndexRow(index: DownloadIndex, action: (IndexRow) -> Unit) {
     index.getDownloads().use { cursor -> while (cursor.moveToNext()) action(IndexRow.of(cursor.download)) }
 }
 
-/** Same sole-owner rule for one inventory, without rescanning all rows for every listed copy. */
-@androidx.annotation.OptIn(UnstableApi::class)
-private fun soleOwners(rows: Sequence<Download>): Set<String> {
-    // Count all states/hidden rows but keep only names, never each row's raw metadata bytes.
-    // Two is enough to establish that ownership is not sole, avoiding counter overflow.
-    val ids = HashMap<String, Int>()
-    val keys = HashMap<String, Int>()
-    val candidates = HashSet<String>()
-    for (row in rows) {
-        val id = row.request.id
-        val key = keyOf(row)
-        ids[id] = minOf(2, (ids[id] ?: 0) + 1)
-        keys[key] = minOf(2, (keys[key] ?: 0) + 1)
-        if (row.request.customCacheKey == id && !id.startsWith(PLAYED_PREFIX)) candidates += id
-    }
-    return candidates.filterTo(HashSet()) { ids[it] == 1 && keys[it] == 1 }
-}
-
-/**
- * Whether a move may hand [download] from a shelf whose index holds [sourceRows] to one whose index holds
- * [targetRows] without making a second row name its key, or rebinding a row already there: it must solely
- * own its key on the source (so its leftover can go once the move completes) and the target may hold no
- * row naming that key, except an exactly equal request (including address and saved metadata).
- */
-internal fun movable(download: Download, sourceRows: List<Download>, targetRows: List<Download>): Boolean =
-    movable(download, IndexCensus.of(sourceRows), IndexCensus.of(targetRows)) { id -> targetRows.singleOrNull { it.request.id == id } }
-
-/**
- * [movable] over two censuses. [download] is the source row's full record, read again; a target row
- * there must be the only one naming the key, and its full record, read by [targetRecord], the exact request.
- */
-internal fun movable(download: Download, source: OwnershipCensus, target: OwnershipCensus, targetRecord: (String) -> Download?): Boolean {
-    val id = download.request.id
-    if (download.request.customCacheKey != id || !source.soleOwner(id)) return false
-    if (!target.names(id)) return true
-    if (target.onlyNaming(id) == null) return false
-    return targetRecord(id)?.request == download.request
-}
-
 /** No byte mutation has started when the played-copy ownership check is unavailable. */
 internal class PlayedClaimsUnavailable : java.io.IOException("Played-copy protection check unavailable")
 
@@ -278,34 +230,26 @@ internal class PlayedClaimsUnavailable : java.io.IOException("Played-copy protec
  * The played-copy keys that any row of the phone's index names, read when the store opens. Media3
  * removes those bytes with their row, so the played cache must never remove them itself: not by eviction,
  * Clear, Remove or a failed copy's cleanup. No Muon writer makes a row with a played-copy key (new
- * saves use `saved/`, a move refuses such a row), so this set can only shrink after it is read, and holding
+ * saves use `saved/`), so this set can only shrink after it is read, and holding
  * on to it keeps every such key protected. Until it is read, no played copy is removed at all.
  */
-internal class PlayedClaims private constructor(@Volatile private var claimed: Set<String>?,
-    private val disk: PlayedClaimDisk? = null) {
+internal class PlayedClaims private constructor(@Volatile private var claimed: Set<String>?) {
     constructor() : this(null)
-    /** Runtime uses a derived private disk census; the in-memory variant remains a fixture seam. */
-    constructor(context: android.content.Context) : this(null, PlayedClaimDisk(
-        java.io.File(context.noBackupFilesDir, "played-claims-v1.db")))
 
-    val known: Boolean get() = disk?.known ?: (claimed != null)
+    val known: Boolean get() = claimed != null
 
-    fun ready(keys: Set<String>) { check(disk == null); claimed = keys }
+    fun ready(keys: Set<String>) { claimed = keys }
 
-    /** Off the main thread. On a failed read the disk claims become unknown and the in-memory ones stay as they were. */
-    fun read(index: DownloadIndex) {
-        if (disk != null) disk.read(index) else runCatching { ready(keysIn(index)) }
-    }
+    /** Off the main thread. On a failed read the claims stay as they were. */
+    fun read(index: DownloadIndex) { runCatching { ready(keysIn(index)) } }
 
     /** Whether the played cache may remove [key]: the index has been read and no row names it. */
-    fun removable(key: String): Boolean = disk?.removable(key) ?: (claimed?.let { key !in it } ?: false)
+    fun removable(key: String): Boolean = claimed?.let { key !in it } ?: false
 
     /** User removal reports an unavailable check without claiming that another row owns the copy. */
-    fun removableForRemoval(key: String): Boolean = disk?.removableForRemoval(key)
-        ?: (claimed?.let { key !in it } ?: throw PlayedClaimsUnavailable())
+    fun removableForRemoval(key: String): Boolean = claimed?.let { key !in it } ?: throw PlayedClaimsUnavailable()
 
-    /** Before exclusive deletion, retry a failed derived census through the index's own admission.
-     * The actual removal callback only queries the prepared claims; eviction never does this I/O. */
+    /** Before a user removal, retry a failed read; eviction never does this I/O. */
     fun prepareRemoval(index: DownloadIndex) { if (!known) read(index) }
 
     companion object {
@@ -336,6 +280,7 @@ internal fun savedOrigin(address: String?): String? = address?.let {
  * Lists one shelf's download rows and, for the phone, its played copies, without changing them. Rows
  * being removed are left out; unknown or unreadable tags are kept as entries with no song. Played copies
  * are listed only when complete: a partial one is a copy still being made, or one given up on.
+ * `ownsCover` is asked with a new save's request ID or a played copy's key.
  * Reads the index and the cache's in-memory state: call it off the main thread.
  */
 // The Cache overloads are fixture seams; production uses SavedAudio directly.
@@ -350,23 +295,17 @@ internal fun savedInventory(shelf: SavedShelf, index: DownloadIndex, cache: Cach
 
 internal fun forEachSavedEntry(shelf: SavedShelf, index: DownloadIndex, cache: Cache, played: PlayedClaims?,
     ownsCover: (String) -> Boolean, include: (SavedRef) -> Boolean = { true },
-    checkpoint: () -> Unit = {}, ownership: ((Download) -> Boolean)? = null,
-    playedKeys: (((String) -> Boolean) -> Unit)? = null, emit: (SavedEntry) -> Unit) =
-    forEachSavedEntry(shelf, index, LegacySavedAudio(cache), played, ownsCover, include, checkpoint,
-        ownership, playedKeys, emit)
-
-internal fun countCompleteSavedCopies(shelf: SavedShelf, index: DownloadIndex, cache: Cache,
-    includePlayed: Boolean, playedKeys: (((String) -> Boolean) -> Unit)? = null): Long =
-    countCompleteSavedCopies(shelf, index, LegacySavedAudio(cache), includePlayed, playedKeys)
+    checkpoint: () -> Unit = {}, emit: (SavedEntry) -> Unit) =
+    forEachSavedEntry(shelf, index, LegacySavedAudio(cache), played, ownsCover, include, checkpoint, emit)
 
 internal fun savedInventory(shelf: SavedShelf, downloads: List<Download>, audio: SavedAudio, played: PlayedClaims?,
     ownsCover: (String) -> Boolean): List<SavedEntry> =
     savedInventory(shelf, { downloads.asSequence() }, audio, played, ownsCover)
 
 /**
- * Inventory over one rewindable index result: raw request data is projected one row at a time rather
- * than retained as a second full collection. Every row still participates in ownership, even one that
- * cannot be shown. This does not bound native cursor windows, key names, cache metadata or the final display list.
+ * Inventory over one index result: raw request data is projected one row at a time rather than retained
+ * as a second full collection. This does not bound native cursor windows, key names, cache metadata or
+ * the final display list.
  */
 internal fun savedInventory(shelf: SavedShelf, index: DownloadIndex, audio: SavedAudio, played: PlayedClaims?,
     ownsCover: (String) -> Boolean): List<SavedEntry> = ArrayList<SavedEntry>().also { entries ->
@@ -376,12 +315,11 @@ internal fun savedInventory(shelf: SavedShelf, index: DownloadIndex, audio: Save
 /** Streaming projection for a transactional consumer; a failed scan must never publish a prefix. */
 internal fun forEachSavedEntry(shelf: SavedShelf, index: DownloadIndex, audio: SavedAudio, played: PlayedClaims?,
     ownsCover: (String) -> Boolean, include: (SavedRef) -> Boolean = { true },
-    checkpoint: () -> Unit = {}, ownership: ((Download) -> Boolean)? = null,
-    playedKeys: (((String) -> Boolean) -> Unit)? = null, emit: (SavedEntry) -> Unit) = index.getDownloads().use { cursor ->
+    checkpoint: () -> Unit = {}, emit: (SavedEntry) -> Unit) = index.getDownloads().use { cursor ->
     projectSavedInventory(shelf, {
         cursor.moveToPosition(-1)
         sequence { while (cursor.moveToNext()) { checkpoint(); yield(cursor.download) } }
-    }, audio, played, ownsCover, include, checkpoint, ownership, playedKeys, emit)
+    }, audio, played, ownsCover, include, checkpoint, emit)
 }
 
 private fun savedInventory(shelf: SavedShelf, downloads: () -> Sequence<Download>, audio: SavedAudio, played: PlayedClaims?,
@@ -399,9 +337,7 @@ private fun inventoryAudioState(audio: SavedAudio, key: String): SavedAudioState
 
 private fun projectSavedInventory(shelf: SavedShelf, downloads: () -> Sequence<Download>, audio: SavedAudio, played: PlayedClaims?,
     ownsCover: (String) -> Boolean, include: (SavedRef) -> Boolean = { true },
-    checkpoint: () -> Unit = {}, ownership: ((Download) -> Boolean)? = null,
-    playedKeys: (((String) -> Boolean) -> Unit)? = null, emit: (SavedEntry) -> Unit) {
-    val removableIds = if (ownership == null) soleOwners(downloads()) else emptySet()
+    checkpoint: () -> Unit = {}, emit: (SavedEntry) -> Unit) {
     for (download in downloads()) {
         if (download.state == Download.STATE_REMOVING) continue
         val request = download.request
@@ -413,9 +349,9 @@ private fun projectSavedInventory(shelf: SavedShelf, downloads: () -> Sequence<D
         // Only a new save's own cover is shown, and only for the row it was fetched for (see DownloadArt).
         val newSave = request.id.startsWith(NEW_SAVE_PREFIX) && request.customCacheKey == request.id
         emit(SavedEntry(ref, decodeSavedSong(request.data), savedOrigin(request.uri.toString()), download.state,
-            coverage, bytes, newSave && ownsCover(request.id), ownership?.invoke(download) ?: (request.id in removableIds),
+            coverage, bytes, newSave && ownsCover(request.id),
             stoppedAfterRestart = download.state == Download.STATE_STOPPED && download.stopReason == RETAINED_STOP_REASON,
-            storedMetadataTooLarge = request.data.size > TRACK_METADATA_MAX_BYTES))
+            storedMetadataTooLarge = request.data.size > TRACK_METADATA_MAX_BYTES, addedMs = download.startTimeMs))
     }
     // Played copies live only in the phone's storage; [played] is null for any other shelf.
     if (played != null) {
@@ -431,51 +367,18 @@ private fun projectSavedInventory(shelf: SavedShelf, downloads: () -> Sequence<D
             val from = metadata.get(SAVED_FROM_METADATA, null as String?) ?: key.removePrefix(PLAYED_PREFIX)
             val songData = metadata.get(SONG_METADATA, null as ByteArray?)
             emit(SavedEntry(ref, songData?.let(::decodeSavedSong),
-                savedOrigin(from), null, coverage, bytes, ownCover = false, removable = played.removable(key),
-                storedMetadataTooLarge = state.displayMetadataLimited || (songData != null && songData.size > TRACK_METADATA_MAX_BYTES)))
+                savedOrigin(from), null, coverage, bytes, ownCover = ownsCover(key),
+                storedMetadataTooLarge = state.displayMetadataLimited || (songData != null && songData.size > TRACK_METADATA_MAX_BYTES),
+                addedMs = state.touchedMs))
             return true
         }
-        if (playedKeys != null) playedKeys(::projectPlayed)
-        else audio.forEachKey(::projectPlayed)
+        audio.forEachKey(::projectPlayed)
     }
-}
-
-/**
- * Count playable copies without decoding stored song tags, building display entries, sorting or reading
- * covers. Visibility and completeness match [savedInventory]. A failed scan throws; never return a partial count.
- * Production passes the complete derived disk census as [playedKeys]; the default enumeration is a
- * fixture seam.
- */
-internal fun countCompleteSavedCopies(shelf: SavedShelf, index: DownloadIndex, audio: SavedAudio,
-    includePlayed: Boolean, playedKeys: (((String) -> Boolean) -> Unit)? = null): Long {
-    var count = 0L
-    index.getDownloads().use { cursor ->
-        while (cursor.moveToNext()) {
-            val download = cursor.download
-            if (download.state == Download.STATE_REMOVING ||
-                SavedRef.download(shelf, download.request.id, keyOf(download)) == null) continue
-            val canPlay = download.state == Download.STATE_COMPLETED ||
-                (download.state == Download.STATE_STOPPED && download.stopReason == RETAINED_STOP_REASON)
-            val coverage = (inventoryAudioState(audio, keyOf(download)) ?: continue).coverage
-            if (canPlay && coverage == SavedCoverage.Full) count++
-        }
-    }
-    if (includePlayed && shelf == SavedShelf.Phone) {
-        fun countPlayed(key: String): Boolean {
-            if (SavedRef.played(key) != null && inventoryAudioState(audio, key)?.coverage == SavedCoverage.Full) count++
-            return true
-        }
-        if (playedKeys != null) playedKeys(::countPlayed) else audio.forEachKey(::countPlayed)
-    }
-    return count
 }
 
 /** Refuse oversized retained tags before String/split/Base64 expansion; never change stored data. */
 private fun decodeSavedSong(data: ByteArray): TauonTrack? =
     if (data.size > TRACK_METADATA_MAX_BYTES) null else decodeSong(data)
-
-internal fun sortSaved(entries: List<SavedEntry>): List<SavedEntry> = entries.sortedWith(
-    compareBy<SavedEntry>({ it.displaySong == null }, { it.displaySong?.title?.lowercase().orEmpty() }, { it.ref.handle }))
 
 /** A fresh request ID and key for a new save that no row and no cached resource already uses. */
 internal fun newSaveId(taken: (String) -> Boolean): String {
@@ -500,18 +403,38 @@ internal fun savedArtRequest(url: String): String? {
     } catch (_: IllegalArgumentException) { null }
 }
 
-/** Shown as a word wherever a saved copy is, so the warning never depends on colour. */
-internal const val UNVERIFIED = "Unverified"
+/** A played copy's own cover, named by its played-copy key; resolved only from that copy's own file. */
+internal const val PLAYED_ART_SCHEME = "muon-played-art"
+
+internal fun playedArtUrl(key: String): String = "$PLAYED_ART_SCHEME:" +
+    java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(key.toByteArray(Charsets.UTF_8))
+
+/** The played-copy key a [playedArtUrl] names; null for any other address. */
+internal fun playedArtRequest(url: String): String? {
+    if (!url.startsWith("$PLAYED_ART_SCHEME:") || url.length > SAVED_HANDLE_MAX) return null
+    return try {
+        String(java.util.Base64.getUrlDecoder().decode(url.removePrefix("$PLAYED_ART_SCHEME:")), Charsets.UTF_8)
+            .takeIf { it.startsWith(PLAYED_PREFIX) && playedArtUrl(it) == url }
+    } catch (_: IllegalArgumentException) { null }
+}
+
+/** Whether [url] names a saved copy's own cover, which is read from the phone and never fetched. */
+internal fun isSavedCoverUrl(url: String): Boolean =
+    url.startsWith("$SAVED_ART_SCHEME:") || url.startsWith("$PLAYED_ART_SCHEME:")
+
+/** The entry's own cover address, or null when it has none. */
+internal fun SavedEntry.coverUrl(): String? = when {
+    !ownCover -> null
+    ref.source == SavedSource.Played -> playedArtUrl(ref.key)
+    else -> savedArtUrl(ref.requestId)
+}
 
 internal fun SavedEntry.title(): String = displaySong?.title?.takeIf { it.isNotBlank() }
     ?: if (metadataTooLarge) "Saved song (metadata too large)" else "Unknown saved song"
 
-internal fun SavedEntry.subtitle(): String = listOfNotNull(
-    displaySong?.artist?.takeIf { it.isNotBlank() }?.let(::displayCredits),
-    UNVERIFIED + " " + if (ref.source == SavedSource.Played) "played copy" else "saved copy",
-    if (ref.shelf == SavedShelf.Card) "SD card" else null,
-    if (metadataTooLarge) "Metadata too large to display" else null,
-).joinToString(" · ")
+/** [SavedSource.token] and [SavedShelf.token] of a queued copy, for in-app UI only. */
+internal const val SAVED_SOURCE_EXTRA = "muon.saved.source"
+internal const val SAVED_SHELF_EXTRA = "muon.saved.shelf"
 
 /**
  * The queue item for a saved copy: its handle as media ID and URI, so the player reads only that copy,
@@ -521,9 +444,16 @@ internal fun SavedEntry.subtitle(): String = listOfNotNull(
 internal fun SavedEntry.mediaItem(): MediaItem = MediaItem.Builder()
     .setMediaId(ref.handle)
     .setUri(ref.handle)
-    .setMediaMetadata(MediaMetadata.Builder().setTitle(title()).setArtist(subtitle())
+    .setMediaMetadata(MediaMetadata.Builder().setTitle(title())
+        // Plain credits, as live: notifications, car displays, scrobblers and lyrics keys read them.
+        .setArtist(displaySong?.artist?.takeIf { it.isNotBlank() }?.let(::displayCredits))
         .setAlbumTitle(displaySong?.album?.takeIf { it.isNotBlank() })
+        .setAlbumArtist(displaySong?.albumArtist?.takeIf { it.isNotBlank() }?.let(::displayCredits))
         .setDurationMs(displaySong?.durationMs?.takeIf { it > 0 })
-        .apply { if (ownCover) setArtworkUri(Uri.parse(savedArtUrl(ref.requestId))) }
+        .apply { coverUrl()?.let { setArtworkUri(Uri.parse(it)) } }
+        .setExtras(Bundle().apply {
+            putString(SAVED_SOURCE_EXTRA, ref.source.token)
+            putString(SAVED_SHELF_EXTRA, ref.shelf.token)
+        })
         .build())
     .build().let(::queueOccurrence)

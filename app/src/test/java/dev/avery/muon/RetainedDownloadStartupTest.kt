@@ -157,7 +157,7 @@ class RetainedDownloadStartupTest {
         val saved = entries.single { it.ref.requestId == "pending" }
         assertTrue(saved.stoppedAfterRestart)
         assertTrue("Complete local bytes remain separately playable", saved.complete)
-        assertFalse("Shared bytes still cannot be deleted", saved.removable)
+        assertFalse("Shared bytes still cannot be deleted", soleOwner(rows(), "pending"))
         assertEquals(saved.ref.handle, saved.mediaItem().mediaId)
     }
 
