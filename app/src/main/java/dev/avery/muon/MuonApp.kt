@@ -1135,7 +1135,7 @@ private fun PlayerScrim(amount: () -> Float) {
  *
  * It is composed while the player is logically [open], from zero progress, so an opening sheet can
  * be measured and animated in; and kept while any of it is still on screen, so it can leave. Anything
- * remembered inside, including [preview]'s Back gesture state, lasts exactly that long.
+ * remembered inside, including [back]'s Back gesture state, lasts exactly that long.
  *
  * On its way out its content leaves the accessibility tree and a non-semantic cover takes its
  * touches, so partly visible controls cannot be tapped or focused while they slide away.
