@@ -4,11 +4,13 @@ import android.app.PendingIntent
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.ApplicationInfo
+import android.os.Handler
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
@@ -26,8 +28,11 @@ class PlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
     // SharedPreferences keeps its listeners only weakly.
     private var loudnessListener: SharedPreferences.OnSharedPreferenceChangeListener? = null
+    private lateinit var queueStore: PersistedQueueStore
+    private val queueWriter = java.util.concurrent.Executors.newSingleThreadExecutor()
     override fun onCreate() {
         super.onCreate()
+        queueStore = PersistedQueueStore(java.io.File(filesDir, "playback-queue.json"))
         setMediaNotificationProvider(DefaultMediaNotificationProvider.Builder(this).build().apply {
             setSmallIcon(R.drawable.ic_notification)
         })
@@ -101,13 +106,50 @@ class PlaybackService : MediaSessionService() {
                     })
                 }
             })
+        fun persistQueueNow() {
+            val snapshot = capturePersistedQueue(player)
+            runCatching { queueWriter.execute { queueStore.write(snapshot) } }
+        }
+        // Restore paused before the session exists (no prepare/network until Play). Saved items are
+        // verified off the main thread so live playback never blocks on storage startup.
+        queueStore.read()?.let { restored ->
+            if (restored.items.none { isSavedHandle(it.mediaId) }) {
+                player.setMediaItems(restored.items, restored.index, restored.positionMs)
+            } else {
+                val handler = Handler(player.applicationLooper)
+                runCatching {
+                    admission.execute {
+                        val admitted = filterAdmittedQueue(restored) { OfflineStore.admitsSaved(this, it) } ?: return@execute
+                        handler.post {
+                            if (player.mediaItemCount == 0) {
+                                player.setMediaItems(admitted.items, admitted.index, admitted.positionMs)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        player.addListener(object : Player.Listener {
+            override fun onTimelineChanged(timeline: Timeline, reason: Int) = persistQueueNow()
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = persistQueueNow()
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                // A restored queue sits in STATE_IDLE until Play; prepare it before audio can start.
+                if (playWhenReady && player.playbackState == Player.STATE_IDLE && player.mediaItemCount > 0) {
+                    player.prepare()
+                }
+                if (!playWhenReady) persistQueueNow()
+            }
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_IDLE || playbackState == Player.STATE_ENDED) persistQueueNow()
+            }
+        })
         session = MediaSession.Builder(this, player)
             .setBitmapLoader(CacheBitmapLoader(notificationBitmapLoader(this,
                 OkHttpDataSource.Factory(Transport.metadataClient))))
             .setSessionActivity(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
             .setCallback(PlaybackSessionCallback({ OfflineStore.admitsSaved(this, it) },
-                admission, player)).build()
+                admission, player, restoreQueue = { queueStore.read() })).build()
     }
     // Admission reads an index row, so it stays off the session's main thread.
     private val admission = java.util.concurrent.Executors.newSingleThreadExecutor()
@@ -115,6 +157,10 @@ class PlaybackService : MediaSessionService() {
     override fun onDestroy() {
         loudnessListener?.let { getSharedPreferences(ReplayGainSettings.FILE, MODE_PRIVATE)
             .unregisterOnSharedPreferenceChangeListener(it) }; loudnessListener = null
+        val finalQueue = session?.player?.let(::capturePersistedQueue)
+        runCatching { queueWriter.execute { queueStore.write(finalQueue) } }
+        queueWriter.shutdown()
+        runCatching { queueWriter.awaitTermination(1_500, java.util.concurrent.TimeUnit.MILLISECONDS) }
         session?.run { player.release(); release() }; session = null
         PlaybackLoudness.current = LoudnessPlayback()
         admission.shutdown()
