@@ -28,6 +28,7 @@ internal class PlaybackSessionCallback(
     private val admitSaved: (SavedRef) -> Boolean = { false },
     private val background: Executor = Executor { it.run() },
     private val shufflePlayer: ExoPlayer? = null,
+    private val restoreQueue: () -> PersistedQueue? = { null },
 ) : MediaSession.Callback {
     override fun onConnectAsync(
         session: MediaSession,
@@ -145,6 +146,32 @@ internal class PlaybackSessionCallback(
             }
             admitted
         } catch (e: Exception) { Futures.immediateFailedFuture(e) }
+    }
+
+    override fun onPlaybackResumption(
+        mediaSession: MediaSession,
+        controller: MediaSession.ControllerInfo,
+        isForPlayback: Boolean,
+    ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+        val future = SettableFuture.create<MediaSession.MediaItemsWithStartPosition>()
+        try {
+            background.execute {
+                try {
+                    val saved = restoreQueue()
+                    val filtered = saved?.let { filterAdmittedQueue(it, admitSaved) }
+                    if (filtered == null) {
+                        future.setException(UnsupportedOperationException("No persisted queue to resume"))
+                    } else {
+                        future.set(MediaSession.MediaItemsWithStartPosition(filtered.items, filtered.index, filtered.positionMs))
+                    }
+                } catch (e: Exception) {
+                    future.setException(e)
+                }
+            }
+        } catch (e: Exception) {
+            future.setException(e)
+        }
+        return future
     }
 
     /**

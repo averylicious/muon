@@ -402,6 +402,24 @@ class PlaybackSessionCallbackTest {
         worker.next(); assertEquals(input, future.get()); assertEquals(5_000, future.get().size); assertEquals(1, reads)
     }
 
+    @Test fun playbackResumptionReturnsAdmittedPersistedQueueOrFailsWhenNone() {
+        val sys = controller(trusted = true, packageName = "com.android.systemui")
+        assertFailure(callback.onPlaybackResumption(session, sys, true), UnsupportedOperationException::class.java)
+
+        val kept = saved("kept")
+        val missing = saved("missing")
+        val live = item(7)
+        val persisted = PersistedQueue(listOf(missing, live, kept), index = 2, positionMs = 15_000L)
+        val resumable = PlaybackSessionCallback(
+            admitSaved = { it.requestId == "saved/kept" },
+            restoreQueue = { persisted },
+        )
+        val result = resumable.onPlaybackResumption(session, sys, true).get(1, TimeUnit.SECONDS)
+        assertEquals(listOf(live.mediaId, kept.mediaId), result.mediaItems.map { it.mediaId })
+        assertEquals(1, result.startIndex)
+        assertEquals(15_000L, result.startPositionMs)
+    }
+
     private fun item(id: Int) = MediaItem.Builder().setMediaId(id.toString())
         .setUri("http://192.168.1.2:7814/api1/file/$id").build()
 

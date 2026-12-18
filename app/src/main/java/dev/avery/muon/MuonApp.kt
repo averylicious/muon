@@ -21,6 +21,7 @@ import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -744,7 +745,9 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                         // grows out of it and shrinks back into it (PlayerMorph).
                         AnimatedVisibility(visible = song.item != null && !(rail && connected),
                             enter = slideInVertically(motionSpatial()) { it } + fadeIn(motionShort()),
-                            exit = slideOutVertically(motionSpatial()) { it } + fadeOut(motionShort())) {
+                            exit = if (miniPlayerExitAnimated(playback.snapHideMiniPlayer))
+                                slideOutVertically(motionSpatial()) { it } + fadeOut(motionShort())
+                            else ExitTransition.None) {
                             // In the song cover's colours, as Now Playing is, so the player grows out of a
                             // mini player already wearing them; the navigation bar keeps the library's.
                             ArtworkTheme(song.item) {

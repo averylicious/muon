@@ -56,7 +56,11 @@ internal class PlaybackState {
      * changing the media ID, the index or the count.
      */
     var revision by mutableIntStateOf(0)
+    /** True when a freshly reconnected controller confirmed an empty queue, suppressing mini-player fly-out. */
+    var snapHideMiniPlayer by mutableStateOf(false)
 }
+
+internal fun miniPlayerExitAnimated(snapHideOnReconnect: Boolean): Boolean = !snapHideOnReconnect
 
 /**
  * No controller means "not known yet" (a rotation or a restored process), never "nothing is playing";
@@ -68,9 +72,16 @@ internal fun overlayShouldClose(controllerAttached: Boolean, hasCurrentItem: Boo
 @Composable
 internal fun rememberPlayback(player: MediaController?): PlaybackState {
     val state = remember { PlaybackState() }
+    var lastPlayer by remember { mutableStateOf<MediaController?>(null) }
     DisposableEffect(player) {
-        fun update() {
+        fun update(replacedController: Boolean = false) {
             val item = player?.currentMediaItem
+            if (replacedController) {
+                state.snapHideMiniPlayer = lastPlayer != null && state.ui.item != null && item == null
+                lastPlayer = player
+            } else if (item != null && state.snapHideMiniPlayer) {
+                state.snapHideMiniPlayer = false
+            }
             val buffering = player?.playbackState == Player.STATE_BUFFERING
             val keepStalled = state.ui.stalled && buffering && item?.mediaId == state.ui.item?.mediaId
             state.ui = if (player == null) PlaybackUi() else PlaybackUi(item,
@@ -94,7 +105,7 @@ internal fun rememberPlayback(player: MediaController?): PlaybackState {
                 }
             }
         }
-        player?.addListener(listener); update()
+        player?.addListener(listener); update(replacedController = player != null && player !== lastPlayer)
         onDispose { player?.removeListener(listener) }
     }
     // The effects read ui themselves: this function has no recomposition scope of its own, so a read here
