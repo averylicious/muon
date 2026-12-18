@@ -77,7 +77,7 @@ internal fun AlbumGrid(albums: List<LibraryAlbum>?, loading: Boolean, endpoint: 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun AlbumPage(album: LibraryAlbum?, title: String, endpoint: ServerEndpoint?, currentIndex: Int,
-    playing: Boolean, ready: Boolean, backLabel: String = "Back to albums", saveKey: String? = null,
+    playing: () -> Boolean, ready: Boolean, backLabel: String = "Back to albums", saveKey: String? = null,
     actions: (TauonTrack) -> Unit, back: () -> Unit, playAll: (shuffle: Boolean) -> Unit, play: (TauonTrack, Int) -> Unit) {
     val colors = MaterialTheme.colorScheme
     val playable = album?.tracks?.any { it.playable } == true && ready
@@ -133,7 +133,7 @@ internal fun AlbumPage(album: LibraryAlbum?, title: String, endpoint: ServerEndp
                     track = track,
                     albumArtist = album.artist,
                     current = current,
-                    playing = current && playing,
+                    playing = if (current) playing() else false,
                     ready = ready,
                     play = { play(track, i) },
                     actions = { actions(track) },

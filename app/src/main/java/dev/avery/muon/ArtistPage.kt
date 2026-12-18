@@ -29,7 +29,7 @@ import androidx.compose.ui.unit.dp
  */
 @Composable
 internal fun ArtistPage(artist: LibraryArtist?, name: String, albums: List<LibraryAlbum>, endpoint: ServerEndpoint?,
-    currentIndex: Int, playing: Boolean, ready: Boolean, state: LazyListState, backLabel: String = "Back to artists",
+    currentIndex: Int, playing: () -> Boolean, ready: Boolean, state: LazyListState, backLabel: String = "Back to artists",
     saveKey: String? = null, actions: (TauonTrack) -> Unit, back: () -> Unit,
     playAll: (shuffle: Boolean) -> Unit, openAlbum: (LibraryAlbum) -> Unit, play: (TauonTrack, Int) -> Unit) {
     val colors = MaterialTheme.colorScheme
@@ -81,7 +81,8 @@ internal fun ArtistPage(artist: LibraryArtist?, name: String, albums: List<Libra
                     listOfNotNull(credits.takeIf { !it.equals(displayCredits(artist.name), ignoreCase = true) && it.isNotBlank() },
                         track.album.trim().ifBlank { null }).joinToString(" · ")
                 }
-                TrackRow(track, endpoint, index == currentIndex, playing && index == currentIndex, ready,
+                val current = index == currentIndex
+                TrackRow(track, endpoint, current, if (current) playing() else false, ready,
                     subtitle = if (track.playable) subtitle else trackSubtitle(track.artist, track.album, false),
                     actions = { actions(track) }, place = groupPlace(index, artist.tracks.size)) { play(track, index) }
             }

@@ -67,7 +67,7 @@ private const val SAVE_PROGRESS_POLL_MS = 1_000L
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun SavedCopies(library: SavedLibraryState, current: String?, playing: Boolean, ready: Boolean, offline: Boolean,
+internal fun SavedCopies(library: SavedLibraryState, current: String?, playing: () -> Boolean, ready: Boolean, offline: Boolean,
     cardUnavailable: Boolean, play: (shown: List<SavedEntry>, SavedEntry) -> Unit,
     playAll: (shown: List<SavedEntry>, shuffle: Boolean) -> Unit, remove: (SavedEntry) -> Unit, refresh: () -> Unit,
     back: (() -> Unit)? = null, retryBlocker: (from: String?) -> String? = { RetryMatch.Blocked.NeedsTauon.reason },
@@ -112,7 +112,8 @@ internal fun SavedCopies(library: SavedLibraryState, current: String?, playing: 
     val banner = remember(retryable) { retryBannerText(retryable) }
     @Composable
     fun LazyItemScope.row(entry: SavedEntry, index: Int, size: Int) {
-        SavedRow(entry, current == entry.ref.handle, playing && current == entry.ref.handle, ready, groupPlace(index, size),
+        val isCurrent = current == entry.ref.handle
+        SavedRow(entry, isCurrent, if (isCurrent) playing() else false, ready, groupPlace(index, size),
             progress = progress[entry.ref.requestId], retryBlocked = retryBlocker(entry.from),
             retry = if (entry.canRetry) ({ retry(listOf(entry)) }) else null,
             open = { details = entry }, play = { play(shown, entry) },
