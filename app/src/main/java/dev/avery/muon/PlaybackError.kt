@@ -4,19 +4,40 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.os.SystemClock
 import androidx.annotation.OptIn
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.platform.LocalContext
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.ParserException
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.upstream.Loader
+import androidx.media3.session.MediaController
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
@@ -288,4 +309,197 @@ internal fun planQueueRestoreToStreams(
         else replacements[index] = original
     }
     return QueueRestorePlan(replacements, remaining)
+}
+
+@Stable
+internal class PlaybackRecoveryState(
+    val errorBanner: PlaybackBannerState,
+    val currentHasSavedCopy: Boolean,
+    val switchQueueToSavedCopies: () -> Unit,
+    val retryStream: () -> Unit,
+    val playRecovered: () -> Unit,
+    val resetOnDisconnect: () -> Unit,
+)
+
+@Composable
+internal fun rememberPlaybackRecoveryState(
+    model: LibraryModel,
+    playback: PlaybackState,
+    song: PlaybackUi,
+    player: MediaController?,
+    playerShown: Boolean,
+    savedLibrary: SavedLibraryState,
+    snackbar: SnackbarHostState,
+): PlaybackRecoveryState {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val completeSaved = remember(savedLibrary) {
+        (savedLibrary as? SavedLibraryState.Ready)?.let { completeSavedByOrigin(it.items) } ?: emptyMap()
+    }
+    val currentHasSavedCopy = song.item?.mediaId?.let { !isSavedHandle(it) && completeSaved.containsKey(it) } == true
+    val errorTracker = remember { PlaybackBannerTracker(SystemClock::uptimeMillis) }
+    var errorBanner by remember { mutableStateOf<PlaybackBannerState>(PlaybackBannerState.Hidden) }
+    var homeErrorNotified by remember { mutableStateOf(false) }
+    var bannerTick by remember { mutableIntStateOf(0) }
+    var swappedOriginals by remember { mutableStateOf<Map<String, MediaItem>>(emptyMap()) }
+    var swappedEndpoint by remember { mutableStateOf<ServerEndpoint?>(null) }
+    var tauonBackForSwap by remember { mutableStateOf(false) }
+
+    fun switchQueueToSavedCopies() {
+        val p = player ?: return
+        val items = List(p.mediaItemCount) { p.getMediaItemAt(it) }
+        val currentIdx = p.currentMediaItemIndex
+        val plan = planQueueSwitchToSaved(items, completeSaved)
+        if (plan.replacements.isEmpty()) return
+        swappedEndpoint = endpointForLiveItem(p.currentMediaItem, model.endpoint)
+        swappedOriginals = swappedOriginals + plan.originalsByOccurrence
+        tauonBackForSwap = false
+        val pos = p.currentPosition.coerceAtLeast(0L)
+        for ((idx, savedItem) in plan.replacements) {
+            if (idx != currentIdx) p.replaceMediaItem(idx, savedItem)
+        }
+        plan.replacements[currentIdx]?.let { currentSaved ->
+            errorBanner = errorTracker.clear()
+            homeErrorNotified = false
+            p.replaceMediaItem(currentIdx, currentSaved)
+            if (pos > 0L) p.seekTo(currentIdx, pos)
+            p.prepare()
+            p.play()
+        }
+    }
+
+    fun restoreSwappedQueueItems() {
+        val p = player ?: return
+        if (swappedOriginals.isEmpty()) return
+        val items = List(p.mediaItemCount) { p.getMediaItemAt(it) }
+        val plan = planQueueRestoreToStreams(items, p.currentMediaItemIndex, swappedOriginals)
+        for ((idx, original) in plan.replacements) p.replaceMediaItem(idx, original)
+        swappedOriginals = plan.remainingOriginals
+        if (swappedOriginals.isEmpty()) { swappedEndpoint = null; tauonBackForSwap = false }
+    }
+
+    LaunchedEffect(tauonBackForSwap, song.item?.mediaId, song.occurrenceKey, playback.revision) {
+        if (tauonBackForSwap && swappedOriginals.isNotEmpty()) restoreSwappedQueueItems()
+    }
+    LaunchedEffect(song.error, song.occurrenceKey, playerShown) {
+        val err = song.error
+        when {
+            err != null -> {
+                if (savedLibrary !is SavedLibraryState.Ready) model.refreshSaved()
+                errorBanner = errorTracker.onPlayerError(err, playerShown)
+            }
+            !errorTracker.awaitingRecoveryTransition && errorBanner is PlaybackBannerState.Error -> {
+                errorBanner = errorTracker.clear()
+                homeErrorNotified = false
+            }
+        }
+    }
+    LaunchedEffect(playerShown) {
+        if (playerShown) errorBanner = errorTracker.onNowPlayingVisible()
+    }
+    // Observed in a flow so Play/Pause never recomposes MuonApp's root scope.
+    LaunchedEffect(playback) {
+        snapshotFlow { playback.ui.playing }.collect { playing ->
+            if (playing) {
+                if (errorBanner !is PlaybackBannerState.Hidden) errorBanner = errorTracker.clear()
+                homeErrorNotified = false
+            }
+        }
+    }
+    LaunchedEffect(errorBanner, bannerTick) {
+        when (val b = errorBanner) {
+            is PlaybackBannerState.Error -> {
+                if (!errorTracker.awaitingRecoveryTransition) return@LaunchedEffect
+                val wait = (b.shownAtMs + ERROR_CARD_MIN_VISIBLE_MS - SystemClock.uptimeMillis()).coerceAtLeast(0L)
+                if (wait > 0L) delay(wait)
+                errorBanner = errorTracker.advance()
+            }
+            is PlaybackBannerState.Recovered -> {
+                val wait = (b.shownAtMs + RECOVERY_BANNER_DISMISS_MS - SystemClock.uptimeMillis()).coerceAtLeast(0L)
+                if (wait > 0L) delay(wait)
+                errorBanner = errorTracker.advance()
+            }
+            PlaybackBannerState.Hidden -> Unit
+        }
+    }
+    LaunchedEffect(song.error, song.occurrenceKey, playerShown) {
+        val err = song.error ?: return@LaunchedEffect
+        if (playerShown) return@LaunchedEffect
+        homeErrorNotified = true
+        val result = snackbar.showSnackbar(err.title, actionLabel = "Retry", duration = SnackbarDuration.Long)
+        if (result == SnackbarResult.ActionPerformed) {
+            errorBanner = errorTracker.clear()
+            homeErrorNotified = false
+            player?.prepare()
+            player?.play()
+        }
+    }
+    val latestPlayerShown by rememberUpdatedState(playerShown)
+    val latestSongError by rememberUpdatedState(song.error)
+    val latestSwappedOriginals by rememberUpdatedState(swappedOriginals)
+    val probeEndpoint = remember(song.error, song.item?.mediaId, model.endpoint, swappedEndpoint, swappedOriginals, tauonBackForSwap) {
+        when {
+            song.error?.kind == PlaybackErrorKind.Network -> endpointForLiveItem(song.item, model.endpoint)
+            swappedOriginals.isNotEmpty() && !tauonBackForSwap -> swappedEndpoint ?: model.endpoint
+            else -> null
+        }
+    }
+    LaunchedEffect(probeEndpoint, player) {
+        val target = probeEndpoint ?: return@LaunchedEffect
+        val wake = Channel<Unit>(Channel.CONFLATED)
+        val netJob = launch { lanNetworkChanges(context).collect { wake.trySend(Unit) } }
+        try {
+            var attempt = 0
+            while (true) {
+                val delayMs = probeBackoffMs(attempt++)
+                withTimeoutOrNull(delayMs) { wake.receive() }
+                if (!localNetworkGranted(context)) continue
+                if (!probeTauonReachable(target)) continue
+                // Auto-retry never starts sound: prepare paused and let the user press Play.
+                if (latestSongError?.kind == PlaybackErrorKind.Network) {
+                    val hold = errorTracker.onAutoRecovered()
+                    errorBanner = errorTracker.state
+                    if (hold != null) bannerTick++
+                    player?.playWhenReady = false
+                    player?.prepare()
+                    if (!latestPlayerShown && homeErrorNotified) {
+                        homeErrorNotified = false
+                        scope.launch { snackbar.showSnackbar("Back on Tauon", duration = SnackbarDuration.Short) }
+                    }
+                }
+                if (latestSwappedOriginals.isNotEmpty()) {
+                    tauonBackForSwap = true
+                    restoreSwappedQueueItems()
+                }
+                break
+            }
+        } finally {
+            netJob.cancel()
+            wake.close()
+        }
+    }
+
+    return PlaybackRecoveryState(
+        errorBanner = errorBanner,
+        currentHasSavedCopy = currentHasSavedCopy,
+        switchQueueToSavedCopies = ::switchQueueToSavedCopies,
+        retryStream = {
+            errorBanner = errorTracker.clear()
+            homeErrorNotified = false
+            player?.prepare()
+            player?.play()
+        },
+        playRecovered = {
+            errorBanner = errorTracker.clear()
+            homeErrorNotified = false
+            player?.play()
+        },
+        resetOnDisconnect = {
+            swappedOriginals = emptyMap()
+            swappedEndpoint = null
+            tauonBackForSwap = false
+            errorBanner = errorTracker.clear()
+            homeErrorNotified = false
+        },
+    )
 }

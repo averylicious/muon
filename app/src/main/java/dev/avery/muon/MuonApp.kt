@@ -4,7 +4,6 @@ import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.SeekableTransitionState
 import androidx.compose.animation.core.rememberTransition
 import android.os.Build
-import android.os.SystemClock
 import androidx.compose.ui.platform.LocalLayoutDirection
 import android.content.Intent
 import android.net.Uri
@@ -63,16 +62,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.media3.common.MediaItem
 import androidx.media3.session.MediaController
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
 
 /** Now Playing is not a tab but an overlay over them, so opening it keeps the tab underneath. */
@@ -155,8 +149,6 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
         var openedFromSearch by rememberSaveable { mutableStateOf(false) }
         // The search bar's expansion, kept here so a page opened from the results comes back to them.
         var searchOpen by rememberSaveable { mutableStateOf(false) }
-        // The controller as it is now, for callbacks that outlive the composition that made them.
-        val currentPlayer by rememberUpdatedState(player)
         val playback = rememberPlayback(player)
         // Without the fields Play and Pause change, so a toggle recomposes only the places that read
         // playback.ui themselves rather than the whole app.
@@ -270,57 +262,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
         // library underneath is hidden by the rising player and must not be navigated. Registered
         // after the app's own handler, so the dispatcher gives it the press while it is enabled.
         BackHandler(sheet.previewing) { sheet.endPreview() }
-        fun startQueue(list: List<TauonTrack>, track: TauonTrack, sourceKey: String, selectedIndex: Int? = null) {
-            val endpoint = model.endpoint ?: return
-            val original = player ?: return
-            val plan = prepareLiveQueue(list, endpoint, track.id, selectedIndex = selectedIndex) ?: return
-            model.activeQueueOrigin = LiveQueueOrigin.from(sourceKey, list, plan)
-            original.setMediaItems(plan.items, plan.startIndex, 0L)
-            original.prepare(); original.play()
-        }
-        // An album's Play and Shuffle.
-        fun playAll(list: List<TauonTrack>, shuffle: Boolean, sourceKey: String) {
-            val endpoint = model.endpoint ?: return
-            val original = player ?: return
-            val plan = prepareLiveQueue(list, endpoint) ?: return
-            model.activeQueueOrigin = LiveQueueOrigin.from(sourceKey, list, plan)
-            original.shuffleModeEnabled = shuffle
-            original.setMediaItems(plan.items, if (shuffle) plan.items.indices.random() else 0, 0L)
-            original.prepare(); original.play()
-        }
-        // Saved copies play from their own list, each by its exact handle, cache-only; the queue is the
-        // complete copies in the order shown, starting from the one chosen.
-        fun applySavedQueue(plan: SavedQueuePlan) {
-            if (player == null) return
-            model.activeQueueOrigin = null
-            player.setMediaItems(plan.items, plan.startIndex, 0L)
-            player.prepare(); player.play()
-        }
-        fun playSaved(shown: List<SavedEntry>, entry: SavedEntry) {
-            // A copy whose details stayed open after the search changed plays on its own.
-            (prepareSavedQueue(shown, entry.ref) ?: prepareSavedQueue(listOf(entry), entry.ref))?.let(::applySavedQueue)
-        }
-        fun playAllSaved(shown: List<SavedEntry>, shuffle: Boolean) {
-            val original = player ?: return
-            val plan = prepareSavedPlayAll(shown) { if (shuffle) kotlin.random.Random.nextInt(it) else 0 } ?: return
-            original.shuffleModeEnabled = shuffle
-            applySavedQueue(plan)
-        }
-        fun removeSaved(entry: SavedEntry) = OfflineStore.removeSaved(context, entry.ref)
-        // Retry save matches each copy to the live library first (SavedRetry.kt), so it needs that library loaded.
-        val retryEndpoint = model.endpoint.takeIf { !model.offline }
-        val retryReady = !model.busy && all.isNotEmpty()
-        fun retryBlockerFor(from: String?) = savedRetryBlocker(from, retryEndpoint, retryReady)
-        fun retrySaved(entries: List<SavedEntry>) {
-            val endpoint = retryEndpoint ?: return
-            if (!retryReady || entries.isEmpty()) return
-            val live = all
-            scope.launch {
-                val matches = withContext(Dispatchers.Default) { matchRetryTracks(entries, endpoint, live) }
-                val pairs = entries.zip(matches).mapNotNull { (entry, match) -> (match as? RetryMatch.Matched)?.let { entry.ref to it.track } }
-                OfflineStore.retry(context, endpoint, pairs, skippedChanged = matches.count { it == RetryMatch.Changed })
-            }
-        }
+        val playbackActions = rememberPlaybackActions(model, player, all, queueNotices)
         val savedShown = (model.offline && tab == Tab.Library) || (savedOpen && tab == Tab.Settings)
         SaveBatchCleanup()
         // Opening the list picks up a card put back in; background download/played changes coalesce and reload quietly.
@@ -331,151 +273,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
         }
         val savedLibrary by model.savedLibrary.state.collectAsState()
         val savedCardUnavailable = remember(savedShown, savedLibrary) { OfflineStore.current()?.card?.available() == false }
-        val completeSaved = remember(savedLibrary) {
-            (savedLibrary as? SavedLibraryState.Ready)?.let { completeSavedByOrigin(it.items) } ?: emptyMap()
-        }
-        val currentHasSavedCopy = song.item?.mediaId?.let { !isSavedHandle(it) && completeSaved.containsKey(it) } == true
-        val errorTracker = remember { PlaybackBannerTracker(SystemClock::uptimeMillis) }
-        var errorBanner by remember { mutableStateOf<PlaybackBannerState>(PlaybackBannerState.Hidden) }
-        var homeErrorNotified by remember { mutableStateOf(false) }
-        var bannerTick by remember { mutableIntStateOf(0) }
-        var swappedOriginals by remember { mutableStateOf<Map<String, MediaItem>>(emptyMap()) }
-        var swappedEndpoint by remember { mutableStateOf<ServerEndpoint?>(null) }
-        var tauonBackForSwap by remember { mutableStateOf(false) }
-
-        fun switchQueueToSavedCopies() {
-            val p = player ?: return
-            val items = List(p.mediaItemCount) { p.getMediaItemAt(it) }
-            val currentIdx = p.currentMediaItemIndex
-            val plan = planQueueSwitchToSaved(items, completeSaved)
-            if (plan.replacements.isEmpty()) return
-            swappedEndpoint = endpointForLiveItem(p.currentMediaItem, model.endpoint)
-            swappedOriginals = swappedOriginals + plan.originalsByOccurrence
-            tauonBackForSwap = false
-            val pos = p.currentPosition.coerceAtLeast(0L)
-            for ((idx, savedItem) in plan.replacements) {
-                if (idx != currentIdx) p.replaceMediaItem(idx, savedItem)
-            }
-            plan.replacements[currentIdx]?.let { currentSaved ->
-                errorBanner = errorTracker.clear()
-                homeErrorNotified = false
-                p.replaceMediaItem(currentIdx, currentSaved)
-                if (pos > 0L) p.seekTo(currentIdx, pos)
-                p.prepare()
-                p.play()
-            }
-        }
-
-        fun restoreSwappedQueueItems() {
-            val p = player ?: return
-            if (swappedOriginals.isEmpty()) return
-            val items = List(p.mediaItemCount) { p.getMediaItemAt(it) }
-            val plan = planQueueRestoreToStreams(items, p.currentMediaItemIndex, swappedOriginals)
-            for ((idx, original) in plan.replacements) p.replaceMediaItem(idx, original)
-            swappedOriginals = plan.remainingOriginals
-            if (swappedOriginals.isEmpty()) { swappedEndpoint = null; tauonBackForSwap = false }
-        }
-
-        LaunchedEffect(tauonBackForSwap, song.item?.mediaId, song.occurrenceKey, playback.revision) {
-            if (tauonBackForSwap && swappedOriginals.isNotEmpty()) restoreSwappedQueueItems()
-        }
-        LaunchedEffect(song.error, song.occurrenceKey, playerShown) {
-            val err = song.error
-            when {
-                err != null -> {
-                    if (savedLibrary !is SavedLibraryState.Ready) model.refreshSaved()
-                    errorBanner = errorTracker.onPlayerError(err, playerShown)
-                }
-                !errorTracker.awaitingRecoveryTransition && errorBanner is PlaybackBannerState.Error -> {
-                    errorBanner = errorTracker.clear()
-                    homeErrorNotified = false
-                }
-            }
-        }
-        LaunchedEffect(playerShown) {
-            if (playerShown) errorBanner = errorTracker.onNowPlayingVisible()
-        }
-        // Observed in a flow so Play/Pause never recomposes MuonApp's root scope.
-        LaunchedEffect(playback) {
-            snapshotFlow { playback.ui.playing }.collect { playing ->
-                if (playing) {
-                    if (errorBanner !is PlaybackBannerState.Hidden) errorBanner = errorTracker.clear()
-                    homeErrorNotified = false
-                }
-            }
-        }
-        LaunchedEffect(errorBanner, bannerTick) {
-            when (val b = errorBanner) {
-                is PlaybackBannerState.Error -> {
-                    if (!errorTracker.awaitingRecoveryTransition) return@LaunchedEffect
-                    val wait = (b.shownAtMs + ERROR_CARD_MIN_VISIBLE_MS - SystemClock.uptimeMillis()).coerceAtLeast(0L)
-                    if (wait > 0L) delay(wait)
-                    errorBanner = errorTracker.advance()
-                }
-                is PlaybackBannerState.Recovered -> {
-                    val wait = (b.shownAtMs + RECOVERY_BANNER_DISMISS_MS - SystemClock.uptimeMillis()).coerceAtLeast(0L)
-                    if (wait > 0L) delay(wait)
-                    errorBanner = errorTracker.advance()
-                }
-                PlaybackBannerState.Hidden -> Unit
-            }
-        }
-        LaunchedEffect(song.error, song.occurrenceKey, playerShown) {
-            val err = song.error ?: return@LaunchedEffect
-            if (playerShown) return@LaunchedEffect
-            homeErrorNotified = true
-            val result = snackbar.showSnackbar(err.title, actionLabel = "Retry", duration = SnackbarDuration.Long)
-            if (result == SnackbarResult.ActionPerformed) {
-                errorBanner = errorTracker.clear()
-                homeErrorNotified = false
-                player?.prepare()
-                player?.play()
-            }
-        }
-        val latestPlayerShown by rememberUpdatedState(playerShown)
-        val latestSongError by rememberUpdatedState(song.error)
-        val latestSwappedOriginals by rememberUpdatedState(swappedOriginals)
-        val probeEndpoint = remember(song.error, song.item?.mediaId, model.endpoint, swappedEndpoint, swappedOriginals, tauonBackForSwap) {
-            when {
-                song.error?.kind == PlaybackErrorKind.Network -> endpointForLiveItem(song.item, model.endpoint)
-                swappedOriginals.isNotEmpty() && !tauonBackForSwap -> swappedEndpoint ?: model.endpoint
-                else -> null
-            }
-        }
-        LaunchedEffect(probeEndpoint, player) {
-            val target = probeEndpoint ?: return@LaunchedEffect
-            val wake = Channel<Unit>(Channel.CONFLATED)
-            val netJob = launch { lanNetworkChanges(context).collect { wake.trySend(Unit) } }
-            try {
-                var attempt = 0
-                while (true) {
-                    val delayMs = probeBackoffMs(attempt++)
-                    withTimeoutOrNull(delayMs) { wake.receive() }
-                    if (!localNetworkGranted(context)) continue
-                    if (!probeTauonReachable(target)) continue
-                    // Auto-retry never starts sound: prepare paused and let the user press Play.
-                    if (latestSongError?.kind == PlaybackErrorKind.Network) {
-                        val hold = errorTracker.onAutoRecovered()
-                        errorBanner = errorTracker.state
-                        if (hold != null) bannerTick++
-                        player?.playWhenReady = false
-                        player?.prepare()
-                        if (!latestPlayerShown && homeErrorNotified) {
-                            homeErrorNotified = false
-                            scope.launch { snackbar.showSnackbar("Back on Tauon", duration = SnackbarDuration.Short) }
-                        }
-                    }
-                    if (latestSwappedOriginals.isNotEmpty()) {
-                        tauonBackForSwap = true
-                        restoreSwappedQueueItems()
-                    }
-                    break
-                }
-            } finally {
-                netJob.cancel()
-                wake.close()
-            }
-        }
+        val recovery = rememberPlaybackRecoveryState(model, playback, song, player, playerShown, savedLibrary, snackbar)
         // Not saved: a sheet is a passing choice, and a rotation that closes it loses nothing.
         var actionTrack by remember { mutableStateOf<TauonTrack?>(null) }
         // The list the panel's song was opened from, so its Play starts that list as a tap on the row does.
@@ -520,38 +318,6 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                 actionLabel = "Settings", duration = SnackbarDuration.Long)
             if (result == SnackbarResult.ActionPerformed) tab = Tab.Settings
         }
-        // The shuffle order keeps Play next straight after the playing song, and Add to queue at the end,
-        // with shuffle on too. Undo takes back that same insertion, even among duplicates after a queue move.
-        fun queueSong(track: TauonTrack, next: Boolean) {
-            val endpoint = model.endpoint ?: return
-            val p = currentPlayer ?: return
-            val item = track.mediaItem(endpoint)
-            if (p.mediaItemCount == 0) {
-                model.activeQueueOrigin = null
-                p.setMediaItems(listOf(item)); p.prepare(); p.play(); return
-            }
-            val insertion = queueInsertion(item)
-            val request = QueueInsertionRequest.capture(p, insertion, next)
-            scope.launch {
-                val confirmed = request?.confirm(p) == true
-                if (currentPlayer !== p) return@launch
-                if (!confirmed) {
-                    queueNotices.show("Couldn't confirm the addition. Check the queue.")
-                    return@launch
-                }
-                val result = queueNotices.show(queuedMessage(track.title, next), actionLabel = "Undo",
-                    duration = SnackbarDuration.Short)
-                if (result != SnackbarResult.ActionPerformed) return@launch
-                if (currentPlayer === p && !insertion.undo(p) && currentPlayer === p) {
-                    queueNotices.show("Couldn't confirm Undo. Check the queue.")
-                }
-            }
-        }
-        // One lambda for the whole composition, so providing it to the rows never recomposes them. The
-        // compiler memoizes `::queueSong` itself, so a copy made before the player connected can be the
-        // one called; queueSong reads the player through [currentPlayer] so even that copy finds it.
-        val latestQueueSong by rememberUpdatedState(::queueSong)
-        val queueFromSwipe = remember { { track: TauonTrack, next: Boolean -> latestQueueSong(track, next) } }
         // Go to album and Go to artist open the page over the one on show: an album over an open artist
         // page returns to it, as from the artist's own row; from Search, Back returns to the results.
         fun goToAlbum(album: LibraryAlbum) {
@@ -735,7 +501,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                     val direction = LocalLayoutDirection.current
                     CompositionLocalProvider(LocalUnderBars provides if (underBars) padding.calculateBottomPadding() else 0.dp,
                         LocalBarSurface provides surface, LocalBarsDrop provides barsDrop,
-                        LocalQueueSong provides queueFromSwipe.takeIf { player != null && connected },
+                        LocalQueueSong provides playbackActions.queueFromSwipe.takeIf { player != null && connected },
                         LocalMenuIcon provides painterResource(iconRes("more"))) {
                     Column(Modifier.frostSource(frost).nestedScroll(tuckOnScroll)
                         .then(if (underBars) Modifier.padding(start = padding.calculateStartPadding(direction),
@@ -830,12 +596,11 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                         Box(Modifier.fillMaxSize().leaving(leaving)
                                             .then(if (savedPeek.active) Modifier.peekPage(savedPeek, open, entering, direction) else Modifier)) {
                                             if (open) SavedCopies(savedLibrary, song.item?.mediaId, listPlaying, player != null, model.offline, savedCardUnavailable,
-                                                ::playSaved, ::playAllSaved, ::removeSaved, model::refreshSaved, back = { savedOpen = false },
-                                                retryBlocker = ::retryBlockerFor, retry = ::retrySaved)
+                                                playbackActions.playSaved, playbackActions.playAllSaved, playbackActions.removeSaved, model::refreshSaved, back = { savedOpen = false },
+                                                retryBlocker = playbackActions.retryBlockerFor, retry = playbackActions.retrySaved)
                                             else SettingsScreen(model, appearance, openSaved = { savedOpen = true }) {
                                                 player?.stop(); player?.clearMediaItems(); model.disconnect()
-                                                swappedOriginals = emptyMap(); swappedEndpoint = null; tauonBackForSwap = false
-                                                errorBanner = errorTracker.clear(); homeErrorNotified = false
+                                                recovery.resetOnDisconnect()
                                                 // Nothing from the server just left is shown again or kept on disk.
                                                 val disk = ArtworkStore.disk(context)
                                                 scope.launch(Dispatchers.IO) { forgetArtwork(disk) }
@@ -851,8 +616,8 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                 }
                                 Tab.Library -> if (model.offline) {
                                     SavedCopies(savedLibrary, song.item?.mediaId, listPlaying, player != null, model.offline, savedCardUnavailable,
-                                        ::playSaved, ::playAllSaved, ::removeSaved, model::refreshSaved,
-                                        retryBlocker = ::retryBlockerFor, retry = ::retrySaved)
+                                        playbackActions.playSaved, playbackActions.playAllSaved, playbackActions.removeSaved, model::refreshSaved,
+                                        retryBlocker = playbackActions.retryBlockerFor, retry = playbackActions.retrySaved)
                                 } else {
                                     val page = libraryPage(openList?.id, artistPage, artistKey, albumPage, albumKey)
                                     val shift = with(LocalDensity.current) { LIBRARY_PAGE_SHIFT.roundToPx() }
@@ -926,8 +691,8 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                                                 else -> "Back to albums"
                                                             },
                                                             actions = { actionTrack = it; actionList = albumTracks; actionSourceKey = sourceKey }, back = { closePage() },
-                                                            playAll = { shuffle -> album?.let { playAll(it.tracks, shuffle, sourceKey) } }) { track, index ->
-                                                            startQueue(albumTracks, track, sourceKey, index)
+                                                            playAll = { shuffle -> album?.let { playbackActions.playAll(it.tracks, shuffle, sourceKey) } }) { track, index ->
+                                                            playbackActions.startQueue(albumTracks, track, sourceKey, index)
                                                         }
                                                     }
                                                 }
@@ -950,10 +715,10 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                                             player != null, keptWhileLeaving(leaving, artistPageList),
                                                             backLabel = if (openedFromSearch) "Back to search" else "Back to artists", saveKey = sourceKey,
                                                             actions = { actionTrack = it; actionList = artistTracks; actionSourceKey = sourceKey }, back = { closePage() },
-                                                            playAll = { shuffle -> artist?.let { playAll(it.tracks, shuffle, sourceKey) } },
+                                                            playAll = { shuffle -> artist?.let { playbackActions.playAll(it.tracks, shuffle, sourceKey) } },
                                                             // Opened over this page, so Back returns here.
                                                             openAlbum = { albumOrigin = origin; albumKey = it.key; albumTitle = it.title }) { track, index ->
-                                                            startQueue(artistTracks, track, sourceKey, index)
+                                                            playbackActions.startQueue(artistTracks, track, sourceKey, index)
                                                         }
                                                     }
                                                 }
@@ -982,7 +747,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                                                     // A–Z only: in Recently added there are no letters to jump to.
                                                                     sections = if (library.songOrder == SongOrder.Title) {
                                                                         { t: TauonTrack -> sectionLetter(t.title) }
-                                                                    } else null) { track, index -> songs?.let { startQueue(it, track, songsSource, index) } }
+                                                                    } else null) { track, index -> songs?.let { playbackActions.startQueue(it, track, songsSource, index) } }
                                                             }
                                                             LibraryView.Albums -> Column {
                                                                 val albumSort: @Composable (Dp) -> Unit = { inset ->
@@ -1032,12 +797,12 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                                                 emptyText = "This playlist is empty. Add local music in Tauon, then refresh.",
                                                                 header = {
                                                                     item(key = "actions", contentType = "actions") {
-                                                                        PlayAllButtons(player != null && tracks.any { it.playable }, { playAll(tracks, it, sourceKey) }, tracks, model.endpoint,
+                                                                        PlayAllButtons(player != null && tracks.any { it.playable }, { playbackActions.playAll(tracks, it, sourceKey) }, tracks, model.endpoint,
                                                                             saveKey = sourceKey)
                                                                     }
                                                                     item(key = "download", contentType = "download") { DownloadAll(tracks, model.endpoint) }
                                                                 },
-                                                                loading = model.busy) { track, index -> startQueue(tracks, track, sourceKey, index) }
+                                                                loading = model.busy) { track, index -> playbackActions.startQueue(tracks, track, sourceKey, index) }
                                                         }
                                                     }
                                                 }
@@ -1069,7 +834,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                             // reach every song. While that order is still sorting, nothing starts.
                                             // The keyboard goes, so the mini player shows what started.
                                             val order = songs
-                                            if (order != null) { keyboard?.hide(); recentSearches.remember(query); startQueue(order, track, songsSource) }
+                                            if (order != null) { keyboard?.hide(); recentSearches.remember(query); playbackActions.startQueue(order, track, songsSource, null) }
                                         }
                                     }
                                 }
@@ -1105,9 +870,9 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                 SongActionsSheet(track, model.endpoint, canQueue = player != null && track.playable,
                     album = songAlbum(track, albums)?.takeIf { !(here is LibraryPage.Album && here.albumKey == it.key) },
                     artists = songArtists(track, artists).filter { !(here is LibraryPage.Artist && here.artistKey == it.key) },
-                    dismiss = { actionTrack = null; actionFromPlayer = false }, queue = { next -> queueSong(track, next) },
+                    dismiss = { actionTrack = null; actionFromPlayer = false }, queue = { next -> playbackActions.queueSong(track, next) },
                     // The playing song has nothing to start, so its panel offers only the queue actions.
-                    play = if (fromPlayer) null else ({ startQueue(actionList.ifEmpty { listOf(track) }, track, actionSourceKey) }),
+                    play = if (fromPlayer) null else ({ playbackActions.startQueue(actionList.ifEmpty { listOf(track) }, track, actionSourceKey, null) }),
                     goToAlbum = { if (fromPlayer) playerOpen = false; goToAlbum(it) },
                     goToArtist = { if (fromPlayer) playerOpen = false; goToArtist(it) },
                     canSave = model.endpoint != null && track.playable && !model.offline,
@@ -1159,11 +924,11 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                     view = playerView, setView = { playerView = it }, viewBack = target == BackTarget.PlayerView,
                     playing = { playback.ui.playing },
                     moving = { playback.ui.moving },
-                    errorBanner = errorBanner,
-                    canPlaySavedCopy = currentHasSavedCopy,
-                    playSavedCopy = ::switchQueueToSavedCopies,
-                    onRetryStream = { errorBanner = errorTracker.clear(); homeErrorNotified = false; player?.prepare(); player?.play() },
-                    onRecoveryPlay = { errorBanner = errorTracker.clear(); homeErrorNotified = false; player?.play() },
+                    errorBanner = recovery.errorBanner,
+                    canPlaySavedCopy = recovery.currentHasSavedCopy,
+                    playSavedCopy = recovery.switchQueueToSavedCopies,
+                    onRetryStream = recovery.retryStream,
+                    onRecoveryPlay = recovery.playRecovered,
                     lyricsBody = { LyricsScreen(song.item, embedded = true, position = position, playing = playback.ui.moving, seek = { player?.seekTo(it) }) { playerView = PlayerView.Cover } },
                     queueBody = { QueueScreen(player, revision, playback.ui.moving, embedded = true) { playerView = PlayerView.Cover } })
             }
