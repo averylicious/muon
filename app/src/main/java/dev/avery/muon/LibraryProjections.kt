@@ -40,7 +40,7 @@ internal class LibraryBrowseState(
 @Composable
 internal fun rememberLibraryBrowseState(
     model: LibraryModel,
-    library: LibraryPreferences,
+    library: LibrarySettings,
     playingMediaId: String?,
     query: String,
 ): LibraryBrowseState {
