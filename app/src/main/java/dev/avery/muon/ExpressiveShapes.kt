@@ -1,10 +1,7 @@
 package dev.avery.muon
 
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.toPath
@@ -18,14 +15,12 @@ import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.graphics.shapes.Morph
 
 /**
- * A shape part-way between two Material shapes: [progress] 0 is [morph]'s start, 1 its end. The
- * polygons are Material's normalized ones (a unit square), so the path is scaled to the size asked
- * for and centred in it; [rotation] turns it about that centre, in degrees.
+ * [morph]'s polygons must be normalized (a unit square): the path is scaled to the size asked for.
+ * [rotation] is in degrees about the centre.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 internal class MorphShape(private val morph: Morph, private val progress: Float,
@@ -44,30 +39,15 @@ internal class MorphShape(private val morph: Morph, private val progress: Float,
     }
 }
 
-/**
- * The play button's shape. With [Expressive.motion] it morphs between two of Material 3 Expressive's
- * shapes: a nine-sided cookie while paused, which reads as "press to play", and a rounded square
- * while playing, turning a quarter on the way so the square lands upright, with a spring that
- * overshoots so the change has life.
- * Otherwise it is the round-to-rounded-square of motion pass 2. [size] is the button's side.
- */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun playButtonShape(playing: Boolean, size: Dp): Shape {
-    if (!Expressive.motion) {
-        val corner by animateDpAsState(if (playing) size * 0.3f else size / 2,
-            spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow), label = "play shape")
-        return RoundedCornerShape(corner)
-    }
+internal fun playButtonShape(playing: Boolean): Shape {
     val morph = remember { Morph(MaterialShapes.Cookie9Sided, MaterialShapes.Square) }
-    // Bounded by the spring's overshoot, which Morph handles: a little past square and back.
+    // The spring overshoots, and Morph accepts progress a little outside 0 to 1.
     val progress by animateFloatAsState(if (playing) 1f else 0f,
         spring(dampingRatio = 0.6f, stiffness = 800f), label = "play morph")
-    return MorphShape(morph, progress, rotation = progress * PLAY_MORPH_TURN)
+    return MorphShape(morph, progress, rotation = progress * PLAY_MORPH_TURN_DEGREES)
 }
 
-/**
- * How far the play button turns while it morphs, in degrees. A quarter turn lands the square upright;
- * any other amount leaves it standing on a corner, as a diamond.
- */
-private const val PLAY_MORPH_TURN = 90f
+/** Anything but a multiple of 90 leaves the square tilted. */
+private const val PLAY_MORPH_TURN_DEGREES = 90f

@@ -1,6 +1,6 @@
 package dev.avery.muon
 
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -8,12 +8,17 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.media3.common.MediaItem
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
 
@@ -46,18 +51,27 @@ internal fun ArtworkTheme(item: MediaItem?, content: @Composable () -> Unit) {
 private suspend fun artworkSeed(context: android.content.Context, request: ArtworkRequest): Int? = withContext(Dispatchers.Default) {
     val bitmap = artworkBitmap(context, request) ?: return@withContext null
     runCatching {
-        val step = maxOf(1, minOf(bitmap.width, bitmap.height) / 48)
-        val pixels = ArrayList<Int>()
-        for (y in 0 until bitmap.height step step) for (x in 0 until bitmap.width step step) pixels += bitmap.getPixel(x, y)
-        coverSeed(pixels)
+        val width = bitmap.width
+        val height = bitmap.height
+        val pixels = IntArray(width * height)
+        bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+        coverSeed(gridSample(pixels, width, height, step = maxOf(1, minOf(width, height) / 48)))
     }.getOrNull()
+}
+
+/** Every [step]th pixel of every [step]th row of [pixels], a [width] by [height] image stored row by row. */
+internal fun gridSample(pixels: IntArray, width: Int, height: Int, step: Int): IntArray {
+    val sample = IntArray(((width + step - 1) / step) * ((height + step - 1) / step))
+    var i = 0
+    for (y in 0 until height step step) for (x in 0 until width step step) sample[i++] = pixels[y * width + x]
+    return sample
 }
 
 /**
  * [pixels] are ARGB samples; null only if there are none. Each counts by its saturation, so a small
  * bright accent can outweigh a large grey field. Only the result's hue and saturation are meaningful.
  */
-internal fun coverSeed(pixels: List<Int>): Int? {
+internal fun coverSeed(pixels: IntArray): Int? {
     if (pixels.isEmpty()) return null
     val weight = FloatArray(24)
     val sin = FloatArray(24)
@@ -87,21 +101,59 @@ internal fun coverSeed(pixels: List<Int>): Int? {
     return hsl(hue, sat[best] / weight[best], 0.5f)
 }
 
+private class SchemeFade(start: ColorScheme) {
+    var from by mutableStateOf(start)
+    var to by mutableStateOf(start)
+    val progress = Animatable(1f)
+}
+
+/** One animation drives every role; at rest [target] passes through untouched. */
 @Composable
 private fun animated(target: ColorScheme): ColorScheme {
-    @Composable fun a(color: Color) = animateColorAsState(color, motionMedium(), label = "artwork colour").value
-    return target.copy(
-        primary = a(target.primary), onPrimary = a(target.onPrimary),
-        primaryContainer = a(target.primaryContainer), onPrimaryContainer = a(target.onPrimaryContainer),
-        secondary = a(target.secondary), onSecondary = a(target.onSecondary),
-        secondaryContainer = a(target.secondaryContainer), onSecondaryContainer = a(target.onSecondaryContainer),
-        background = a(target.background), onBackground = a(target.onBackground),
-        surface = a(target.surface), onSurface = a(target.onSurface),
-        surfaceVariant = a(target.surfaceVariant), onSurfaceVariant = a(target.onSurfaceVariant),
-        surfaceContainerHigh = a(target.surfaceContainerHigh), surfaceContainerHighest = a(target.surfaceContainerHighest),
-        outline = a(target.outline), outlineVariant = a(target.outlineVariant),
-    )
+    val fade = remember { SchemeFade(target) }
+    val latest by rememberUpdatedState(target)
+    LaunchedEffect(fade) {
+        // ColorScheme has no equals, and a recomposition builds a new one from the same colours.
+        snapshotFlow { latest }.distinctUntilChanged(::sameAnimatedRoles).collectLatest { next ->
+            if (sameAnimatedRoles(next, fade.to)) return@collectLatest
+            // A change mid-fade starts from what is on screen.
+            fade.from = lerpColorScheme(fade.from, fade.to, fade.progress.value)
+            fade.to = next
+            fade.progress.snapTo(0f)
+            fade.progress.animateTo(1f, motionMedium())
+        }
+    }
+    val progress = fade.progress.value
+    return if (progress >= 1f && sameAnimatedRoles(target, fade.to)) target
+        else lerpColorScheme(fade.from, fade.to, progress, rest = target)
 }
+
+private val AnimatedRoles: List<(ColorScheme) -> Color> = listOf(
+    ColorScheme::primary, ColorScheme::onPrimary, ColorScheme::primaryContainer, ColorScheme::onPrimaryContainer,
+    ColorScheme::secondary, ColorScheme::onSecondary, ColorScheme::secondaryContainer, ColorScheme::onSecondaryContainer,
+    ColorScheme::background, ColorScheme::onBackground, ColorScheme::surface, ColorScheme::onSurface,
+    ColorScheme::surfaceVariant, ColorScheme::onSurfaceVariant, ColorScheme::surfaceContainerHigh, ColorScheme::surfaceContainerHighest,
+    ColorScheme::outline, ColorScheme::outlineVariant,
+)
+
+internal fun sameAnimatedRoles(a: ColorScheme, b: ColorScheme): Boolean = a === b || AnimatedRoles.all { it(a) == it(b) }
+
+/** [rest] with the roles [artworkScheme] tints taken [fraction] of the way from [from] to [to]. */
+internal fun lerpColorScheme(from: ColorScheme, to: ColorScheme, fraction: Float, rest: ColorScheme = to): ColorScheme = rest.copy(
+    primary = lerp(from.primary, to.primary, fraction), onPrimary = lerp(from.onPrimary, to.onPrimary, fraction),
+    primaryContainer = lerp(from.primaryContainer, to.primaryContainer, fraction),
+    onPrimaryContainer = lerp(from.onPrimaryContainer, to.onPrimaryContainer, fraction),
+    secondary = lerp(from.secondary, to.secondary, fraction), onSecondary = lerp(from.onSecondary, to.onSecondary, fraction),
+    secondaryContainer = lerp(from.secondaryContainer, to.secondaryContainer, fraction),
+    onSecondaryContainer = lerp(from.onSecondaryContainer, to.onSecondaryContainer, fraction),
+    background = lerp(from.background, to.background, fraction), onBackground = lerp(from.onBackground, to.onBackground, fraction),
+    surface = lerp(from.surface, to.surface, fraction), onSurface = lerp(from.onSurface, to.onSurface, fraction),
+    surfaceVariant = lerp(from.surfaceVariant, to.surfaceVariant, fraction),
+    onSurfaceVariant = lerp(from.onSurfaceVariant, to.onSurfaceVariant, fraction),
+    surfaceContainerHigh = lerp(from.surfaceContainerHigh, to.surfaceContainerHigh, fraction),
+    surfaceContainerHighest = lerp(from.surfaceContainerHighest, to.surfaceContainerHighest, fraction),
+    outline = lerp(from.outline, to.outline, fraction), outlineVariant = lerp(from.outlineVariant, to.outlineVariant, fraction),
+)
 
 /** [base] with its accents and, unless [pureBlack], its surfaces in the hue of [seed] (ARGB). */
 internal fun artworkScheme(base: ColorScheme, seed: Int, dark: Boolean, pureBlack: Boolean): ColorScheme {

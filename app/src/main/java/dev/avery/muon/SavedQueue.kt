@@ -4,56 +4,19 @@ package dev.avery.muon
 
 import androidx.media3.common.MediaItem
 
-/** Logical queue bounds, not a byte-exact Binder/process heap estimate. */
-internal data class SavedQueueLimits(val items: Int = 2_048, val textBytes: Long = 4L * 1024 * 1024)
-internal class SavedQueueLimit : IllegalArgumentException("Too many saved copies or too much metadata to queue at once")
 internal data class SavedQueuePlan(val items: List<MediaItem>, val startIndex: Int,
     val sourceRows: List<Int> = emptyList())
 
-/**
- * Full complete-copy order or an explicit refusal: never silently queue a prefix/window. Null when
- * [selected] is not among the complete copies; throws [SavedQueueLimit] over budget. Apply the plan only
- * after success, so refusal leaves current playback untouched and can offer a smaller explicit selection.
- */
-internal fun prepareSavedQueue(entries: Iterable<SavedEntry>, selected: SavedRef,
-    limits: SavedQueueLimits = SavedQueueLimits()): SavedQueuePlan? {
-    val preparation=SavedQueuePreparation(limits)
-    var order=0L
-    for(entry in entries) {
-        preparation.add(entry,order)
-        if(order==Long.MAX_VALUE) throw SavedQueueLimit()
-        order++
-    }
-    return preparation.build(selected)
+/** Every complete copy in [entries]' order, never a window. Null when [selected] is not among them. */
+internal fun prepareSavedQueue(entries: Iterable<SavedEntry>, selected: SavedRef): SavedQueuePlan? {
+    val complete = entries.filter { it.complete }
+    val start = complete.indexOfFirst { it.ref == selected }
+    return if (start < 0) null else SavedQueuePlan(complete.map { it.mediaItem() }, start)
 }
 
-/** Incremental admission, not incremental player publication. No MediaItems before the entire
- * accepted stream passes count/text checks. At most the existing queue budget is retained, with
- * one scalar ordering position per entry; native projection order need not equal catalog order. */
-internal class SavedQueuePreparation(private val limits:SavedQueueLimits=SavedQueueLimits()) {
-    init {require(limits.items>0 && limits.textBytes>=0)}
-    private data class Kept(val order:Long,val entry:SavedEntry)
-    private val kept=ArrayList<Kept>()
-    private var left=limits.textBytes
-    fun add(entry:SavedEntry,order:Long) {
-        require(order>=0)
-        if(!entry.complete) return
-        if(kept.size>=limits.items) throw SavedQueueLimit()
-        // ID and URI carry the locator twice; occurrence UUID is 36 ASCII bytes. Other player,
-        // field/key/Bundle/source overhead is not estimated here; cardinality is bounded.
-        val fields=listOf(entry.ref.handle,entry.ref.handle,entry.title(),entry.subtitle(),
-            entry.displaySong?.album?.takeIf {it.isNotBlank()}.orEmpty(),
-            if(entry.ownCover) savedArtUrl(entry.ref.requestId) else "")
-        val characters=fields.sumOf {it.length.toLong()}+36L
-        if(characters>left) throw SavedQueueLimit()
-        val bytes=fields.sumOf {it.toByteArray(Charsets.UTF_8).size.toLong()}+36L
-        if(bytes>left) throw SavedQueueLimit()
-        left-=bytes;kept+=Kept(order,entry)
-    }
-    fun build(selected:SavedRef):SavedQueuePlan? {
-        kept.sortBy {it.order}
-        val start=kept.indexOfFirst {it.entry.ref==selected}
-        if(start<0) return null
-        return SavedQueuePlan(kept.map {it.entry.mediaItem()},start)
-    }
+/** Play all: every complete copy in [entries]' order, starting at [start] of their count. Null when none can play. */
+internal fun prepareSavedPlayAll(entries: Iterable<SavedEntry>, start: (Int) -> Int = { 0 }): SavedQueuePlan? {
+    val complete = entries.filter { it.complete }
+    if (complete.isEmpty()) return null
+    return SavedQueuePlan(complete.map { it.mediaItem() }, start(complete.size).coerceIn(0, complete.lastIndex))
 }

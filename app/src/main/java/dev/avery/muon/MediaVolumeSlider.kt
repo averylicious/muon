@@ -59,7 +59,6 @@ internal fun MediaVolumeSlider(state: MediaVolumeState, setVolume: (Int) -> Unit
     val labelStyle = MaterialTheme.typography.labelLarge
     val labelWidth = volumeBubbleMargin() * 2
     val enabled = !state.fixed && state.maximum > state.minimum
-    // Feedback for a finger on the slider, not a permanent label.
     val dragged by interaction.collectIsDraggedAsState()
     val pressed by interaction.collectIsPressedAsState()
     val showBubble = !state.fixed && (dragged || pressed)

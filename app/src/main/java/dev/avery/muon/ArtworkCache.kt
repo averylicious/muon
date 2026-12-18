@@ -35,15 +35,14 @@ internal const val ARTWORK_MAX_AGE_MS = 90L * 24 * 60 * 60 * 1000
  */
 internal fun artworkIdentities(endpoint: ServerEndpoint, tracks: List<TauonTrack>): Map<String, String> {
     val identities = HashMap<String, String>(tracks.size)
-    for (track in tracks) {
-        val identity = buildString {
-            appendArtworkField(track.title)
-            appendArtworkField(track.artist)
-            appendArtworkField(track.album)
-        }
-        identities[endpoint.url("/api1/pic/medium/${track.id}")] = identity
-    }
+    for (track in tracks) identities[endpoint.url("/api1/pic/medium/${track.id}")] = artworkIdentity(track)
     return identities
+}
+
+internal fun artworkIdentity(track: TauonTrack): String = buildString {
+    appendArtworkField(track.title)
+    appendArtworkField(track.artist)
+    appendArtworkField(track.album)
 }
 
 // A length belongs to the field it precedes, even when the field contains a colon or NUL.

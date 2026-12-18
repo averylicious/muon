@@ -16,7 +16,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableFloatStateOf
@@ -77,12 +76,6 @@ internal fun SwipeToQueue(track: TauonTrack, enabled: Boolean, modifier: Modifie
     var width by remember { mutableFloatStateOf(0f) }
     var offset by remember { mutableFloatStateOf(0f) }
     val haptics = LocalHapticFeedback.current
-    val next by remember { derivedStateOf { offset > 0f } }
-    val armed by remember { derivedStateOf { swipeQueueAction(offset, width) != null } }
-    val colors = MaterialTheme.colorScheme
-    val ground by animateColorAsState(if (armed) colors.primaryContainer else colors.surfaceContainerHigh,
-        motionShort(), label = "swipe action")
-    val content2 = if (armed) colors.onPrimaryContainer else colors.onSurfaceVariant
     val scope = rememberCoroutineScope()
     var returning by remember { mutableStateOf<Job?>(null) }
     val currentQueue by rememberUpdatedState(queue)
@@ -137,14 +130,23 @@ internal fun SwipeToQueue(track: TauonTrack, enabled: Boolean, modifier: Modifie
                 }
             }
         }) {
-        if (offset != 0f) Row(Modifier.matchParentSize().padding(horizontal = inset).clip(shape)
-            .background(ground).padding(horizontal = 20.dp),
-            horizontalArrangement = if (next) Arrangement.Start else Arrangement.End,
-            verticalAlignment = Alignment.CenterVertically) {
-            CompositionLocalProvider(LocalContentColor provides content2) {
-                MuonIcon(if (next) "play-next" else "add-queue")
-            }
-        }
+        // Composed only while the row is out of place: most rows are never swiped.
+        if (offset != 0f) SwipeQueueAction(next = offset > 0f, armed = swipeQueueAction(offset, width) != null,
+            Modifier.matchParentSize().padding(horizontal = inset).clip(shape))
         Box(Modifier.offset { IntOffset(offset.roundToInt(), 0) }) { content() }
+    }
+}
+
+@Composable
+private fun SwipeQueueAction(next: Boolean, armed: Boolean, modifier: Modifier) {
+    val colors = MaterialTheme.colorScheme
+    val ground by animateColorAsState(if (armed) colors.primaryContainer else colors.surfaceContainerHigh,
+        motionShort(), label = "swipe action")
+    Row(modifier.background(ground).padding(horizontal = 20.dp),
+        horizontalArrangement = if (next) Arrangement.Start else Arrangement.End,
+        verticalAlignment = Alignment.CenterVertically) {
+        CompositionLocalProvider(LocalContentColor provides if (armed) colors.onPrimaryContainer else colors.onSurfaceVariant) {
+            MuonIcon(if (next) "play-next" else "add-queue")
+        }
     }
 }

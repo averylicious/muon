@@ -11,6 +11,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.ui.graphics.blur.BlurRadiusSpec
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -46,7 +47,6 @@ internal fun sectionLetter(title: String): String {
     return base.ifEmpty { first }.uppercase(java.util.Locale.ROOT)
 }
 
-/** The row a thumb [fraction] of the way down a list of [count] rows points at. */
 internal fun scrollerIndex(fraction: Float, count: Int): Int =
     if (count <= 0) 0 else (fraction.coerceIn(0f, 1f) * (count - 1)).roundToInt()
 
@@ -54,13 +54,16 @@ internal fun scrollerIndex(fraction: Float, count: Int): Int =
 internal fun scrollerOffset(center: Float, element: Float, viewport: Float): Float =
     (center - element / 2).coerceIn(0f, (viewport - element).coerceAtLeast(0f))
 
+/** Enough of the lens's colour over the blur to read the letter. */
+private const val LENS_TINT = 0.5f
+private val LENS_BLUR = 9.dp
+private const val LENS_SATURATION = 2f
+
 /**
- * A draggable handle over the list's thumb, for jumping through an alphabetical list, and a bubble
- * with the letter under the finger. It exists only while the thumb is showing, so the rest of the
- * time it takes no touches from the rows beneath it. While a finger holds it, the handle stays where
- * the drag began — a target that moved with the finger would shrink the finger's own movement — and
- * the drawn thumb and the bubble follow the finger instead. A touch affordance only: TalkBack already
- * scrolls the list, so the handle is left out of the accessibility tree.
+ * The handle exists only while the list's thumb is showing, so the rest of the time it takes no touches
+ * from the rows beneath it. While a finger holds it, it stays where the drag began, because a target that
+ * moved with the finger would shrink the finger's own movement; the drawn thumb and the bubble follow the
+ * finger instead. TalkBack already scrolls the list, so it is left out of the accessibility tree.
  */
 @Composable
 internal fun BoxScope.AlphabetScroller(indicator: ScrollIndicator, count: Int, section: (Int) -> String) {
@@ -74,11 +77,9 @@ internal fun BoxScope.AlphabetScroller(indicator: ScrollIndicator, count: Int, s
         val touch = with(density) { SCROLLER_TOUCH.toPx() }
         var frozenCenter by remember { mutableStateOf<Float?>(null) }
         var letter by remember { mutableStateOf("") }
-        // A light tick at each new letter, as the system's own fast scrollers give, so a drag can be
-        // felt passing through the alphabet without watching the bubble.
         val haptics = LocalHapticFeedback.current
-        // Read through these by the gesture, which outlives the composition that started it: a
-        // rotation changes the height, and a refresh the rows, while a finger may be down.
+        // The gesture outlives the composition that started it: a rotation changes the height, and a
+        // refresh the rows, while a finger may be down.
         val currentHeight by rememberUpdatedState(height)
         val currentCount by rememberUpdatedState(count)
         val currentSection by rememberUpdatedState(section)
@@ -121,6 +122,12 @@ internal fun BoxScope.AlphabetScroller(indicator: ScrollIndicator, count: Int, s
             })
         if (indicator.held && letter.isNotEmpty()) {
             val colors = MaterialTheme.colorScheme
+            val look = glassLook(LocalBarSurface.current, backdropOnThisPhone)
+            val tint = when (look) {
+                GlassLook.Glass -> LENS_TINT
+                GlassLook.Tinted -> TINTED_TINT
+                GlassLook.Solid -> 1f
+            }
             val bubble = with(density) { BUBBLE.toPx() }
             val gap = with(density) { (SCROLLER_TOUCH + 8.dp).toPx() }
             Box(Modifier.align(end)
@@ -128,7 +135,9 @@ internal fun BoxScope.AlphabetScroller(indicator: ScrollIndicator, count: Int, s
                     val x = if (end == Alignment.TopStart) gap else -gap
                     IntOffset(x.roundToInt(), scrollerOffset(center(height) ?: 0f, bubble, height).roundToInt())
                 }
-                .size(BUBBLE).clip(CircleShape).background(colors.primaryContainer)
+                .size(BUBBLE)
+                .backdropBlur(BlurRadiusSpec.uniform(LENS_BLUR), CircleShape, enabled = look == GlassLook.Glass, saturation = LENS_SATURATION)
+                .clip(CircleShape).background(colors.primaryContainer.copy(alpha = tint))
                 .clearAndSetSemantics {},
                 contentAlignment = Alignment.Center) {
                 Text(letter, style = MaterialTheme.typography.headlineSmall, color = colors.onPrimaryContainer)

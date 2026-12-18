@@ -29,7 +29,7 @@ import kotlin.math.sin
 
 private val WAVE_LENGTH = 36.dp
 /** Either side of the middle. */
-private val WAVE_HEIGHT = 3.dp
+private val WAVE_AMPLITUDE = 3.dp
 private const val WAVE_PERIOD_MS = 1600f
 private val TRACK_STROKE = 4.dp
 private val THUMB_GAP = 6.dp
@@ -69,7 +69,7 @@ internal fun WavySeekTrack(state: SliderState, moving: Boolean, enabled: Boolean
         val end = thumbX - gap - stroke / 2f
         if (end > stroke / 2f) {
             val wavelength = WAVE_LENGTH.toPx()
-            val height = WAVE_HEIGHT.toPx() * amplitude
+            val height = WAVE_AMPLITUDE.toPx() * amplitude
             val p = phase.floatValue
             path.reset()
             var at = stroke / 2f

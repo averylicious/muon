@@ -1,27 +1,47 @@
 package dev.avery.muon
 
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.unit.IntSize
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FrostedGlassTest {
-    @Test fun glassWithBlurOnAndroid12InPortrait() {
-        assertTrue(frostedGlassOn(blur = true, sdk = 31, sideways = false))
-        assertTrue(frostedGlassOn(blur = true, sdk = 37, sideways = false))
+    @Test fun onlyFrostedBarsBlurInPortrait() {
+        assertTrue(frostedGlassOn(BarSurface.Frosted, sideways = false))
+        assertFalse(frostedGlassOn(BarSurface.Tinted, sideways = false))
+        assertFalse(frostedGlassOn(BarSurface.Solid, sideways = false))
     }
 
-    /** The experiment's Blur switch off keeps the bars solid, as before. */
-    @Test fun solidWithBlurOff() {
-        assertFalse(frostedGlassOn(blur = false, sdk = 37, sideways = false))
+    @Test fun frostedAndTintedBarsShowTheContentUnderThem() {
+        assertTrue(barsSeeThrough(BarSurface.Frosted, sideways = false))
+        assertTrue(barsSeeThrough(BarSurface.Tinted, sideways = false))
+        assertFalse(barsSeeThrough(BarSurface.Solid, sideways = false))
     }
 
-    /** `RenderEffect` arrived in Android 12 (API 31); older phones keep solid bars. */
-    @Test fun solidBeforeAndroid12() {
-        assertFalse(frostedGlassOn(blur = true, sdk = 30, sideways = false))
+    @Test fun nothingIsSeeThroughSideways() {
+        for (surface in BarSurface.entries) {
+            assertFalse(barsSeeThrough(surface, sideways = true))
+            assertFalse(frostedGlassOn(surface, sideways = true))
+        }
     }
 
-    /** Sideways the tabs are a rail and the player a side panel: nothing scrolls under a bar. */
-    @Test fun solidSideways() {
-        assertFalse(frostedGlassOn(blur = true, sdk = 37, sideways = true))
+    @Test fun tintedBarsAreThickerThanFrostedOnesAndSolidOnesOpaque() {
+        assertEquals(GLASS_TINT, barTint(BarSurface.Frosted), 0f)
+        assertTrue(barTint(BarSurface.Tinted) > barTint(BarSurface.Frosted))
+        assertEquals(1f, barTint(BarSurface.Solid), 0f)
+    }
+
+    @Test fun aFloatingCapsuleBlursThePageAroundIt() {
+        val reads = frostReads(Offset(40f, 1800f), Size(1000f, 150f), IntSize(1080, 2400), reach = 100f)
+        assertEquals(Rect(-40f, -100f, 1040f, 250f), reads)
+    }
+
+    @Test fun anEdgeToEdgeBarStopsAtThePagesEdges() {
+        val reads = frostReads(Offset(0f, 2200f), Size(1080f, 200f), IntSize(1080, 2400), reach = 100f)
+        assertEquals(Rect(0f, -100f, 1080f, 200f), reads)
     }
 }

@@ -1,6 +1,5 @@
 package dev.avery.muon
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -24,23 +23,22 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 /**
- * One artist (mockup 06): initials in a large circle, since Tauon has no artist pictures, beside the
- * name and "N albums, M songs"; Play, filled, and Shuffle, tonal; a row of the albums they appear on;
- * then their songs. [artist] is null while this library's artists are still being grouped, when the
- * page waits with its [name] and Back still works. [state] is the caller's, so the page keeps its
- * place while one of its albums is open.
+ * [artist] is null while this library's artists are still being grouped, when the page waits with its
+ * [name] and Back still works. [state] is the caller's, so the page keeps its place while one of its
+ * albums is open.
  */
 @Composable
 internal fun ArtistPage(artist: LibraryArtist?, name: String, albums: List<LibraryAlbum>, endpoint: ServerEndpoint?,
     currentIndex: Int, playing: Boolean, ready: Boolean, state: LazyListState, backLabel: String = "Back to artists",
-    actions: (TauonTrack) -> Unit, back: () -> Unit,
+    saveKey: String? = null, actions: (TauonTrack) -> Unit, back: () -> Unit,
     playAll: (shuffle: Boolean) -> Unit, openAlbum: (LibraryAlbum) -> Unit, play: (TauonTrack, Int) -> Unit) {
     val colors = MaterialTheme.colorScheme
     val playable = artist?.tracks?.any { it.playable } == true && ready
-    val toolbarRoom = if (Expressive.motion) PAGE_TOOLBAR_ROOM else 0.dp
-    Box(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        // Sideways, Play and Shuffle join the name's column, so the albums and songs start higher.
+        val sideways = sidewaysLayout(maxWidth.value, maxHeight.value)
         LazyColumn(Modifier.fillMaxSize(), state = state,
-            contentPadding = PaddingValues(bottom = 16.dp + LocalUnderBars.current + toolbarRoom)) {
+            contentPadding = PaddingValues(bottom = 16.dp + LocalUnderBars.current + PAGE_TOOLBAR_ROOM)) {
             item(key = "back", contentType = "back") {
                 IconButton(onClick = back, modifier = Modifier.padding(start = 8.dp)
                     .semantics { contentDescription = backLabel }) { MuonIcon("back") }
@@ -56,10 +54,11 @@ internal fun ArtistPage(artist: LibraryArtist?, name: String, albums: List<Libra
                         if (artist != null) Text(artistSummary(albums.size, artist.tracks.size),
                             style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant,
                             modifier = Modifier.padding(top = 4.dp))
+                        if (sideways) PlayAllButtons(playable, playAll, artist?.tracks.orEmpty(), endpoint, PaddingValues(top = 12.dp), saveKey)
                     }
                 }
             }
-            item(key = "actions", contentType = "actions") { PlayAllButtons(playable, playAll, artist?.tracks.orEmpty(), endpoint) }
+            if (!sideways) item(key = "actions", contentType = "actions") { PlayAllButtons(playable, playAll, artist?.tracks.orEmpty(), endpoint, saveKey = saveKey) }
             if (artist != null) item(key = "download", contentType = "download") { DownloadAll(artist.tracks, endpoint) }
             if (artist == null) {
                 item(key = "waiting", contentType = "waiting") {
@@ -82,13 +81,12 @@ internal fun ArtistPage(artist: LibraryArtist?, name: String, albums: List<Libra
                     listOfNotNull(credits.takeIf { !it.equals(displayCredits(artist.name), ignoreCase = true) && it.isNotBlank() },
                         track.album.trim().ifBlank { null }).joinToString(" · ")
                 }
-                TrackRow(track, endpoint, index == currentIndex, playing, ready,
+                TrackRow(track, endpoint, index == currentIndex, playing && index == currentIndex, ready,
                     subtitle = if (track.playable) subtitle else trackSubtitle(track.artist, track.album, false),
                     actions = { actions(track) }, place = groupPlace(index, artist.tracks.size)) { play(track, index) }
             }
         }
-        // Items: Back 0, header 1, then Play and Shuffle at 2.
-        PageToolbar(state, actionsIndex = 2, enabled = playable, backLabel = backLabel, back = back, playAll = playAll)
+        PageToolbar(state, actionsIndex = pageActionsIndex(sideways), enabled = playable, backLabel = backLabel, back = back, playAll = playAll)
     }
 }
 
@@ -99,11 +97,8 @@ internal fun SectionHeading(text: String) {
 }
 
 /**
- * A sideways row of albums, on an artist's page and in search results. With Expressive motion on,
- * each cover slides a little slower than the row inside its rounded frame as it nears either edge
- * (Material's `carouselParallaxScrollEffect`, the multi-aspect carousel's look on an ordinary row),
- * so the row reads as a carousel. Only the cover moves: the title under it stays put and readable.
- * [subtitle] replaces the song count under each title when given.
+ * Only the covers move with the parallax: the titles under them stay put and readable. [subtitle]
+ * replaces the song count under each title when given.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -111,10 +106,9 @@ internal fun AlbumRow(albums: List<LibraryAlbum>, endpoint: ServerEndpoint?,
     subtitle: ((LibraryAlbum) -> String)? = null, open: (LibraryAlbum) -> Unit) {
     val state = rememberLazyListState()
     val parallax = remember(state) { CarouselParallaxScrollEffectState(state) }
-    val moving = Expressive.motion
     LazyRow(state = state, contentPadding = PaddingValues(horizontal = 12.dp)) {
         itemsIndexed(albums, key = { _, album -> album.key }, contentType = { _, _ -> "album" }) { index, album ->
-            val cover = if (moving) Modifier.carouselParallaxScrollEffect(index, parallax, COVER_SHAPE) else Modifier
+            val cover = Modifier.carouselParallaxScrollEffect(index, parallax, COVER_SHAPE)
             if (subtitle == null) AlbumTile(album, endpoint, cover = cover) { open(album) }
             else AlbumTile(album, endpoint, subtitle = subtitle(album), cover = cover) { open(album) }
         }
@@ -123,10 +117,7 @@ internal fun AlbumRow(albums: List<LibraryAlbum>, endpoint: ServerEndpoint?,
 
 private val COVER_SHAPE = RoundedCornerShape(16.dp)
 
-/**
- * One album in a row of them: its cover, title and a line under it, opening the whole album. [cover]
- * goes on the cover only, outside its shared-element hand-off, for [AlbumRow]'s parallax.
- */
+/** [cover] goes on the cover only, outside its shared-element hand-off, for [AlbumRow]'s parallax. */
 @Composable
 internal fun AlbumTile(album: LibraryAlbum, endpoint: ServerEndpoint?,
     subtitle: String = "${album.tracks.size} ${if (album.tracks.size == 1) "song" else "songs"}",

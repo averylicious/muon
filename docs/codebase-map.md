@@ -23,12 +23,12 @@ MainActivity ──binds──▶ PlaybackService (Media3 MediaSessionService)
 | Files | Hold |
 |---|---|
 | `MainActivity.kt`, `MuonApp.kt` | Activity lifecycle and `MediaController` binding; the shell: tabs, overlays, scaffold, queue start and Back targets |
-| `PlaybackService.kt`, `PlaybackSessionCallback.kt`, `PlaybackQueuePlayer.kt` | The Media3 session and player; owns the queue and survives the UI. Trusted system controllers operate the existing queue only. Only a debuggable app (the [Diagnostic build](ci.md#diagnostic-build-opt-in-never-published)) attaches Media3's `EventLogger` |
+| `PlaybackService.kt`, `PlaybackSessionCallback.kt` | The Media3 session and player; owns the queue and survives the UI. Trusted system controllers operate the existing queue only. Only a debuggable app (the [Diagnostic build](ci.md#diagnostic-build-opt-in-never-published)) attaches Media3's `EventLogger` |
 | `PlaybackState.kt`, `PlaybackModes.kt`, `PlaybackModePreferences.kt`, `PlaybackProgress.kt` | `PlaybackUi`, the ticking position and listener; shuffle/repeat and their remembered choice |
 | `LiveQueue.kt`, `QueueModel.kt`, `QueueInsertion.kt`, `QueueRemovalUndo.kt`, `QueueScreen.kt` | Building, inserting into and undoing changes to the queue; the Queue overlay |
 | `ReplayGain.kt` | Volume normalization (#97) |
-| `LibraryModel.kt`, `LibraryLoad*.kt`, `LibraryProjections.kt`, `LibraryGroups.kt`, `LibraryAlbums.kt`, `LibraryArtists.kt`, `LibrarySorting.kt`, `LibraryPreferences.kt`, `LibraryPages.kt` | Connection state, bounded library loads, worker-made album/artist/song views, sort order and which page the Library tab shows |
-| `TauonApi.kt`, `TauonJson.kt`, `TauonTracklist.kt`, `TrackAlbumMetadata.kt` | HTTP calls, strict JSON parsing and response size limits ([album metadata](album-metadata.md)) |
+| `LibraryModel.kt`, `LibraryLoad*.kt`, `LibraryProjections.kt`, `LibraryGroups.kt`, `LibraryAlbums.kt`, `LibraryArtists.kt`, `LibrarySorting.kt`, `LibraryPreferences.kt`, `LibraryPages.kt` | Connection state, library loads, worker-made album/artist/song views, sort order and which page the Library tab shows |
+| `TauonApi.kt`, `TauonTracklist.kt`, `TrackAlbumMetadata.kt` | HTTP calls, streaming tracklist parsing and response size limits ([album metadata](album-metadata.md)) |
 | `ServerEndpoint.kt` | **Security boundary.** Parses and validates a server address |
 | `ServerDiscovery.kt`, `DiscoveryState.kt`, `LanProbe*.kt`, `LocalNetwork.kt` | NSD discovery ([contract](discovery.md)), the /24 LAN probe and Android 17's local network permission |
 | `Artwork.kt`, `ArtworkCache.kt`, `LiveArtwork.kt`, `NotificationArtwork.kt` | Cover fetch, decode at the drawn size, memory `LruCache` and disk cache, and session/notification artwork |
@@ -52,11 +52,14 @@ Most Gen 3 behaviour sits behind Settings → **Material 3 Expressive experiment
 
 ### Offline storage
 
-Saved copies (#112, #213): downloads, the played-song cache and SD card shelves.
+Saved copies (#112, #213): downloads, the played-song cache and SD card shelves. The SD card is a save-only target: **Store on SD card** picks where new downloads go, and existing copies are never moved between shelves.
 
 - **Entry points:** `OfflineStore.kt` (shelves per volume, each with its own `SimpleCache`, download index and service), `OfflineDataSource.kt` / `OfflineRoute.kt` (play a request from the shelf it names, or stream), `MuonDownloadService.kt`, `PlayedCache.kt` / `PlayedCopy*.kt`, `CardAvailability.kt` and `OfflineUi.kt`.
-- **Saved copies:** `Saved*.kt` — catalog and paging for On this device, presentation, saved queue order, cover I/O and the storage barrier.
-- **Media3 storage helpers:** `LegacyDownloadFactory.kt`, `BarrierSavedAudio.kt`, `Download*.kt`, `StorageStartup.kt`, `StorageInitialization.kt`, `StorageDownloadIndex.kt` — single-`SimpleCache`-per-shelf ownership, startup initialization and bounded byte/mark ledgers. (The opt-in `PartitionV1` backend from `#253` was retired in `#836`.)
+- **Saved copies:** `Saved*.kt` — `SavedLibrary.kt` keeps every copy in memory as a `StateFlow` (read on a worker through each shelf's manager index, reloaded after copies change and settle) with the pure search, filter and sort On this device uses; presentation, saved queue order (always the rows shown, in screen order) and cover I/O. On this device polls `OfflineStore.activeDownloadProgress()` (Media3's current downloads) about once a second while a copy may be saving, for each row's wavy ring.
+- **Retry save:** `SavedRetry.kt` decides which copies can retry (interrupted at a restart, or failed) and matches each strictly to the live library: same server, same track ID, same tags and length. `OfflineStore.retry` saves a match as a fresh `add` and removes the old row by checked removal only after the new request was accepted. It never clears a stop reason or re-adds an old ID: that would append to the old partial bytes under a key Tauon may have reassigned.
+- **Save copies progress:** `SaveBatchState.kt` counts the request IDs accepted for one page's Save copies in this process (never by live track ID) until each settles, from `OfflineStore`'s download listener. `PlayAllButtons` shows it as a ring and reports whether it is on screen; `MuonApp` shows the floating Saving pill (`OfflineUi.kt`) only while it isn't, and never on On this device.
+- **Covers and lyrics kept with copies:** each new save keeps its own cover (`DownloadArt.kt`, `filesDir/downloads-art/`) and, when Tauon says the song has lyrics, Tauon's plain lyrics (`SavedLyrics.kt`, `downloads-lyrics/`), fetched by `DownloadArtworkWork` after the save is accepted and deleted with the last row of its request ID. A played copy keeps the same pair (`PlayedExtras.kt`, `played-art/` and `played-lyrics/`), named by a hash of its played-copy key; the cover is taken from the artwork disk cache when it is there, otherwise from Tauon. Their bytes count towards the played-song limit: the evictor reads and drops in-memory counts under the cache's lock, and the files are deleted later on the storage worker. Startup preparation sweeps files no download row or played copy owns. Covers load through `muon-saved-art:` / `muon-played-art:` addresses that are only ever read from these files. Neither Save copies nor a played copy asks LRCLIB; a saved copy's Lyrics view shows cached LRCLIB timing, then the stored Tauon text (`savedLyricsView`).
+- **Media3 storage helpers:** `Download*.kt`, `StorageStartup.kt`, `StorageInitialization.kt`, `ManagerStartupIndex.kt`, `RetainedDownloadIndex.kt` — single-`SimpleCache`-per-shelf ownership, startup initialization and service command delivery. Downloads use Media3's stock `DefaultDownloaderFactory`; download totals, played-copy claims and ownership checks are in-memory scans of the download index. A card cache that cannot open leaves Muon with no card shelf rather than no storage. `RetiredStorageFiles.kt` deletes derived stores older versions kept in `noBackupFilesDir`. `SavedOrphanSweep.kt` runs once per shelf during startup preparation, before any manager exists, and removes cache keys no download row names (played copies on the phone are spared). (The opt-in `PartitionV1` backend from `#253` was retired in `#836`.)
 
 These files carry ownership, journal and cancellation contracts in their doc comments; read them before editing, and check live GitHub issues for current storage work.
 
@@ -75,7 +78,7 @@ These files carry ownership, journal and cancellation contracts in their doc com
 3. **Package IDs and signing identities are fixed.** `dev.avery.muon` (Stable) and `dev.avery.muon.canary` (Canary) install side by side. Never change them, the keystores or the Obtainium update paths without explicit user authorization.
 4. **State must not be signalled by colour alone.** Every toggle carries a shape cue *and* a `stateDescription`.
 5. **Response bodies are size-capped** (16 MiB JSON, 4 MiB artwork). Keep the caps when touching `TauonApi` or `Artwork`.
-6. **Unavailable tracks are never queued**, and a queue is built in full or refused, never silently truncated.
+6. **Unavailable tracks are never queued**, and a queue is built in full, never silently truncated.
 
 ## Performance notes
 
@@ -89,7 +92,7 @@ These files carry ownership, journal and cancellation contracts in their doc com
 
 Unit tests are JVM JUnit under `app/src/test`; there are no Compose UI tests, and `DirectPlaybackTest` (instrumentation) does not run in CI.
 
-- **Covered:** endpoint validation, discovery bookkeeping, library loads and projections, queue construction and undo, play modes, volume normalization, search, track identity, palette and theme gates, motion/blur helpers, artwork sizing and caches, and the offline storage journals, ledgers and ownership contracts.
+- **Covered:** endpoint validation, discovery bookkeeping, library loads and projections, queue construction and undo, play modes, volume normalization, search, track identity, palette and theme gates, motion/blur helpers, artwork sizing and caches, and the offline storage journals and ownership contracts.
 - **Not covered:** layouts, animations, Compose effect lifetimes, insets, font scales, and all playback on a real device.
 - **Consequence:** CI proves the app compiles, its pure logic holds and its APKs are signed and identifiable. It proves nothing about how the app looks or feels. Say so in PR descriptions.
 

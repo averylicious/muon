@@ -22,12 +22,10 @@ class PlayerMorphTest {
     }
 
     @Test fun thePanelStartsAsTheMiniPlayerAndTurnsIntoNowPlaying() {
-        // The colour starts exactly at the mini player's, eases, and has arrived a third of the way open.
         assertEquals(0f, morphColorProgress(0f), 0f)
         assertEquals(0.5f, morphColorProgress(0.175f), 1e-6f)
         assertEquals(1f, morphColorProgress(0.35f), 1e-6f)
         assertEquals(1f, morphColorProgress(1f), 0f)
-        // The mini player's own content is fully there at the start and gone a quarter of the way open.
         assertEquals(1f, morphFaceAlpha(0f), 0f)
         assertEquals(0.5f, morphFaceAlpha(0.125f), 1e-6f)
         assertEquals(0f, morphFaceAlpha(0.25f), 1e-6f)
@@ -48,10 +46,9 @@ class PlayerMorphTest {
     @Test fun theCoverRisesWithThePanelFromTheThumbnailToNowPlaying() {
         val thumbnail = Rect(30f, 26f, 156f, 152f)        // from the mini player's top
         val nowPlaying = Rect(42f, 300f, 1038f, 1296f)    // from the player's top
-        // Closed, it is the thumbnail where the mini player is; open, Now Playing's cover.
         assertEquals(thumbnail.translate(0f, 2000f), morphCoverRect(thumbnail, nowPlaying, edge = 2000f, open = 0f))
         assertEquals(nowPlaying, morphCoverRect(thumbnail, nowPlaying, edge = 0f, open = 1f))
-        // A little way up a drag it has risen with the panel, not sunk towards Now Playing's place.
+        // Measured from the screen, it would have sunk towards Now Playing's place.
         val early = morphCoverRect(thumbnail, nowPlaying, edge = 1900f, open = 0.05f)
         assertTrue(early.top < thumbnail.top + 2000f)
     }
@@ -71,5 +68,37 @@ class PlayerMorphTest {
         assertEquals(2400f, topRoundedRect(Size(1080f, 2400f), corner = 40f, height = 5000f).bottom, 0f)
         assertEquals(15f, topRoundedRect(Size(1080f, 2400f), corner = 40f, height = 30f).topLeftCornerRadius.x, 0f)
         assertEquals(0f, topRoundedRect(Size(1080f, 2400f), corner = 40f, height = -10f).bottom, 0f)
+    }
+
+    private val capsule = Rect(36f, 2000f, 1044f, 2066f)
+    private val screen = Size(1080f, 2400f)
+
+    @Test fun aClosedPanelIsTheFloatingCapsule() {
+        val rect = capsuleGrowRect(screen, capsule, open = 0f, height = 66f, sheetCorner = 84f, dropped = 2000f)
+        assertEquals(36f, rect.left, 0f)
+        assertEquals(1044f, rect.right, 0f)
+        assertEquals(66f, rect.bottom, 0f)
+        assertEquals(33f, rect.topLeftCornerRadius.x, 0f)
+        assertEquals(33f, rect.bottomRightCornerRadius.x, 0f)
+    }
+
+    @Test fun anOpenPanelFillsTheWidthWithSquareBottomCorners() {
+        val rect = capsuleGrowRect(screen, capsule, open = 1f, height = 2400f, sheetCorner = 84f, dropped = 2000f)
+        assertEquals(0f, rect.left, 0f)
+        assertEquals(1080f, rect.right, 0f)
+        assertEquals(84f, rect.topLeftCornerRadius.x, 0f)
+        assertEquals(0f, rect.bottomLeftCornerRadius.x, 0f)
+    }
+
+    @Test fun theTopCornersFlattenAsTheEdgeReachesTheTop() {
+        val rect = capsuleGrowRect(screen, capsule, open = 1f, height = 2400f, sheetCorner = 84f, dropped = 10f)
+        assertEquals(10f, rect.topRightCornerRadius.x, 0f)
+    }
+
+    @Test fun halfwayTheCapsuleIsHalfwayToTheEdges() {
+        val rect = capsuleGrowRect(screen, capsule, open = 0.5f, height = 1000f, sheetCorner = 84f, dropped = 1000f)
+        assertEquals(18f, rect.left, 0f)
+        assertEquals(1062f, rect.right, 0f)
+        assertEquals(16.5f, rect.bottomLeftCornerRadius.x, 0f)
     }
 }

@@ -40,12 +40,11 @@ internal class PlayedCopyWork(
     private val lifetimeMillis: Long = PLAYED_COPY_LIFETIME_MILLIS,
     private val knownRejectionBeforeSubmission: Boolean = false,
 ) {
-    private data class Copy(val id: String, val barrier: SavedStorageBarrier?, val run: (PlayedCopyCancellation) -> Unit)
-    private data class Maintenance(val barrier: SavedStorageBarrier?, val run: () -> Unit)
+    private class Copy(val id: String, val run: (PlayedCopyCancellation) -> Unit)
     private val lock = Any()
     private var pending: Copy? = null
-    private var clear: Maintenance? = null
-    private var resize: Maintenance? = null
+    private var clear: (() -> Unit)? = null
+    private var resize: (() -> Unit)? = null
     private var active: Pair<String, PlayedCopyCancellation>? = null
     private var scheduled = false
     private var retained:Any?=null
@@ -56,29 +55,29 @@ internal class PlayedCopyWork(
     }
     val isUncertain:Boolean get()=synchronized(lock) { retained!=null }
 
-    fun copy(id: String, barrier: SavedStorageBarrier? = null, run: (PlayedCopyCancellation) -> Unit) = synchronized(lock) {
+    fun copy(id: String, run: (PlayedCopyCancellation) -> Unit) = synchronized(lock) {
         if(retained!=null) return@synchronized
         val running = active
         if (running?.first == id && !running.second.isCancelled) return@synchronized
-        pending = Copy(id, barrier, run)
+        pending = Copy(id, run)
         schedule()
     }
 
-    fun clear(barrier: SavedStorageBarrier? = null, run: () -> Unit) {
+    fun clear(run: () -> Unit) {
         val cancel = synchronized(lock) {
             if(retained!=null) return
             pending = null
-            clear = Maintenance(barrier, run)
+            clear = run
             schedule()
             active?.second
         }
         cancel?.cancel()
     }
 
-    fun resize(barrier: SavedStorageBarrier? = null, run: () -> Unit) {
+    fun resize(run: () -> Unit) {
         val cancel = synchronized(lock) {
             if(retained!=null) return
-            resize = Maintenance(barrier, run)
+            resize = run
             schedule()
             active?.second
         }
@@ -90,7 +89,6 @@ internal class PlayedCopyWork(
         if (retained!=null || scheduled || (pending == null && clear == null && resize == null)) return
         scheduled = true
         val owners = listOfNotNull(pending, clear, resize).toTypedArray()
-        val barriers = listOfNotNull(pending?.barrier, clear?.barrier, resize?.barrier)
         try { worker.execute(::drain) } catch (failure: Throwable) {
             if (failure is RejectedExecutionException && knownRejectionBeforeSubmission) {
                 scheduled = false
@@ -98,28 +96,17 @@ internal class PlayedCopyWork(
             } else {
                 // An arbitrary Executor may accept the runnable and then throw. Keep the exact
                 // bounded operation set reachable; a late drain must never run or submit a retry.
-                barriers.forEach { it.invalidate() }
                 quarantine(owners)
             }
             throw failure
         }
     }
 
-    /** Hold the shared permit through the real closure, including source close and cleanup. */
-    private fun protected(barrier: SavedStorageBarrier?, run: () -> Unit) {
+    private fun protected(run: () -> Unit) {
         if (isUncertain) return
-        val lease = if (barrier == null) null else try { barrier.shared() } catch (_: java.io.IOException) { return }
-        try {
-            if (isUncertain) return
-            lease?.check()
-            try { run() } catch (failure: PlayedCopyCloseUncertain) {
-                quarantine(failure.owner)
-                throw failure
-            }
-        } finally {
-            val owner = synchronized(lock) { retained }
-            if (owner != null) { barrier?.invalidate(); lease?.quarantine(owner) }
-            else lease?.close()
+        try { run() } catch (failure: PlayedCopyCloseUncertain) {
+            quarantine(failure.owner)
+            throw failure
         }
     }
 
@@ -128,15 +115,15 @@ internal class PlayedCopyWork(
             while (true) {
                 val run = synchronized(lock) {
                     if (retained != null) return
-                    clear?.let { task -> clear = null; { protected(task.barrier, task.run) } }
-                        ?: resize?.let { task -> resize = null; { protected(task.barrier, task.run) } }
+                    clear?.let { task -> clear = null; { protected(task) } }
+                        ?: resize?.let { task -> resize = null; { protected(task) } }
                         ?: pending?.let { copy ->
                             pending = null
                             val token = PlayedCopyCancellation()
                             active = copy.id to token
                             val runCopy: () -> Unit = {
                                 try {
-                                    protected(copy.barrier) {
+                                    protected {
                                         val expiry = deadlines.schedule(Runnable { token.cancel() }, lifetimeMillis, TimeUnit.MILLISECONDS)
                                         try { if (!token.isCancelled) copy.run(token) }
                                         finally { expiry.cancel(false) }
@@ -149,8 +136,8 @@ internal class PlayedCopyWork(
                 run()
             }
         } finally {
-            // Known task failures release their permit; an uncertain writer retains it and blocks
-            // maintenance. No new work is submitted just because an execute call threw.
+            // An uncertain writer blocks maintenance. No new work is submitted just because an
+            // execute call threw.
             synchronized(lock) { active = null; scheduled = false; schedule() }
         }
     }

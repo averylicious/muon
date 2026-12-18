@@ -8,6 +8,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TileMode
@@ -20,54 +22,72 @@ import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import kotlin.math.ceil
 
 /**
- * The Canary experiment's frosted glass: the mini player and the navigation bar show the tab under
- * them, blurred, through their own colours at [GLASS_TINT], as Android 17's shade and bars do. The tab
- * content records itself into a layer ([frostSource]); each bar draws that layer behind itself, moved
- * to where the bar sits over it and blurred ([frostedBehind]). Both are RenderNodes, so scrolling the
- * list re-records the content and the bars show it without being recorded again.
+ * The tab content records itself into a layer ([frostSource]); each bar draws that layer behind itself,
+ * moved to where the bar sits over it and blurred ([frostedBehind]). Both are RenderNodes, so scrolling
+ * the list re-records the content and the bars show it without being recorded again.
  */
 @Stable
-internal class Frost(val content: GraphicsLayer, val blurred: GraphicsLayer, val panel: GraphicsLayer) {
-    /** Where the content is, so a bar can find its own place over it. Read in the draw phase only. */
+internal class Frost(val content: GraphicsLayer, val bars: FrostSpot, val tabs: FrostSpot, val panel: FrostSpot) {
+    /** Not snapshot state: read in the draw phase only. */
     var source: LayoutCoordinates? = null
-    /** Where the bars are. Kept here rather than in the modifier, which a recomposition replaces. */
-    var bars: LayoutCoordinates? = null
-    /** Where the player's panel is, while it grows out of the mini player ([frostedPanel]). */
-    var panelAt: LayoutCoordinates? = null
+}
+
+/**
+ * One per surface the glass is drawn behind ([Frost.bars] also serves the floating mini player): a layer
+ * recorded twice in a frame would show the second recording in both places.
+ */
+@Stable
+internal class FrostSpot(val layer: GraphicsLayer) {
+    /** Kept here rather than in the modifier, which a recomposition replaces. */
+    var at: LayoutCoordinates? = null
 }
 
 @Composable
 internal fun rememberFrost(): Frost {
     val content = rememberGraphicsLayer()
-    val blurred = rememberGraphicsLayer()
-    // Its own layer: one layer recorded twice in a frame would show the second recording in both places.
+    val bars = rememberGraphicsLayer()
+    val tabs = rememberGraphicsLayer()
     val panel = rememberGraphicsLayer()
-    return remember(content, blurred, panel) { Frost(content, blurred, panel) }
+    return remember(content, bars, tabs, panel) { Frost(content, FrostSpot(bars), FrostSpot(tabs), FrostSpot(panel)) }
 }
 
 /**
- * Whether the bars are glass: only with the experiment's blur on, on Android 12 or newer (where
- * `RenderEffect` exists), and with the bars along the bottom. Sideways, the tabs are a rail and the
- * player a side panel, so there is nothing for content to scroll under.
+ * [surface] is an [effectiveBarSurface]. Sideways, the tabs are a rail and the player a side panel, so
+ * there is nothing for content to scroll under.
  */
-internal fun frostedGlassOn(blur: Boolean, sdk: Int, sideways: Boolean): Boolean = blur && sdk >= 31 && !sideways
+internal fun barsSeeThrough(surface: BarSurface, sideways: Boolean): Boolean = surface != BarSurface.Solid && !sideways
 
-/** How much of the bars' own colour lies over the blur: enough to read them, not so much it looks solid. */
+internal fun frostedGlassOn(surface: BarSurface, sideways: Boolean): Boolean = surface == BarSurface.Frosted && !sideways
+
+internal fun barTint(surface: BarSurface): Float = when (surface) {
+    BarSurface.Frosted -> GLASS_TINT
+    BarSurface.Tinted -> TINTED_TINT
+    BarSurface.Solid -> 1f
+}
+
+/** Enough of the bars' colour over the blur to read them, not so much it looks solid. */
 internal const val GLASS_TINT = 0.65f
 
-/** How strongly the content blurs under the bars. */
+/** Over sharp, unblurred rows the bars need more of their colour to stay readable. */
+internal const val TINTED_TINT = 0.85f
+
 internal val GLASS_BLUR: Dp = 32.dp
 
 /**
- * The room at the bottom a scrolling list leaves for the bars when they are glass, so its last row can
- * scroll clear of them; zero with solid bars, whose space the scaffold already keeps free.
+ * The room at the bottom a list leaves for bars it scrolls on under, so its last row can scroll clear of
+ * them; zero where the scaffold keeps the bars' space free.
  */
 internal val LocalUnderBars = compositionLocalOf { 0.dp }
 
-/** Records everything this content draws, for the bars to show; the content is drawn as before. */
+/** The [effectiveBarSurface] in force, for surfaces drawn deep inside a page. */
+internal val LocalBarSurface = compositionLocalOf { BarSurface.Solid }
+
+/** The content still draws here as usual. */
 internal fun Modifier.frostSource(frost: Frost?): Modifier = if (frost == null) this else this
     .onGloballyPositioned { frost.source = it }
     .drawWithContent {
@@ -76,51 +96,58 @@ internal fun Modifier.frostSource(frost: Frost?): Modifier = if (frost == null) 
     }
 
 /**
- * Draws the recorded content behind this bar, where the bar sits over it, blurred by [radius], on the
- * page's [backdrop]. The recording holds only what the content draws, not the page colour under it, so
- * without the backdrop the blurred copy is transparent between rows and the sharp list beneath shows
- * straight through the bar (seen on the Pixel with Canary .327). Nothing is drawn until both have been
- * placed, so a first frame is simply the bar's own colour.
+ * [backdrop] is the page's colour. The recording holds only what the content draws, so without it the
+ * blurred copy is transparent between rows and the sharp list beneath shows straight through the bar.
+ * Nothing is drawn until both bar and content have been placed, so a first frame is the bar's own colour.
  */
-internal fun Modifier.frostedBehind(frost: Frost?, backdrop: Color, radius: Dp = GLASS_BLUR): Modifier {
-    if (frost == null) return this
-    return this.onGloballyPositioned { frost.bars = it }.drawBehind {
-        drawFrosted(frost, frost.blurred, frost.bars, backdrop, radius)
-    }
+internal fun Modifier.frostedBehind(frost: Frost?, spot: FrostSpot?, backdrop: Color, radius: Dp = GLASS_BLUR): Modifier {
+    if (frost == null || spot == null) return this
+    return this.onGloballyPositioned { spot.at = it }.drawBehind { drawFrosted(frost, spot, backdrop, radius) }
 }
 
 /**
- * The same glass behind the player's panel while it grows out of the mini player ([growing]), so a
- * drag keeps the mini player's blur rather than swapping it for a solid colour in one frame (the
- * user's recording on the Pixel, Canary .344). The panel's own colour starts as the mini player's
- * translucent tint and thickens to Now Playing's as it grows, covering the blur gradually.
+ * [frostedBehind] for the player's panel while it grows out of the mini player ([growing]), so a drag
+ * keeps the mini player's blur rather than swapping it for a solid colour in one frame. The panel's own
+ * colour, thickening from the mini player's translucent tint, covers the blur gradually.
  */
 internal fun Modifier.frostedPanel(frost: Frost?, backdrop: Color, growing: () -> Boolean): Modifier {
     if (frost == null) return this
-    return this.onGloballyPositioned { frost.panelAt = it }.drawBehind {
-        if (growing()) drawFrosted(frost, frost.panel, frost.panelAt, backdrop, GLASS_BLUR)
+    return this.onGloballyPositioned { frost.panel.at = it }.drawBehind {
+        if (growing()) drawFrosted(frost, frost.panel, backdrop, GLASS_BLUR)
     }
 }
 
-/**
- * Draws the recorded content into [layer], moved to where [here] sits over it and blurred by
- * [radius], on the page's [backdrop], then draws that layer here. Nothing is drawn until both have
- * been placed, so a first frame is simply the caller's own colour.
- */
-private fun DrawScope.drawFrosted(frost: Frost, layer: GraphicsLayer, here: LayoutCoordinates?, backdrop: Color, radius: Dp) {
+private fun DrawScope.drawFrosted(frost: Frost, spot: FrostSpot, backdrop: Color, radius: Dp) {
     val source = frost.source ?: return
+    val here = spot.at
+    val layer = spot.layer
     if (here == null || !source.isAttached || !here.isAttached) return
     val at = source.localPositionOf(here, Offset.Zero)
     val px = radius.toPx()
+    val reads = frostReads(at, size, source.size, FROST_REACH * px)
     layer.renderEffect = BlurEffect(px, px, TileMode.Clamp)
-    // A blurred layer's output spreads past its bounds unless clipped: on the Pixel (.327, .328) it
-    // reached about 110 px above the mini player and ended in a hard edge across the list.
+    // Clip the blurred layer: its output spreads past its bounds, ending in a hard edge across the list.
     layer.clip = true
-    layer.record {
+    layer.record(IntSize(ceil(reads.width).toInt(), ceil(reads.height).toInt())) {
         drawRect(backdrop)
-        translate(-at.x, -at.y) { drawLayer(frost.content) }
+        translate(-at.x - reads.left, -at.y - reads.top) { drawLayer(frost.content) }
     }
-    clipRect { drawLayer(layer) }
+    clipRect { translate(reads.left, reads.top) { drawLayer(layer) } }
 }
+
+/** How far past a surface its blur reads, in blur radii: Android's blur kernel reaches about 1.7. */
+internal const val FROST_REACH = 2f
+
+/**
+ * The part of the page a surface of [size] at [at] blurs, in the surface's coordinates: [reach] past
+ * each edge, stopping at the [page]'s edges. Blurring only the strip under the surface clamps its edge
+ * rows, so each line of text crossing an edge flickers the whole edge.
+ */
+internal fun frostReads(at: Offset, size: Size, page: IntSize, reach: Float): Rect = Rect(
+    left = 0f - reach.coerceAtMost(at.x).coerceAtLeast(0f),
+    top = 0f - reach.coerceAtMost(at.y).coerceAtLeast(0f),
+    right = size.width + reach.coerceAtMost(page.width - at.x - size.width).coerceAtLeast(0f),
+    bottom = size.height + reach.coerceAtMost(page.height - at.y - size.height).coerceAtLeast(0f),
+)
 
 internal val NAV_BAR_TOP_ROOM: Dp = 6.dp

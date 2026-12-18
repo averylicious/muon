@@ -3,6 +3,7 @@ package dev.avery.muon
 import android.os.Bundle
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import org.junit.After
 import org.junit.Assert.*
@@ -81,3 +82,6 @@ class QueueInsertionTest {
     private fun song(id: String) = MediaItem.Builder().setMediaId(id)
         .setUri("http://192.168.1.10:7814/api1/file/42").build()
 }
+
+internal fun undoQueueInsertion(player: Player, insertion: QueueInsertion): Boolean =
+    applyInsertionUndo(player, Bundle().apply { putString("token", insertion.token) })

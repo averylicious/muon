@@ -22,7 +22,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.SQLiteMode
 
-/** Actual index/caches: count agrees with visible completeness without projecting metadata or covers. */
+/** Actual index/caches: the saved library's counts agree with what is listed as complete. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], manifest = Config.NONE)
 @SQLiteMode(SQLiteMode.Mode.NATIVE)
@@ -54,10 +54,9 @@ class SavedCompleteCountTest {
         put("x".repeat(1200), "hidden", Download.STATE_COMPLETED)
         for (key in listOf("saved/normal", "shared", "saved/retained", "saved/other-stop", "saved/removing", "saved/failed", "hidden")) seed(key)
         seed("saved/partial", partial = true)
-        val expected = savedInventory(SavedShelf.Phone, index, cache, PlayedClaims.none()) { false }
-            .count { it.complete }.toLong()
-        assertEquals(4L, expected)
-        assertEquals(expected, countCompleteSavedCopies(SavedShelf.Phone, index, cache, true))
+        val listed = savedInventory(SavedShelf.Phone, index, cache, PlayedClaims.none()) { false }
+        assertEquals(4, listed.count { it.complete })
+        assertEquals(4, savedLibraryReady(listed).completeCount)
         assertEquals(retained.request, index.getDownload(retained.request.id)?.request)
         assertArrayEquals(large, index.getDownload(retained.request.id)?.request?.data)
         assertEquals(Download.STATE_STOPPED, index.getDownload(retained.request.id)?.state)
@@ -71,11 +70,13 @@ class SavedCompleteCountTest {
         // An index row claims this played key. The played copy stays visible/complete but not removable.
         put("odd", "played:known", Download.STATE_COMPLETED)
         val claims = PlayedClaims().apply { read(index) }
-        val expected = savedInventory(SavedShelf.Phone, index, cache, claims) { false }.count { it.complete }.toLong()
-        assertEquals(2L, expected)
-        assertEquals(expected, countCompleteSavedCopies(SavedShelf.Phone, index, cache, true))
-        assertEquals(0L, countCompleteSavedCopies(SavedShelf.Phone, index, cache, false))
-        assertEquals(0L, countCompleteSavedCopies(SavedShelf.Card, index, cache, true))
+        val listed = savedInventory(SavedShelf.Phone, index, cache, claims) { false }
+        assertEquals(2, listed.count { it.complete })
+        assertEquals(2, savedLibraryReady(listed).completeCount)
+        assertEquals(2, savedLibraryReady(listed).playedCount)
+        // Played copies are listed only from the phone's cache.
+        assertEquals(0, savedLibraryReady(savedInventory(SavedShelf.Phone, index, cache, null) { false }).completeCount)
+        assertEquals(0, savedLibraryReady(savedInventory(SavedShelf.Card, index, cache, null) { false }).completeCount)
         assertArrayEquals(data, cache.getContentMetadata("played:unknown").get(SONG_METADATA, null as ByteArray?))
     }
 
@@ -95,10 +96,11 @@ class SavedCompleteCountTest {
                 }
             }
         }
-        assertThrows(IOException::class.java) { countCompleteSavedCopies(SavedShelf.Phone, faults, cache, true) }
+        assertThrows(IOException::class.java) { savedInventory(SavedShelf.Phone, faults, cache, PlayedClaims.none()) { false } }
         assertTrue(closed)
-        assertEquals(3L, countCompleteSavedCopies(SavedShelf.Phone, index, cache, true))
-        assertEquals(3, savedInventory(SavedShelf.Phone, index, cache, PlayedClaims.none()) { false }.size)
+        val listed = savedInventory(SavedShelf.Phone, index, cache, PlayedClaims.none()) { false }
+        assertEquals(3, savedLibraryReady(listed).completeCount)
+        assertEquals(3, listed.size)
     }
 
     private fun put(id: String, key: String, state: Int, data: ByteArray = byteArrayOf(0), stop: Int = 0): Download {

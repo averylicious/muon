@@ -10,6 +10,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.SystemBarStyle
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.*
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.contentcapture.ContentCaptureManager
 import androidx.core.content.ContextCompat
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
@@ -18,8 +20,13 @@ class MainActivity : ComponentActivity() {
     private var controller by mutableStateOf<MediaController?>(null)
     private var future: com.google.common.util.concurrent.ListenableFuture<MediaController>? = null
     private var controllerError by mutableStateOf<String?>(null)
+    @OptIn(ExperimentalComposeUiApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // While a content capture service (Android System Intelligence) listens, Compose rebuilds its
+        // semantics snapshot every frame. Off, that service can't read Muon's screens (Live Translate
+        // among others); accessibility keeps its own snapshot and is unaffected.
+        ContentCaptureManager.isEnabled = false
         // Installs from before the storage review was retired still carry this shortcut.
         runCatching { getSystemService(ShortcutManager::class.java)?.removeDynamicShortcuts(listOf("review-saved-storage")) }
         volumeControlStream = AudioManager.STREAM_MUSIC

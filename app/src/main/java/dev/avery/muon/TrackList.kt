@@ -1,12 +1,10 @@
 package dev.avery.muon
 
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -21,7 +19,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -35,22 +39,14 @@ internal fun TrackList(tracks: List<TauonTrack>, endpoint: ServerEndpoint?, curr
     sections: ((TauonTrack) -> String)? = null, header: (LazyListScope.() -> Unit)? = null,
     actions: ((TauonTrack) -> Unit)? = null, play: (TauonTrack, Int) -> Unit) {
     if (tracks.isEmpty() && loading) PlaceholderRows()
-    // A list of one full-height item rather than a plain box: an empty library is exactly when a
-    // refresh is wanted, and a pull gesture needs something scrollable to pull.
-    else if (tracks.isEmpty()) LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LocalUnderBars.current)) {
-        item {
-            Box(Modifier.fillParentMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
-                Text(emptyText, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-    } else {
+    else if (tracks.isEmpty()) EmptyMessageList(emptyText)
+    else {
         val keys = remember(tracks) { trackKeys(tracks) }
         // Only the real list takes [state]: a moment of loading or emptiness must not clamp a
         // position the caller is keeping.
-        // With [sections], the list is alphabetical and its thumb can be grabbed to jump through it.
         val indicator = rememberScrollIndicator(state)
         val grabbable = sections != null
-        // Under glass bars the list runs on behind them; its indicator and letter scroller stop above.
+        // Under see-through bars the list runs on behind them; its indicator and letter scroller stop above.
         val under = LocalUnderBars.current
         Box {
             LazyColumn(Modifier.scrollIndicator(indicator, MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
@@ -59,7 +55,7 @@ internal fun TrackList(tracks: List<TauonTrack>, endpoint: ServerEndpoint?, curr
                 state = state, contentPadding = PaddingValues(bottom = 12.dp + under)) {
                 header?.invoke(this)
                 itemsIndexed(tracks, key = { i, _ -> keys[i] }, contentType = { _, _ -> "track" }) { i, t ->
-                    TrackRow(t, endpoint, i == currentIndex, playing, ready,
+                    TrackRow(t, endpoint, i == currentIndex, playing && i == currentIndex, ready,
                         Modifier.animateItem(placementSpec = motionSpatial()), actions = actions?.let { { it(t) } },
                         place = groupPlace(i, tracks.size)) { play(t, i) }
                 }
@@ -73,74 +69,38 @@ internal fun TrackList(tracks: List<TauonTrack>, endpoint: ServerEndpoint?, curr
     }
 }
 
-/**
- * One song: cover, title, a line under it, and length. The current song sits on a tonal surface with
- * the equalizer over its cover. [subtitle] defaults to the credits and album. With Expressive motion
- * and a [place], the song is a row of its list's joined group (the Refined mockup), like On this device.
- */
+/** With a [place], the song is a row of its list's joined group. */
 @Composable
 internal fun TrackRow(t: TauonTrack, endpoint: ServerEndpoint?, current: Boolean, playing: Boolean, ready: Boolean,
     modifier: Modifier = Modifier, subtitle: String = trackSubtitle(t.artist, t.album, t.playable),
     actions: (() -> Unit)? = null, place: GroupPlace? = null, play: () -> Unit) {
-    if (Expressive.motion) {
-        val group = place?.let { groupShape(it, current) }
-        // The item's own modifier (its placement animation) goes on the outermost layout, the swipe's,
-        // and so does the gap above a joined row, so the swipe's action fills only the row itself.
-        val outer = if (place == null || place.startsGroup) modifier else modifier.padding(top = GROUP_GAP)
-        SwipeToQueue(t, t.playable && ready, outer, shape = group ?: RoundedCornerShape(16.dp),
-            inset = if (group != null) GROUP_INSET else 12.dp) {
-            ExpressiveTrackRow(t, endpoint, current, playing, ready, Modifier, subtitle, actions, group, play)
-        }
-        return
-    }
-    val colors = MaterialTheme.colorScheme
-    Row(modifier.fillMaxWidth().heightIn(min = 64.dp)
-        .padding(horizontal = 12.dp)
-        // The current track sits on its own tonal surface, with the equalizer over its cover, so it
-        // is marked by something appearing and moving rather than only by a change of hue.
-        .clip(RoundedCornerShape(16.dp))
-        .then(if (current) Modifier.background(colors.secondaryContainer) else Modifier)
-        // A long press opens the song's actions (#46).
-        .combinedClickable(enabled = t.playable && ready, onLongClickLabel = if (actions != null) "Song actions" else null,
-            onLongClick = actions, onClick = play)
-        .padding(start = 12.dp, end = if (actions != null) 0.dp else 12.dp, top = 8.dp, bottom = 8.dp)
-        .then(if (current) Modifier.semantics { stateDescription = "Now playing" } else Modifier),
-        verticalAlignment = Alignment.CenterVertically) {
-        TrackCover(t, endpoint, current, playing)
-        Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
-            Text(t.title.ifBlank { "Untitled" }, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                color = if (current) colors.onSecondaryContainer else colors.onSurface,
-                fontWeight = if (current) FontWeight.SemiBold else FontWeight.Medium)
-            // An untagged file has nothing to say here, so the line is left out rather than
-            // printed as a stray separator.
-            if (subtitle.isNotEmpty()) Text(subtitle,
-                color = if (current) colors.onSecondaryContainer.copy(alpha = 0.8f) else colors.onSurfaceVariant,
-                maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
-        }
-        // A minimum width keeps the durations on one right edge; a long duration or a large font
-        // scale grows the column instead of clipping, taking the space from the title beside it.
-        Text(formatTime(t.durationMs), style = MaterialTheme.typography.labelSmall,
-            color = if (current) colors.onSecondaryContainer else colors.onSurfaceVariant, textAlign = TextAlign.End,
-            maxLines = 1, softWrap = false, modifier = Modifier.widthIn(min = 44.dp))
-        // No saved-copy badge on a live song (#213): a copy kept under its number may be another song.
-        actions?.let { SongMenuButton(t.title, t.artist, if (current) colors.onSecondaryContainer else colors.onSurfaceVariant, it) }
+    // The current song's pill is the list item's selected shape, so the group shape is the resting one.
+    val group = place?.let { groupShape(it, current = false) }
+    // The item's own modifier (its placement animation) goes on the outermost layout, the swipe's,
+    // and so does the gap above a joined row, so the swipe's action fills only the row itself.
+    val outer = if (place == null || place.startsGroup) modifier else modifier.padding(top = GROUP_GAP)
+    SwipeToQueue(t, t.playable && ready, outer, shape = if (group != null && current) GroupPill else group ?: LoneRow,
+        inset = if (group != null) GROUP_INSET else 12.dp) {
+        ExpressiveTrackRow(t, endpoint, current, playing, ready, Modifier, subtitle, actions, group, play)
     }
 }
 
 /**
- * The ⋮ at the end of a song row, in every list that has a song panel: it opens the same panel as a
- * long press, so the panel is one tap away as well as one hold (the user's request, 2026-10-23).
+ * The ⋮ icon, made once for the app: a painter per song row was most of the button's composition while
+ * scrolling. Compose shares a vector's rendering and tints at draw, so rows of either colour share it.
  */
+internal val LocalMenuIcon = staticCompositionLocalOf<Painter?> { null }
+
+/** Opens the same panel as a long press, so the panel is one tap away as well as one hold. */
 @Composable
 internal fun SongMenuButton(title: String, artist: String, tint: Color, open: () -> Unit) {
     val who = displayCredits(artist)
     IconButton(onClick = open, colors = IconButtonDefaults.iconButtonColors(contentColor = tint),
         modifier = Modifier.size(48.dp).semantics {
             contentDescription = "More options for ${title.ifBlank { "Untitled" }}" + if (who.isNotBlank()) ", $who" else ""
-        }) { MuonIcon("more") }
+        }) { Icon(LocalMenuIcon.current ?: painterResource(iconRes("more")), contentDescription = null, Modifier.size(24.dp)) }
 }
 
-/** A song's cover, with the equalizer over it while it is the current song. */
 @Composable
 private fun TrackCover(t: TauonTrack, endpoint: ServerEndpoint?, current: Boolean, playing: Boolean) {
     Box(Modifier.size(52.dp).clip(RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
@@ -152,29 +112,61 @@ private fun TrackCover(t: TauonTrack, endpoint: ServerEndpoint?, current: Boolea
     }
 }
 
+private val LoneRow = RoundedCornerShape(16.dp)
+private val GroupPill = RoundedCornerShape(GROUP_END)
+
 /**
- * [TrackRow] as Material 3 Expressive's list item (the Canary experiment): the same cover, lines,
- * length and download mark, and the current song on the same tonal surface, but the row's corners
- * morph while it is pressed. It uses the plain click overload, which adds no semantics of its own,
- * so a song is still announced as a song ("Now playing" on the current one), not as a radio button.
- * A row that cannot play keeps its colours, as the hand-built row did.
+ * The current song is the list item's selected state; a row that cannot play keeps its colours, so the
+ * disabled ones follow [current] too. Remembered per theme: every row of a fling asks for them.
  */
+@Composable
+private fun trackRowColors(joined: Boolean, current: Boolean): ListItemColors {
+    val scheme = MaterialTheme.colorScheme
+    val base = if (joined) ListItemDefaults.segmentedColors() else ListItemDefaults.colors()
+    return remember(base, scheme, joined, current) {
+        val rest = if (joined) scheme.surfaceContainerLow else Color.Transparent
+        val selectedQuiet = scheme.onSecondaryContainer.copy(alpha = 0.8f)
+        val ground = if (current) scheme.secondaryContainer else rest
+        val ink = if (current) scheme.onSecondaryContainer else scheme.onSurface
+        val quiet = if (current) selectedQuiet else scheme.onSurfaceVariant
+        base.copy(containerColor = rest, contentColor = scheme.onSurface,
+            supportingContentColor = scheme.onSurfaceVariant, trailingContentColor = scheme.onSurfaceVariant,
+            selectedContainerColor = scheme.secondaryContainer, selectedContentColor = scheme.onSecondaryContainer,
+            selectedSupportingContentColor = selectedQuiet, selectedTrailingContentColor = selectedQuiet,
+            disabledContainerColor = ground, disabledContentColor = ink,
+            disabledSupportingContentColor = quiet, disabledTrailingContentColor = quiet,
+            disabledLeadingContentColor = ink)
+    }
+}
+
 @Composable
 private fun ExpressiveTrackRow(t: TauonTrack, endpoint: ServerEndpoint?, current: Boolean, playing: Boolean,
     ready: Boolean, modifier: Modifier, subtitle: String, actions: (() -> Unit)?, group: Shape?, play: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    // A joined row has its own tonal ground, as On this device's rows do; a lone row stays clear.
-    val rest = if (group != null) colors.surfaceContainerLow else Color.Transparent
-    val ground by animateColorAsState(if (current) colors.secondaryContainer else rest, motionMedium(), label = "row ground")
-    val ink = if (current) colors.onSecondaryContainer else colors.onSurface
     val quiet = if (current) colors.onSecondaryContainer.copy(alpha = 0.8f) else colors.onSurfaceVariant
+    val defaultShapes = ListItemDefaults.shapes()
+    val shapes = remember(defaultShapes, group) {
+        defaultShapes.copy(shape = group ?: LoneRow, selectedShape = if (group != null) GroupPill else LoneRow)
+    }
+    val rowColors = trackRowColors(joined = group != null, current = current)
+    // One accessibility node per row: Compose walks every node each frame while an accessibility service
+    // is on, and the texts and menu button would each be one. Cleared after the inset, so focus outlines
+    // the card; the list item's own semantics (its selected radio-button role too) come after this
+    // modifier, so they are cleared as well.
     val rowModifier = modifier.fillMaxWidth().padding(horizontal = if (group != null) GROUP_INSET else 12.dp)
-        .then(if (current) Modifier.semantics { stateDescription = "Now playing" } else Modifier)
+        .clearAndSetSemantics {
+            contentDescription = trackRowLabel(t.title, subtitle, t.durationMs)
+            // A joined row also shows "Playing" or "Paused" in words, so it says that too.
+            if (current) stateDescription = listOfNotNull("Now playing",
+                if (group != null) (if (playing) "Playing" else "Paused") else null).joinToString(", ")
+            // Not disabled() when the menu stays: a disabled node loses its long click and refuses actions.
+            if (t.playable && ready) onClick { play(); true } else if (actions == null) disabled()
+            actions?.let { open -> onLongClick("More options") { open(); true } }
+        }
     val padding = PaddingValues(start = 12.dp, end = if (actions != null) 0.dp else 12.dp, top = 8.dp, bottom = 8.dp)
     val leading: @Composable () -> Unit = { TrackCover(t, endpoint, current, playing) }
     // An untagged file has nothing to say here, so the line is left out. A joined row that is the
-    // current song adds "Playing" or "Paused" under it, in words as well as the cover's bars (the
-    // Refined mockup), changing in place.
+    // current song says "Playing" or "Paused" in words as well as the cover's bars.
     val status = group != null && current
     val supporting: (@Composable () -> Unit)? = if (subtitle.isEmpty() && !status) null else {
         {
@@ -202,37 +194,18 @@ private fun ExpressiveTrackRow(t: TauonTrack, endpoint: ServerEndpoint?, current
         Text(t.title.ifBlank { "Untitled" }, maxLines = 1, overflow = TextOverflow.Ellipsis,
             fontWeight = if (current) FontWeight.SemiBold else FontWeight.Medium)
     }
-    // A long press opens the song's actions (#46).
-    val longLabel = if (actions != null) "Song actions" else null
-    if (group != null) SegmentedListItem(onClick = play, shapes = ListItemDefaults.shapes(shape = group), modifier = rowModifier,
-        enabled = t.playable && ready, onLongClick = actions, onLongClickLabel = longLabel,
-        colors = ListItemDefaults.segmentedColors(containerColor = ground, contentColor = ink,
-            supportingContentColor = quiet, trailingContentColor = quiet,
-            disabledContainerColor = ground, disabledContentColor = ink,
-            disabledSupportingContentColor = quiet, disabledTrailingContentColor = quiet,
-            disabledLeadingContentColor = ink),
+    // Centred however many lines in both: Material top-aligns a tall row's cover.
+    if (group != null) SegmentedListItem(selected = current, onClick = play, shapes = shapes, modifier = rowModifier,
+        enabled = t.playable && ready, onLongClick = actions, colors = rowColors,
         contentPadding = padding, leadingContent = leading, supportingContent = supporting, trailingContent = trailing,
-        // Centred however many lines: Material puts a three-line row's cover at the top, which left the
-        // playing song's cover above its middle once its Playing line was added (the user's screenshot).
         verticalAlignment = Alignment.CenterVertically, content = title)
-    else ListItem(onClick = play, enabled = t.playable && ready, onLongClick = actions, onLongClickLabel = longLabel,
-        modifier = rowModifier,
-        shapes = ListItemDefaults.shapes(shape = RoundedCornerShape(16.dp)),
-        colors = ListItemDefaults.colors(containerColor = ground, contentColor = ink,
-            supportingContentColor = quiet, trailingContentColor = quiet,
-            disabledContainerColor = ground, disabledContentColor = ink,
-            disabledSupportingContentColor = quiet, disabledTrailingContentColor = quiet,
-            disabledLeadingContentColor = ink),
+    else ListItem(selected = current, onClick = play, enabled = t.playable && ready, onLongClick = actions,
+        modifier = rowModifier, shapes = shapes, colors = rowColors,
         contentPadding = padding, leadingContent = leading, supportingContent = supporting, trailingContent = trailing,
-        // Centred however many lines: Material puts a three-line row's cover at the top, which left the
-        // playing song's cover above its middle once its Playing line was added (the user's screenshot).
         verticalAlignment = Alignment.CenterVertically, content = title)
 }
 
-/**
- * Shown while the first library load runs. Without it the screen reads as an empty library until
- * every playlist has been fetched, which is the wrong message while it is still working.
- */
+// Without these rows the screen reads as an empty library until every playlist has been fetched.
 @Composable
 private fun PlaceholderRows() {
     val colour = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.12f)
@@ -242,7 +215,7 @@ private fun PlaceholderRows() {
                 verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(52.dp).clip(RoundedCornerShape(10.dp)).background(colour))
                 Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
-                    // Uneven widths so it reads as a list of titles rather than as a broken grid.
+                    // Uneven widths so it reads as a list of titles.
                     Box(Modifier.fillMaxWidth(if (index % 3 == 0) 0.7f else 0.5f).height(12.dp)
                         .clip(RoundedCornerShape(6.dp)).background(colour))
                     Spacer(Modifier.height(8.dp))
@@ -255,15 +228,10 @@ private fun PlaceholderRows() {
 }
 
 /**
- * The line under a track's title.
- *
- * Only what the file actually carries: a tag that is missing or blank is left out, and so is the
- * separator that would have introduced it, rather than showing a dot with nothing either side of
- * it. Nothing is invented to fill the gap — a file with no tags simply has no second line.
- *
- * A track the server will not stream says so first, and keeps its artist for recognition; its
- * album is left out, as it always has been, because the reason it cannot play is the more useful
- * half of a single line.
+ * Only what the file actually carries: a tag that is missing or blank is left out with its separator,
+ * so a file with no tags gives an empty line. A track the server will not stream says so first, and
+ * keeps its artist for recognition; its album is left out, because the reason it cannot play is the
+ * more useful half of a single line.
  */
 internal fun trackSubtitle(artist: String, album: String, playable: Boolean): String =
     listOfNotNull(
@@ -271,5 +239,10 @@ internal fun trackSubtitle(artist: String, album: String, playable: Boolean): St
         displayCredits(artist).ifBlank { null },
         if (playable) album.trim().ifBlank { null } else null,
     ).joinToString(" · ")
+
+/** What a screen reader says for a song row: title, then the visible second line, then the length. */
+internal fun trackRowLabel(title: String, subtitle: String, durationMs: Long): String =
+    listOfNotNull(title.ifBlank { "Untitled" }, subtitle.replace(" · ", ", ").ifBlank { null }, formatTime(durationMs))
+        .joinToString(", ")
 
 internal fun formatTime(ms: Long): String = "${ms / 60000}:${(ms / 1000 % 60).toString().padStart(2, '0')}"

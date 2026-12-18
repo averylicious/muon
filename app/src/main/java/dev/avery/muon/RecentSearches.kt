@@ -21,9 +21,6 @@ internal fun recentSearchesAfter(recent: List<String>, query: String, kept: Int 
     return (listOf(clean) + recent.filterNot { it.equals(clean, ignoreCase = true) }).take(kept)
 }
 
-internal fun recentSearchesWithout(recent: List<String>, query: String): List<String> =
-    recent.filterNot { it.equals(query.trim(), ignoreCase = true) }
-
 /** Stored one per line: a search box gives no way to type a line break. */
 internal fun encodeRecentSearches(recent: List<String>): String = recent.joinToString("\n")
 
@@ -39,8 +36,6 @@ internal class RecentSearches(private val prefs: SharedPreferences) {
 
     /** Call only for a search the user acted on: submitted from the keyboard, or one whose result they opened. */
     fun remember(query: String) = store(recentSearchesAfter(items, query))
-
-    fun forget(query: String) = store(recentSearchesWithout(items, query))
 
     fun clear() = store(emptyList())
 

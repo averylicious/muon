@@ -167,7 +167,3 @@ The APK verifier checks both variants, including the diagnostic app, after manif
 - **Dependency graph** (`.github/workflows/dependency-graph.yml`) runs `gradle/actions/dependency-submission` on `main` pushes that change `*.gradle.kts`, `gradle/**` or the workflow itself, and on manual dispatch. It never runs for PRs, uses no secrets, and holds `contents: write` only to submit the resolved Gradle dependencies, which feed GitHub's dependency graph and Dependabot alerts. It verifies the wrapper first and disables Gradle caching, since the action restores and runs Gradle in one step that `isolate_gradle_distribution.py` cannot guard. Submission is inventory, not verification: it does not authenticate artifacts or enable Gradle dependency verification.
 
 The earlier observation-only **Dependency inventory** workflow (checksum candidates, cold Robolectric runtime and SDK tool inventories) was retired; its reviews remain under [`docs/archive/audits/`](archive/audits/).
-
-## Move verification bounds
-
-Move verification uses two fixed 256 KiB comparison buffers per comparison, at most two comparisons (1 MiB total), and compares every byte, so cancellation can wait through one bounded refill. Ordinary playback read-ahead is unchanged. Record device results before claiming a speedup.

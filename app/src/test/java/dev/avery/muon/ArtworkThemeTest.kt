@@ -4,7 +4,10 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.lerp
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -46,14 +49,66 @@ class ArtworkThemeTest {
         val grey = 0xFF808080.toInt()
         val red = hsl(0f, 0.9f, 0.5f)
         // Mostly grey, with a red accent: red is the seed.
-        val (hue, saturation) = hueAndSaturation(coverSeed(List(80) { grey } + List(20) { red })!!)
+        val (hue, saturation) = hueAndSaturation(coverSeed((List(80) { grey } + List(20) { red }).toIntArray())!!)
         assertEquals(0f, minOf(hue, 360f - hue), 2f)
         assertTrue(saturation > 0.8f)
     }
 
     @Test fun aGreyCoverGivesAGreySeed() {
-        val (_, saturation) = hueAndSaturation(coverSeed(List(50) { 0xFF404040.toInt() } + List(50) { 0xFFB0B0B0.toInt() })!!)
+        val (_, saturation) = hueAndSaturation(coverSeed((List(50) { 0xFF404040.toInt() } + List(50) { 0xFFB0B0B0.toInt() }).toIntArray())!!)
         assertEquals(0f, saturation, 0.01f)
-        assertNull(coverSeed(emptyList()))
+        assertNull(coverSeed(IntArray(0)))
+    }
+
+    @Test fun gridSampleTakesEveryStepthPixelOfEveryStepthRow() {
+        // 5 by 3, each pixel its own index.
+        val pixels = IntArray(15) { it }
+        assertArrayEquals(intArrayOf(0, 2, 4, 10, 12, 14), gridSample(pixels, width = 5, height = 3, step = 2))
+        assertArrayEquals(pixels, gridSample(pixels, width = 5, height = 3, step = 1))
+    }
+
+    private fun assertClose(where: String, expected: Color, actual: Color) {
+        assertEquals("$where red", expected.red, actual.red, 1f / 255)
+        assertEquals("$where green", expected.green, actual.green, 1f / 255)
+        assertEquals("$where blue", expected.blue, actual.blue, 1f / 255)
+        assertEquals("$where alpha", expected.alpha, actual.alpha, 1f / 255)
+    }
+
+    private val light = lightColorScheme()
+    private val tinted = artworkScheme(darkColorScheme(), hsl(200f, 0.8f, 0.5f), dark = true, pureBlack = false)
+
+    @Test fun lerpColorSchemeEndsAtEachScheme() {
+        val start = lerpColorScheme(light, tinted, 0f)
+        val end = lerpColorScheme(light, tinted, 1f)
+        assertClose("start primary", light.primary, start.primary)
+        assertClose("start background", light.background, start.background)
+        assertClose("start outlineVariant", light.outlineVariant, start.outlineVariant)
+        assertClose("end primary", tinted.primary, end.primary)
+        assertClose("end background", tinted.background, end.background)
+        assertClose("end outlineVariant", tinted.outlineVariant, end.outlineVariant)
+    }
+
+    @Test fun lerpColorSchemeMovesEveryTintedRoleTogether() {
+        val half = lerpColorScheme(light, tinted, 0.5f)
+        assertClose("primary", lerp(light.primary, tinted.primary, 0.5f), half.primary)
+        assertClose("onSecondaryContainer", lerp(light.onSecondaryContainer, tinted.onSecondaryContainer, 0.5f), half.onSecondaryContainer)
+        assertClose("surfaceContainerHighest", lerp(light.surfaceContainerHighest, tinted.surfaceContainerHighest, 0.5f),
+            half.surfaceContainerHighest)
+        assertClose("outline", lerp(light.outline, tinted.outline, 0.5f), half.outline)
+    }
+
+    @Test fun lerpColorSchemeTakesTheOtherRolesFromRest() {
+        val rest = darkColorScheme(error = Color.Magenta, tertiary = Color.Cyan)
+        val half = lerpColorScheme(light, tinted, 0.5f, rest = rest)
+        assertEquals(Color.Magenta, half.error)
+        assertEquals(Color.Cyan, half.tertiary)
+    }
+
+    @Test fun sameAnimatedRolesComparesColoursNotInstances() {
+        val seed = hsl(30f, 0.7f, 0.5f)
+        val base = darkColorScheme()
+        assertTrue(sameAnimatedRoles(artworkScheme(base, seed, dark = true, pureBlack = false),
+            artworkScheme(base, seed, dark = true, pureBlack = false)))
+        assertFalse(sameAnimatedRoles(base, artworkScheme(base, seed, dark = true, pureBlack = false)))
     }
 }
