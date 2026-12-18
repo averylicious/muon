@@ -19,7 +19,7 @@ Work in the Muon repository. Read AGENTS.md and docs/STATE.md first.
 Task: <feature or bug, expected behaviour, scope limits>
 
 Make a focused change on a dedicated branch and worktree and open a PR into
-<main or gen-4-progressive-blur>, following docs/parallel-tracks.md. Add
+<main or gen-5-living-surfaces>, following docs/parallel-tracks.md. Add
 meaningful tests and use the GitHub Actions build. Record your actual model,
 tool/client, effort and role in the PR (not reported if unknown).
 

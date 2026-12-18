@@ -108,13 +108,13 @@ ruleset() {
   fi
 }
 
-ruleset 'Protect gen-4-progressive-blur' "$(cat <<JSON
+ruleset 'Protect gen-5-living-surfaces' "$(cat <<JSON
 {
-  "name": "Protect gen-4-progressive-blur",
+  "name": "Protect gen-5-living-surfaces",
   "target": "branch",
   "enforcement": "active",
   "bypass_actors": [],
-  "conditions": {"ref_name": {"include": ["refs/heads/gen-4-progressive-blur"], "exclude": []}},
+  "conditions": {"ref_name": {"include": ["refs/heads/gen-5-living-surfaces"], "exclude": []}},
   "rules": [
     {"type": "pull_request", "parameters": {
       "required_approving_review_count": 0, "dismiss_stale_reviews_on_push": false,

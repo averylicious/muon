@@ -4,7 +4,7 @@
 
 ## Integration
 
-- Track / destination: <!-- main or gen-4-progressive-blur -->
+- Track / destination: <!-- main or gen-5-living-surfaces -->
 - Destination commit included in this head: <!-- full SHA; refresh before merging -->
 - Cross-track source / forward-sync: <!-- source PR/commit, sync needed, or not applicable -->
 - Shared contracts affected: <!-- settings/schema, storage, playback/API, build/CI, or None -->
