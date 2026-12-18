@@ -51,4 +51,22 @@ class LyricsPreferencesTest {
         assertEquals(1, clears)
         assertNull(cache.read("a"))
     }
+
+    @Test fun separateInstancesStayInSyncWhileObserving() {
+        val settings = LyricsPreferences(prefs)
+        val screen = LyricsPreferences(prefs)
+        val stop = screen.observe()
+        try {
+            settings.chooseOnline(true)
+            assertEquals(true, screen.online)
+            settings.dismissHint()
+            assertEquals(true, screen.hintDismissed)
+            settings.chooseOnline(false)
+            assertEquals(false, screen.online)
+        } finally {
+            stop()
+        }
+        settings.chooseOnline(true)
+        assertEquals(false, screen.online)
+    }
 }

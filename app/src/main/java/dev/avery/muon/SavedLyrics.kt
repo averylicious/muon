@@ -104,19 +104,22 @@ internal fun decodeSavedLyrics(bytes: ByteArray): String? {
 
 /** What a saved copy's Lyrics view shows. */
 internal sealed interface SavedLyricsView {
-    data class Synced(val lines: List<LyricLine>) : SavedLyricsView
+    data class Synced(val lines: List<LyricLine>, val source: LyricsSource = LyricsSource.Lrclib) : SavedLyricsView
     data class Plain(val text: String) : SavedLyricsView
     data class Message(val text: String) : SavedLyricsView
 }
 
 /**
- * Only what is already on the phone, never the network: timed lyrics LRCLIB already answered for the
- * live song ([cached], null when online lyrics are off), then Tauon's stored plain text, then
- * Instrumental if LRCLIB said so.
+ * Only what is already on the phone, never the network: cached LRCLIB timing ([cached], null when
+ * online lyrics are off), then Tauon's stored lyrics (synced if LRC), then Instrumental.
  */
 internal suspend fun savedLyricsView(cached: suspend () -> SyncedLookup?, stored: suspend () -> String?): SavedLyricsView {
     val synced = cached()
-    (synced as? SyncedLookup.Found)?.lrc?.let(::parseLrc)?.let { return SavedLyricsView.Synced(it) }
-    stored()?.let { return SavedLyricsView.Plain(it) }
+    (synced as? SyncedLookup.Found)?.lrc?.let(::parseLrc)?.let { return SavedLyricsView.Synced(it, LyricsSource.Lrclib) }
+    stored()?.let { text ->
+        parseLrc(text)?.let { return SavedLyricsView.Synced(it, LyricsSource.Tauon) }
+        if (isInstrumentalLrc(text)) return SavedLyricsView.Message("Instrumental")
+        return SavedLyricsView.Plain(text)
+    }
     return SavedLyricsView.Message(if (synced == SyncedLookup.Instrumental) "Instrumental" else "No saved lyrics")
 }

@@ -62,16 +62,16 @@ private fun Lyrics(item: MediaItem?, embedded: Boolean, position: () -> Long, pl
     back: () -> Unit) {
     var lyrics by remember { mutableStateOf("Loading lyrics…") }
     var failure by remember { mutableStateOf(false) }
-    // Real text rather than a placeholder, which is set smaller and carries no footnote.
+    // Real text rather than a placeholder, which is set smaller and carries no credit.
     var found by remember { mutableStateOf(false) }
     var attempt by remember { mutableIntStateOf(0) }
-    // Set only when the user has turned online lyrics on and LRCLIB has some.
     var synced by remember { mutableStateOf<List<LyricLine>?>(null) }
+    var credit by remember { mutableStateOf<String?>(null) }
     var loaded by remember { mutableStateOf(false) }
     val prefs = rememberLyricsPreferences()
     val context = LocalContext.current
     LaunchedEffect(attempt, prefs.online) {
-        failure = false; found = false; synced = null; loaded = false
+        failure = false; found = false; synced = null; credit = null; loaded = false
         if (item == null) { lyrics = "Play a song to view lyrics"; return@LaunchedEffect }
         // Not asked of Tauon by track number, which may now name another song, nor of LRCLIB ([savedLyricsView]).
         if (isSavedHandle(item.mediaId)) {
@@ -80,28 +80,28 @@ private fun Lyrics(item: MediaItem?, embedded: Boolean, position: () -> Long, pl
                 catch (e: CancellationException) { throw e } catch (e: Exception) { null }
             }, stored = { withContext(Dispatchers.IO) { runCatching { OfflineStore.savedLyrics(item.mediaId) }.getOrNull() } })
             when (view) {
-                is SavedLyricsView.Synced -> synced = view.lines
-                is SavedLyricsView.Plain -> { lyrics = view.text; found = true }
+                is SavedLyricsView.Synced -> { synced = view.lines; credit = lyricsCredit(synced = true, view.source) }
+                is SavedLyricsView.Plain -> { lyrics = view.text; credit = lyricsCredit(synced = false, LyricsSource.Tauon); found = true }
                 is SavedLyricsView.Message -> lyrics = view.text
             }
             return@LaunchedEffect
         }
         lyrics = "Loading lyrics…"
-        // Online first when it is on, Tauon's text when LRCLIB has nothing; a failed lookup is not the
-        // user's problem while Tauon may still have words, so it falls through quietly.
-        if (prefs.online) synced = try {
-            (songSyncedLyrics(context, item, network = true) as? SyncedLookup.Found)?.lrc?.let(::parseLrc)
-        } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
-        if (synced != null) { loaded = true; return@LaunchedEffect }
-        try {
-            val id = item.mediaId.substringAfterLast('/').toLong()
-            val endpoint = ServerEndpoint.parse(item.mediaId.substringBeforeLast('/'))
-            val text = TauonApi(endpoint).lyrics(id)
-            found = text.isNotBlank()
-            lyrics = text.ifBlank { "No lyrics in Tauon" }
-            loaded = true
-        } catch (e: CancellationException) { throw e }
-        catch (e: Exception) { lyrics = friendlyError(e); failure = true }
+        val view = resolveLiveLyrics(
+            online = prefs.online,
+            lrclib = { songSyncedLyrics(context, item, network = true) },
+            tauon = {
+                val id = item.mediaId.substringAfterLast('/').toLong()
+                val endpoint = ServerEndpoint.parse(item.mediaId.substringBeforeLast('/'))
+                TauonApi(endpoint).lyrics(id)
+            },
+        )
+        when (view) {
+            is LiveLyricsView.Synced -> { synced = view.lines; credit = lyricsCredit(synced = true, view.source, view.fallback); loaded = true }
+            is LiveLyricsView.Plain -> { lyrics = view.text; credit = lyricsCredit(synced = false, LyricsSource.Tauon, view.fallback); found = true; loaded = true }
+            is LiveLyricsView.Message -> { lyrics = view.text; loaded = true }
+            is LiveLyricsView.Error -> { lyrics = view.text; failure = true }
+        }
     }
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
     val colors = MaterialTheme.colorScheme
@@ -137,13 +137,16 @@ private fun Lyrics(item: MediaItem?, embedded: Boolean, position: () -> Long, pl
                 windowInsets = WindowInsets(0, 0, 0, 0),
             )
             val lines = synced
-            if (lines != null) SyncedLines(lines, position, playing, seek, top = if (embedded) PLAYER_VIEW_EDGE else 0.dp)
+            if (lines != null) SyncedLines(lines, credit.orEmpty(), position, playing, seek, top = if (embedded) PLAYER_VIEW_EDGE else 0.dp)
             // On the bar title's 16 dp keyline, so the words line up under the song's name.
             else Column(Modifier.verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp).padding(top = if (embedded) PLAYER_VIEW_EDGE else 0.dp, bottom = 32.dp),
                 verticalArrangement = Arrangement.spacedBy(20.dp)) {
                 // The one place synced lyrics are offered: no dialog, and gone for good once closed or used.
                 if (loaded && !prefs.online && !prefs.hintDismissed) SyncedLyricsHint(turnOn = { prefs.chooseOnline(true) }, close = prefs::dismissHint)
+                if (found) credit?.let {
+                    Text(it, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                }
                 if (failure) ErrorCard(lyrics, "Retry", modifier = Modifier) { attempt++ }
                 else if (!found) Text(lyrics, style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant)
                 // Selectable, so a line can be copied out.
@@ -151,8 +154,6 @@ private fun Lyrics(item: MediaItem?, embedded: Boolean, position: () -> Long, pl
                     Text(lyrics, style = MaterialTheme.typography.titleLarge,
                         lineHeight = MaterialTheme.typography.headlineMedium.lineHeight)
                 }
-                if (found) Text("Plain lyrics from Tauon",
-                    style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
             }
         }
     }
@@ -200,7 +201,7 @@ private fun rememberLyricsClock(position: () -> Long, playing: Boolean): LongSta
 
 /** Lyrics in Focus: lines blur the further they are from the sung one (Blur switch on, Android 12+). */
 @Composable
-private fun SyncedLines(lines: List<LyricLine>, position: () -> Long, playing: Boolean, seek: (Long) -> Unit, top: Dp) {
+private fun SyncedLines(lines: List<LyricLine>, credit: String, position: () -> Long, playing: Boolean, seek: (Long) -> Unit, top: Dp) {
     val clock = rememberLyricsClock(position, playing)
     // Paused, the exact position, so a tapped line is the one shown rather than its successor.
     val lead = if (playing) SYNCED_LYRICS_LEAD_MS else 0L
@@ -218,7 +219,7 @@ private fun SyncedLines(lines: List<LyricLine>, position: () -> Long, playing: B
     val colors = MaterialTheme.colorScheme
     LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(top = top, bottom = 240.dp)) {
         item(key = "credit", contentType = "credit") {
-            Text("Synced lyrics from LRCLIB", style = MaterialTheme.typography.labelMedium, color = colors.primary,
+            Text(credit, style = MaterialTheme.typography.labelMedium, color = colors.primary,
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp))
         }
         itemsIndexed(lines, key = { i, _ -> i }, contentType = { _, _ -> "line" }) { i, line ->

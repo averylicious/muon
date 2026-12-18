@@ -412,7 +412,7 @@ private fun LyricsGroup() {
     val prefs = rememberLyricsPreferences()
     SettingsGroup {
         SettingsRow(index = 0, count = 1, headline = "Find synced lyrics online", leading = rowIcon("lyrics"),
-            supporting = "Sends title, artist, album, and length to LRCLIB (lrclib.net)",
+            supporting = "Sends title, artist, album, and length to LRCLIB (lrclib.net); falls back to Tauon",
             trailing = { Switch(checked = prefs.online, onCheckedChange = null) },
             toggled = prefs.online, onToggle = { prefs.chooseOnline(it) })
     }

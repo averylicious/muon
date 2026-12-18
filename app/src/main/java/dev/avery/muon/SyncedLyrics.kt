@@ -5,12 +5,14 @@ import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.os.SystemClock
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
@@ -36,12 +38,15 @@ data class LyricLine(val atMs: Long, val text: String)
 
 private val STAMP = Regex("""^\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?]""")
 private val OFFSET = Regex("""^\[offset:\s*([+-]?\d+)\s*]""", RegexOption.IGNORE_CASE)
+private val VOICE_PREFIX = Regex("""^v\d+:\s*""")
+private val WORD_STAMP = Regex("""<\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?>""")
+private val INSTRUMENTAL_TAG = Regex("""^\[instrumental:\s*true\s*]$""", RegexOption.IGNORE_CASE)
+private val META_TAG = Regex("""^\[[^\]]+]$""")
 
 /**
- * Parses LRC. Each line starts with one or more `[mm:ss.xx]` stamps (several repeat the line); a
- * `[offset:±ms]` tag moves every line, positive meaning earlier, as LRC defines it; other tags are
- * metadata and ignored. Lines come back in time order, never before 0, with blank ones kept as pauses.
- * Null when nothing in [text] is timed.
+ * Parses LRC. Each line starts with `[mm:ss.xx]` stamps; `[offset:±ms]` shifts every line (positive
+ * earlier); `v1:` prefixes, inline `<mm:ss.xx>` stamps, and metadata tags are stripped. Lines return
+ * in time order, never before 0, keeping blanks as pauses. Null when nothing in [text] is timed.
  */
 internal fun parseLrc(text: String): List<LyricLine>? {
     var offset = 0L
@@ -58,9 +63,85 @@ internal fun parseLrc(text: String): List<LyricLine>? {
             starts += (min.toLong() * 60 + sec.toLong()) * 1000 + ms
             rest = rest.substring(stamp.range.last + 1)
         }
-        starts.forEach { lines += LyricLine((it - offset).coerceAtLeast(0), rest.trim()) }
+        val words = rest.trim().replaceFirst(VOICE_PREFIX, "").replace(WORD_STAMP, "").trim()
+        starts.forEach { lines += LyricLine((it - offset).coerceAtLeast(0), words) }
     }
     return lines.takeIf { it.isNotEmpty() }?.sortedBy { it.atMs }
+}
+
+/** True when [text] contains only metadata tags including `[instrumental:true]`. */
+internal fun isInstrumentalLrc(text: String): Boolean {
+    var tagged = false
+    for (raw in text.lineSequence()) {
+        val line = raw.trim()
+        if (line.isEmpty()) continue
+        if (INSTRUMENTAL_TAG.matches(line)) { tagged = true; continue }
+        if (!META_TAG.matches(line)) return false
+    }
+    return tagged
+}
+
+internal enum class LyricsSource { Lrclib, Tauon }
+
+internal enum class LrclibFallback { NotFound, Unavailable }
+
+internal fun lyricsCredit(synced: Boolean, source: LyricsSource, fallback: LrclibFallback? = null): String {
+    val base = when {
+        source == LyricsSource.Lrclib -> "Synced lyrics from LRCLIB"
+        synced -> "Synced lyrics from Tauon"
+        else -> "Plain lyrics from Tauon"
+    }
+    return when (fallback) {
+        null -> base
+        LrclibFallback.NotFound -> "$base · not on LRCLIB"
+        LrclibFallback.Unavailable -> "$base · LRCLIB unavailable"
+    }
+}
+
+internal sealed interface LiveLyricsView {
+    data class Synced(val lines: List<LyricLine>, val source: LyricsSource, val fallback: LrclibFallback? = null) : LiveLyricsView
+    data class Plain(val text: String, val fallback: LrclibFallback? = null) : LiveLyricsView
+    data class Message(val text: String) : LiveLyricsView
+    data class Error(val text: String) : LiveLyricsView
+}
+
+/**
+ * Resolves lyrics for a live song: LRCLIB first when [online] is on, then Tauon (parsing LRC when
+ * present), preserving why Tauon was used and reporting Instrumental or an LRCLIB failure instead
+ * of claiming Tauon simply had no lyrics.
+ */
+internal suspend fun resolveLiveLyrics(
+    online: Boolean,
+    lrclib: suspend () -> SyncedLookup?,
+    tauon: suspend () -> String,
+    tauonError: (Exception) -> String = ::friendlyError,
+): LiveLyricsView {
+    var fallback: LrclibFallback? = null
+    var lrclibInstrumental = false
+    var lrclibFailure: Exception? = null
+    if (online) {
+        val lookup = try { lrclib() }
+        catch (e: CancellationException) { throw e }
+        catch (e: Exception) { lrclibFailure = e; null }
+        (lookup as? SyncedLookup.Found)?.lrc?.let(::parseLrc)?.let {
+            return LiveLyricsView.Synced(it, LyricsSource.Lrclib)
+        }
+        lrclibInstrumental = lookup == SyncedLookup.Instrumental
+        fallback = if (lrclibFailure != null) LrclibFallback.Unavailable else LrclibFallback.NotFound
+    }
+    val text = try { tauon() }
+    catch (e: CancellationException) { throw e }
+    catch (e: Exception) { return LiveLyricsView.Error(tauonError(e)) }
+    parseLrc(text)?.let { return LiveLyricsView.Synced(it, LyricsSource.Tauon, fallback) }
+    if (isInstrumentalLrc(text)) return LiveLyricsView.Message("Instrumental")
+    if (text.isNotBlank()) return LiveLyricsView.Plain(text, fallback)
+    if (lrclibInstrumental) return LiveLyricsView.Message("Instrumental")
+    lrclibFailure?.let {
+        val message = if (it is LrclibBusy) "LRCLIB asked Muon to wait. No lyrics in Tauon."
+        else "Couldn't reach LRCLIB. No lyrics in Tauon."
+        return LiveLyricsView.Error(message)
+    }
+    return LiveLyricsView.Message(if (online) "No lyrics found" else "No lyrics in Tauon")
 }
 
 /**
@@ -368,6 +449,11 @@ class LyricsPreferences(private val prefs: SharedPreferences, private val clearC
     var hintDismissed by mutableStateOf(prefs.getBoolean(KEY_HINT_DISMISSED, false))
         private set
 
+    fun sync() {
+        online = prefs.getBoolean(KEY_ONLINE, false)
+        hintDismissed = prefs.getBoolean(KEY_HINT_DISMISSED, false)
+    }
+
     fun chooseOnline(enabled: Boolean) {
         if (enabled == online) return
         online = enabled
@@ -380,6 +466,16 @@ class LyricsPreferences(private val prefs: SharedPreferences, private val clearC
         prefs.edit().putBoolean(KEY_HINT_DISMISSED, true).apply()
     }
 
+    /** Keeps separate [LyricsPreferences] instances aligned across Settings and Now Playing. */
+    internal fun observe(): () -> Unit {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == null || key == KEY_ONLINE || key == KEY_HINT_DISMISSED) sync()
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        sync()
+        return { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+
     private companion object {
         const val KEY_ONLINE = "online_synced_lyrics"
         const val KEY_HINT_DISMISSED = "synced_lyrics_hint_dismissed"
@@ -389,10 +485,15 @@ class LyricsPreferences(private val prefs: SharedPreferences, private val clearC
 @Composable
 fun rememberLyricsPreferences(): LyricsPreferences {
     val context = LocalContext.current
-    return remember(context) {
+    val state = remember(context) {
         val cache = SyncedLyricsCache(context)
         LyricsPreferences(context.getSharedPreferences("lyrics", Context.MODE_PRIVATE)) {
             thread(name = "synced-lyrics-clear") { cache.clear() }
         }
     }
+    DisposableEffect(state) {
+        val stop = state.observe()
+        onDispose(stop)
+    }
+    return state
 }
