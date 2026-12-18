@@ -180,7 +180,7 @@ internal fun SavedCopies(library: SavedLibraryState, current: String?, playing: 
     if (explain) ExplainSheet { explain = false }
     details?.let { entry ->
         val isCurrent = current == entry.ref.handle
-        SavedDetailsSheet(entry, if (isCurrent) playing else null, canPlay = ready && entry.complete, canDelete = error == null,
+        SavedDetailsSheet(entry, if (isCurrent) playing() else null, canPlay = ready && entry.complete, canDelete = error == null,
             progress = progress[entry.ref.requestId], retryBlocked = retryBlocker(entry.from),
             dismiss = { details = null }, play = { play(shown, entry) }, delete = { if (error == null) confirm = entry },
             retry = { retry(listOf(entry)) })
