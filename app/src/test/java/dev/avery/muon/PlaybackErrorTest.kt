@@ -144,7 +144,10 @@ class PlaybackErrorTest {
     }.build()
 
     private fun savedEntry(id: String, from: String, source: SavedSource, complete: Boolean, addedMs: Long): SavedEntry {
-        val ref = requireNotNull(SavedRef.of(SavedShelf.Phone, source, id, id))
+        val ref = requireNotNull(
+            if (source == SavedSource.Download) SavedRef.download(SavedShelf.Phone, id, id)
+            else SavedRef.played(id)
+        )
         val track = TauonTrack(1L, "Track", "Artist", "Album", 180_000L, playable = true, hasLyrics = false)
         return SavedEntry(
             ref = ref,
