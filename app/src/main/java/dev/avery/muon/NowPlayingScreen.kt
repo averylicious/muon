@@ -99,6 +99,8 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
     player: MediaController?, dismiss: PlayerSheet?, collapse: () -> Unit,
     morph: PlayerMorph? = null, lyricsAvailable: Boolean = false, more: (() -> Unit)? = null,
     view: PlayerView = PlayerView.Cover, setView: (PlayerView) -> Unit = {}, viewBack: Boolean = false,
+    playing: () -> Boolean = { p.playing },
+    moving: () -> Boolean = { p.moving },
     errorBanner: PlaybackBannerState = p.error?.let { PlaybackBannerState.Error(it, 0L) } ?: PlaybackBannerState.Hidden,
     canPlaySavedCopy: Boolean = false,
     playSavedCopy: () -> Unit = {},
@@ -201,6 +203,7 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
                                 // One line, scrolling when it is long: a second would push the volume row off the pane.
                                 PlayerTitles(p, shared, oneLine = true)
                                 PlayerControls(p, position, player, tight, gap = 8.dp, shared = shared,
+                                    playing = playing, moving = moving,
                                     errorBanner = errorBanner, canPlaySavedCopy = canPlaySavedCopy,
                                     playSavedCopy = playSavedCopy, onRetryStream = onRetryStream, onRecoveryPlay = onRecoveryPlay)
                             }
@@ -212,6 +215,7 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
                             SongRow(p, Modifier, shared)
                             Spacer(Modifier.weight(1f))
                             PlayerControls(p, position, player, narrow = true, volume = false, toggles = false, gap = 8.dp, shared = shared,
+                                playing = playing, moving = moving,
                                 errorBanner = errorBanner, canPlaySavedCopy = canPlaySavedCopy,
                                 playSavedCopy = playSavedCopy, onRetryStream = onRetryStream, onRecoveryPlay = onRecoveryPlay)
                         }
@@ -233,6 +237,7 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
                             }
                             PlayerTitles(p, shared)
                             PlayerControls(p, position, player, narrow, shared = shared,
+                                playing = playing, moving = moving,
                                 errorBanner = errorBanner, canPlaySavedCopy = canPlaySavedCopy,
                                 playSavedCopy = playSavedCopy, onRetryStream = onRetryStream, onRecoveryPlay = onRecoveryPlay) {
                                 ViewCapsule(view, setView, lyricsAvailable, shared)
@@ -248,6 +253,7 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
                         Box(Modifier.weight(1f).fillMaxWidth().softEdges()) { body() }
                         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             PlayerControls(p, position, player, narrow, volume = false, shared = shared,
+                                playing = playing, moving = moving,
                                 errorBanner = errorBanner, canPlaySavedCopy = canPlaySavedCopy,
                                 playSavedCopy = playSavedCopy, onRetryStream = onRetryStream, onRecoveryPlay = onRecoveryPlay) {
                                 ViewCapsule(view, setView, lyricsAvailable, shared)
@@ -343,6 +349,8 @@ private fun PlayerTitles(p: PlaybackUi, shared: PlayerShared? = null, oneLine: B
 @Composable
 private fun ColumnScope.PlayerControls(p: PlaybackUi, position: () -> Long, player: MediaController?,
     narrow: Boolean, volume: Boolean = true, toggles: Boolean = true, gap: Dp = 12.dp, shared: PlayerShared? = null,
+    playing: () -> Boolean = { p.playing },
+    moving: () -> Boolean = { p.moving },
     errorBanner: PlaybackBannerState = PlaybackBannerState.Hidden,
     canPlaySavedCopy: Boolean = false,
     playSavedCopy: () -> Unit = {},
@@ -354,8 +362,8 @@ private fun ColumnScope.PlayerControls(p: PlaybackUi, position: () -> Long, play
         PlaybackErrorCard(errorBanner, canPlaySavedCopy, onRetryStream, playSavedCopy, onRecoveryPlay)
     }
     Column(sharedPart("controls", shared).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(gap)) {
-        SeekControls(item.mediaId, position, p.duration, p.seekable, p.buffering, player, p.moving)
-        ExpressiveTransport(p, player, toggles = toggles && !narrow)
+        SeekControls(item.mediaId, position, p.duration, p.seekable, p.buffering, player, moving)
+        ExpressiveTransport(p, player, toggles = toggles && !narrow, playing = playing)
         if (toggles && narrow) Row(Modifier.align(Alignment.CenterHorizontally), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
             ShuffleControl(p, player)
             RepeatControl(p, player)
@@ -771,7 +779,7 @@ private val TransportSideWidth = 72.dp
 private val PlaySide = 80.dp
 
 @Composable
-private fun ExpressiveTransport(p: PlaybackUi, player: MediaController?, toggles: Boolean) {
+private fun ExpressiveTransport(p: PlaybackUi, player: MediaController?, toggles: Boolean, playing: () -> Boolean) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (toggles) Arrangement.SpaceBetween else Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically) {
         if (toggles) ShuffleControl(p, player)
@@ -792,17 +800,11 @@ private fun ExpressiveTransport(p: PlaybackUi, player: MediaController?, toggles
             })
             customItem({
                 val press = remember { MutableInteractionSource() }
-                FilledIconButton(onClick = { if (p.playing) player?.pause() else player?.play() }, enabled = player != null,
-                    shape = playButtonShape(p.playing), interactionSource = press,
-                    modifier = Modifier.animateWidth(press).size(PlaySide)
-                        .semantics { contentDescription = if (p.playing) "Pause" else "Play" }) {
-                    Crossfade(p.playing, animationSpec = motionShort(), label = "play/pause") { playing ->
-                        MuonIcon(if (playing) "pause" else "play", Modifier.size(32.dp))
-                    }
-                }
+                PlayPauseButton(playing, player, press, Modifier.animateWidth(press).size(PlaySide))
             }, { menu ->
-                DropdownMenuItem(text = { Text(if (p.playing) "Pause" else "Play") }, enabled = player != null,
-                    onClick = { menu.dismiss(); if (p.playing) player?.pause() else player?.play() })
+                val isPlaying = playing()
+                DropdownMenuItem(text = { Text(if (isPlaying) "Pause" else "Play") }, enabled = player != null,
+                    onClick = { menu.dismiss(); if (isPlaying) player?.pause() else player?.play() })
             })
             customItem({
                 val press = remember { MutableInteractionSource() }
@@ -816,6 +818,19 @@ private fun ExpressiveTransport(p: PlaybackUi, player: MediaController?, toggles
             })
         }
         if (toggles) RepeatControl(p, player)
+    }
+}
+
+@Composable
+private fun PlayPauseButton(playing: () -> Boolean, player: MediaController?,
+    press: MutableInteractionSource, modifier: Modifier) {
+    val isPlaying = playing()
+    FilledIconButton(onClick = { if (isPlaying) player?.pause() else player?.play() }, enabled = player != null,
+        shape = playButtonShape(isPlaying), interactionSource = press,
+        modifier = modifier.semantics { contentDescription = if (isPlaying) "Pause" else "Play" }) {
+        Crossfade(isPlaying, animationSpec = motionShort(), label = "play/pause") { active ->
+            MuonIcon(if (active) "pause" else "play", Modifier.size(32.dp))
+        }
     }
 }
 
@@ -840,7 +855,7 @@ private fun RepeatControl(p: PlaybackUi, player: MediaController?) {
  */
 @Composable
 private fun SeekControls(mediaId: String, position: () -> Long, duration: Long, seekable: Boolean,
-    buffering: Boolean, player: MediaController?, playing: Boolean = false) {
+    buffering: Boolean, player: MediaController?, moving: () -> Boolean = { false }) {
     var scrub by remember(mediaId) { mutableStateOf<Float?>(null) }
     val range = duration.coerceAtLeast(1).toFloat()
     val elapsed = scrub ?: position().toFloat().coerceIn(0f, range)
@@ -861,7 +876,7 @@ private fun SeekControls(mediaId: String, position: () -> Long, duration: Long, 
                 onValueChangeFinished = { scrub?.let { player?.seekTo(it.toLong()) }; scrub = null },
                 enabled = canSeek,
                 track = { sliderState ->
-                    WavySeekTrack(sliderState, moving = playing && scrub == null && !waiting, enabled = canSeek)
+                    WavySeekTrack(sliderState, moving = moving() && scrub == null && !waiting, enabled = canSeek)
                 },
                 modifier = Modifier.drawWithContent {
                     // Fade only pixels. An alpha-zero layout layer would also hide the native

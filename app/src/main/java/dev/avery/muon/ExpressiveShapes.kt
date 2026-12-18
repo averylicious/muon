@@ -23,16 +23,18 @@ import androidx.graphics.shapes.Morph
  * [rotation] is in degrees about the centre.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
-internal class MorphShape(private val morph: Morph, private val progress: Float,
-    private val rotation: Float = 0f) : Shape {
+internal class MorphShape(private val morph: Morph, private val progress: () -> Float,
+    private val rotation: () -> Float = { 0f }) : Shape {
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
-        val path = morph.toPath(progress, Path())
+        val value = progress()
+        val angle = rotation()
+        val path = morph.toPath(value, Path())
         path.transform(Matrix().apply { scale(size.width, size.height) })
         path.translate(size.center - path.getBounds().center)
-        if (rotation != 0f) {
+        if (angle != 0f) {
             val c = size.center
             path.translate(-c)
-            path.transform(Matrix().apply { rotateZ(rotation) })
+            path.transform(Matrix().apply { rotateZ(angle) })
             path.translate(c)
         }
         return Outline.Generic(path)
@@ -43,10 +45,13 @@ internal class MorphShape(private val morph: Morph, private val progress: Float,
 @Composable
 internal fun playButtonShape(playing: Boolean): Shape {
     val morph = remember { Morph(MaterialShapes.Cookie9Sided, MaterialShapes.Square) }
-    // The spring overshoots, and Morph accepts progress a little outside 0 to 1.
-    val progress by animateFloatAsState(if (playing) 1f else 0f,
+    // The spring overshoots, and Morph accepts progress a little outside 0 to 1. Read in
+    // createOutline (draw/layer phase) so the 60-frame morph never recomposes its caller.
+    val progress = animateFloatAsState(if (playing) 1f else 0f,
         spring(dampingRatio = 0.6f, stiffness = 800f), label = "play morph")
-    return MorphShape(morph, progress, rotation = progress * PLAY_MORPH_TURN_DEGREES)
+    return remember(morph, progress) {
+        MorphShape(morph, { progress.value }, { progress.value * PLAY_MORPH_TURN_DEGREES })
+    }
 }
 
 /** Anything but a multiple of 90 leaves the square tilted. */

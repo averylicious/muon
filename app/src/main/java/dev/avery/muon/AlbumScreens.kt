@@ -127,47 +127,64 @@ internal fun AlbumPage(album: LibraryAlbum?, title: String, endpoint: ServerEndp
                 Text("Loading album…", color = colors.onSurfaceVariant, modifier = Modifier.padding(24.dp))
             } else itemsIndexed(album.tracks, key = { i, t -> "${t.id}#$i" }, contentType = { _, _ -> "track" }) { i, track ->
                 val current = i == currentIndex
-                val place = groupPlace(i, album.tracks.size)
-                val shape = groupShape(place, current)
-                val ground = rowGround(current, if (current) colors.secondaryContainer else colors.surfaceContainerLow)
-                Row(Modifier.fillMaxWidth()
-                    .padding(start = GROUP_INSET, end = GROUP_INSET, top = if (place.startsGroup) 0.dp else GROUP_GAP)
-                    .heightIn(min = 56.dp)
-                    .clip(shape)
-                    .background(ground)
-                    .combinedClickable(enabled = track.playable && ready, onClickLabel = "Play",
-                        onLongClickLabel = "Song actions", onLongClick = { actions(track) }) { play(track, i) }
-                    .padding(start = 16.dp, end = 0.dp, top = 8.dp, bottom = 8.dp)
-                    .semantics { if (current) stateDescription = "Now playing" },
-                    verticalAlignment = Alignment.CenterVertically) {
-                    // Tabular digits, so 1, 10 and the playing bars share one column.
-                    Box(Modifier.width(TRACK_NUMBER_SLOT), contentAlignment = Alignment.Center) {
-                        if (current) NowPlayingBars(playing)
-                        // Numbered down the page: an album the library holds only part of would otherwise
-                        // skip numbers where its tags leave gaps.
-                        else Text("${i + 1}", style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
-                            color = colors.onSurfaceVariant, maxLines = 1, softWrap = false)
-                    }
-                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                        Text(track.title.ifBlank { "Untitled" }, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            color = if (current) colors.onSecondaryContainer else if (track.playable) colors.onSurface else colors.onSurfaceVariant,
-                            fontWeight = if (current) FontWeight.SemiBold else FontWeight.Medium)
-                        // Only a guest artist is worth a line: the album's own artist is already above.
-                        val credits = displayCredits(track.artist)
-                        if (credits.isNotBlank() && !credits.equals(displayCredits(album.artist), ignoreCase = true))
-                            Text(credits, style = MaterialTheme.typography.bodySmall,
-                                color = if (current) colors.onSecondaryContainer.copy(alpha = 0.8f) else colors.onSurfaceVariant,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    Text(formatTime(track.durationMs), style = MaterialTheme.typography.labelSmall,
-                        color = if (current) colors.onSecondaryContainer else colors.onSurfaceVariant,
-                        textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.widthIn(min = 44.dp))
-                    SongMenuButton(track.title, track.artist,
-                        if (current) colors.onSecondaryContainer else colors.onSurfaceVariant) { actions(track) }
-                }
+                AlbumTrackRow(
+                    index = i,
+                    count = album.tracks.size,
+                    track = track,
+                    albumArtist = album.artist,
+                    current = current,
+                    playing = current && playing,
+                    ready = ready,
+                    play = { play(track, i) },
+                    actions = { actions(track) },
+                )
             }
         }
         PageToolbar(state, actionsIndex = pageActionsIndex(sideways), enabled = playable, backLabel = backLabel, back = back, playAll = playAll)
+    }
+}
+
+@Composable
+private fun AlbumTrackRow(index: Int, count: Int, track: TauonTrack, albumArtist: String,
+    current: Boolean, playing: Boolean, ready: Boolean, play: () -> Unit, actions: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val place = groupPlace(index, count)
+    val shape = groupShape(place, current)
+    val ground = rowGround(current, if (current) colors.secondaryContainer else colors.surfaceContainerLow)
+    Row(Modifier.fillMaxWidth()
+        .padding(start = GROUP_INSET, end = GROUP_INSET, top = if (place.startsGroup) 0.dp else GROUP_GAP)
+        .heightIn(min = 56.dp)
+        .clip(shape)
+        .background(ground)
+        .combinedClickable(enabled = track.playable && ready, onClickLabel = "Play",
+            onLongClickLabel = "Song actions", onLongClick = actions, onClick = play)
+        .padding(start = 16.dp, end = 0.dp, top = 8.dp, bottom = 8.dp)
+        .semantics { if (current) stateDescription = "Now playing" },
+        verticalAlignment = Alignment.CenterVertically) {
+        // Tabular digits, so 1, 10 and the playing bars share one column.
+        Box(Modifier.width(TRACK_NUMBER_SLOT), contentAlignment = Alignment.Center) {
+            if (current) NowPlayingBars(playing)
+            // Numbered down the page: an album the library holds only part of would otherwise
+            // skip numbers where its tags leave gaps.
+            else Text("${index + 1}", style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                color = colors.onSurfaceVariant, maxLines = 1, softWrap = false)
+        }
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Text(track.title.ifBlank { "Untitled" }, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                color = if (current) colors.onSecondaryContainer else if (track.playable) colors.onSurface else colors.onSurfaceVariant,
+                fontWeight = if (current) FontWeight.SemiBold else FontWeight.Medium)
+            // Only a guest artist is worth a line: the album's own artist is already above.
+            val credits = displayCredits(track.artist)
+            if (credits.isNotBlank() && !credits.equals(displayCredits(albumArtist), ignoreCase = true))
+                Text(credits, style = MaterialTheme.typography.bodySmall,
+                    color = if (current) colors.onSecondaryContainer.copy(alpha = 0.8f) else colors.onSurfaceVariant,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Text(formatTime(track.durationMs), style = MaterialTheme.typography.labelSmall,
+            color = if (current) colors.onSecondaryContainer else colors.onSurfaceVariant,
+            textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.widthIn(min = 44.dp))
+        SongMenuButton(track.title, track.artist,
+            if (current) colors.onSecondaryContainer else colors.onSurfaceVariant, actions)
     }
 }
 

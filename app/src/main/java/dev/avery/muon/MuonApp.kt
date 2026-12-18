@@ -751,17 +751,19 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                             // In the song cover's colours, as Now Playing is, so the player grows out of a
                             // mini player already wearing them; the navigation bar keeps the library's.
                             ArtworkTheme(song.item) {
-                                MiniPlayer(playback.ui, position, player != null,
+                                MiniPlayer(song, position, player != null,
                                     active = connected && player != null && song.item != null && !overlayOpen,
                                     sheet = sheet,
                                     open = {
-                                        if (connected && player != null && playback.ui.item != null && !overlayOpen)
+                                        if (connected && player != null && song.item != null && !overlayOpen)
                                             playerOpen = true
                                     },
                                     toggle = { if (playback.ui.playing) player?.pause() else player?.play() },
                                     next = { player?.seekToNextMediaItem() },
                                     previous = { player?.seekToPreviousMediaItem() }, morph = morph,
                                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = barTint), floating = floating,
+                                    playing = { playback.ui.playing }, stalled = { playback.ui.stalled },
+                                    frozen = { miniPlayerFrozen(playerShown, sheet.position.value) },
                                     modifier = if (floating) Modifier.clip(CAPSULE).frostedBehind(frost, frost?.bars, colors.background)
                                         .backdropMember(glassGroup.takeIf { mergedGlass }, CAPSULE) else Modifier)
                             }
@@ -1200,7 +1202,9 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                         CompositionLocalProvider(LocalContentColor provides tinted.onSurfaceVariant) {
                             // Its cover shows until the flying one takes over, which needs Now Playing laid
                             // out first; hiding it sooner would leave a drag's first frame without a cover.
-                            MiniPlayerFace(playback.ui, position, ready = player != null, toggle = {}, next = {}, floating = floating,
+                            MiniPlayerFace(song, position, ready = player != null, toggle = {}, next = {}, floating = floating,
+                                playing = { playback.ui.playing }, stalled = { playback.ui.stalled },
+                                frozen = { miniPlayerFrozen(playerShown, sheet.position.value) },
                                 cover = Modifier.graphicsLayer { alpha = if (morph.frame() != null) 0f else 1f })
                         }
                     }
@@ -1214,7 +1218,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
             }) {
                 // Only a player that is actually on screen carries the drag: an outgoing one hands
                 // nothing down, so its detector goes with it rather than moving what comes next.
-                NowPlayingOverlay(playback.ui, position, revision, player, sheet.takeIf { playerShown },
+                NowPlayingOverlay(song, position, revision, player, sheet.takeIf { playerShown },
                     lyricsAvailable = playingLyrics,
                     more = playingTrack?.let { track -> { actionTrack = track; actionList = emptyList(); actionFromPlayer = true } },
                     // Guarded, so a drag that ends after the player has gone cannot put away
@@ -1222,6 +1226,8 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                     collapse = { if (playerShown) playerOpen = false },
                     morph = morph,
                     view = playerView, setView = { playerView = it }, viewBack = target == BackTarget.PlayerView,
+                    playing = { playback.ui.playing },
+                    moving = { playback.ui.moving },
                     errorBanner = errorBanner,
                     canPlaySavedCopy = currentHasSavedCopy,
                     playSavedCopy = ::switchQueueToSavedCopies,
