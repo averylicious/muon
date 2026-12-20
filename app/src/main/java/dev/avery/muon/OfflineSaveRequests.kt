@@ -108,13 +108,15 @@ private fun queueOfflineSaves(
         return
     }
     started(playable.size)
-    PacedSaveSession(context.applicationContext, store, shelf, endpoint, playable, accepted, aborted, finished).start()
+    val starter = if (context is android.app.Activity) context.applicationContext else context
+    PacedSaveSession(context.applicationContext, starter, store, shelf, endpoint, playable, accepted, aborted, finished).start()
 }
 
 // Feeds large save selections in rolling windows so full-library saves neither flood startService
 // nor starve cover/lyrics queues, refilling before DownloadManager goes idle so the FGS stays alive.
 private class PacedSaveSession(
     private val app: Context,
+    private val starter: Context,
     private val store: OfflineStore.Store,
     private val shelf: Shelf,
     private val endpoint: ServerEndpoint,
@@ -155,6 +157,8 @@ private class PacedSaveSession(
         }
 
         override fun onIdle(downloadManager: DownloadManager) {
+            if (downloadManager.downloadsPaused || downloadManager.isWaitingForRequirements) return
+            if (downloadManager.currentDownloads.any { !saveSettled(it.state) }) return
             maybeAdvance(forceIfIdle = true)
         }
     }
@@ -316,9 +320,9 @@ private class PacedSaveSession(
         requests.forEachIndexed { index, (request, _) ->
             val token = tokens[index]
             if (store.saveDelivery.pending(token)) {
-                val intent = DownloadService.buildAddDownloadIntent(app, shelf.service, request, false)
+                val intent = DownloadService.buildAddDownloadIntent(starter, shelf.service, request, false)
                     .putExtra(SAVE_DELIVERY_TOKEN, token)
-                if (runCatching { app.startService(intent) != null }.getOrDefault(false).not())
+                if (runCatching { starter.startService(intent) != null }.getOrDefault(false).not())
                     store.saveDelivery.complete(token, false)
             }
         }

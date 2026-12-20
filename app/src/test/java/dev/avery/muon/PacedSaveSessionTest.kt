@@ -14,6 +14,7 @@ import androidx.media3.exoplayer.offline.DownloadManager
 import androidx.media3.exoplayer.offline.DownloadService
 import androidx.media3.exoplayer.offline.Downloader
 import androidx.media3.exoplayer.offline.DownloaderFactory
+import androidx.media3.exoplayer.scheduler.Requirements
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -84,6 +85,9 @@ class PacedSaveSessionTest {
         }
         val manager = DownloadManager(app, DefaultDownloadIndex(database, "paced"), downloaders)
         manager.maxParallelDownloads = 2
+        manager.minRetryCount = 0
+        manager.requirements = Requirements(0)
+        manager.resumeDownloads()
         phone = Shelf(cache, manager, MuonDownloadService::class.java)
         val direct = Executor { it.run() }
         val artwork = DownloadArtworkWork(direct, { _, _ -> completedCovers.incrementAndGet() }, {})
@@ -228,6 +232,37 @@ class PacedSaveSessionTest {
         shadowOf(Looper.getMainLooper()).idle()
 
         assertTrue("No second wave is queued after Clear downloads", drain().filter { it.action == DownloadService.ACTION_ADD_DOWNLOAD }.isEmpty())
+    }
+
+    @Test fun pausedManagerIdleDoesNotFloodNextWaveUntilDownloadsResume() {
+        val service = service()
+        phone.manager.pauseDownloads()
+        awaitSettledAndDrain(phone.manager)
+        drain()
+        val tracks = (1..(SAVE_WINDOW_COUNT * 2)).map { i -> TauonTrack(i.toLong(), "Song $i", "Artist", "Album", 120_000, true, false) }
+        OfflineStore.add(app, ServerEndpoint.parse("192.168.1.20"), tracks, batchKey = "playlist:paused")
+
+        awaitSaver()
+        shadowOf(Looper.getMainLooper()).idle()
+        val firstWave = drain().filter { it.action == DownloadService.ACTION_ADD_DOWNLOAD }
+        assertEquals(SAVE_WINDOW_COUNT, firstWave.size)
+        firstWave.forEachIndexed { i, intent -> service.get().onStartCommand(intent, 0, i + 1) }
+        awaitSettledAndDrain(phone.manager)
+        awaitSaver()
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertTrue("Paused manager idle must not queue wave 2 while wave 1 is still QUEUED",
+            drain().filter { it.action == DownloadService.ACTION_ADD_DOWNLOAD }.isEmpty())
+
+        phone.manager.resumeDownloads()
+        awaitSettledAndDrain(phone.manager)
+        awaitSaver()
+        shadowOf(Looper.getMainLooper()).idle()
+        val secondWave = drain().filter { it.action == DownloadService.ACTION_ADD_DOWNLOAD }
+        assertEquals(SAVE_WINDOW_COUNT, secondWave.size)
+        secondWave.forEachIndexed { i, intent -> service.get().onStartCommand(intent, 0, SAVE_WINDOW_COUNT + i + 1) }
+        awaitSettledAndDrain(phone.manager)
+        assertEquals(SAVE_WINDOW_COUNT * 2, countDownloads(Download.STATE_COMPLETED))
     }
 
     private fun countDownloads(state: Int? = null): Int {
