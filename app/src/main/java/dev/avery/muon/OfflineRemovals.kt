@@ -230,6 +230,7 @@ internal fun admitDownloadCommand(context: Context, intent: Intent?, shelf: Shel
 
 internal fun removeAllCopies(context: Context) {
     val store = OfflineStore.commandStore(context) ?: return
+    store.cancelActiveSave?.invoke()
     if (store.removalDelivery.busy) {
         OfflineStore.notice(context, "Saved copies are still being removed, so nothing more was. Try again when that finishes.")
         return
