@@ -13,7 +13,10 @@ import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.app.ActivityCompat
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.ExperimentalSharedTransitionApi
@@ -274,6 +277,17 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
         val savedLibrary by model.savedLibrary.state.collectAsState()
         val savedCardUnavailable = remember(savedShown, savedLibrary) { OfflineStore.current()?.card?.available() == false }
         val recovery = rememberPlaybackRecoveryState(model, playback, song, player, playerShown, savedLibrary, snackbar)
+        val recoveryOnShow by rememberUpdatedState(playerShown && recovery.errorBanner !is PlaybackBannerState.Hidden)
+        val lifecycle = LocalLifecycleOwner.current.lifecycle
+        // Keyed by origin: each failed load publishes a new endpoint, and restarting would reset the backoff.
+        LaunchedEffect(model, lifecycle, model.awaitedServer?.origin) {
+            val server = model.awaitedServer ?: return@LaunchedEffect
+            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                model.returnToTauon(server, lanNetworkChanges(context)) { localNetworkGranted(context) }
+                // In the app's scope: coming back online ends this effect.
+                if (!recoveryOnShow) scope.launch { snackbar.showBackOnTauon() }
+            }
+        }
         // Not saved: a sheet is a passing choice, and a rotation that closes it loses nothing.
         var actionTrack by remember { mutableStateOf<TauonTrack?>(null) }
         // The list the panel's song was opened from, so its Play starts that list as a tap on the row does.

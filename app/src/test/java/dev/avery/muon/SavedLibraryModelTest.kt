@@ -16,6 +16,9 @@ import androidx.media3.exoplayer.offline.DownloadRequest
 import androidx.media3.exoplayer.offline.DownloaderFactory
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -29,12 +32,16 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
 import org.robolectric.annotation.SQLiteMode
+import java.io.Closeable
 import java.io.IOException
 import java.net.InetAddress
 import java.net.ServerSocket
+import java.net.Socket
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.thread
 
 /** Actual LibraryModel state with disposable native index/cache and loopback API. No Compose/device test. */
 @RunWith(RobolectricTestRunner::class)
@@ -236,6 +243,138 @@ class SavedLibraryModelTest {
             assertEquals(OFFLINE_NOTE, model.error)
             serving.get(5, TimeUnit.SECONDS)
         } finally { socket.close(); worker.shutdownNow(); worker.awaitTermination(5, TimeUnit.SECONDS) }
+    }
+
+    @Test fun onlyALaunchWithASavedServerReconnects() {
+        assertFalse(model.reconnecting)
+        assertFalse(model.busy)
+        Desk(silent = Int.MAX_VALUE).use { desk ->
+            relaunch(desk.origin)
+            assertTrue(model.reconnecting)
+            assertTrue(model.busy)
+
+            model.chooseServer()
+            assertFalse(model.reconnecting)
+            assertFalse("The form is usable at once", model.busy)
+            assertTrue(model.choosingServer)
+            assertEquals(desk.origin, model.address)
+
+            model.address = "http://10.0.0.9:7814"
+            model.reconnect()
+            assertEquals("Back drops the address being typed", desk.origin, model.address)
+            assertTrue(model.reconnecting)
+            assertFalse(model.choosingServer)
+
+            model.chooseServer()
+            model.disconnect()
+            assertFalse(model.reconnecting)
+            assertFalse(model.choosingServer)
+            model.reconnect()
+            assertFalse("Nothing is saved after Disconnect", model.busy)
+        }
+    }
+
+    @Test fun aSilentSavedServerOpensCopiesQuicklyAndComesBackWhenItAnswers() {
+        unknownCopy()
+        Desk(silent = Int.MAX_VALUE).use { desk ->
+            relaunch(desk.origin)
+            pumpUntil { !model.busy } // Gives up before the full 15 s read timeout.
+            assertTrue(model.offline)
+            assertFalse(model.reconnecting)
+            assertEquals(OFFLINE_NOTE, model.error)
+            val server = requireNotNull(model.awaitedServer)
+            assertEquals(desk.origin, server.origin)
+
+            desk.silent.set(0)
+            val returning = model.viewModelScope.launch { model.returnToTauon(server, flowOf(Unit)) { true } }
+            pumpUntil { returning.isCompleted }
+            assertFalse(model.offline)
+            assertNull(model.awaitedServer)
+            assertNull(model.error)
+            assertEquals("Fixture", model.playlists.single().name)
+        }
+    }
+
+    @Test fun withoutCopiesASilentSavedServerGetsTheFullWait() {
+        Desk(silent = 1).use { desk ->
+            relaunch(desk.origin)
+            pumpUntil { !model.busy }
+            assertNull(model.error)
+            assertFalse(model.offline)
+            assertEquals(desk.origin, model.endpoint?.origin)
+        }
+    }
+
+    @Test fun playingCopiesInsteadOfReconnectingKeepsWaitingForTheSavedServerUntilDisconnect() {
+        val other = "http://192.168.1.50:7814"
+        seed("played:saved/fixture")
+        cache.applyContentMetadataMutations("played:saved/fixture", ContentMetadataMutations()
+            .set(SONG_METADATA, encodeSong(TauonTrack(7, "Kept title", "Artist", "Album", 1000, true, false)))
+            .set(SAVED_FROM_METADATA, "$other/7"))
+        Desk(silent = Int.MAX_VALUE).use { desk ->
+            relaunch(desk.origin)
+            model.listenOffline()
+            assertTrue("The setup form must not show while copies open", model.reconnecting)
+            pumpUntil { !model.busy && model.offline }
+            assertFalse(model.reconnecting)
+            assertEquals(desk.origin, model.endpoint?.origin)
+            assertEquals(desk.origin, model.awaitedServer?.origin)
+
+            model.disconnect()
+            assertNull(model.awaitedServer)
+            assertFalse(runBlocking { model.resumeFromOffline() })
+            assertFalse(model.busy)
+
+            model.listenOffline()
+            pumpUntil { !model.busy && model.offline }
+            assertEquals(other, model.endpoint?.origin)
+            assertNull("A server left by Disconnect is not gone back to unasked", model.awaitedServer)
+        }
+    }
+
+    // A new process, with the origin saved by an earlier one.
+    private fun relaunch(origin: String) {
+        val job = model.viewModelScope.coroutineContext[Job]
+        model.viewModelScope.cancel()
+        pumpUntil { job?.isCompleted != false }
+        app.getSharedPreferences("connection", 0).edit().putString("origin", origin).commit()
+        model = LibraryModel(app)
+    }
+
+    // Tauon on loopback. Its first `silent` requests are read but never answered, as by a stalled host.
+    private class Desk(silent: Int) : Closeable {
+        val silent = AtomicInteger(silent)
+        private val server = ServerSocket(0, 4, InetAddress.getByName("127.0.0.1"))
+        @Volatile private var active: Socket? = null
+        val origin = "http://127.0.0.1:${server.localPort}"
+        private val worker = thread(isDaemon = true, name = "reconnect-api") {
+            while (!server.isClosed) try {
+                server.accept().use { peer ->
+                    active = peer
+                    peer.soTimeout = 20_000
+                    val reader = peer.getInputStream().bufferedReader(Charsets.US_ASCII)
+                    val path = reader.readLine()?.split(' ')?.getOrNull(1)
+                    while (!reader.readLine().isNullOrEmpty()) { }
+                    if (this.silent.getAndUpdate { maxOf(0, it - 1) } > 0) reader.read()
+                    else reply(peer, path)
+                }
+            } catch (_: IOException) { /* A client that gave up, or the fixture closing. */ }
+        }
+        private fun reply(peer: Socket, path: String?) {
+            val body = when (path) {
+                "/api1/version" -> "{\"version\":1}"
+                "/api1/playlists" -> "{\"playlists\":[{\"id\":\"1\",\"name\":\"Fixture\",\"count\":0}]}"
+                else -> "{\"tracks\":[]}"
+            }.toByteArray()
+            peer.getOutputStream().apply {
+                write("HTTP/1.1 200 OK\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n".toByteArray())
+                write(body); flush()
+            }
+        }
+        override fun close() {
+            server.close(); active?.close(); worker.join(5_000)
+            check(!worker.isAlive) { "Loopback fixture did not drain" }
+        }
     }
 
     private fun unknownCopy(): DownloadRequest {
