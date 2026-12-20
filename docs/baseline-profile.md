@@ -7,10 +7,10 @@ scrolls smoother. Muon ships it in `app/src/main/baseline-prof.txt`. AGP package
 build, R8 rewrites it for the release build, and `androidx.profileinstaller` installs it on phones
 updated outside Play, such as through Obtainium.
 
-The current profile was recorded on 2026-09-27 on the Pixel 8 (Android 17) against the user's
-962-song library, from commit `ef5db40`. It is about 32,000 rules, 2,500 of them Muon's own, covering
-startup, all three library lists, an album and an artist page, the mini player, Now Playing and the
-Queue.
+The current profile was recorded on 2026-12-20 on the Pixel 8 (Android 17) against the user's
+959-song library, from post-Gen-4 `main` (`e742cfda`, Baseline Profile tools run #98). It is about
+37,700 rules, 5,500 of them Muon's own, covering startup, Songs/Albums/Artists lists, an album and
+an artist page, Search, Settings, the mini player, Now Playing, Up next, and Lyrics.
 
 ## Recording it
 
@@ -32,9 +32,9 @@ those paths change a lot. Recording never touches Canary or Stable.
        dev.avery.muon.baselineprofile/androidx.test.runner.AndroidJUnitRunner
    ```
 3. Pull the result, reported in the instrumentation output (under
-   `/sdcard/Android/media/dev.avery.muon.baselineprofile/`). Save `…-baseline-prof.txt` as it is, as
-   `app/src/main/baseline-prof.txt`. It covers Compose and Media3 on these paths as well as Muon's
-   own code.
+   `/sdcard/Android/media/dev.avery.muon.baselineprofile/`). Save `…-startup-prof.txt` (or
+   `…-baseline-prof.txt`) as it is, as `app/src/main/baseline-prof.txt`. It covers Compose and
+   Media3 on these paths as well as Muon's own code.
 4. Restore the volume, then uninstall both tools:
    `adb uninstall dev.avery.muon.benchmark` and `adb uninstall dev.avery.muon.baselineprofile`.
    These are the only packages ever uninstalled; Canary and Stable are never touched.
