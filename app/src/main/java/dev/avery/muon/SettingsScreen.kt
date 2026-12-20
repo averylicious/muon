@@ -431,11 +431,14 @@ private fun PlaybackGroup() {
         LoudnessSource.Estimated -> "Estimated from other songs"
         LoudnessSource.Tagged -> "Using ReplayGain tags"
     }
+    val rows = if (loudness.enabled) 2 else 1
     SettingsGroup {
-        SettingsRow(index = 0, count = 1, headline = "Even out volume",
+        SettingsRow(index = 0, count = rows, headline = "Even out volume",
             supporting = explanation, enabled = canToggle, leading = rowIcon("loudness"),
             trailing = { Switch(checked = loudness.enabled, enabled = canToggle, onCheckedChange = null) },
             toggled = loudness.enabled, onToggle = { loudness.choose(it) })
+        if (loudness.enabled) ChoiceRow(index = 1, count = rows, headline = "Loudness",
+            options = LoudnessTarget.entries, chosen = loudness.target, label = ::loudnessTargetLabel) { loudness.chooseTarget(it) }
     }
 }
 

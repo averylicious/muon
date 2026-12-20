@@ -66,7 +66,7 @@ class ReplayGainMp4Test {
             assertTrue(entries.filterIsInstance<ApicFrame>().single().pictureData.isNotEmpty())
             val loudness = requireNotNull(trackLoudness(metadata))
             assertEquals(TrackLoudness(-2f, 2f), loudness)
-            assertEquals(-6.0206f, appliedGainDb(loudness), 0.0001f)
+            assertEquals(-6.0206f, appliedGainDb(loudness, LoudnessTarget.Quiet), 0.0001f)
         } finally { adapter.release() }
     }
 
@@ -81,6 +81,6 @@ class ReplayGainMp4Test {
             InternalFrame("com.apple.iTunes", "ReplayGain_Track_Gain", "+3 dB"),
             InternalFrame("com.apple.iTunes", "ReplayGain_Track_Peak", "Infinity"))))
         assertEquals(TrackLoudness(3f, null), gain)
-        assertEquals(1f, volumeForGain(appliedGainDb(gain)), 0f)
+        assertEquals(1f, volumeForGain(appliedGainDb(gain, LoudnessTarget.Quiet)), 0f)
     }
 }
