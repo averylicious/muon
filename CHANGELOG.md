@@ -1,5 +1,35 @@
 # Changelog
 
+## [0.4.0](https://github.com/averylicious/muon/compare/v0.3.1...v0.4.0) (2026-12-20)
+
+
+### ⚠ Package & Signing Update
+
+* **Stable package ID and signing identity ([#907](https://github.com/averylicious/muon/pull/907)):** Stable now uses `dev.avery.muon` signed with the updated release certificate, while Canary uses `dev.avery.muon.canary`, and GitHub Release APK filenames are `muon-{version}-universal-{debug,release}.apk`. Existing `v0.3.1` Stable installs using the previous package/certificate will need a clean install of `v0.4.0` (and Obtainium users should confirm their filter matches the updated filename).
+
+
+### Features
+
+* **Gen 4 - Progressive Blur ([#796](https://github.com/averylicious/muon/issues/796), [#937](https://github.com/averylicious/muon/pull/937)):** Android 17 QPR2 (`compileSdk 37.2`, `targetSdk 37`) and Compose BOM `2026.11.01`, progressive backdrop blur, floating navigation bar with scroll tuck-in, whole-library blur behind a moving player ([#932](https://github.com/averylicious/muon/pull/932)), and held predictive Back peek.
+* **Lyrics in Focus & synced lyrics ([#797](https://github.com/averylicious/muon/issues/797), [#913](https://github.com/averylicious/muon/pull/913), [#925](https://github.com/averylicious/muon/pull/925), [#936](https://github.com/averylicious/muon/pull/936)):** opt-in LRCLIB synced lyrics with smooth timing interpolation, bounded LRU disk cache, offline saved-copy support, Tauon LRC parsing, explicit fallback attribution, and Instrumental handling.
+* **Offline & saved-copy UX ([#891](https://github.com/averylicious/muon/issues/891), [#892](https://github.com/averylicious/muon/issues/892), [#893](https://github.com/averylicious/muon/issues/893), [#894](https://github.com/averylicious/muon/issues/894), [#918](https://github.com/averylicious/muon/pull/918)):** played-copy covers and saved lyrics, wavy retry progress, and streamlined storage ownership.
+* **Playback error UX ([#927](https://github.com/averylicious/muon/issues/927), [#939](https://github.com/averylicious/muon/pull/939)):** `errorCode`-first error mapping, readable 4 s Now Playing error card with **Retry** / **Play saved copy** / **Details**, tonal **Back on Tauon** recovery card, Home snackbar, and boundary-only return to live streams.
+* **Dedicated Reconnecting state ([#928](https://github.com/averylicious/muon/issues/928), [#938](https://github.com/averylicious/muon/pull/938), [#948](https://github.com/averylicious/muon/pull/948)):** cold start with a saved server shows **Reconnecting…** with always-enabled **Play saved copies** and **Use another server**, fails fast to saved copies when Tauon sleeps, and automatically returns online with a **Back on Tauon** snackbar.
+* **Queue persistence & playback resumption ([#929](https://github.com/averylicious/muon/issues/929), [#940](https://github.com/averylicious/muon/pull/940)):** bounded atomic queue persistence across process death, Android 13+ `onPlaybackResumption`, and no mini-player fly-out flash on controller reconnect.
+
+
+### Bug Fixes
+
+* **Saved-copy playback after cold start ([#949](https://github.com/averylicious/muon/pull/949)):** fix tapping a saved row or **Play** in the saved-copy details sheet doing nothing when `MediaController` connected after first composition, and read the live player across playback recovery callbacks.
+* **RTL swipe-to-queue ([#858](https://github.com/averylicious/muon/pull/858)):** mirror swipe-to-queue drag direction in RTL layouts.
+
+
+### Performance
+
+* **Play/Pause frame isolation ([#926](https://github.com/averylicious/muon/issues/926), [#942](https://github.com/averylicious/muon/pull/942)):** move morph shape progress into the draw phase and freeze covered mini-player and background lists behind Now Playing, cutting Pixel 8 Play/Pause CPU p99 from `44–48 ms` to `20–23 ms`.
+* **Refreshed post-Gen-4 Baseline Profile ([#83](https://github.com/averylicious/muon/issues/83), [#950](https://github.com/averylicious/muon/pull/950)):** updated recorder journeys for Gen 4 and re-recorded `baseline-prof.txt` on Pixel 8 (`37,733` rules, `5,537` Muon-specific rules — 2.2× Muon coverage).
+
+
 ## [0.3.1](https://github.com/averylicious/muon/compare/v0.3.0...v0.3.1) (2026-11-30)
 
 
