@@ -16,26 +16,16 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** "Muon Benchmark": the app's benchmark build, in a package of its own. */
+// "Muon Benchmark": the app's benchmark build, in a package of its own.
 private const val TARGET = "dev.avery.muon.benchmark"
-
-/** Android 17's local network permission, as the app names it in LocalNetwork.kt. */
 private const val LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
-
-/** How long a page, list or button has to appear, or to leave once dismissed. */
 private const val WAIT = 10_000L
-
-/** How long a song has to start: it streams from Tauon. */
 private const val PLAYBACK = 30_000L
 
 /**
- * The journeys Muon's profile is recorded from: cold start, library browsing (Songs, Albums,
- * Artists, album/artist detail pages), Search and Settings tabs, starting playback, opening Now
- * Playing, switching to Up next and Lyrics, and pausing. Every step asserts its destination so a
- * skipped journey fails the run instead of producing a partial profile.
- *
- * Muon Benchmark must already be connected to a running Tauon on the same network (see
- * docs/baseline-profile.md). Media volume should be muted first, since a song plays.
+ * Records Muon's Baseline Profile from cold start, library browsing, Search, Settings, Now Playing,
+ * Up next, and Lyrics. Every step asserts its destination so a skipped journey fails the run.
+ * Media volume should be muted first.
  */
 @RunWith(AndroidJUnit4::class)
 class BaselineProfileGenerator {
@@ -108,7 +98,6 @@ class BaselineProfileGenerator {
         gone(By.desc("Collapse the player"), "Now Playing")
     }
 
-    /** Android 17 asks for local network access before Muon can reach Tauon; earlier versions have no such permission. */
     private fun grantLocalNetwork() {
         if (Build.VERSION.SDK_INT < 37) return
         device.executeShellCommand("pm grant --user current $TARGET $LOCAL_NETWORK")
@@ -118,7 +107,6 @@ class BaselineProfileGenerator {
         }
     }
 
-    /** Switches to [view], flings it, opens its first entry, waits for [back], and returns. */
     private fun visit(view: String, back: String, page: String) {
         tap(view); scroll(); openFirst(view)
         need(By.desc(back), page)
@@ -127,7 +115,7 @@ class BaselineProfileGenerator {
         need(By.text(view), "The library, back from ${page.lowercase()},")
     }
 
-    /** Opens the topmost whole row or tile in the main list, skipping its order button. */
+    // Topmost row or tile in the main list, skipping the sort-order button.
     private fun openFirst(what: String) {
         val minimumHeight = 40 * InstrumentationRegistry.getInstrumentation().context.resources.displayMetrics.density
         val rows = list().findObjects(By.clickable(true).enabled(true))
@@ -150,13 +138,13 @@ class BaselineProfileGenerator {
         device.waitForIdle()
     }
 
-    /** The view's own list or grid: the largest scrollable, rather than the view chips' row. */
+    // Largest scrollable on screen so the view-chips row is never picked instead of the list.
     private fun list(): UiObject2 = checkNotNull(
         device.wait(Until.findObjects(By.pkg(TARGET).scrollable(true)), WAIT)?.maxByOrNull { it.visibleBounds.area() }) {
         "No list appeared within ${WAIT / 1000} s"
     }
 
-    /** Pauses with the largest Pause on screen, Now Playing's own when it is open; false if there is none. */
+    // Largest Pause button so Now Playing's own wins over any other on screen.
     private fun pause(): Boolean {
         val button = device.findObjects(By.pkg(TARGET).desc("Pause")).maxByOrNull { it.visibleBounds.area() }
             ?: return false
