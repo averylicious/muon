@@ -40,6 +40,9 @@ internal class LibraryLoads(private val scope: CoroutineScope, private val loadi
         }
     }
 
+    /** Waits for the load running now, if any, however it ends. */
+    suspend fun join() { current?.job?.join() }
+
     fun cancel() {
         val old = current
         current = null // Revoke ownership before cancellation can run old cleanup inline.

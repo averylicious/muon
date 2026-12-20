@@ -32,6 +32,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -229,17 +230,40 @@ internal suspend fun probeTauonReachable(
     catch (_: Exception) { false }
 }
 
-/** Emits whenever the default network becomes eligible LAN/Wi-Fi, so retries trigger immediately. */
+/** Runs [done] until it returns true, after each [probeBackoffMs] wait or as soon as [changes] emits. */
+internal suspend fun retryOnNetworkChanges(changes: Flow<Unit>, done: suspend () -> Boolean): Unit = coroutineScope {
+    val wake = Channel<Unit>(Channel.CONFLATED)
+    val watching = launch { changes.collect { wake.trySend(Unit) } }
+    var attempt = 0
+    while (true) {
+        withTimeoutOrNull(probeBackoffMs(attempt++)) { wake.receive() }
+        if (done()) break
+    }
+    watching.cancel()
+}
+
+internal const val BACK_ON_TAUON = "Back on Tauon"
+
+/** Playback and the library can both recover from one outage; one notice covers them. */
+internal suspend fun SnackbarHostState.showBackOnTauon() {
+    if (currentSnackbarData?.visuals?.message == BACK_ON_TAUON) return
+    showSnackbar(BACK_ON_TAUON, duration = SnackbarDuration.Short)
+}
+
+/** Emits once each time the default network becomes eligible LAN/Wi-Fi, so retries trigger immediately. */
 internal fun lanNetworkChanges(context: Context): Flow<Unit> = callbackFlow {
     val connectivity = context.getSystemService(ConnectivityManager::class.java)
     if (connectivity == null) { close(); return@callbackFlow }
     val callback = object : ConnectivityManager.NetworkCallback() {
-        override fun onAvailable(network: Network) {
-            if (probeNetworkEligible(connectivity.getNetworkCapabilities(network))) trySend(Unit)
+        // Capabilities also change with signal strength, which would defeat the caller's backoff.
+        private var announced: Network? = null
+        private fun check(network: Network, capabilities: NetworkCapabilities?) {
+            if (!probeNetworkEligible(capabilities)) onLost(network)
+            else if (announced != network) { announced = network; trySend(Unit) }
         }
-        override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
-            if (probeNetworkEligible(capabilities)) trySend(Unit)
-        }
+        override fun onAvailable(network: Network) = check(network, connectivity.getNetworkCapabilities(network))
+        override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) = check(network, capabilities)
+        override fun onLost(network: Network) { if (announced == network) announced = null }
     }
     val registered = try { connectivity.registerDefaultNetworkCallback(callback); true }
     catch (_: RuntimeException) { false }
@@ -446,36 +470,23 @@ internal fun rememberPlaybackRecoveryState(
     }
     LaunchedEffect(probeEndpoint, player) {
         val target = probeEndpoint ?: return@LaunchedEffect
-        val wake = Channel<Unit>(Channel.CONFLATED)
-        val netJob = launch { lanNetworkChanges(context).collect { wake.trySend(Unit) } }
-        try {
-            var attempt = 0
-            while (true) {
-                val delayMs = probeBackoffMs(attempt++)
-                withTimeoutOrNull(delayMs) { wake.receive() }
-                if (!localNetworkGranted(context)) continue
-                if (!probeTauonReachable(target)) continue
-                // Auto-retry never starts sound: prepare paused and let the user press Play.
-                if (latestSongError?.kind == PlaybackErrorKind.Network) {
-                    val hold = errorTracker.onAutoRecovered()
-                    errorBanner = errorTracker.state
-                    if (hold != null) bannerTick++
-                    player?.playWhenReady = false
-                    player?.prepare()
-                    if (!latestPlayerShown && homeErrorNotified) {
-                        homeErrorNotified = false
-                        scope.launch { snackbar.showSnackbar("Back on Tauon", duration = SnackbarDuration.Short) }
-                    }
-                }
-                if (latestSwappedOriginals.isNotEmpty()) {
-                    tauonBackForSwap = true
-                    restoreSwappedQueueItems()
-                }
-                break
+        retryOnNetworkChanges(lanNetworkChanges(context)) { localNetworkGranted(context) && probeTauonReachable(target) }
+        // Auto-retry never starts sound: prepare paused and let the user press Play.
+        if (latestSongError?.kind == PlaybackErrorKind.Network) {
+            val hold = errorTracker.onAutoRecovered()
+            errorBanner = errorTracker.state
+            if (hold != null) bannerTick++
+            player?.playWhenReady = false
+            player?.prepare()
+            if (!latestPlayerShown && homeErrorNotified) {
+                homeErrorNotified = false
+                // Offline, the library says it when it returns.
+                if (model.awaitedServer == null) scope.launch { snackbar.showBackOnTauon() }
             }
-        } finally {
-            netJob.cancel()
-            wake.close()
+        }
+        if (latestSwappedOriginals.isNotEmpty()) {
+            tauonBackForSwap = true
+            restoreSwappedQueueItems()
         }
     }
 

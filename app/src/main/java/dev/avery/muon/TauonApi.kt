@@ -37,8 +37,9 @@ internal fun requirePlaylistLabelBudget(id:String,name:String) {
 }
 
 class TauonApi(val endpoint: ServerEndpoint) {
-    private suspend fun text(path: String, maximumBytes:Int=16*1024*1024): String = withContext(Dispatchers.IO) {
-        val bytes = Transport.metadataClient.newCall(Request.Builder().url(endpoint.url(path)).build()).readCancellable { response ->
+    private suspend fun text(path: String, maximumBytes:Int=16*1024*1024,
+        client: OkHttpClient = Transport.metadataClient): String = withContext(Dispatchers.IO) {
+        val bytes = client.newCall(Request.Builder().url(endpoint.url(path)).build()).readCancellable { response ->
             if (!response.isSuccessful) throw IOException("Tauon returned HTTP ${response.code}")
             val body = response.body ?: throw IOException("Empty Tauon response")
             val output = java.io.ByteArrayOutputStream()
@@ -57,11 +58,12 @@ class TauonApi(val endpoint: ServerEndpoint) {
         }
         bytes.toString(Charsets.UTF_8)
     }
-    private suspend fun json(path:String,maximumBytes:Int=16*1024*1024):JSONObject = withContext(Dispatchers.IO) {
-        JSONObject(text(path,maximumBytes))
+    private suspend fun json(path:String,maximumBytes:Int=16*1024*1024,
+        client: OkHttpClient = Transport.metadataClient):JSONObject = withContext(Dispatchers.IO) {
+        JSONObject(text(path,maximumBytes,client))
     }
-    suspend fun connect() {
-        require(json("/api1/version").getInt("version") == 1) { "Unsupported Tauon API version" }
+    suspend fun connect(client: OkHttpClient = Transport.metadataClient) {
+        require(json("/api1/version", client = client).getInt("version") == 1) { "Unsupported Tauon API version" }
     }
     suspend fun playlists(): List<TauonPlaylist> = withContext(Dispatchers.IO) {
         val a = json("/api1/playlists").getJSONArray("playlists")

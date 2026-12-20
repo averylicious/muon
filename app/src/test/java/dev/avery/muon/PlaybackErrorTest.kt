@@ -3,7 +3,14 @@ package dev.avery.muon
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.exoplayer.offline.Download
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.currentTime
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -136,6 +143,23 @@ class PlaybackErrorTest {
             assertTrue(probeTauonReachable(endpoint, okClient))
             assertFalse(probeTauonReachable(endpoint, badClient))
         }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun retriesBackOffUntilANetworkChangeWakesThemAndStopListeningWhenDone() = runTest {
+        val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+        val askedAt = mutableListOf<Long>()
+        var up = false
+        val retrying = launch { retryOnNetworkChanges(changes) { askedAt.add(currentTime); up } }
+        advanceTimeBy(9_001L)
+        assertEquals(listOf(3_000L, 9_000L), askedAt)
+
+        up = true
+        changes.tryEmit(Unit)
+        runCurrent()
+        assertEquals(listOf(3_000L, 9_000L, 9_001L), askedAt)
+        assertTrue(retrying.isCompleted)
+        assertEquals(0, changes.subscriptionCount.value)
     }
 
     private fun fakeClient(code: Int, body: String): OkHttpClient = OkHttpClient.Builder().addInterceptor { chain ->
