@@ -26,8 +26,8 @@ internal data class RemovalDeliveryResult(val requested: Int, val accepted: Int,
 internal class RemovalTarget(val shelf: Shelf, val id: String)
 
 /** Whole-selection bound for one batch: request count and logical ID text. */
-internal class RemovalSelection(private val capacity: Int = DOWNLOAD_COMMAND_COUNT,
-    private val maximum: Long = DOWNLOAD_REQUEST_BYTES) {
+internal class RemovalSelection(private val capacity: Int = DOWNLOAD_REMOVAL_BATCH_MAX,
+    private val maximum: Long = DOWNLOAD_REMOVAL_BATCH_BYTES) {
     val targets = ArrayList<RemovalTarget>()
     private var bytes = 0L
 
@@ -54,8 +54,8 @@ internal fun removalCost(id: String): Long = 2L * id.length + 128L
 internal class DownloadRemovalDelivery(
     private val clock: () -> Long = SystemClock::uptimeMillis,
     private val main: Handler = Handler(Looper.getMainLooper()),
-    private val capacity: Int = DOWNLOAD_COMMAND_COUNT,
-    private val maximum: Long = DOWNLOAD_REQUEST_BYTES,
+    private val capacity: Int = DOWNLOAD_REMOVAL_BATCH_MAX,
+    private val maximum: Long = DOWNLOAD_REMOVAL_BATCH_BYTES,
     private val window: Int = DOWNLOAD_REMOVAL_COUNT,
     private val timeout: Long = REMOVAL_DELIVERY_TIMEOUT_MS,
 ) {

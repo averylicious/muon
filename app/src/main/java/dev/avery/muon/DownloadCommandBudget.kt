@@ -9,6 +9,11 @@ import androidx.media3.exoplayer.offline.DownloadRequest
 internal const val DOWNLOAD_COMMAND_COUNT = 128
 internal const val DOWNLOAD_REMOVAL_COUNT = 4
 internal const val DOWNLOAD_REQUEST_BYTES = 4L * 1024 * 1024
+internal const val SAVE_WINDOW_COUNT = 32
+internal const val SAVE_REFILL_THRESHOLD = 8
+internal const val SAVE_MAX_CONSECUTIVE_FAILURES = 8
+internal const val DOWNLOAD_REMOVAL_BATCH_MAX = 50_000
+internal const val DOWNLOAD_REMOVAL_BATCH_BYTES = 32L * 1024 * 1024
 
 /**
  * Main-thread admission before Media3 queues a command. Keep only counters, not requests or IDs.
@@ -58,5 +63,23 @@ internal class DownloadCommandBudget(private val capacity: Int = DOWNLOAD_COMMAN
         if (incoming == null) removals++
         bytes += cost
         return true
+    }
+
+    /** Reclaims capacity on main when Media3 removes a completed or failed download from [DownloadManager.currentDownloads]. */
+    fun onDownloadSettled(manager: DownloadManager, download: Download) {
+        if (!seeded) return
+        if (download.state != Download.STATE_COMPLETED && download.state != Download.STATE_FAILED) return
+        count = maxOf(count - 1, manager.currentDownloads.size).coerceAtMost(capacity)
+        if (commands > 0) commands--
+        bytes = (bytes - requestBytes(download.request)).coerceAtLeast(0L)
+    }
+
+    /** Reclaims capacity on main when Media3 finishes removing a download. */
+    fun onDownloadRemoved(manager: DownloadManager, download: Download) {
+        if (!seeded) return
+        count = maxOf(count - 1, manager.currentDownloads.size).coerceAtMost(capacity)
+        if (commands > 0) commands--
+        if (removals > 0) removals--
+        bytes = (bytes - requestBytes(download.request)).coerceAtLeast(0L)
     }
 }

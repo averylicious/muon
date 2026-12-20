@@ -175,4 +175,24 @@ class SavedRetryAndProgressTest {
         assertFalse(showGlobalPill(batchActive = true, contextualVisible = false, onSavedScreen = true))
         assertFalse(showGlobalPill(batchActive = false, contextualVisible = false, onSavedScreen = false))
     }
+
+    @Test fun plannedTotalShowsFullSelectionAcrossWavesAndClearsIfAbortedEmpty() {
+        val tracker = SaveBatchTracker()
+        tracker.started("playlist:all", 959)
+        assertEquals(959, requireNotNull(tracker.batch).totalCount)
+        assertTrue(requireNotNull(tracker.batch).active)
+        tracker.accepted("playlist:all", "saved/1")
+        tracker.settled("saved/1")
+        assertEquals(1, requireNotNull(tracker.batch).doneCount)
+        assertEquals(959, requireNotNull(tracker.batch).totalCount)
+        tracker.delivered("playlist:all")
+        val done = requireNotNull(tracker.batch)
+        assertEquals(1, done.totalCount)
+        assertTrue(done.justFinished)
+
+        val aborted = SaveBatchTracker()
+        aborted.started("playlist:all", 959)
+        aborted.delivered("playlist:all")
+        assertNull(aborted.batch)
+    }
 }

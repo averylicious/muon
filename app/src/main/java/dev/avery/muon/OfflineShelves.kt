@@ -240,11 +240,13 @@ internal fun watchShelf(shelf: Shelf, store: OfflineStore.Store, main: Handler) 
     shelf.manager.addListener(object : DownloadManager.Listener {
         override fun onDownloadChanged(m: DownloadManager, download: Download, finalException: Exception?) {
             changed?.add(download.request.id)
+            shelf.serviceCommandBudget.onDownloadSettled(m, download)
             store.record(DownloadStatus.of(download))
             if (saveSettled(download.state)) SaveBatches.settled(download.request.id)
         }
         override fun onDownloadRemoved(m: DownloadManager, download: Download) {
             changed?.add(download.request.id)
+            shelf.serviceCommandBudget.onDownloadRemoved(m, download)
             SaveBatches.settled(download.request.id)
             OfflineStore.confirmRemovalCallback(shelf.manager.downloadIndex, download.request.id, {
                 store.removed(download)

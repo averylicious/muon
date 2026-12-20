@@ -43,6 +43,8 @@ internal object OfflineStore {
         val phoneCache: SimpleCache get() = phone.cache
         /** Only one bounded new-save preparation may wait on/run in the saver at a time. */
         val savePreparation = java.util.concurrent.atomic.AtomicBoolean()
+        /** Stops further waves of an active multi-wave save (e.g. when Clear downloads starts). */
+        @Volatile var cancelActiveSave: (() -> Unit)? = null
         /** One user removal check may wait on/run in saver, shared by single and Remove all. */
         val removalPreparation = java.util.concurrent.atomic.AtomicBoolean()
         /** At most one bounded new-save batch awaiting exact service delivery. */

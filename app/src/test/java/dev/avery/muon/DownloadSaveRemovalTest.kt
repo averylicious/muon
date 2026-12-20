@@ -297,11 +297,12 @@ class DownloadSaveRemovalTest {
         while (true) add(shadow.nextStartedService ?: break)
     }
 
-    @Test fun oversizedSaveCountIsRefusedBeforeCensusAndKeepsTheOriginal() {
+    @Test fun oversizedSingleTrackTagsAreRefusedBeforeCensusAndKeepTheOriginal() {
         val (old, payload) = completeKeyed("saved/original")
         phoneIndex.failAtRow = 1
-        val track = TauonTrack(42, "Title", "Artist", "Album", 1000, true, false)
-        OfflineStore.add(app, ServerEndpoint.parse("192.168.1.20"), List(DOWNLOAD_COMMAND_COUNT + 1) { track })
+        val endpoint = ServerEndpoint.parse("192.168.1.20")
+        val huge = TauonTrack(42, "x".repeat(DOWNLOAD_COMMAND_BYTES.toInt()), "", "", 1000, true, false)
+        OfflineStore.add(app, endpoint, listOf(huge))
         awaitSaver(); shadowOf(Looper.getMainLooper()).idle()
         assertTrue(startedCommands().isEmpty())
         assertTrue("No census or encoding preparation for a refused selection", phoneIndex.failing.isEmpty())
@@ -311,28 +312,13 @@ class DownloadSaveRemovalTest {
         assertTrue(ShadowToast.getTextOfLatestToast().orEmpty().contains("Nothing was queued"))
     }
 
-    @Test fun oversizedSingleTagsAndAggregatePreparationAreRefusedWithoutSavingAPrefix() {
-        val (old, payload) = completeKeyed("saved/original")
-        phoneIndex.failAtRow = 1
-        val endpoint = ServerEndpoint.parse("192.168.1.20")
-        val huge = TauonTrack(42, "x".repeat(DOWNLOAD_COMMAND_BYTES.toInt()), "", "", 1000, true, false)
-        OfflineStore.add(app, endpoint, listOf(huge))
-        val aggregate = huge.copy(title = "x".repeat(32 * 1024))
-        OfflineStore.add(app, endpoint, List(32) { aggregate })
-        awaitSaver(); shadowOf(Looper.getMainLooper()).idle()
-        assertTrue(startedCommands().isEmpty())
-        assertTrue(phoneIndex.failing.isEmpty())
-        assertEquals(old, sourceIndex.getDownload(old.id)?.request)
-        assertArrayEquals(payload, keyedBytes(phone.cache, old.customCacheKey!!))
-    }
-
-    @Test fun aCountBoundarySavePreservesEveryRecordAndUsesFreshIndependentNames() {
+    @Test fun aLargeSelectionQueuesOnlyOneWindowInitiallyWithFreshIndependentNames() {
         val (old, payload) = completeKeyed("saved/original")
         val track = TauonTrack(42, "A\u0000B😀", "Artist", "Album", 1000, true, false)
-        OfflineStore.add(app, ServerEndpoint.parse("192.168.1.20"), List(DOWNLOAD_COMMAND_COUNT) { track })
+        OfflineStore.add(app, ServerEndpoint.parse("192.168.1.20"), List(DOWNLOAD_COMMAND_COUNT + 1) { track })
         awaitSaver(); shadowOf(Looper.getMainLooper()).idle()
         val requests = startedCommands().filter { it.action == DownloadService.ACTION_ADD_DOWNLOAD }.map(::addRequest)
-        assertEquals(DOWNLOAD_COMMAND_COUNT, requests.size)
+        assertEquals(SAVE_WINDOW_COUNT, requests.size)
         assertEquals(requests.size, requests.map { it.id }.toSet().size)
         assertTrue(requests.all { it.id.startsWith(NEW_SAVE_PREFIX) && it.id == it.customCacheKey })
         requests.forEach { assertArrayEquals(encodeSong(track), it.data) }
