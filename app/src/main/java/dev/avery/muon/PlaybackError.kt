@@ -360,6 +360,8 @@ internal fun rememberPlaybackRecoveryState(
     val completeSaved = remember(savedLibrary) {
         (savedLibrary as? SavedLibraryState.Ready)?.let { completeSavedByOrigin(it.items) } ?: emptyMap()
     }
+    val currentPlayer by rememberUpdatedState(player)
+    val currentCompleteSaved by rememberUpdatedState(completeSaved)
     val currentHasSavedCopy = song.item?.mediaId?.let { !isSavedHandle(it) && completeSaved.containsKey(it) } == true
     val errorTracker = remember { PlaybackBannerTracker(SystemClock::uptimeMillis) }
     var errorBanner by remember { mutableStateOf<PlaybackBannerState>(PlaybackBannerState.Hidden) }
@@ -370,10 +372,10 @@ internal fun rememberPlaybackRecoveryState(
     var tauonBackForSwap by remember { mutableStateOf(false) }
 
     fun switchQueueToSavedCopies() {
-        val p = player ?: return
+        val p = currentPlayer ?: return
         val items = List(p.mediaItemCount) { p.getMediaItemAt(it) }
         val currentIdx = p.currentMediaItemIndex
-        val plan = planQueueSwitchToSaved(items, completeSaved)
+        val plan = planQueueSwitchToSaved(items, currentCompleteSaved)
         if (plan.replacements.isEmpty()) return
         swappedEndpoint = endpointForLiveItem(p.currentMediaItem, model.endpoint)
         swappedOriginals = swappedOriginals + plan.originalsByOccurrence
@@ -393,7 +395,7 @@ internal fun rememberPlaybackRecoveryState(
     }
 
     fun restoreSwappedQueueItems() {
-        val p = player ?: return
+        val p = currentPlayer ?: return
         if (swappedOriginals.isEmpty()) return
         val items = List(p.mediaItemCount) { p.getMediaItemAt(it) }
         val plan = planQueueRestoreToStreams(items, p.currentMediaItemIndex, swappedOriginals)
@@ -454,8 +456,8 @@ internal fun rememberPlaybackRecoveryState(
         if (result == SnackbarResult.ActionPerformed) {
             errorBanner = errorTracker.clear()
             homeErrorNotified = false
-            player?.prepare()
-            player?.play()
+            currentPlayer?.prepare()
+            currentPlayer?.play()
         }
     }
     val latestPlayerShown by rememberUpdatedState(playerShown)
@@ -476,8 +478,8 @@ internal fun rememberPlaybackRecoveryState(
             val hold = errorTracker.onAutoRecovered()
             errorBanner = errorTracker.state
             if (hold != null) bannerTick++
-            player?.playWhenReady = false
-            player?.prepare()
+            currentPlayer?.playWhenReady = false
+            currentPlayer?.prepare()
             if (!latestPlayerShown && homeErrorNotified) {
                 homeErrorNotified = false
                 // Offline, the library says it when it returns.
@@ -497,13 +499,13 @@ internal fun rememberPlaybackRecoveryState(
         retryStream = {
             errorBanner = errorTracker.clear()
             homeErrorNotified = false
-            player?.prepare()
-            player?.play()
+            currentPlayer?.prepare()
+            currentPlayer?.play()
         },
         playRecovered = {
             errorBanner = errorTracker.clear()
             homeErrorNotified = false
-            player?.play()
+            currentPlayer?.play()
         },
         resetOnDisconnect = {
             swappedOriginals = emptyMap()
