@@ -87,7 +87,7 @@ class BaselineProfileGenerator {
         need(By.desc("Collapse the player"), "Now Playing")
 
         tap("Up next")
-        need(By.text("Up next").selected(true), "Up next queue view")
+        need(By.hasChild(By.text("Up next")).selected(true), "Up next queue view")
         device.findObjects(By.pkg(TARGET).scrollable(true)).maxByOrNull { it.visibleBounds.area() }?.let { queue ->
             queue.setGestureMargin(device.displayWidth / 5)
             queue.fling(Direction.DOWN)
@@ -96,10 +96,10 @@ class BaselineProfileGenerator {
         }
 
         tap("Lyrics")
-        need(By.text("Lyrics").selected(true), "Lyrics view")
+        need(By.hasChild(By.text("Lyrics")).selected(true), "Lyrics view")
         device.waitForIdle()
         device.pressBack()
-        gone(By.text("Lyrics").selected(true), "Lyrics view")
+        gone(By.hasChild(By.text("Lyrics")).selected(true), "Lyrics view")
         need(By.desc("Collapse the player"), "Now Playing, back from Lyrics,")
 
         check(pause()) { "Now Playing had no Pause button" }
