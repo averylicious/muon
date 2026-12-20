@@ -78,10 +78,22 @@ internal fun selectedTrackLoudness(tracks: Tracks): TrackLoudness? =
             .map { group.getTrackFormat(it) } }
         .firstNotNullOfOrNull { trackLoudness(it.metadata) }
 
+/** [offsetDb] is measured from ReplayGain's -18 LUFS reference, so these are -18, -14 and -11 LUFS. */
+internal enum class LoudnessTarget(val offsetDb: Float) { Quiet(0f), Normal(4f), Loud(7f) }
+
+internal fun loudnessTargetFrom(stored: String?): LoudnessTarget =
+    LoudnessTarget.entries.firstOrNull { it.name == stored } ?: LoudnessTarget.Loud
+
+internal fun loudnessTargetLabel(target: LoudnessTarget): String = when (target) {
+    LoudnessTarget.Quiet -> "Quiet"
+    LoudnessTarget.Normal -> "Normal"
+    LoudnessTarget.Loud -> "Loud"
+}
+
 /** Never above 0: the player's volume cannot raise a song. */
-internal fun appliedGainDb(loudness: TrackLoudness): Float {
+internal fun appliedGainDb(loudness: TrackLoudness, target: LoudnessTarget): Float {
     val headroom = loudness.peak?.let { -20f * log10(it) } ?: Float.MAX_VALUE
-    return minOf(loudness.gainDb, headroom, 0f)
+    return minOf(loudness.gainDb + target.offsetDb, headroom, 0f)
 }
 
 internal fun typicalGainDb(gains: Collection<Float>): Float? {
@@ -100,15 +112,28 @@ internal class ReplayGainSettings(private val prefs: SharedPreferences) {
     var enabled by mutableStateOf(enabledFromPreferences())
         private set
 
+    var target by mutableStateOf(targetFromPreferences())
+        private set
+
     fun choose(on: Boolean) {
         if (on == enabled) return
         enabled = on
         prefs.edit().putBoolean(KEY_ENABLED, on).apply()
     }
 
-    /** For the playback service, whose instance does not see the app's own [choose]. */
-    fun reload() { enabled = enabledFromPreferences() }
+    fun chooseTarget(choice: LoudnessTarget) {
+        if (choice == target) return
+        target = choice
+        prefs.edit().putString(KEY_TARGET, choice.name).apply()
+    }
 
+    /** For the playback service, whose instance does not see the app's own [choose] and [chooseTarget]. */
+    fun reload() {
+        enabled = enabledFromPreferences()
+        target = targetFromPreferences()
+    }
+
+    /** [gainDb] is the tag's own gain, not yet offset or capped, so it holds for every [target]. */
     fun remember(mediaId: String, gainDb: Float) {
         if (storedGain(mediaId) != gainDb) {
             prefs.edit().putFloat(gainKey(mediaId), gainDb).apply()
@@ -129,6 +154,10 @@ internal class ReplayGainSettings(private val prefs: SharedPreferences) {
         prefs.getBoolean(KEY_ENABLED, false)
     } catch (_: ClassCastException) { false }
 
+    private fun targetFromPreferences(): LoudnessTarget = loudnessTargetFrom(try {
+        prefs.getString(KEY_TARGET, null)
+    } catch (_: ClassCastException) { null })
+
     private fun storedGain(mediaId: String): Float = try {
         prefs.getFloat(gainKey(mediaId), Float.NaN)
     } catch (_: ClassCastException) { Float.NaN }
@@ -141,15 +170,19 @@ internal class ReplayGainSettings(private val prefs: SharedPreferences) {
      * different audio, so it gets the library's typical gain while its tags are absent. Returns a gain
      * even when disabled, so the playback notice can explain what the switch would do.
      */
-    fun playbackGainFor(mediaId: String?, selectedGainDb: Float?): Float? =
-        selectedGainDb ?: effectiveGainFor(mediaId?.takeIf { SavedRef.parse(it) != null })
+    fun playbackGainFor(mediaId: String?, selected: TrackLoudness?): Float? {
+        val loudness = selected
+            ?: effectiveGainFor(mediaId?.takeIf { SavedRef.parse(it) != null })?.let { TrackLoudness(it) }
+        return loudness?.let { appliedGainDb(it, target) }
+    }
 
-    fun volumeFor(mediaId: String?, selectedGainDb: Float? = null): Float =
-        if (!enabled) 1f else playbackGainFor(mediaId, selectedGainDb)?.let(::volumeForGain) ?: 1f
+    fun volumeFor(mediaId: String?, selected: TrackLoudness? = null): Float =
+        if (!enabled) 1f else playbackGainFor(mediaId, selected)?.let(::volumeForGain) ?: 1f
 
     companion object {
         const val FILE = "loudness"
         const val KEY_ENABLED = "enabled"
+        const val KEY_TARGET = "target"
         private const val GAIN_PREFIX = "gain:"
         private fun gainKey(mediaId: String) = GAIN_PREFIX + mediaId
     }

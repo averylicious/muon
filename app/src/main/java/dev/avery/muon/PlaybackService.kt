@@ -72,10 +72,9 @@ class PlaybackService : MediaSessionService() {
             // transition without a new onTracksChanged event.
             val tracks = player.currentTracks
             val found = selectedTrackLoudness(tracks)
-            val applied = found?.let(::appliedGainDb)
-            if (id != null && applied != null) loudness.remember(id, applied)
-            val gain = loudness.playbackGainFor(id, applied)
-            player.volume = loudness.volumeFor(id, applied)
+            if (id != null && found != null) loudness.remember(id, found.gainDb)
+            val gain = loudness.playbackGainFor(id, found)
+            player.volume = loudness.volumeFor(id, found)
             val selectedAudio = tracks.groups.any { it.type == C.TRACK_TYPE_AUDIO && it.isSelected }
             // Empty/unselected tracks mean loading, not missing tags.
             PlaybackLoudness.current = loudnessPlayback(id, id != null && selectedAudio,
@@ -87,7 +86,10 @@ class PlaybackService : MediaSessionService() {
             override fun onTracksChanged(tracks: Tracks) = applyLoudness()
         })
         loudnessListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-            if (key == ReplayGainSettings.KEY_ENABLED) { loudness.reload(); applyLoudness() }
+            if (key == ReplayGainSettings.KEY_ENABLED || key == ReplayGainSettings.KEY_TARGET) {
+                loudness.reload()
+                applyLoudness()
+            }
         }.also(loudnessPrefs::registerOnSharedPreferenceChangeListener)
         applyLoudness()
         // Before the session exists; saved on every change because shutdown may never be reached.

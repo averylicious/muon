@@ -53,7 +53,7 @@ At rest, Search shows your recent searches, top artists and recent albums. Typin
 ## Settings
 
 - **Connection:** the server, Refresh library, and Disconnect. Disconnect stops playback and forgets the server, but saved copies are kept.
-- **Playback:** **Even out volume** plays songs at a similar loudness, using the ReplayGain tags in your music files. It turns loud songs down and never turns quiet ones up. It's off by default. See [tagging](#even-out-volume) below.
+- **Playback:** **Even out volume** plays songs at a similar loudness, using the ReplayGain tags in your music files. It turns loud songs down and never turns quiet ones up. It's off by default. Once it's on, **Loudness** sets how loud that is: **Quiet** (-18 LUFS), **Normal** (-14 LUFS) or **Loud** (-11 LUFS, the default). Louder levels turn songs down less, so more of the quieter songs stay as they are. See [tagging](#even-out-volume) below.
 - **Storage:** On this device, the played-song cache and its limit, download quality and the SD card switch.
 - **Appearance:**
   - **Material You** takes colours from your wallpaper (Android 12 and later). **Muon** uses the app's own palette.

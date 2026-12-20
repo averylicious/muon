@@ -24,8 +24,8 @@ class ReplayGainMetadataTest {
             val loudness = trackLoudness(decoded)!!
             assertEquals(TrackLoudness(-2f, 2f), loudness)
             // ID3 takes the same no-amplification/peak-protection path as FLAC comments.
-            assertEquals(-6.0206f, appliedGainDb(loudness), 0.0001f)
-            assertEquals(volumeForGain(-6.0206f), volumeForGain(appliedGainDb(loudness)), 0.0001f)
+            assertEquals(-6.0206f, appliedGainDb(loudness, LoudnessTarget.Quiet), 0.0001f)
+            assertEquals(volumeForGain(-6.0206f), volumeForGain(appliedGainDb(loudness, LoudnessTarget.Quiet)), 0.0001f)
         }
     }
 
@@ -43,7 +43,7 @@ class ReplayGainMetadataTest {
             TextInformationFrame("TXXX", "replaygain_track_gain", listOf("+3 dB")),
             TextInformationFrame("TXXX", "replaygain_track_peak", listOf("Infinity"))))!!
         assertEquals(TrackLoudness(3f, null), positive)
-        assertEquals(0f, appliedGainDb(positive), 0f)
+        assertEquals(0f, appliedGainDb(positive, LoudnessTarget.Quiet), 0f)
     }
 
     @Test fun caseInsensitiveXiphCommentsKeepTrackGainAndR128Precedence() {
