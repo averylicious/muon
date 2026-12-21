@@ -20,7 +20,7 @@
           },
           {
             "type": "command",
-            "command": "python3 tools/device_settings.py --claude-hook"
+            "command": "python3 tools/device_settings.py --hook claude"
           }
         ]
       }
@@ -31,7 +31,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 tools/device_settings.py --claude-hook"
+            "command": "python3 tools/device_settings.py --hook claude"
           }
         ]
       }

@@ -4,13 +4,14 @@
   python3 tools/device_settings.py check [-s SERIAL]   # exit 1 lists what differs
   python3 tools/device_settings.py restore [-s SERIAL]
   python3 tools/device_settings.py forget [-s SERIAL]  # the user keeps the phone as it is now
-  python3 tools/device_settings.py --claude-hook       # PreToolUse saves, Stop blocks until restored
+  python3 tools/device_settings.py --hook claude|codex|agy  # PreToolUse saves, Stop blocks until restored
 
 Baselines live outside the repository, keyed by the phone's hardware serial, so every worktree, agent and
 adb serial of one phone shares one baseline: the state before the first agent touched it.
 """
 import argparse
 import datetime
+import io
 import json
 import os
 import re
@@ -239,28 +240,52 @@ def target_serial(command):
     return online[0] if len(online) == 1 else None
 
 
-def run_claude_hook(raw_stdin, out=sys.stderr):
-    """PreToolUse (Bash) saves a baseline before a phone's first adb command; Stop exits 2 until restored."""
+def hook_event(payload):
+    """Event name, shell command and loop guard from a Claude Code or Codex payload, or Antigravity's camelCase one."""
+    if 'hookEventName' in payload:
+        call = payload.get('toolCall') or {}
+        command = (call.get('args') or {}).get('CommandLine') if call.get('name') == 'run_command' else None
+        return payload['hookEventName'], command or '', bool(payload.get('continuationActive'))
+    command = (payload.get('tool_input') or {}).get('command')
+    return payload.get('hook_event_name'), command or '', bool(payload.get('stop_hook_active'))
+
+
+def handle_hook(payload, out):
+    """PreToolUse saves a baseline before a phone's first adb command; Stop returns True while a phone differs."""
+    event, command, continuing = hook_event(payload)
     try:
-        payload = json.loads(raw_stdin) if raw_stdin.strip() else {}
-    except json.JSONDecodeError:
-        return 0
-    if not isinstance(payload, dict):
-        return 0
-    try:
-        if payload.get('hook_event_name') == 'PreToolUse':
-            command = (payload.get('tool_input') or {}).get('command') or ''
+        if event == 'PreToolUse':
             if ADB_COMMAND.search(command):
                 serial = target_serial(command)
                 if serial and not known_serial(serial) and serial in connected():
                     save(serial)
-            return 0
-        if payload.get('stop_hook_active') or not load_all():
-            return 0
-        if check(out=out, clear=True):
-            return 2
+            return False
+        if event != 'Stop' or continuing or not load_all():
+            return False
+        return bool(check(out=out, clear=True))
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         print(f'device_settings: {error}', file=out)
+        return False
+
+
+def run_hook(raw_stdin, runtime, stdout=sys.stdout, stderr=sys.stderr):
+    """Claude Code and Codex block with exit 2 and the reason on stderr; Antigravity reads a JSON decision on stdout."""
+    try:
+        payload = json.loads(raw_stdin) if raw_stdin.strip() else {}
+    except json.JSONDecodeError:
+        payload = {}
+    message = io.StringIO()
+    blocked = isinstance(payload, dict) and handle_hook(payload, message)
+    if runtime != 'agy':
+        print(message.getvalue(), end='', file=stderr)
+        return 2 if blocked else 0
+    if blocked:
+        decision = {'decision': 'continue', 'reason': message.getvalue()}
+    elif isinstance(payload, dict) and payload.get('hookEventName') == 'PreToolUse':
+        decision = {'decision': 'allow'}
+    else:
+        decision = {}
+    print(json.dumps(decision), file=stdout)
     return 0
 
 
@@ -268,10 +293,10 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('action', nargs='?', choices=('save', 'check', 'restore', 'forget'))
     parser.add_argument('-s', '--serial')
-    parser.add_argument('--claude-hook', action='store_true', help='read a Claude Code hook payload from stdin')
+    parser.add_argument('--hook', choices=('claude', 'codex', 'agy'), help='read a hook payload from stdin')
     args = parser.parse_args()
-    if args.claude_hook:
-        sys.exit(run_claude_hook(sys.stdin.read()))
+    if args.hook:
+        sys.exit(run_hook(sys.stdin.read(), args.hook))
     if args.action == 'save':
         serial = args.serial or target_serial('')
         if serial is None:
@@ -287,7 +312,7 @@ def main():
             path.unlink()
             print(f'Forgot the baseline for {baseline["model"]}; the phone stays as it is.')
     else:
-        parser.error('pass an action or --claude-hook')
+        parser.error('pass an action or --hook')
 
 
 if __name__ == '__main__':

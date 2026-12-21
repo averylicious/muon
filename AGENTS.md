@@ -21,7 +21,7 @@ When the user corrects a repeated mistake, fix it here: enforce it with a tool, 
 | --- | --- |
 | Load-bearing comments only | `tools/check_comments.py`: Claude Code hooks, opt-in pre-push hook, CI |
 | PRs target the right track | `tools/check_branch_policy.py` preflight and the branch-policy workflow |
-| Leave the user's phone as you found it | `tools/device_settings.py`: Claude Code saves before the first `adb` command and blocks stopping until restored; other agents run `save`/`restore` ([device notes](docs/agent-workflow.md#device-testing-notes)) |
+| Leave the user's phone as you found it | `tools/device_settings.py`: Claude Code, Codex and Antigravity hooks save before the first `adb` command and block stopping until restored; other agents run `save`/`restore` ([device notes](docs/agent-workflow.md#device-testing-notes)) |
 
 ## Git and GitHub access
 
