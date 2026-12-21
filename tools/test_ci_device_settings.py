@@ -27,7 +27,7 @@ class FakePhone:
             'secure/accessibility_gesture_targets': MENU,
             'secure/accessibility_button_targets': '',
         })
-        self.night, self.size, self.speaker = 'auto', None, 11
+        self.night, self.size, self.speaker, self.muted = 'auto', None, 11, False
 
     def output(self):
         lines = [f'hardware={self.hardware}', 'model=Pixel 8']
@@ -37,6 +37,7 @@ class FakePhone:
             f'{device_settings.SIZE}=' + (f'Override size: {self.size}' if self.size else ''),
             f'{device_settings.DENSITY}=',
             f'{device_settings.SPEAKER}=   Current: 2 (speaker): {self.speaker}, 80 (bt_a2dp): 12',
+            f'{device_settings.MUTED}={str(self.muted).lower()}',
         ]
         return '\n'.join(lines)
 
@@ -53,6 +54,8 @@ class FakePhone:
                 self.size = None if words[2] == 'reset' else words[2]
             elif words[:3] == ['cmd', 'audio', 'set-device-volume']:
                 self.speaker = int(words[4])
+            elif words[:2] == ['cmd', 'audio'] and words[2] in ('adj-mute', 'adj-unmute'):
+                self.muted = words[2] == 'adj-mute'
             elif words[:2] != ['wm', 'density']:
                 raise AssertionError(f'unexpected restore command {command!r}')
 
@@ -188,6 +191,27 @@ class DeviceSettingsTest(unittest.TestCase):
         self.hook('PreToolUse', f'ANDROID_SERIAL={PIXEL} adb shell input tap 1 1')
 
         self.assertEqual(len(list(Path(self.dir.name).iterdir())), 1)
+
+    def test_muting_then_restoring_the_volume_also_unmutes(self):
+        self.hook('PreToolUse', f'adb -s {PIXEL} shell cmd audio set-volume 3 0')
+        self.pixel.speaker, self.pixel.muted = 0, True
+
+        self.assertIn("audio/music_muted: was 'false', now 'true'", self.hook('Stop')[1])
+        self.assertEqual(device_settings.restore(PIXEL, out=io.StringIO()), 0)
+        self.assertEqual((self.pixel.speaker, self.pixel.muted), (11, False))
+
+    def test_serial_from_a_shell_variable_in_the_same_command(self):
+        self.hook('PreToolUse', f'S={PIXEL}; adb -s $S shell settings put system user_rotation 1')
+        self.hook('PreToolUse', f'export S={PIXEL_MDNS} && adb -s "${{S}}" shell input tap 1 1')
+
+        self.assertEqual(len(list(Path(self.dir.name).iterdir())), 1)
+        self.assertEqual(json.loads(next(Path(self.dir.name).iterdir()).read_text())['serials'], [PIXEL, PIXEL_MDNS])
+
+    def test_loop_variable_does_not_guess_a_phone(self):
+        self.hook('PreToolUse', f'for s in {PIXEL} {POCO}; do adb -s $s shell getprop; done')
+
+        self.assertEqual(self.touched(POCO), [])
+        self.assertEqual(list(Path(self.dir.name).iterdir()), [])
 
     def test_codex_shares_the_claude_code_protocol(self):
         payload = {'hook_event_name': 'PreToolUse', 'tool_name': 'Bash', 'turn_id': 't',

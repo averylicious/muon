@@ -41,7 +41,7 @@ SETTINGS = (
     ('global', 'animator_duration_scale'),
     ('global', 'stay_on_while_plugged_in'),
 )
-NIGHT, SIZE, DENSITY, SPEAKER = 'uimode/night', 'wm/size', 'wm/density', 'audio/speaker_volume'
+NIGHT, SIZE, DENSITY, SPEAKER, MUTED = 'uimode/night', 'wm/size', 'wm/density', 'audio/speaker_volume', 'audio/music_muted'
 SPEAKER_DEVICE = 2
 ADB_COMMAND = re.compile(r'(?:^|[\s;&|(`])adb(?:\s|$)')
 SERIAL_FLAG = re.compile(r'\badb\s+(?:-\w+\s+)*-s\s+(\S+)')
@@ -77,6 +77,7 @@ def read_script():
         f'echo "{SIZE}=$(wm size | grep Override)"',
         f'echo "{DENSITY}=$(wm density | grep Override)"',
         f'echo "{SPEAKER}=$(dumpsys audio | grep -A8 STREAM_MUSIC: | grep -m1 Current:)"',
+        f'echo "{MUTED}=$(cmd audio is-stream-mute 3)"',
     ]
     return '; '.join(lines)
 
@@ -92,6 +93,9 @@ def parse(output):
     values[SIZE] = size.group(1) if size else 'reset'
     values[DENSITY] = density.group(1) if density else 'reset'
     values[SPEAKER] = speaker.group(1) if speaker else 'unknown'
+    # After the speaker volume: restoring the index leaves a muted stream silent.
+    muted = raw.get(MUTED, '').strip()
+    values[MUTED] = muted if muted in ('true', 'false') else 'unknown'
     return raw.get('hardware', '').strip(), raw.get('model', '').strip(), values
 
 
@@ -106,6 +110,8 @@ def restore_command(name, value):
         return f'wm {name.split("/")[1]} {shlex.quote(value)}'
     if name == SPEAKER:
         return f'cmd audio set-device-volume 3 {int(value)} {SPEAKER_DEVICE}'
+    if name == MUTED:
+        return 'cmd audio adj-mute 3' if value == 'true' else 'cmd audio adj-unmute 3'
     ns, key = name.split('/')
     if value == 'null':
         return f'settings delete {ns} {key}'
@@ -228,11 +234,23 @@ def restore(serial=None, out=sys.stdout):
     return status
 
 
+def expand(token, command):
+    """`$S` or `${S}` from an assignment earlier in the same command, else the environment; None if unknown."""
+    name = re.fullmatch(r'\$\{?(\w+)\}?', token)
+    if not name:
+        return token
+    assigned = re.search(rf'(?:^|[\s;&|(])(?:export\s+)?{name.group(1)}=([^\s;&|)]+)', command)
+    value = assigned.group(1).strip('\'"') if assigned else os.environ.get(name.group(1))
+    return value or None
+
+
 def target_serial(command):
     for pattern in (SERIAL_FLAG, SERIAL_ENV):
         found = pattern.search(command)
         if found:
-            return found.group(1).strip('\'"')
+            serial = expand(found.group(1).strip('\'"'), command)
+            if serial:
+                return serial
     env = os.environ.get('ANDROID_SERIAL')
     if env:
         return env
