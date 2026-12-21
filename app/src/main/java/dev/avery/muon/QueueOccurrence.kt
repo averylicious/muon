@@ -8,9 +8,15 @@ import java.util.UUID
 private const val QUEUE_OCCURRENCE_EXTRA = "dev.avery.muon.queueOccurrence"
 
 /** Call for each queue construction/insertion. Extras survive controller serialization and source updates. */
-internal fun queueOccurrence(item: MediaItem): MediaItem {
+internal fun queueOccurrence(item: MediaItem): MediaItem =
+    queueOccurrenceWithKey(item, UUID.randomUUID().toString())
+
+/** Preserves a valid persisted occurrence UUID, or assigns a fresh one if malformed. */
+internal fun queueOccurrenceWithKey(item: MediaItem, key: String?): MediaItem {
+    val valid = key?.takeIf { runCatching { UUID.fromString(it).toString() == it }.getOrDefault(false) }
+        ?: UUID.randomUUID().toString()
     val extras = item.mediaMetadata.extras?.let(::Bundle) ?: Bundle()
-    extras.putString(QUEUE_OCCURRENCE_EXTRA, UUID.randomUUID().toString())
+    extras.putString(QUEUE_OCCURRENCE_EXTRA, valid)
     return item.buildUpon().setMediaMetadata(item.mediaMetadata.buildUpon().setExtras(extras).build()).build()
 }
 

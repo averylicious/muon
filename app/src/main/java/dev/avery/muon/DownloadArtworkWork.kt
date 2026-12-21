@@ -4,8 +4,8 @@ import java.util.ArrayDeque
 import java.util.concurrent.Executor
 import java.util.concurrent.RejectedExecutionException
 
-internal const val DOWNLOAD_ARTWORK_JOBS = 128
-internal const val DOWNLOAD_ARTWORK_TEXT_BYTES = 256L * 1024
+internal const val DOWNLOAD_ARTWORK_JOBS = 256
+internal const val DOWNLOAD_ARTWORK_TEXT_BYTES = 512L * 1024
 
 /**
  * Optional saved covers: one worker invocation, bounded jobs/text including the active job, no

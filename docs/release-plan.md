@@ -1,10 +1,10 @@
 # Release plan
 
-Updated 2026-11-28. Workstream names are not version numbers ([release naming](release-naming.md)); verify live heads on GitHub and check [STATE.md](STATE.md) for standing permissions.
+Updated 2026-12-20. Workstream names are not version numbers ([release naming](release-naming.md)); verify live heads on GitHub and check [STATE.md](STATE.md) for standing permissions.
 
-## Current release: v0.3.0
+## Current release: v0.4.0
 
-[Stable v0.3.0](https://github.com/averylicious/muon/releases/tag/v0.3.0) (tag `89b933a7`, #801) ships Gen 3 — M3 Expressive with stable Material 3 `1.5.0` — graduated from the retired `claude/m3-expressive-alpha` branch. It supersedes v0.2.0 (Gen 2 Collection redesign). Its changelog and version files landed through release-please #779.
+[Stable v0.4.0](https://github.com/averylicious/muon/releases/tag/v0.4.0) ships **Gen 4 - Progressive Blur** (#796, #937) — Compose BOM `2026.11.01`, Android SDK `37.2`, progressive/backdrop blur, floating navigation bar, opt-in LRCLIB synced lyrics (#797), playback error UX (#927), dedicated Reconnecting state (#928), queue persistence (#929), Play/Pause perf isolation (#926), and the refreshed post-Gen-4 Baseline Profile (#83, #950). It supersedes v0.3.1 / v0.3.0 (Gen 3 - M3 Expressive).
 
 ## Open follow-ups, not fixed claims
 
@@ -16,8 +16,8 @@ Updated 2026-11-28. Workstream names are not version numbers ([release naming](r
 
 A confirmed security, privacy, data-loss or crash regression can block a release; speculative hardening and polish go to maintenance. Keep deferred issues open rather than labelling them fixed. Keep meaningful regression coverage; there is no test-count target.
 
-## Next cycle: Gen 4 - Progressive Blur
+## Next cycle: Gen 5 - Living Surfaces
 
-Active on `gen-4-progressive-blur` (#796, #797): Compose BOM `2026.11.01` / Compose `1.13.0`, Android SDK `37.2`, progressive/backdrop blur. It ships to `main` only through a reviewed promotion following [parallel tracks](parallel-tracks.md), with release-configuration acceptance and an explicit Stable request. Distribute candidates through existing Canary artifacts; no RC tags or new channels.
+Active on `gen-5-living-surfaces` (#923, #924, #931). It ships to `main` only through a reviewed promotion following [parallel tracks](parallel-tracks.md), with release-configuration acceptance and an explicit Stable request. Distribute candidates through existing Canary artifacts; no RC tags or new channels.
 
 Earlier gates and receipts: [v0.2.0 release](archive/handoffs/2026-10-23-stable-020-release.md), [frozen M3E RC](archive/handoffs/2026-10-24-frozen-m3e-rc.md), [archived issue snapshots](archive/audits/issues/README.md).

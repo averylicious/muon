@@ -2,7 +2,6 @@ package dev.avery.muon
 
 import androidx.compose.runtime.*
 import androidx.media3.common.MediaItem
-import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import kotlinx.coroutines.delay
@@ -15,7 +14,7 @@ import kotlinx.coroutines.flow.collectLatest
 @Immutable
 internal data class PlaybackUi(val item: MediaItem? = null, val playing: Boolean = false,
     val duration: Long = 0, val seekable: Boolean = false,
-    val buffering: Boolean = false, val error: String? = null, val previous: Boolean = false,
+    val buffering: Boolean = false, val error: PlaybackErrorInfo? = null, val previous: Boolean = false,
     val next: Boolean = false, val shuffle: Boolean = false,
     @Player.RepeatMode val repeatMode: Int = Player.REPEAT_MODE_OFF,
     /**
@@ -57,7 +56,11 @@ internal class PlaybackState {
      * changing the media ID, the index or the count.
      */
     var revision by mutableIntStateOf(0)
+    /** True when a freshly reconnected controller confirmed an empty queue, suppressing mini-player fly-out. */
+    var snapHideMiniPlayer by mutableStateOf(false)
 }
+
+internal fun miniPlayerExitAnimated(snapHideOnReconnect: Boolean): Boolean = !snapHideOnReconnect
 
 /**
  * No controller means "not known yet" (a rotation or a restored process), never "nothing is playing";
@@ -66,37 +69,26 @@ internal class PlaybackState {
 internal fun overlayShouldClose(controllerAttached: Boolean, hasCurrentItem: Boolean): Boolean =
     controllerAttached && !hasCurrentItem
 
-/**
- * Media3's Binder serialization turns non-string-constructible causes (such as `ParserException` and
- * `Loader.UnexpectedLoaderException`) into `RemoteException`, so they are recognised here by error
- * code and message as well as by type in [friendlyError].
- */
-internal fun playbackErrorMessage(error: PlaybackException): String {
-    val detail = when {
-        error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED ||
-            error.errorCode == PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED ||
-            error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED ||
-            error.errorCode == PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED -> UNREADABLE_AUDIO_FILE
-        error.errorCode == PlaybackException.ERROR_CODE_IO_UNSPECIFIED &&
-            error.cause?.message?.startsWith("Unexpected ") == true -> UNREADABLE_AUDIO_FILE
-        else -> error.cause?.let(::friendlyError) ?: error.message
-    }
-    return "${error.errorCodeName}: $detail"
-}
-
 @Composable
 internal fun rememberPlayback(player: MediaController?): PlaybackState {
     val state = remember { PlaybackState() }
+    var lastPlayer by remember { mutableStateOf<MediaController?>(null) }
     DisposableEffect(player) {
-        fun update() {
+        fun update(replacedController: Boolean = false) {
             val item = player?.currentMediaItem
+            if (replacedController) {
+                state.snapHideMiniPlayer = lastPlayer != null && state.ui.item != null && item == null
+                lastPlayer = player
+            } else if (item != null && state.snapHideMiniPlayer) {
+                state.snapHideMiniPlayer = false
+            }
             val buffering = player?.playbackState == Player.STATE_BUFFERING
             val keepStalled = state.ui.stalled && buffering && item?.mediaId == state.ui.item?.mediaId
             state.ui = if (player == null) PlaybackUi() else PlaybackUi(item,
                 playbackActive(player.playWhenReady, player.playbackState, player.playbackSuppressionReason),
                 player.duration.coerceAtLeast(0),
                 player.isCurrentMediaItemSeekable, buffering,
-                player.playerError?.let(::playbackErrorMessage),
+                player.playerError?.let(::playbackErrorInfo),
                 player.hasPreviousMediaItem(), player.hasNextMediaItem(), player.shuffleModeEnabled,
                 player.repeatMode, player.isCommandAvailable(Player.COMMAND_SEEK_TO_PREVIOUS),
                 item?.let(::queueOccurrenceKey), keepStalled)
@@ -113,7 +105,7 @@ internal fun rememberPlayback(player: MediaController?): PlaybackState {
                 }
             }
         }
-        player?.addListener(listener); update()
+        player?.addListener(listener); update(replacedController = player != null && player !== lastPlayer)
         onDispose { player?.removeListener(listener) }
     }
     // The effects read ui themselves: this function has no recomposition scope of its own, so a read here

@@ -42,7 +42,7 @@ class BranchPolicyTest(unittest.TestCase):
         self.assertEqual(self.fix, policy.check('main', self.fix, 'codex/fix'))
 
     def test_sync_and_experiment_names_cannot_target_main(self):
-        for name in (policy.EXPERIMENT, 'sync/main-into-gen-4-123', 'sync/main-into-expressive-123'):
+        for name in (policy.EXPERIMENT, 'sync/main-into-gen-5-123', 'sync/main-into-expressive-123'):
             with self.subTest(name=name), self.assertRaisesRegex(ValueError, 'must not target main'):
                 policy.check('main', self.fix, name)
 
@@ -54,7 +54,7 @@ class BranchPolicyTest(unittest.TestCase):
         self.git('checkout', 'experiment')
         self.git('merge', '--no-edit', 'audit')
         self.assertEqual(self.exp, policy.check(policy.EXPERIMENT,
-                         self.git('rev-parse', 'HEAD'), 'sync/main-into-gen-4-123'))
+                         self.git('rev-parse', 'HEAD'), 'sync/main-into-gen-5-123'))
 
     def test_destination_advance_invalidates_previous_snapshot(self):
         self.git('checkout', 'experiment')
@@ -63,11 +63,11 @@ class BranchPolicyTest(unittest.TestCase):
         newer = self.commit('new-ui.txt')
         self.git('update-ref', 'refs/remotes/origin/' + policy.EXPERIMENT, newer)
         with self.assertRaisesRegex(ValueError, 'Destination advanced'):
-            policy.check(policy.EXPERIMENT, checked, 'sync/main-into-gen-4-123')
+            policy.check(policy.EXPERIMENT, checked, 'sync/main-into-gen-5-123')
 
     def test_forward_sync_cannot_omit_new_main_fixes(self):
         with self.assertRaisesRegex(ValueError, 'include current main'):
-            policy.check(policy.EXPERIMENT, self.exp, 'sync/main-into-gen-4-123')
+            policy.check(policy.EXPERIMENT, self.exp, 'sync/main-into-gen-5-123')
 
     def test_candidate_cannot_replace_the_destination_checker_with_a_false_pass(self):
         trusted = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)

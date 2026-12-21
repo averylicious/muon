@@ -25,7 +25,8 @@ class ReplayGainSettingsTest {
 
     @Before fun setUp() {
         prefs = RuntimeEnvironment.getApplication().getSharedPreferences("loudness-settings-fixture", Context.MODE_PRIVATE)
-        prefs.edit().clear().commit()
+        // Quiet leaves gains as tagged, so the fallback tests read in the tags' own numbers.
+        prefs.edit().clear().putString(ReplayGainSettings.KEY_TARGET, LoudnessTarget.Quiet.name).commit()
     }
 
     @Test fun freshSettingsAreOffAndUnknownTracksStayAtUnityUntilAGainExists() {
@@ -55,8 +56,8 @@ class ReplayGainSettingsTest {
         assertEquals(-18f, restored.gainFor(B)!!, 0f)
         assertEquals(volumeForGain(-12f), restored.volumeFor(A), 0.00001f)
         assertEquals(volumeForGain(-12f), restored.volumeFor(B), 0.00001f)
-        assertEquals(volumeForGain(-6f), restored.volumeFor(A, -6f), 0.00001f)
-        assertEquals(volumeForGain(-18f), restored.volumeFor(B, -18f), 0.00001f)
+        assertEquals(volumeForGain(-6f), restored.volumeFor(A, TrackLoudness(-6f)), 0.00001f)
+        assertEquals(volumeForGain(-18f), restored.volumeFor(B, TrackLoudness(-18f)), 0.00001f)
         assertEquals("kept", prefs.getString("unrelated", null))
     }
 
@@ -70,7 +71,7 @@ class ReplayGainSettingsTest {
         settings.remember(B, -22f)
         assertEquals(volumeForGain(-14f), settings.volumeFor("unknown"), 0.00001f)
         assertEquals(volumeForGain(-14f), settings.volumeFor(A), 0.00001f)
-        assertEquals(volumeForGain(-6f), settings.volumeFor(A, -6f), 0.00001f)
+        assertEquals(volumeForGain(-6f), settings.volumeFor(A, TrackLoudness(-6f)), 0.00001f)
     }
 
     @Test fun aSeparateSettingsOwnerReloadsTheToggleAndRetainsRememberedGain() {
@@ -143,18 +144,18 @@ class ReplayGainSettingsTest {
         // A later untagged song at A must not inherit that old song's -30 dB attenuation.
         assertEquals(-18f, restored.playbackGainFor(A, null)!!, 0f)
         assertEquals(volumeForGain(-18f), restored.volumeFor(A), 0.00001f)
-        assertEquals(volumeForGain(-9f), restored.volumeFor(A, -9f), 0.00001f)
+        assertEquals(volumeForGain(-9f), restored.volumeFor(A, TrackLoudness(-9f)), 0.00001f)
         assertEquals(-18f, restored.playbackGainFor("new-live-id", null)!!, 0f)
         val tagged = Tracks(listOf(audioGroup("-9 dB", true), audioGroup("-40 dB", false)))
         repeat(2) {
             // The same current Tracks can serve repeat-one without another tracks-change callback.
-            val current = selectedTrackLoudness(tagged)?.let(::appliedGainDb)
+            val current = selectedTrackLoudness(tagged)
             assertEquals(-9f, restored.playbackGainFor(A, current)!!, 0f)
         }
         // Re-evaluating empty/unselected or untagged audio must not retain that selected value.
         for (current in listOf(Tracks.EMPTY, Tracks(listOf(audioGroup(null, true))),
                 Tracks(listOf(audioGroup("-9 dB", false))))) {
-            assertEquals(-18f, restored.playbackGainFor(A, selectedTrackLoudness(current)?.let(::appliedGainDb))!!, 0f)
+            assertEquals(-18f, restored.playbackGainFor(A, selectedTrackLoudness(current))!!, 0f)
         }
         assertEquals(-30f, restored.gainFor(A)!!, 0f)
         assertEquals(-6f, restored.gainFor(B)!!, 0f)
@@ -169,7 +170,7 @@ class ReplayGainSettingsTest {
         settings.remember(A, -6f)
         settings.remember(malformed, -12f)
         assertEquals(-24f, settings.playbackGainFor(saved, null)!!, 0f)
-        assertEquals(-3f, settings.playbackGainFor(saved, -3f)!!, 0f)
+        assertEquals(-3f, settings.playbackGainFor(saved, TrackLoudness(-3f))!!, 0f)
         assertEquals(-12f, settings.playbackGainFor(malformed, null)!!, 0f)
         // A malformed prefix has an old exact hint, so distinguish it from the median below.
         settings.remember(malformed, -40f)
@@ -184,7 +185,8 @@ class ReplayGainSettingsTest {
     @Test fun nonFiniteSavedHintsAreAbsentAndKeepTheFiniteFallbackWithoutRewritingHistory() {
         val saved = SavedRef.download(SavedShelf.Phone, "saved-request", "saved-key")!!.handle
         for (bad in listOf(Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY)) {
-            assertTrue(prefs.edit().clear().putBoolean(ReplayGainSettings.KEY_ENABLED, true)
+            assertTrue(prefs.edit().clear().putString(ReplayGainSettings.KEY_TARGET, LoudnessTarget.Quiet.name)
+                .putBoolean(ReplayGainSettings.KEY_ENABLED, true)
                 .putFloat("gain:" + saved, bad).commit())
             val empty = ReplayGainSettings(prefs)
             assertNull(empty.playbackGainFor(saved, null))
@@ -197,7 +199,7 @@ class ReplayGainSettingsTest {
             assertNull(settings.gainFor(saved))
             assertEquals(-12f, settings.playbackGainFor(saved, null)!!, 0f)
             assertEquals(volumeForGain(-12f), settings.volumeFor(saved), 0.00001f)
-            assertEquals(volumeForGain(-3f), settings.volumeFor(saved, -3f), 0.00001f)
+            assertEquals(volumeForGain(-3f), settings.volumeFor(saved, TrackLoudness(-3f)), 0.00001f)
             assertEquals(bad.toBits(), prefs.getFloat("gain:" + saved, 0f).toBits())
             assertEquals(-12f, settings.gainFor(B)!!, 0f)
             assertEquals("kept", prefs.getString("unrelated", null))
@@ -207,6 +209,79 @@ class ReplayGainSettingsTest {
         val settings = ReplayGainSettings(prefs)
         settings.remember(saved, -6f)
         assertEquals(-6f, ReplayGainSettings(prefs).gainFor(saved)!!, 0f)
+    }
+
+    @Test fun loudIsTheDefaultLevelEvenWhenTheSwitchWasAlreadyOn() {
+        prefs.edit().clear().putBoolean(ReplayGainSettings.KEY_ENABLED, true).putFloat("gain:" + A, -12f).commit()
+        val settings = ReplayGainSettings(prefs)
+        assertEquals(LoudnessTarget.Loud, settings.target)
+        assertEquals(volumeForGain(-5f), settings.volumeFor(A), 0.00001f)
+        assertFalse("Reading the default stores nothing", prefs.contains(ReplayGainSettings.KEY_TARGET))
+    }
+
+    @Test fun aChosenLevelIsStoredByNameAndSurvivesARestart() {
+        for (target in listOf(LoudnessTarget.Normal, LoudnessTarget.Loud, LoudnessTarget.Quiet)) {
+            ReplayGainSettings(prefs).chooseTarget(target)
+            assertEquals(target.name, prefs.getString(ReplayGainSettings.KEY_TARGET, null))
+            assertEquals(target, ReplayGainSettings(prefs).target)
+        }
+    }
+
+    @Test fun anUnreadableLevelFallsBackToLoudAndCanBeReplaced() {
+        prefs.edit().putString(ReplayGainSettings.KEY_TARGET, "Deafening").commit()
+        assertEquals(LoudnessTarget.Loud, ReplayGainSettings(prefs).target)
+        prefs.edit().putInt(ReplayGainSettings.KEY_TARGET, 1).commit()
+        val settings = ReplayGainSettings(prefs)
+        assertEquals(LoudnessTarget.Loud, settings.target)
+        settings.reload()
+        assertEquals(LoudnessTarget.Loud, settings.target)
+        settings.chooseTarget(LoudnessTarget.Normal)
+        assertEquals(LoudnessTarget.Normal, ReplayGainSettings(prefs).target)
+    }
+
+    @Test fun aSeparateSettingsOwnerReloadsTheLevelAndTheSwitchTogether() {
+        val ui = ReplayGainSettings(prefs)
+        val serviceSettings = ReplayGainSettings(prefs)
+        serviceSettings.remember(A, -12f)
+        ui.choose(true)
+        ui.chooseTarget(LoudnessTarget.Normal)
+        assertEquals(LoudnessTarget.Quiet, serviceSettings.target)
+        serviceSettings.reload()
+        assertTrue(serviceSettings.enabled)
+        assertEquals(LoudnessTarget.Normal, serviceSettings.target)
+        assertEquals(volumeForGain(-8f), serviceSettings.volumeFor(A), 0.00001f)
+    }
+
+    @Test fun storedGainsStayAsTaggedWhileTheLevelMovesSavedCopiesAndEstimates() {
+        val saved = SavedRef.download(SavedShelf.Phone, "saved-request", "saved-key")!!.handle
+        // Written directly, as an earlier version left them.
+        prefs.edit().putFloat("gain:" + saved, -12f).putFloat("gain:" + A, -8f).putFloat("gain:" + B, 0f).commit()
+        val settings = ReplayGainSettings(prefs)
+        settings.choose(true)
+        for ((target, savedGain, estimate) in listOf(
+            Triple(LoudnessTarget.Quiet, -12f, -8f),
+            Triple(LoudnessTarget.Normal, -8f, -4f),
+            Triple(LoudnessTarget.Loud, -5f, -1f),
+            Triple(LoudnessTarget.Quiet, -12f, -8f))) {
+            settings.chooseTarget(target)
+            assertEquals(savedGain, settings.playbackGainFor(saved, null)!!, 0f)
+            assertEquals(volumeForGain(savedGain), settings.volumeFor(saved), 0.00001f)
+            assertEquals(estimate, settings.playbackGainFor("untagged", null)!!, 0f)
+            assertEquals(-12f, settings.gainFor(saved)!!, 0f)
+        }
+    }
+
+    @Test fun rememberedAndEstimatedGainsNeverRaiseASong() {
+        val saved = SavedRef.download(SavedShelf.Phone, "saved-request", "saved-key")!!.handle
+        val settings = ReplayGainSettings(prefs)
+        settings.choose(true)
+        settings.remember(saved, 5f)
+        for (target in LoudnessTarget.entries) {
+            settings.chooseTarget(target)
+            assertEquals(1f, settings.volumeFor(saved), 0f)
+            assertEquals(1f, settings.volumeFor("untagged"), 0f)
+        }
+        assertEquals(5f, settings.gainFor(saved)!!, 0f)
     }
 
     private fun audioGroup(tag: String?, selected: Boolean): Tracks.Group {

@@ -1,5 +1,7 @@
 package dev.avery.muon
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibilityScope
@@ -53,6 +55,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -65,6 +68,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -99,6 +103,13 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
     morph: PlayerMorph? = null, lyricsAvailable: Boolean = false, more: (() -> Unit)? = null,
     tune: (() -> Unit)? = null, glassControls: Boolean = false,
     view: PlayerView = PlayerView.Cover, setView: (PlayerView) -> Unit = {}, viewBack: Boolean = false,
+    playing: () -> Boolean = { p.playing },
+    moving: () -> Boolean = { p.moving },
+    errorBanner: PlaybackBannerState = p.error?.let { PlaybackBannerState.Error(it, 0L) } ?: PlaybackBannerState.Hidden,
+    canPlaySavedCopy: Boolean = false,
+    playSavedCopy: () -> Unit = {},
+    onRetryStream: () -> Unit = { player?.prepare(); player?.play() },
+    onRecoveryPlay: () -> Unit = { player?.play() },
     lyricsBody: @Composable () -> Unit = {}, queueBody: @Composable () -> Unit = {}) {
     val menu: (@Composable RowScope.() -> Unit)? = if (more != null || tune != null) ({
         if (tune != null) IconButton(onClick = tune, modifier = Modifier.semantics { contentDescription = "Backdrop lab" }) {
@@ -120,7 +131,7 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
         val narrow = maxWidth < 360.dp
         // Keep the compact portrait design, but allow every control to remain reachable in
         // split screen, large text, or when an error needs additional space.
-        val scrollable = maxHeight < 600.dp * fontScale || narrow || p.error != null
+        val scrollable = maxHeight < 600.dp * fontScale || narrow || errorBanner !is PlaybackBannerState.Hidden
         val sidewaysCoverSize = minOf(maxHeight - 24.dp, maxWidth * 0.45f).coerceAtLeast(0.dp)
         // Seekable, so a held Back gesture from a view scrubs the way back to the cover. Its parts are linear
         // (PLAYER_VIEW_MILLIS), so a fraction shows as that much of the change; the fraction carries the spring.
@@ -205,7 +216,11 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
                                 PlayerTitles(p, shared, oneLine = true)
                                 Column(Modifier.fillMaxWidth().backdropGroup(bottomGlass, GlassControlBlur, GLASS_CONTROL_SATURATION),
                                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    PlayerControls(p, position, player, tight, gap = 8.dp, shared = shared, glassGroup = bottomGlass)
+                                    PlayerControls(p, position, player, tight, gap = 8.dp, shared = shared,
+                                        playing = playing, moving = moving,
+                                        errorBanner = errorBanner, canPlaySavedCopy = canPlaySavedCopy,
+                                        playSavedCopy = playSavedCopy, onRetryStream = onRetryStream, onRecoveryPlay = onRecoveryPlay,
+                                        glassGroup = bottomGlass)
                                 }
                             }
                         }
@@ -219,7 +234,10 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
                             Column(Modifier.fillMaxWidth().backdropGroup(bottomGlass, GlassControlBlur, GLASS_CONTROL_SATURATION),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 PlayerControls(p, position, player, narrow = true, volume = false, toggles = false, gap = 8.dp,
-                                    shared = shared, glassGroup = bottomGlass)
+                                    shared = shared, playing = playing, moving = moving,
+                                    errorBanner = errorBanner, canPlaySavedCopy = canPlaySavedCopy,
+                                    playSavedCopy = playSavedCopy, onRetryStream = onRetryStream, onRecoveryPlay = onRecoveryPlay,
+                                    glassGroup = bottomGlass)
                             }
                         }
                         Box(Modifier.weight(1f).fillMaxHeight().softEdges()) { body() }
@@ -242,7 +260,11 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
                             PlayerTitles(p, shared)
                             Column(Modifier.fillMaxWidth().backdropGroup(bottomGlass, GlassControlBlur, GLASS_CONTROL_SATURATION),
                                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                PlayerControls(p, position, player, narrow, shared = shared, glassGroup = bottomGlass) {
+                                PlayerControls(p, position, player, narrow, shared = shared,
+                                    playing = playing, moving = moving,
+                                    errorBanner = errorBanner, canPlaySavedCopy = canPlaySavedCopy,
+                                    playSavedCopy = playSavedCopy, onRetryStream = onRetryStream, onRecoveryPlay = onRecoveryPlay,
+                                    glassGroup = bottomGlass) {
                                     ViewCapsule(view, setView, lyricsAvailable, shared, glassGroup = bottomGlass)
                                 }
                             }
@@ -259,7 +281,11 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
                         Column(Modifier.padding(horizontal = 16.dp)
                             .backdropGroup(bottomGlass, GlassControlBlur, GLASS_CONTROL_SATURATION),
                             verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            PlayerControls(p, position, player, narrow, volume = false, shared = shared, glassGroup = bottomGlass) {
+                            PlayerControls(p, position, player, narrow, volume = false, shared = shared,
+                                playing = playing, moving = moving,
+                                errorBanner = errorBanner, canPlaySavedCopy = canPlaySavedCopy,
+                                playSavedCopy = playSavedCopy, onRetryStream = onRetryStream, onRecoveryPlay = onRecoveryPlay,
+                                glassGroup = bottomGlass) {
                                 ViewCapsule(view, setView, lyricsAvailable, shared, glassGroup = bottomGlass)
                             }
                         }
@@ -382,12 +408,22 @@ private fun PlayerTitles(p: PlaybackUi, shared: PlayerShared? = null, oneLine: B
 @Composable
 private fun ColumnScope.PlayerControls(p: PlaybackUi, position: () -> Long, player: MediaController?,
     narrow: Boolean, volume: Boolean = true, toggles: Boolean = true, gap: Dp = 12.dp, shared: PlayerShared? = null,
-    glassGroup: BackdropGroup? = null, bottom: @Composable () -> Unit = {}) {
+    playing: () -> Boolean = { p.playing },
+    moving: () -> Boolean = { p.moving },
+    errorBanner: PlaybackBannerState = PlaybackBannerState.Hidden,
+    canPlaySavedCopy: Boolean = false,
+    playSavedCopy: () -> Unit = {},
+    onRetryStream: () -> Unit = { player?.prepare(); player?.play() },
+    onRecoveryPlay: () -> Unit = { player?.play() },
+    glassGroup: BackdropGroup? = null,
+    bottom: @Composable () -> Unit = {}) {
     val item = p.item ?: return
-    if (p.error != null) ErrorCard(p.error, "Retry stream", modifier = Modifier) { player?.prepare(); player?.play() }
+    if (errorBanner !is PlaybackBannerState.Hidden) {
+        PlaybackErrorCard(errorBanner, canPlaySavedCopy, onRetryStream, playSavedCopy, onRecoveryPlay)
+    }
     Column(sharedPart("controls", shared).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(gap)) {
-        SeekControls(item.mediaId, position, p.duration, p.seekable, p.buffering, player, p.moving)
-        ExpressiveTransport(p, player, toggles = toggles && !narrow, glassGroup = glassGroup)
+        SeekControls(item.mediaId, position, p.duration, p.seekable, p.buffering, player, moving)
+        ExpressiveTransport(p, player, toggles = toggles && !narrow, playing = playing, glassGroup = glassGroup)
         if (toggles && narrow) Row(Modifier.align(Alignment.CenterHorizontally), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
             ShuffleControl(p, player)
             RepeatControl(p, player)
@@ -395,6 +431,85 @@ private fun ColumnScope.PlayerControls(p: PlaybackUi, position: () -> Long, play
     }
     if (volume) VolumeRow()
     bottom()
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
+@Composable
+private fun PlaybackErrorCard(
+    banner: PlaybackBannerState,
+    canPlaySaved: Boolean,
+    retry: () -> Unit,
+    playSaved: () -> Unit,
+    playRecovered: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val context = LocalContext.current
+    var detailsText by remember { mutableStateOf<String?>(null) }
+    when (banner) {
+        is PlaybackBannerState.Error -> {
+            Surface(color = colors.errorContainer, contentColor = colors.onErrorContainer,
+                shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        MuonIcon("info", Modifier.padding(top = 2.dp).size(20.dp))
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(banner.info.title, style = MaterialTheme.typography.titleSmall)
+                            banner.info.supporting?.let {
+                                Text(it, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Button(onClick = retry, shapes = ButtonDefaults.shapes(),
+                            colors = ButtonDefaults.buttonColors(containerColor = colors.error, contentColor = colors.onError)) {
+                            Text("Retry")
+                        }
+                        if (canPlaySaved) {
+                            FilledTonalButton(onClick = playSaved, shapes = ButtonDefaults.shapes()) {
+                                Text("Play saved copy")
+                            }
+                        }
+                        TextButton(onClick = { detailsText = banner.info.details }, shapes = ButtonDefaults.shapes(),
+                            colors = ButtonDefaults.textButtonColors(contentColor = colors.onErrorContainer)) {
+                            Text("Details")
+                        }
+                    }
+                }
+            }
+        }
+        is PlaybackBannerState.Recovered -> {
+            Surface(color = colors.secondaryContainer, contentColor = colors.onSecondaryContainer,
+                shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    MuonIcon("check", Modifier.size(20.dp))
+                    Text("Back on Tauon", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                    FilledTonalButton(onClick = playRecovered, shapes = ButtonDefaults.shapes(),
+                        colors = ButtonDefaults.filledTonalButtonColors(containerColor = colors.primary, contentColor = colors.onPrimary)) {
+                        Text("Play")
+                    }
+                }
+            }
+        }
+        PlaybackBannerState.Hidden -> Unit
+    }
+    detailsText?.let { raw ->
+        AlertDialog(
+            onDismissRequest = { detailsText = null },
+            title = { Text("Playback error details") },
+            text = { SelectionContainer { Text(raw, style = MaterialTheme.typography.bodySmall) } },
+            confirmButton = {
+                TextButton(onClick = {
+                    context.getSystemService(ClipboardManager::class.java)
+                        ?.setPrimaryClip(ClipData.newPlainText("Playback error", raw))
+                    detailsText = null
+                }, shapes = ButtonDefaults.shapes()) { Text("Copy") }
+            },
+            dismissButton = {
+                TextButton(onClick = { detailsText = null }, shapes = ButtonDefaults.shapes()) { Text("Close") }
+            },
+        )
+    }
 }
 
 @Composable
@@ -732,7 +847,8 @@ private val TransportSideWidth = 72.dp
 private val PlaySide = 80.dp
 
 @Composable
-private fun ExpressiveTransport(p: PlaybackUi, player: MediaController?, toggles: Boolean, glassGroup: BackdropGroup? = null) {
+private fun ExpressiveTransport(p: PlaybackUi, player: MediaController?, toggles: Boolean, playing: () -> Boolean,
+    glassGroup: BackdropGroup? = null) {
     val colors = MaterialTheme.colorScheme
     val dark = colors.background.luminance() < 0.5f
     val glass = glassGroup != null
@@ -769,24 +885,11 @@ private fun ExpressiveTransport(p: PlaybackUi, player: MediaController?, toggles
             })
             customItem({
                 val press = remember { MutableInteractionSource() }
-                val playShape = playButtonShape(p.playing)
-                val playColors = if (glass) IconButtonDefaults.filledIconButtonColors(
-                    containerColor = colors.primary.copy(alpha = 0.72f),
-                    contentColor = colors.onPrimary,
-                ) else IconButtonDefaults.filledIconButtonColors()
-                FilledIconButton(onClick = { if (p.playing) player?.pause() else player?.play() }, enabled = player != null,
-                    shape = playShape, colors = playColors, interactionSource = press,
-                    modifier = Modifier.animateWidth(press).size(PlaySide)
-                        .backdropMember(glassGroup, playShape)
-                        .then(if (rim != null) Modifier.border(0.75.dp, rim, playShape) else Modifier)
-                        .semantics { contentDescription = if (p.playing) "Pause" else "Play" }) {
-                    Crossfade(p.playing, animationSpec = motionShort(), label = "play/pause") { playing ->
-                        MuonIcon(if (playing) "pause" else "play", Modifier.size(32.dp))
-                    }
-                }
+                PlayPauseButton(playing, player, press, Modifier.animateWidth(press).size(PlaySide), glassGroup, rim)
             }, { menu ->
-                DropdownMenuItem(text = { Text(if (p.playing) "Pause" else "Play") }, enabled = player != null,
-                    onClick = { menu.dismiss(); if (p.playing) player?.pause() else player?.play() })
+                val isPlaying = playing()
+                DropdownMenuItem(text = { Text(if (isPlaying) "Pause" else "Play") }, enabled = player != null,
+                    onClick = { menu.dismiss(); if (isPlaying) player?.pause() else player?.play() })
             })
             customItem({
                 val press = remember { MutableInteractionSource() }
@@ -806,6 +909,27 @@ private fun ExpressiveTransport(p: PlaybackUi, player: MediaController?, toggles
             })
         }
         if (toggles) RepeatControl(p, player)
+    }
+}
+
+@Composable
+private fun PlayPauseButton(playing: () -> Boolean, player: MediaController?,
+    press: MutableInteractionSource, modifier: Modifier, glassGroup: BackdropGroup? = null, rim: Brush? = null) {
+    val isPlaying = playing()
+    val shape = playButtonShape(isPlaying)
+    val colors = MaterialTheme.colorScheme
+    val buttonColors = if (glassGroup != null) IconButtonDefaults.filledIconButtonColors(
+        containerColor = colors.primary.copy(alpha = 0.72f),
+        contentColor = colors.onPrimary,
+    ) else IconButtonDefaults.filledIconButtonColors()
+    FilledIconButton(onClick = { if (isPlaying) player?.pause() else player?.play() }, enabled = player != null,
+        shape = shape, colors = buttonColors, interactionSource = press,
+        modifier = modifier.backdropMember(glassGroup, shape)
+            .then(if (rim != null) Modifier.border(0.75.dp, rim, shape) else Modifier)
+            .semantics { contentDescription = if (isPlaying) "Pause" else "Play" }) {
+        Crossfade(isPlaying, animationSpec = motionShort(), label = "play/pause") { active ->
+            MuonIcon(if (active) "pause" else "play", Modifier.size(32.dp))
+        }
     }
 }
 
@@ -830,7 +954,7 @@ private fun RepeatControl(p: PlaybackUi, player: MediaController?) {
  */
 @Composable
 private fun SeekControls(mediaId: String, position: () -> Long, duration: Long, seekable: Boolean,
-    buffering: Boolean, player: MediaController?, playing: Boolean = false) {
+    buffering: Boolean, player: MediaController?, moving: () -> Boolean = { false }) {
     var scrub by remember(mediaId) { mutableStateOf<Float?>(null) }
     val range = duration.coerceAtLeast(1).toFloat()
     val elapsed = scrub ?: position().toFloat().coerceIn(0f, range)
@@ -851,7 +975,7 @@ private fun SeekControls(mediaId: String, position: () -> Long, duration: Long, 
                 onValueChangeFinished = { scrub?.let { player?.seekTo(it.toLong()) }; scrub = null },
                 enabled = canSeek,
                 track = { sliderState ->
-                    WavySeekTrack(sliderState, moving = playing && scrub == null && !waiting, enabled = canSeek)
+                    WavySeekTrack(sliderState, moving = moving() && scrub == null && !waiting, enabled = canSeek)
                 },
                 modifier = Modifier.drawWithContent {
                     // Fade only pixels. An alpha-zero layout layer would also hide the native

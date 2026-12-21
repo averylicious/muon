@@ -23,7 +23,7 @@ import tokenize
 
 C_LIKE = {'.kt', '.kts', '.java'}
 SUFFIXES = C_LIKE | {'.py'}
-LONG_LIVED = ('main', 'gen-4-progressive-blur')
+LONG_LIVED = ('main', 'gen-5-living-surfaces')
 SHA = re.compile(r'[0-9a-f]{40}')
 # Issue numbers run to five digits; six or eight digits is a colour.
 ISSUE = re.compile(r'(?<![\w#&])#\d{2,5}(?![\w])|\b(?:issue|PR|pull request)\s+#?\d+\b'

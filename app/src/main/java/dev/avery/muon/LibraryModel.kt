@@ -6,8 +6,12 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.InterruptedIOException
+import java.net.SocketException
+import java.net.UnknownHostException
 
 class LibraryModel(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("connection", 0)
@@ -20,6 +24,12 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
     var progress by mutableStateOf(""); private set
     /** The library is only the saved copies. */
     var offline by mutableStateOf(false); private set
+    /** The saved server is being connected to at launch, or copies are being opened instead of it. */
+    var reconnecting by mutableStateOf(false); private set
+    /** The setup form was opened over a saved server, which [reconnect] goes back to. */
+    var choosingServer by mutableStateOf(false); private set
+    /** Offline only because this server didn't answer, so it is worth asking again ([returnToTauon]). */
+    internal var awaitedServer by mutableStateOf<ServerEndpoint?>(null); private set
     /** For the last live queue started from the UI; held here to survive rotation. */
     internal var activeQueueOrigin by mutableStateOf<LiveQueueOrigin?>(null)
     /** Every copy on this device, kept current while the app runs. */
@@ -29,14 +39,33 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
 
     fun refreshSaved() { savedLibrary.refresh() }
 
-    private val loads = LibraryLoads(viewModelScope) { busy = it }
+    private val loads = LibraryLoads(viewModelScope) { busy = it; if (!it) reconnecting = false }
     val allTracks: List<TauonTrack> get() = libraryTracks(tracksByPlaylist,
         playlists.asSequence().map { it.id }.asIterable())
-    init { if (address.isNotBlank()) connect() }
+    init { reconnect() }
+
+    /** Connects to the saved server, if there is one, dropping any other address being typed. */
+    fun reconnect() {
+        val saved = prefs.getString("origin", "").orEmpty()
+        if (saved.isBlank()) return
+        cancelLoad()
+        address = saved
+        choosingServer = false
+        reconnecting = true
+        connect()
+    }
+
+    /** Stops reconnecting, so the fallback to saved copies can't close the form while it is in use. */
+    fun chooseServer() {
+        cancelLoad()
+        choosingServer = true
+    }
+
     fun connect() {
         if (busy) return
         loads.start {
             error = null
+            var answered = false
             try {
                 val e = ServerEndpoint.parse(address)
                 // Without access a connection would only time out; see [ACCESS_LOCAL_NETWORK].
@@ -44,8 +73,9 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
                 LocalNetworkState.granted = allowed
                 if (!allowed) throw LocalNetworkDenied()
                 val api = TauonApi(e)
-                progress = "Connecting to Tauon…"; api.connect()
+                progress = "Connecting to Tauon…"; handshake(api)
                 ensureCurrent()
+                answered = true
                 val lists = api.playlists()
                 ensureCurrent()
                 val loaded = HashMap<String, List<TauonTrack>>()
@@ -65,7 +95,7 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
                 val load = combineLoad(lists, loaded, previous)
                 // Nothing to show counts as a failed connection.
                 if (lists.isNotEmpty() && load.tracks.isEmpty()) throw firstFailure ?: IllegalStateException("No playlists loaded")
-                endpoint = e; playlists = load.playlists; tracksByPlaylist = load.tracks; offline = false; OfflineStore.phoneOnlyView = false
+                endpoint = e; playlists = load.playlists; tracksByPlaylist = load.tracks; offline = false; awaitedServer = null; OfflineStore.phoneOnlyView = false
                 address = e.origin; prefs.edit().putString("origin", e.origin).apply()
                 if (load.failed > 0) error = partialLoadMessage(load.failed, lists.size)
                 progress = "Connected · ${allTracks.size} tracks"
@@ -77,7 +107,8 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
                 val kept = server?.let { savedLibrary.load() as? SavedLibraryState.Ready }
                 ensureCurrent()
                 if (server != null && kept != null && kept.completeCount > 0) {
-                    showOffline(server, kept)
+                    showOffline(server, kept, awaited = !answered || e is InterruptedIOException ||
+                        e is SocketException || e is UnknownHostException)
                     if (e is LocalNetworkDenied) error = "Muon needs your permission to reach Tauon. Your saved copies still play."
                     else if (e is LibraryResourceLimit) error = friendlyError(e) + " Your saved copies still play."
                 }
@@ -88,11 +119,35 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
             }
         }
     }
+
+    // A silent saved server is given up on quickly when there are copies to open instead. Without any,
+    // it gets the full wait: a phone's Wi-Fi may still be waking up.
+    private suspend fun LibraryLoads.Load.handshake(api: TauonApi) {
+        val mayFallBack = endpoint == null || offline
+        if (!mayFallBack || api.endpoint.origin != prefs.getString("origin", null)) return api.connect()
+        try { api.connect(Transport.probeClient) }
+        catch (silent: InterruptedIOException) {
+            ensureCurrent()
+            progress = NOT_ANSWERING
+            val saved = savedLibrary.state.value as? SavedLibraryState.Ready ?: savedLibrary.load() as? SavedLibraryState.Ready
+            ensureCurrent()
+            if (saved != null && saved.completeCount > 0) throw silent
+            api.connect()
+        }
+    }
+
+    /** Loads from [awaitedServer], or joins the load already running. True once the live library shows. */
+    internal suspend fun resumeFromOffline(): Boolean {
+        if (awaitedServer != null) { connect(); loads.join() }
+        return endpoint != null && !offline
+    }
+
     /**
      * No live song is listed: none could be streamed, and a copy kept under a track number is not shown
      * as that song. Each copy is its own entry.
      */
-    private fun showOffline(server: ServerEndpoint?, saved: SavedLibraryState.Ready) {
+    private fun showOffline(server: ServerEndpoint?, saved: SavedLibraryState.Ready, awaited: Boolean) {
+        awaitedServer = server.takeIf { awaited }
         endpoint = server; playlists = emptyList(); tracksByPlaylist = emptyMap(); offline = true
         OfflineStore.phoneOnlyView = true
         error = OFFLINE_NOTE
@@ -101,12 +156,16 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * For the Connect screen: after Disconnect there is no saved address to fail over from. Remembers
-     * the saved copies' server, so Retry reconnects to it.
+     * Opens saved copies offline, cancelling any in-flight connect so copies stay reachable without
+     * cancelling first. Without a saved server, remembers the copies' own for Retry.
      */
     fun listenOffline() {
-        if (busy) return
+        // Kept until the copies are open, so the setup form doesn't flash in between.
+        val instead = reconnecting
+        cancelLoad()
+        reconnecting = instead
         loads.start {
+            progress = "Opening saved copies…"
             try {
                 val entries = when (val saved = savedLibrary.load()) {
                     is SavedLibraryState.Ready -> saved
@@ -114,12 +173,14 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
                     SavedLibraryState.Loading -> return@start
                 }
                 if (entries.completeCount == 0) return@start
-                val origin = withContext(Dispatchers.Default) { preferredSavedOrigin(entries.items) }
+                val remembered = prefs.getString("origin", null)
+                val origin = remembered ?: withContext(Dispatchers.Default) { preferredSavedOrigin(entries.items) }
                 ensureCurrent()
                 // A copy with no known origin still opens: no server is needed to play it.
                 val server = origin?.let { runCatching { ServerEndpoint.parse(it) }.getOrNull() }
                 if (server != null) { address = server.origin; prefs.edit().putString("origin", server.origin).apply() }
-                showOffline(server, entries)
+                // After Disconnect, only Retry goes back to a server.
+                showOffline(server, entries, awaited = remembered != null)
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { ensureCurrent(); error = friendlyError(e) }
         }
@@ -135,12 +196,19 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
 
     fun disconnect() {
         loads.cancel(); endpoint = null; playlists = emptyList(); tracksByPlaylist = emptyMap(); offline = false
+        awaitedServer = null; choosingServer = false
         activeQueueOrigin = null
         OfflineStore.phoneOnlyView = false
         prefs.edit().clear().apply(); address = ""; error = null; progress = ""
     }
 }
-internal const val OFFLINE_NOTE = "Tauon isn't reachable. Your saved copies still play."
+
+/** Asks [server] until it answers, then loads the live library from it. Returns once that shows. */
+internal suspend fun LibraryModel.returnToTauon(server: ServerEndpoint, networkChanges: Flow<Unit>, allowed: () -> Boolean) =
+    retryOnNetworkChanges(networkChanges) { allowed() && probeTauonReachable(server) && resumeFromOffline() }
+
+internal const val OFFLINE_NOTE = "Tauon isn't answering. Saved copies still play."
+internal const val NOT_ANSWERING = "Not answering yet"
 
 internal class LocalNetworkDenied : Exception("Muon needs your permission to reach Tauon on your local network.")
 

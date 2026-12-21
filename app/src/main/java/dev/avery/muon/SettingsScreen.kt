@@ -412,7 +412,7 @@ private fun LyricsGroup() {
     val prefs = rememberLyricsPreferences()
     SettingsGroup {
         SettingsRow(index = 0, count = 1, headline = "Find synced lyrics online", leading = rowIcon("lyrics"),
-            supporting = "Sends title, artist, album, and length to LRCLIB (lrclib.net)",
+            supporting = "Sends title, artist, album, and length to LRCLIB (lrclib.net); falls back to Tauon",
             trailing = { Switch(checked = prefs.online, onCheckedChange = null) },
             toggled = prefs.online, onToggle = { prefs.chooseOnline(it) })
     }
@@ -431,11 +431,14 @@ private fun PlaybackGroup() {
         LoudnessSource.Estimated -> "Estimated from other songs"
         LoudnessSource.Tagged -> "Using ReplayGain tags"
     }
+    val rows = if (loudness.enabled) 2 else 1
     SettingsGroup {
-        SettingsRow(index = 0, count = 1, headline = "Even out volume",
+        SettingsRow(index = 0, count = rows, headline = "Even out volume",
             supporting = explanation, enabled = canToggle, leading = rowIcon("loudness"),
             trailing = { Switch(checked = loudness.enabled, enabled = canToggle, onCheckedChange = null) },
             toggled = loudness.enabled, onToggle = { loudness.choose(it) })
+        if (loudness.enabled) ChoiceRow(index = 1, count = rows, headline = "Loudness",
+            options = LoudnessTarget.entries, chosen = loudness.target, label = ::loudnessTargetLabel) { loudness.chooseTarget(it) }
     }
 }
 

@@ -34,13 +34,43 @@ class ReplayGainTest {
     }
 
     @Test fun gainIsNeverAboveZero() {
-        assertEquals(0f, appliedGainDb(TrackLoudness(4f)), 0.001f)
-        assertEquals(-12.62f, appliedGainDb(TrackLoudness(-12.62f, 0.999969f)), 0.001f)
+        assertEquals(0f, appliedGainDb(TrackLoudness(4f), LoudnessTarget.Quiet), 0.001f)
+        assertEquals(-12.62f, appliedGainDb(TrackLoudness(-12.62f, 0.999969f), LoudnessTarget.Quiet), 0.001f)
     }
 
     @Test fun peakLimitsTheGain() {
         // A peak of 2, over full scale, needs 6 dB off even when the track gain asks for less.
-        assertEquals(-6.02f, appliedGainDb(TrackLoudness(-2f, 2f)), 0.01f)
+        assertEquals(-6.02f, appliedGainDb(TrackLoudness(-2f, 2f), LoudnessTarget.Quiet), 0.01f)
+    }
+
+    @Test fun eachLevelRaisesTheGainByItsOwnOffset() {
+        val song = TrackLoudness(-12f, 1f)
+        assertEquals(-12f, appliedGainDb(song, LoudnessTarget.Quiet), 0f)
+        assertEquals(-8f, appliedGainDb(song, LoudnessTarget.Normal), 0f)
+        assertEquals(-5f, appliedGainDb(song, LoudnessTarget.Loud), 0f)
+    }
+
+    @Test fun noLevelRaisesASongAboveItsOwnVolume() {
+        for (target in LoudnessTarget.entries) for (gain in listOf(0f, 3f, 51f)) {
+            val applied = appliedGainDb(TrackLoudness(gain, 0.1f), target)
+            assertEquals(0f, applied, 0f)
+            assertEquals(1f, volumeForGain(applied), 0f)
+        }
+        assertEquals(-2f, appliedGainDb(TrackLoudness(-6f), LoudnessTarget.Normal), 0f)
+        assertEquals(0f, appliedGainDb(TrackLoudness(-6f), LoudnessTarget.Loud), 0f)
+    }
+
+    @Test fun peakStillLimitsTheGainAfterTheOffset() {
+        val clipped = TrackLoudness(-9f, 2f)
+        assertEquals(-9f, appliedGainDb(clipped, LoudnessTarget.Quiet), 0f)
+        // -5 and -2 dB would both leave a peak of 2 over full scale.
+        assertEquals(-6.02f, appliedGainDb(clipped, LoudnessTarget.Normal), 0.01f)
+        assertEquals(-6.02f, appliedGainDb(clipped, LoudnessTarget.Loud), 0.01f)
+    }
+
+    @Test fun onlyAStoredLevelNameIsRecognised() {
+        for (target in LoudnessTarget.entries) assertEquals(target, loudnessTargetFrom(target.name))
+        for (stored in listOf(null, "", "quiet", "Louder")) assertEquals(LoudnessTarget.Loud, loudnessTargetFrom(stored))
     }
 
     @Test fun volumeFollowsDecibels() {

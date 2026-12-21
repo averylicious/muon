@@ -46,14 +46,14 @@ At rest, Search shows your recent searches, top artists and recent albums. Typin
 - **Saving progress:** while a **Save copies** batch runs, its button becomes a wavy ring that fills as songs finish, then shows a check. Scroll it out of view or leave the page and a **Saving 3 of 12 · View** pill floats above the bars instead; **View** opens On this device. Song lists never mark songs as saved.
 - **On this device:** opened from Settings, it lists every copy on the phone or its SD card in one list, with search (title, artist, album), an **All · Downloads · Cached** filter, A–Z, Artist or Recently added order, and **Play** and **Shuffle** for the copies shown. A tap plays the shown list from that copy. Each copy has its details and Delete. A copy being saved shows a wavy ring over its cover and its progress (**Saving · 42%**).
 - **Retry save:** a save that was **Interrupted** by a restart, or that **Saving failed**, has a Retry button. Retry saves the song again from scratch, but only if Tauon still has it under the same number with the same details; otherwise it says the song changed and leaves the copy for you to delete. With two or more to retry, **Retry all** sits above the list. Retry needs Tauon and the library loaded.
-- **When Tauon can't be reached:** Muon shows only what's on the phone, and Retry reconnects.
+- **When Tauon can't be reached:** opening Muon shows **Reconnecting…** with **Play saved copies**, then only what's on the phone. Muon keeps checking while it's open and returns to the live library by itself; Retry checks at once.
 - **Lossless streams:** these play from memory and are never written to storage.
 - **SD card:** on phones with a card slot, **Store on SD card** sends new copies to the card. Changing it affects only new copies; copies already saved stay where they are, and play and delete from there. Taking the card out hides its copies until it's back.
 
 ## Settings
 
 - **Connection:** the server, Refresh library, and Disconnect. Disconnect stops playback and forgets the server, but saved copies are kept.
-- **Playback:** **Even out volume** plays songs at a similar loudness, using the ReplayGain tags in your music files. It turns loud songs down and never turns quiet ones up. It's off by default. See [tagging](#even-out-volume) below.
+- **Playback:** **Even out volume** plays songs at a similar loudness, using the ReplayGain tags in your music files. It turns loud songs down and never turns quiet ones up. It's off by default. Once it's on, **Loudness** sets how loud that is: **Quiet** (-18 LUFS), **Normal** (-14 LUFS) or **Loud** (-11 LUFS, the default). Louder levels turn songs down less, so more of the quieter songs stay as they are. See [tagging](#even-out-volume) below.
 - **Storage:** On this device, the played-song cache and its limit, download quality and the SD card switch.
 - **Appearance:**
   - **Material You** takes colours from your wallpaper (Android 12 and later). **Muon** uses the app's own palette.

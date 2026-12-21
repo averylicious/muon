@@ -4,7 +4,7 @@ import re
 import subprocess
 
 
-EXPERIMENT = 'gen-4-progressive-blur'
+EXPERIMENT = 'gen-5-living-surfaces'
 EXPERIMENTS = (EXPERIMENT,)
 
 
