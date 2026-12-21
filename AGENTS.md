@@ -13,6 +13,16 @@ For every coding agent in this repository. The user's explicit instructions for 
 - Design generations are named `Gen N` / `Gen N - <descriptor>`. `docs/design/current/` holds only real device screenshots; proposals go in `docs/design/gen-N*/`. Rules and the canonical table: [release naming](docs/release-naming.md).
 - Keep user-facing UI text concise and consistent by following [UI microcopy](docs/microcopy.md).
 
+## Rules and what enforces them
+
+When the user corrects a repeated mistake, fix it here: enforce it with a tool, hook or test, then add the row.
+
+| Rule | Enforced by |
+| --- | --- |
+| Load-bearing comments only | `tools/check_comments.py`: Claude Code hooks, opt-in pre-push hook, CI |
+| PRs target the right track | `tools/check_branch_policy.py` preflight and the branch-policy workflow |
+| Leave the user's phone as you found it | `tools/device_settings.py`: Claude Code saves before the first `adb` command and blocks stopping until restored; other agents run `save`/`restore` ([device notes](docs/agent-workflow.md#device-testing-notes)) |
+
 ## Git and GitHub access
 
 Prefer the **GitHub CLI (`gh`)** for PRs, issues, checks and API calls, and **HTTPS git with the gh credential helper** over SSH, so no SSH-agent approval prompt appears on the user's desktop:
