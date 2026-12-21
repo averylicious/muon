@@ -58,6 +58,7 @@ release link. Flag behaviour changes that need retesting. No Stable.
 
 Only with the user's go-ahead in the current task ([STATE.md](STATE.md#standing-permissions)). Pixel 8 coordinates assume 1080 × 2400; find the wireless serial with `adb devices`.
 
+- **Put the phone back the way you found it.** Run `python3 tools/device_settings.py save -s <serial>` before your first change and `restore -s <serial>` when you finish. It covers rotation, the Accessibility Menu and its two-finger shortcut, font and animation scale, dark mode, display size and speaker volume. In Claude Code, `.claude/settings.json` saves the baseline before the first `adb` command and blocks ending a turn until the phone matches it; other agents run both steps themselves. One baseline per phone is shared by every agent, so `save` never overwrites the state from before the first agent started. Run `forget` only when the user says to keep a change.
 - **Holding predictive Back works over ADB.** Inject the edge swipe yourself and screenshot mid-hold:
 
   ```sh
@@ -73,7 +74,7 @@ Only with the user's go-ahead in the current task ([STATE.md](STATE.md#standing-
   adb shell dumpsys audio | grep -A6 'STREAM_MUSIC:'   # expect "Muted: true" and "(speaker): 0"
   ```
 
-  If it still isn't muted, ask the user. Restore their volume afterwards, with `cmd audio set-volume` or Muon's own Now Playing volume slider.
+  If it still isn't muted, ask the user. `restore` puts the speaker volume back; if it reports the volume still differs, use Muon's own Now Playing volume slider.
 - **Reopening Muon:** `adb shell monkey -p <package> -c android.intent.category.LAUNCHER 1` brings the existing task forward. `am start -n …/MainActivity` stacks a second MainActivity with its own state.
-- **Inspecting the screen:** prefer `screencap` and `input tap`. UiAutomator (`uiautomator dump`) switches off accessibility services such as the Accessibility Menu, so check `settings get secure enabled_accessibility_services` afterwards.
+- **Inspecting the screen:** prefer `screencap` and `input tap`. UiAutomator (`uiautomator dump`) switches off accessibility services such as the Accessibility Menu; `restore` turns them back on.
 - **Installing:** `versionCode` is the Actions run number, so an older run's APK cannot replace a newer one ([build notes](#build-notes)).
