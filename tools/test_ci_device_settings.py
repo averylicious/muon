@@ -94,7 +94,15 @@ class DeviceSettingsTest(unittest.TestCase):
         if command is not None:
             payload['tool_input'] = {'command': command}
         out = io.StringIO()
-        return device_settings.run_claude_hook(json.dumps(payload), out=out), out.getvalue()
+        return device_settings.run_hook(json.dumps(payload), 'claude', stdout=io.StringIO(), stderr=out), out.getvalue()
+
+    def agy(self, event, command=None, **extra):
+        payload = {'hookEventName': event, **extra}
+        if command is not None:
+            payload['toolCall'] = {'name': 'run_command', 'args': {'CommandLine': command}}
+        out = io.StringIO()
+        status = device_settings.run_hook(json.dumps(payload), 'agy', stdout=out, stderr=io.StringIO())
+        return status, json.loads(out.getvalue())
 
     def touched(self, serial):
         return [call for call in self.adb.calls if call[:2] == ['-s', serial]]
@@ -180,6 +188,40 @@ class DeviceSettingsTest(unittest.TestCase):
         self.hook('PreToolUse', f'ANDROID_SERIAL={PIXEL} adb shell input tap 1 1')
 
         self.assertEqual(len(list(Path(self.dir.name).iterdir())), 1)
+
+    def test_codex_shares_the_claude_code_protocol(self):
+        payload = {'hook_event_name': 'PreToolUse', 'tool_name': 'Bash', 'turn_id': 't',
+                   'tool_input': {'command': f'adb -s {PIXEL} shell input tap 1 1'}}
+        device_settings.run_hook(json.dumps(payload), 'codex', stdout=io.StringIO(), stderr=io.StringIO())
+        self.pixel.settings['system/accelerometer_rotation'] = '1'
+        err = io.StringIO()
+
+        status = device_settings.run_hook(json.dumps({'hook_event_name': 'Stop', 'stop_hook_active': False}),
+                                          'codex', stdout=io.StringIO(), stderr=err)
+
+        self.assertEqual(status, 2)
+        self.assertIn('accelerometer_rotation', err.getvalue())
+
+    def test_antigravity_keeps_the_agent_going_until_restored(self):
+        self.assertEqual(self.agy('PreToolUse', f'adb -s {PIXEL} shell input tap 1 1'), (0, {'decision': 'allow'}))
+        self.pixel.settings['secure/enabled_accessibility_services'] = 'null'
+
+        status, decision = self.agy('Stop', fullyIdle=True)
+
+        self.assertEqual((status, decision['decision']), (0, 'continue'))
+        self.assertIn('enabled_accessibility_services', decision['reason'])
+        self.assertEqual(self.agy('Stop', fullyIdle=True, continuationActive=True), (0, {}))
+        device_settings.restore(PIXEL, out=io.StringIO())
+        self.assertEqual(self.agy('Stop', fullyIdle=True), (0, {}))
+
+    def test_antigravity_ignores_tools_other_than_run_command(self):
+        payload = {'hookEventName': 'PreToolUse', 'toolCall': {'name': 'view_file', 'args': {'CommandLine': f'adb -s {PIXEL} shell'}}}
+        out = io.StringIO()
+
+        device_settings.run_hook(json.dumps(payload), 'agy', stdout=out, stderr=io.StringIO())
+
+        self.assertEqual(json.loads(out.getvalue()), {'decision': 'allow'})
+        self.assertEqual(list(Path(self.dir.name).iterdir()), [])
 
 
 if __name__ == '__main__':
