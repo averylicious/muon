@@ -10,6 +10,38 @@ FROZEN = ('docs/licenses/',)
 LINK = re.compile(r'\]\(([^)\s]+)\)')
 HEADING = re.compile(r'#{1,6}\s+(.*)')
 SCREENSHOTS = {'.jpg', '.jpeg', '.png', '.webp'}
+UI_DOC = ROOT / 'docs' / 'features.md'
+BOLD = re.compile(r'\*\*([^*]+)\*\*')
+STRING_LITERAL = re.compile(r'"((?:[^"\\\n]|\\.)*)"')
+XML_TEXT = re.compile(r'>([^<]+)<')
+# Bold spans in features.md that are not a label the app draws: lead-ins, gestures, and example text.
+NOT_LABELS = {
+    'sorting', 'album, artist and playlist pages', 'song menu', 'swipe a song', 'shuffle and repeat',
+    'in the background', 'covers and lyrics offline', 'saving progress', 'saving 3 of 12 \u00b7 view',
+    'all \u00b7 downloads \u00b7 cached', 'saving \u00b7 42%', 'when tauon can\'t be reached',
+    'lossless streams', 'muon \u03b2',
+}
+
+
+def app_text():
+    """Every string literal and resource string the app ships, lowercased."""
+    main = ROOT / 'app' / 'src' / 'main'
+    found = []
+    for path in main.rglob('*.kt'):
+        found += STRING_LITERAL.findall(path.read_text())
+    for path in (main / 'res').rglob('*.xml'):
+        found += XML_TEXT.findall(path.read_text())
+    return '\n'.join(found).lower()
+
+
+def unknown_labels(doc, shipped):
+    found = []
+    for number, line in enumerate(doc.read_text().splitlines(), 1):
+        for span in BOLD.findall(line):
+            label = span.rstrip(':').lower()
+            if label not in NOT_LABELS and label not in shipped:
+                found.append(f'{doc.relative_to(ROOT)}:{number}: **{span}** is not text in the app')
+    return found
 
 
 def live_docs():
@@ -47,6 +79,12 @@ class DocsTest(unittest.TestCase):
         broken = [problem for doc in live_docs() for problem in broken_links(doc)]
         self.assertEqual(broken, [], 'Point each link at the file or heading that replaced it, or delete the '
                                      'sentence if nothing did:\n' + '\n'.join(broken))
+
+    def test_bold_labels_exist_in_app(self):
+        missing = unknown_labels(UI_DOC, app_text())
+        self.assertEqual(missing, [], 'features.md bolds only labels the app shows. Rename each to the app\'s '
+                                      'current text, or delete the sentence if the control is gone. A bold span '
+                                      'that is not a label goes in NOT_LABELS in this file:\n' + '\n'.join(missing))
 
     def test_current_designs_are_screenshots_only(self):
         current = ROOT / 'docs' / 'design' / 'current'

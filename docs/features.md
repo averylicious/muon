@@ -30,10 +30,10 @@ At rest, Search shows your recent searches, top artists and recent albums. Typin
 - **Now Playing:**
   - It takes its colours from the song's cover and, with **Blur** on, sits on a blurred copy of it.
   - Swipe the cover sideways to skip; drag the top down, or use Back, to put the player away.
-  - It has a seek bar, previous, play/pause, next, shuffle and repeat, a media volume slider and a ⋮ for the song menu. With **Expressive motion** on, the played part of the seek bar is a wave that rolls while the song plays, and it turns wavy in place while a track buffers.
+  - It has a seek bar, previous, play/pause, next, shuffle and repeat, a media volume slider and a ⋮ for the song menu. The played part of the seek bar is a wave that rolls while the song plays, and it turns wavy in place while a track buffers.
   - Previous restarts the song; pressed again within three seconds, or in a song's first three seconds, it goes to the song before.
   - **Lyrics** shows the lyrics Tauon has stored; the button stands out when the song has some.
-  - **Queue** shows what's playing and what's next. Drag to reorder when shuffle is off; swipe a song away to remove it.
+  - **Up next** shows what's playing and what's next. Drag to reorder when shuffle is off; swipe a song away to remove it.
 - **Shuffle and repeat:** Repeat cycles Off, All and One. Both settings are remembered.
 - **In the background:** playback carries on with the screen off, from the notification and the lock screen. Unplugging headphones pauses it.
 - **Volume:** the slider is the phone's own media volume, for whatever speaker or headphones are in use. It doesn't change the volume on the desktop.
@@ -59,9 +59,7 @@ At rest, Search shows your recent searches, top artists and recent albums. Typin
   - **Material You** takes colours from your wallpaper (Android 12 and later). **Muon** uses the app's own palette.
   - **Pure black** makes dark mode backgrounds true black for OLED screens.
   - Light and dark follow the system.
-- **Material 3 Expressive experiment:** two switches, both on by default, so each part can be compared with it off on the same phone.
-  - **Expressive motion:** springy transitions, the mini player growing into Now Playing, connected button groups, joined song lists with the playing song as its own pill, shape-morphing play and toggle buttons, and wavy progress.
-  - **Blur:** Now Playing on its blurred cover; the library blurred behind the player and the song menu, and a frosted mini player and navigation bar in portrait. The library blur and frosted bars need Android 12 or newer.
+- **Blur:** Now Playing on its blurred cover; the library blurred behind the player and the song menu, and a frosted mini player and navigation bar in portrait. The library blur and frosted bars need Android 12 or newer.
 
 ## Even out volume
 
