@@ -1,12 +1,13 @@
 package dev.avery.muon
 
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.foundation.layout.width
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.safeDrawing
@@ -193,7 +194,10 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
             }
             menu?.invoke(this)
         }
-        SharedTransitionLayout(Modifier.fillMaxSize()) {
+        val places = remember { TrayPlaces() }
+        val ground = remember { TrayRoot() }
+        if (lab.new && !sideways) TrayGround(places, layouts)
+        SharedTransitionLayout(Modifier.fillMaxSize().onGloballyPositioned { ground.at = it }) {
             val shareScope = this
             rememberTransition(layouts, label = "player view").AnimatedContent(Modifier.fillMaxSize(),
                 contentKey = { it == PlayerView.Cover },
@@ -292,7 +296,7 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
                                     else {
                                         val lyric = synced.takeIf { lab.lyricsInTray(coverTapped) }
                                         val opens = if (lyric != null) PlayerView.Lyrics else PlayerView.Queue
-                                        PlayerTray(p, position, player, revision, lyric, moving, shared, setView,
+                                        PlayerTray(p, position, player, revision, lyric, moving, setView, Modifier.onGloballyPositioned { places.closed = ground.topOf(it) },
                                             Modifier.viewPull(scrub, PlayerView.Cover, opens, dragHeight * TRAY_TRAVEL, setView))
                                     }
                                 }
@@ -304,8 +308,7 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
                             PlayerBar(dismiss, dragHeight, collapse, actions = menu, glass = glass, modifier = sharedPart("bar", shared)) { away() }
                         }
                         SongRow(p, Modifier.padding(horizontal = 16.dp), shared)
-                        Box(Modifier.weight(1f).fillMaxWidth()) {
-                            TrayGround(shared, side = 0.dp)
+                        Box(Modifier.weight(1f).fillMaxWidth().onGloballyPositioned { places.open = ground.topOf(it) }) {
                             Column(Modifier.fillMaxSize()) {
                                 Box(Modifier.fillMaxWidth().height(24.dp).viewPull(scrub, shown, PlayerView.Cover, dragHeight * TRAY_TRAVEL, setView),
                                     contentAlignment = Alignment.Center) { TrayHandle() }
@@ -419,20 +422,37 @@ private fun Modifier.viewPull(scrub: ViewScrub, from: PlayerView, to: PlayerView
 private fun TrayHandle() = Box(Modifier.size(width = 32.dp, height = 4.dp)
     .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f), CircleShape))
 
-// The tray's plain ground, grown from its place at the bottom to behind an open view. Nothing is blurred:
-// the backdrop moves behind it, so a blur would be drawn again on every frame. It runs past its box to the
-// screen's edges, [side] of padding away, and under the navigation bar.
+private class TrayRoot {
+    var at: LayoutCoordinates? = null
+    fun topOf(part: LayoutCoordinates): Float = at?.takeIf { it.isAttached }?.localPositionOf(part, Offset.Zero)?.y ?: Float.NaN
+}
+
+private class TrayPlaces {
+    var closed by mutableFloatStateOf(Float.NaN)
+    var open by mutableFloatStateOf(Float.NaN)
+}
+
+private fun SeekableTransitionState<PlayerView>.openness(): Float {
+    fun open(view: PlayerView) = if (view == PlayerView.Cover) 0f else 1f
+    return open(currentState) + (open(targetState) - open(currentState)) * fraction
+}
+
+// The tray's plain ground, from the top of the closed tray to the top of an open view. It is drawn once, under
+// both views, so it stays solid while they fade across each other. Nothing is blurred: the backdrop moves behind
+// it, so a blur would be drawn again on every frame.
 @Composable
-private fun BoxScope.TrayGround(shared: PlayerShared, side: Dp) {
+private fun TrayGround(places: TrayPlaces, layouts: SeekableTransitionState<PlayerView>) {
     val color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)
-    val below = WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding() + 12.dp
-    Box(Modifier.matchParentSize().then(with(shared.scope) {
-        Modifier.sharedBounds(rememberSharedContentState("tray"), shared.visibility, enter = EnterTransition.None, exit = ExitTransition.None,
-            boundsTransform = PlayerBounds, renderInOverlayDuringTransition = false)
-    }).drawBehind {
+    val below = WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding()
+    Box(Modifier.fillMaxSize().drawBehind {
+        val open = layouts.openness()
+        // Whichever of the two has not been laid out yet has the other's place until it has.
+        val closedAt = if (places.closed.isNaN()) places.open else places.closed
+        val openAt = if (places.open.isNaN()) places.closed else places.open
+        val top = closedAt + (openAt - closedAt) * open
+        if (top.isNaN()) return@drawBehind
         val corner = 28.dp.toPx()
-        val out = side.toPx()
-        drawRoundRect(color, Offset(-out, 0f), Size(size.width + 2 * out, size.height + below.toPx() + corner), CornerRadius(corner))
+        drawRoundRect(color, Offset(0f, top), Size(size.width, size.height - top + below.toPx() + corner), CornerRadius(corner))
     })
 }
 
@@ -443,12 +463,11 @@ private fun nextSong(player: MediaController): MediaItem? =
 // Under the closed player: the line being sung when there is a [lyric] to show, else the next song. A tap or a pull opens it.
 @Composable
 private fun PlayerTray(p: PlaybackUi, position: () -> Long, player: MediaController?, revision: () -> Int, lyric: List<LyricLine>?,
-    moving: () -> Boolean, shared: PlayerShared, setView: (PlayerView) -> Unit, pull: Modifier) {
+    moving: () -> Boolean, setView: (PlayerView) -> Unit, modifier: Modifier, pull: Modifier) {
     val colors = MaterialTheme.colorScheme
     val rev = revision()
     val next = remember(player, rev) { player?.let(::nextSong) }
-    Box(Modifier.fillMaxWidth()) {
-        TrayGround(shared, side = 16.dp)
+    Box(modifier.fillMaxWidth()) {
         Column(pull.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             Spacer(Modifier.height(8.dp))
             TrayHandle()
@@ -1101,7 +1120,7 @@ private fun ExpressiveTransport(p: PlaybackUi, player: MediaController?, toggles
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (toggles) Arrangement.SpaceBetween else Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically) {
         // The group keeps its width on a small phone, and these give way.
-        val side = if (new) Modifier.weight(1f, fill = false).widthIn(max = 56.dp).height(TransportHeight) else Modifier
+        val side = if (new) Modifier.weight(1f, fill = false).width(56.dp).height(TransportHeight) else Modifier
         if (toggles) ShuffleControl(p, player, side, filled = new)
         ButtonGroup(
             overflowIndicator = { menu -> TextButton(onClick = { menu.show() }) { Text("More") } },

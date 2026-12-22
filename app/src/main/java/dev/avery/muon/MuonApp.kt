@@ -957,7 +957,8 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                     playSavedCopy = recovery.switchQueueToSavedCopies,
                     onRetryStream = recovery.retryStream,
                     onRecoveryPlay = recovery.playRecovered,
-                    lyricsBody = { LyricsScreen(song.item, embedded = true, position = position, playing = playback.ui.moving, seek = { player?.seekTo(it) }) { playerView = PlayerView.Cover } },
+                    lyricsBody = { LyricsScreen(song.item, embedded = true, position = position, playing = playback.ui.moving, seek = { player?.seekTo(it) },
+                        look = if (appearance.playerLab.new) appearance.playerLab.opened else openLyrics(LyricsLook.Blur)) { playerView = PlayerView.Cover } },
                     queueBody = { QueueScreen(player, revision, playback.ui.moving, embedded = true,
                         swipePlaysNext = appearance.playerLab.new && appearance.playerLab.swipePlaysNext) { playerView = PlayerView.Cover } })
             }

@@ -24,7 +24,8 @@ class PlayerLabTest {
 
     @Test fun everyChoiceSurvivesARestart() {
         val chosen = PlayerLab(PlayerLayout.Today, ClosedLyrics.Cover, OpenLayout.Full, OpenLayout.NoVolume, CoverSwipe.Stay,
-            coverLines = 3, coverTextSp = 28f, coverNextScale = 0.6f, coverGapDp = 40f, coverShadow = 0.25f, swipePlaysNext = false)
+            coverLines = 3, coverTextSp = 28f, coverNextScale = 0.6f, coverGapDp = 40f, coverShadow = 0.25f, coverRestAlpha = 0.3f, coverRestBlurDp = 2f,
+            opened = OpenLyrics(LyricsLook.Wheel, textSp = 30f, restScale = 0.7f, restAlpha = 0.2f, restBlurDp = 1f, clear = 2), swipePlaysNext = false)
         AppearanceSettings(prefs).changePlayerLab(chosen)
         assertEquals(chosen, AppearanceSettings(prefs).playerLab)
     }
@@ -64,5 +65,29 @@ class PlayerLabTest {
         assertEquals(0.5f, coverLyricsAlpha(-SWIPE_FRACTION / 2), 1e-6f)
         assertEquals(0f, coverLyricsAlpha(SWIPE_FRACTION), 0f)
         assertEquals(0f, coverLyricsAlpha(-1f), 0f)
+    }
+
+    @Test fun theSungLineIsAlwaysWholeAndClear() {
+        for (look in LyricsLook.entries) with(openLyrics(look)) {
+            assertEquals("$look", 1f, alpha(0), 0f)
+            assertEquals("$look", 0f, blurDp(0), 0f)
+            assertEquals("$look", 1f, scale(0) * flatten(0), 0f)
+            for (away in 1..6) assertTrue("$look $away", alpha(away) < 1f && alpha(away) >= alpha(away + 1) && alpha(-away) < alpha(away))
+        }
+    }
+
+    @Test fun linesKeptClearAreNotBlurred() {
+        val lyrics = openLyrics(LyricsLook.Sing).copy(restBlurDp = 2f, clear = 1)
+        assertEquals(0f, lyrics.blurDp(1), 0f)
+        assertEquals(0f, lyrics.blurDp(-1), 0f)
+        assertEquals(2f, lyrics.blurDp(2), 0f)
+    }
+
+    @Test fun aWrappedLineIsSungOneRowAfterAnother() {
+        val rows = listOf(300f, 100f)
+        assertEquals(listOf(0f, 0f), rows.indices.map { sungShare(0f, rows, it) })
+        assertEquals(listOf(1f, 0f), rows.indices.map { sungShare(0.75f, rows, it) })
+        assertEquals(0.5f, sungShare(0.875f, rows, 1), 1e-4f)
+        assertEquals(listOf(1f, 1f), rows.indices.map { sungShare(2f, rows, it) })
     }
 }

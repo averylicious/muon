@@ -31,7 +31,7 @@ At rest, Search shows your recent searches, top artists and recent albums. Typin
   - It takes its colours from the song's cover and, with **Blur** on, sits on a blurred copy of it.
   - Swipe the cover sideways to skip; drag the top down, or use Back, to put the player away.
   - A tray at the bottom shows the line being sung, or the next song when there are no timed lyrics. Tap it or pull it up for Lyrics or Up next. Tap the cover to move the lyrics onto it. Upright phones only; sideways, the lyrics still show on the cover.
-  - The sliders icon opens the **Now Playing lab**: **Layout** switches back to the older design (**Today**) and tunes the cover's lyrics and what stays under open lyrics and Up next; **Backdrop** tunes what moves behind it.
+  - The sliders icon opens the **Now Playing lab**: **Layout** switches back to the older design (**Today**) and picks what stays under open lyrics and Up next; **Lyrics** tunes the size, dimming and blur of lyrics on the cover and open, with five looks for open ones; **Backdrop** tunes what moves behind it.
   - It has a seek bar, previous, play/pause, next, shuffle and repeat, a media volume slider and a ⋮ for the song menu. The played part of the seek bar is a wave that rolls while the song plays, and it turns wavy in place while a track buffers.
   - Previous restarts the song; pressed again within three seconds, or in a song's first three seconds, it goes to the song before.
   - **Lyrics** shows the lyrics Tauon has stored. With **Find synced lyrics online** on, timed lyrics from LRCLIB show first. The button stands out when the song has lyrics.

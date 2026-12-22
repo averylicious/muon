@@ -4,8 +4,9 @@ The Now Playing lab is a sheet over Now Playing that tunes the moving backdrop w
 
 ## Sub-features
 
-- `lab-pages`: `Tune` switches between `Layout` (the page it opens on) and `Backdrop`, which has everything below except the `lab-layout` rows.
-- `lab-layout`: `Layout` `Today`/`New`; with `New`, `Lyrics while closed` `Tap cover`/`Tray`/`Cover`/`Off`, sliders `Cover text`, `Next line size`, `Gap at the bottom` and `Shadow`, `Cover lines`, `While swiping the cover` `Fade away`/`Stay`, `Under open lyrics` and `Under Up next` `Volume`/`No volume`/`Full screen`, and the `Swipe to play next` switch.
+- `lab-pages`: `Tune` switches between `Layout` (the page it opens on), `Lyrics` and `Backdrop`.
+- `lab-layout`: `Layout` `Today`/`New`; with `New`, `Lyrics while closed` `Tap cover`/`Tray`/`Cover`/`Off`, `Under open lyrics` and `Under Up next` `Volume`/`No volume`/`Full screen`, and the `Swipe to play next` switch.
+- `lab-lyrics`: with `New`. `On the cover`: sliders `Active size`, `Inactive size`, `Inactive opacity`, `Inactive blur`, `Gap at the bottom` and `Shadow`, then `Cover lines` and `While swiping the cover` `Fade away`/`Stay`. `Open lyrics`: `Look` `Blur`/`Spotlight`/`Sing`/`Stage`/`Wheel`, sliders `Open active size`, `Open inactive size`, `Open inactive opacity` and `Open inactive blur`, then `Lines kept clear each side`.
 - `lab-header`: `Now Playing lab`, `Play` or `Pause`, and `Reset`, which puts back the page on show, except `Theme`.
 - `lab-look`: `Theme` (Auto, Light, Dark), `Style` (Static, Topo, Shapes), `Ground` (Auto, Tonal, Vibrant) and the `Opacity` slider.
 - `lab-motion`: `Pause taper` and `Play ramp` sliders, and the `Beat reactive`, `Beat pulse` and `Beat speed` switches.

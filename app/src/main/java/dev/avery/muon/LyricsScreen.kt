@@ -1,5 +1,16 @@
 package dev.avery.muon
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import android.os.SystemClock
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.DragInteraction
@@ -13,7 +24,6 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
-import kotlin.math.abs
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -49,17 +59,17 @@ internal fun lyricsHeaderHeight(windowHeight: Float, fontScale: Float): Float? =
  */
 @Composable
 internal fun LyricsScreen(item: MediaItem?, embedded: Boolean = false, position: () -> Long = { 0L },
-    playing: Boolean = false, seek: (Long) -> Unit = {}, back: () -> Unit) {
+    playing: Boolean = false, seek: (Long) -> Unit = {}, look: OpenLyrics = openLyrics(LyricsLook.Blur), back: () -> Unit) {
     key(item?.mediaId, item?.mediaMetadata?.title?.toString(),
         item?.mediaMetadata?.artist?.toString(), item?.mediaMetadata?.albumTitle?.toString()) {
-        Lyrics(item, embedded, position, playing, seek, back)
+        Lyrics(item, embedded, position, playing, seek, look, back)
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun Lyrics(item: MediaItem?, embedded: Boolean, position: () -> Long, playing: Boolean, seek: (Long) -> Unit,
-    back: () -> Unit) {
+    look: OpenLyrics, back: () -> Unit) {
     var lyrics by remember { mutableStateOf("Loading lyrics…") }
     var failure by remember { mutableStateOf(false) }
     // Real text rather than a placeholder, which is set smaller and carries no credit.
@@ -123,7 +133,7 @@ private fun Lyrics(item: MediaItem?, embedded: Boolean, position: () -> Long, pl
                 windowInsets = WindowInsets(0, 0, 0, 0),
             )
             val lines = synced
-            if (lines != null) SyncedLines(lines, credit.orEmpty(), position, playing, seek, top = if (embedded) PLAYER_VIEW_EDGE else 0.dp)
+            if (lines != null) SyncedLines(lines, credit.orEmpty(), position, playing, seek, look, top = if (embedded) PLAYER_VIEW_EDGE else 0.dp)
             // On the bar title's 16 dp keyline, so the words line up under the song's name.
             else Column(Modifier.verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp).padding(top = if (embedded) PLAYER_VIEW_EDGE else 0.dp, bottom = 32.dp),
@@ -196,8 +206,6 @@ private const val FOLLOW_PAUSE_MS = 4_000L
 /** Item 0 is the credit line, so a lyric's item is one past its index. */
 private const val CREDIT_ITEMS = 1
 
-private const val LINES_ABOVE_NOW = 2
-
 private const val LYRICS_TICK_MS = 50L
 
 /**
@@ -223,39 +231,77 @@ private fun rememberLyricsClock(position: () -> Long, playing: Boolean): LongSta
     return clock
 }
 
-/** Lyrics in Focus: lines blur the further they are from the sung one (Blur switch on, Android 12+). */
+private const val LYRIC_LOOK_MILLIS = 500
+
+// A last line has no next one to say how long it is sung.
+private const val LAST_LINE_MS = 5_000L
+
 @Composable
-private fun SyncedLines(lines: List<LyricLine>, credit: String, position: () -> Long, playing: Boolean, seek: (Long) -> Unit, top: Dp) {
-    val now by rememberCurrentLine(lines, position, playing)
+private fun SyncedLines(lines: List<LyricLine>, credit: String, position: () -> Long, playing: Boolean, seek: (Long) -> Unit,
+    look: OpenLyrics, top: Dp) {
+    val clock = rememberLyricsClock(position, playing)
+    // Paused, the exact position, so a tapped line is the one shown rather than its successor.
+    val lead = if (playing) SYNCED_LYRICS_LEAD_MS else 0L
+    val now by remember(lines, lead) { derivedStateOf { currentLine(lines, clock.longValue, lead) } }
     val list = rememberLazyListState()
     var heldUntil by remember { mutableLongStateOf(0L) }
     LaunchedEffect(list) {
         list.interactionSource.interactions.collect { if (it is DragInteraction.Start) heldUntil = SystemClock.uptimeMillis() + FOLLOW_PAUSE_MS }
     }
-    LaunchedEffect(now) {
+    LaunchedEffect(now, look.centred) {
         if (now >= 0 && SystemClock.uptimeMillis() >= heldUntil) {
-            list.animateScrollToItem((now + CREDIT_ITEMS - LINES_ABOVE_NOW).coerceAtLeast(0))
+            val view = list.layoutInfo.viewportSize.height
+            list.animateScrollToItem(now + CREDIT_ITEMS, -(view * if (look.centred) 0.36f else 0.2f).roundToInt())
         }
     }
     val colors = MaterialTheme.colorScheme
-    LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(top = top, bottom = 240.dp)) {
+    val style = MaterialTheme.typography.headlineSmall.copy(fontSize = look.textSp.sp, lineHeight = (look.textSp * 1.28f).sp, fontWeight = FontWeight.SemiBold)
+    LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(top = top, bottom = 320.dp)) {
         item(key = "credit", contentType = "credit") {
             Text(credit, style = MaterialTheme.typography.labelMedium, color = colors.primary,
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp))
         }
         itemsIndexed(lines, key = { i, _ -> i }, contentType = { _, _ -> "line" }) { i, line ->
-            val distance = abs(i - now)
-            val blur = if (Expressive.blur && i != now && now >= 0) minOf(6f, (if (i < now) 1.2f else 0.4f) + distance * 1.1f) else 0f
-            Text(line.text.ifBlank { "♪" }, style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = when {
-                    i == now -> colors.onSurface
-                    i < now -> colors.onSurfaceVariant.copy(alpha = 0.55f)
-                    else -> colors.onSurfaceVariant
-                },
+            // Before the first line starts, none is set apart, so none is hidden either.
+            val distance = if (now < 0) 0 else i - now
+            val sung = distance == 0 && now >= 0
+            val spec = tween<Float>(LYRIC_LOOK_MILLIS, easing = PageBackEasing)
+            val size by animateFloatAsState(look.scale(distance), spec, label = "line size")
+            val flat by animateFloatAsState(look.flatten(distance), spec, label = "line tilt")
+            val alpha by animateFloatAsState(look.alpha(distance), spec, label = "line fade")
+            val ink by animateColorAsState(if (sung) colors.primary else colors.onSurface, tween(LYRIC_LOOK_MILLIS), label = "line ink")
+            val blur = if (Expressive.blur) look.blurDp(distance) else 0f
+            var rows by remember { mutableStateOf<TextLayoutResult?>(null) }
+            val sings = sung && look.sings
+            Text(line.text.ifBlank { "♪" }, style = style, color = if (sings) colors.primary.copy(alpha = 0.32f) else ink,
+                onTextLayout = { rows = it },
                 modifier = Modifier.fillMaxWidth().clickable(onClickLabel = "Play from here") { seek(line.atMs) }
                     .padding(horizontal = 16.dp, vertical = 8.dp)
-                    .blur(blur.dp, BlurredEdgeTreatment.Unbounded))
+                    .layout { measurable, constraints ->
+                        val text = measurable.measure(constraints)
+                        layout(text.width, (text.height * size * flat).roundToInt()) {
+                            text.placeWithLayer(0, 0) {
+                                transformOrigin = TransformOrigin(0f, 0f)
+                                scaleX = size; scaleY = size * flat
+                                this.alpha = alpha
+                            }
+                        }
+                    }
+                    .blur(blur.dp, BlurredEdgeTreatment.Unbounded)
+                    .drawWithContent {
+                        drawContent()
+                        val laid = rows
+                        if (!sings || laid == null) return@drawWithContent
+                        val end = lines.getOrNull(i + 1)?.atMs ?: (line.atMs + LAST_LINE_MS)
+                        val progress = (clock.longValue + lead - line.atMs).toFloat() / (end - line.atMs).coerceAtLeast(1)
+                        val widths = List(laid.lineCount) { laid.getLineRight(it) - laid.getLineLeft(it) }
+                        for (row in 0 until laid.lineCount) {
+                            val left = laid.getLineLeft(row)
+                            clipRect(left, laid.getLineTop(row), left + widths[row] * sungShare(progress, widths, row), laid.getLineBottom(row)) {
+                                drawText(laid, colors.primary)
+                            }
+                        }
+                    })
         }
     }
 }

@@ -132,7 +132,7 @@ private val AnimatedRoles: List<(ColorScheme) -> Color> = listOf(
     ColorScheme::primary, ColorScheme::onPrimary, ColorScheme::primaryContainer, ColorScheme::onPrimaryContainer,
     ColorScheme::secondary, ColorScheme::onSecondary, ColorScheme::secondaryContainer, ColorScheme::onSecondaryContainer,
     ColorScheme::background, ColorScheme::onBackground, ColorScheme::surface, ColorScheme::onSurface,
-    ColorScheme::surfaceVariant, ColorScheme::onSurfaceVariant, ColorScheme::surfaceContainerLow, ColorScheme::surfaceContainerHigh, ColorScheme::surfaceContainerHighest,
+    ColorScheme::surfaceVariant, ColorScheme::onSurfaceVariant, ColorScheme::surfaceContainerLow, ColorScheme::surfaceContainer, ColorScheme::surfaceContainerHigh, ColorScheme::surfaceContainerHighest,
     ColorScheme::outline, ColorScheme::outlineVariant,
 )
 
@@ -151,6 +151,7 @@ internal fun lerpColorScheme(from: ColorScheme, to: ColorScheme, fraction: Float
     surfaceVariant = lerp(from.surfaceVariant, to.surfaceVariant, fraction),
     onSurfaceVariant = lerp(from.onSurfaceVariant, to.onSurfaceVariant, fraction),
     surfaceContainerLow = lerp(from.surfaceContainerLow, to.surfaceContainerLow, fraction),
+    surfaceContainer = lerp(from.surfaceContainer, to.surfaceContainer, fraction),
     surfaceContainerHigh = lerp(from.surfaceContainerHigh, to.surfaceContainerHigh, fraction),
     surfaceContainerHighest = lerp(from.surfaceContainerHighest, to.surfaceContainerHighest, fraction),
     outline = lerp(from.outline, to.outline, fraction), outlineVariant = lerp(from.outlineVariant, to.outlineVariant, fraction),
@@ -177,14 +178,14 @@ internal fun artworkScheme(base: ColorScheme, seed: Int, dark: Boolean, pureBlac
         background = tone(0.30f, 0.08f), onBackground = tone(0.10f, 0.92f),
         surface = tone(0.30f, 0.08f), onSurface = tone(0.10f, 0.92f),
         surfaceVariant = tone(0.20f, 0.20f), onSurfaceVariant = tone(0.12f, 0.76f),
-        surfaceContainerLow = tone(0.25f, 0.11f),
+        surfaceContainerLow = tone(0.25f, 0.11f), surfaceContainer = tone(0.22f, 0.13f),
         surfaceContainerHigh = tone(0.20f, 0.15f), surfaceContainerHighest = tone(0.20f, 0.19f),
         outline = tone(0.12f, 0.55f), outlineVariant = tone(0.15f, 0.30f),
     ) else accents.copy(
         background = tone(0.35f, 0.95f), onBackground = tone(0.15f, 0.10f),
         surface = tone(0.35f, 0.95f), onSurface = tone(0.15f, 0.10f),
         surfaceVariant = tone(0.30f, 0.89f), onSurfaceVariant = tone(0.12f, 0.30f),
-        surfaceContainerLow = tone(0.35f, 0.97f),
+        surfaceContainerLow = tone(0.35f, 0.97f), surfaceContainer = tone(0.30f, 0.92f),
         surfaceContainerHigh = tone(0.30f, 0.90f), surfaceContainerHighest = tone(0.30f, 0.87f),
         outline = tone(0.12f, 0.48f), outlineVariant = tone(0.15f, 0.80f),
     )

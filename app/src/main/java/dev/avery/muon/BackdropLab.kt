@@ -47,7 +47,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 
-private enum class LabPage(val label: String) { Layout("Layout"), Backdrop("Backdrop") }
+private enum class LabPage(val label: String) { Layout("Layout"), Lyrics("Lyrics"), Backdrop("Backdrop") }
 
 // Low enough that the cover stays in view above the sheet, where its lyrics are being tuned.
 private val LabSheetHeight = 360.dp
@@ -72,11 +72,14 @@ internal fun NowPlayingLabSheet(appearance: AppearanceSettings, playing: Boolean
                     modifier = Modifier.semantics { contentDescription = if (playing) "Pause" else "Play" }) {
                     MuonIcon(if (playing) "pause" else "play", Modifier.size(20.dp))
                 }
-                TextButton(onClick = { if (page == LabPage.Layout) appearance.changePlayerLab(PlayerLab()) else appearance.resetBackdrop() }) { Text("Reset") }
+                TextButton(onClick = { if (page == LabPage.Backdrop) appearance.resetBackdrop() else appearance.changePlayerLab(PlayerLab()) }) { Text("Reset") }
             }
             LabChoice("Tune", LabPage.entries, page, { it.label }) { page = it }
-            if (page == LabPage.Layout) LayoutLab(appearance)
-            else BackdropLab(appearance, playing)
+            when (page) {
+                LabPage.Layout -> LayoutLab(appearance)
+                LabPage.Lyrics -> LyricsLab(appearance)
+                LabPage.Backdrop -> BackdropLab(appearance, playing)
+            }
         }
     }
 }
@@ -84,24 +87,44 @@ internal fun NowPlayingLabSheet(appearance: AppearanceSettings, playing: Boolean
 @Composable
 private fun LayoutLab(appearance: AppearanceSettings) {
     val lab = appearance.playerLab
-    val preview = appearance::previewPlayerLab
     val change = appearance::changePlayerLab
-    val done = { change(appearance.playerLab) }
     LabChoice("Layout", PlayerLayout.entries, lab.layout, ::playerLayoutLabel) { change(lab.copy(layout = it)) }
     if (!lab.new) return
     LabChoice("Lyrics while closed", ClosedLyrics.entries, lab.closed, ::closedLyricsLabel) { change(lab.copy(closed = it)) }
-    if (lab.closed == ClosedLyrics.Tap || lab.closed == ClosedLyrics.Cover) {
-        LabSlider("Cover text", "${lab.coverTextSp.roundToInt()} sp", lab.coverTextSp, COVER_TEXT_SP, { preview(lab.copy(coverTextSp = it)) }, done)
-        LabSlider("Next line size", "${(lab.coverNextScale * 100).roundToInt()}%", lab.coverNextScale, COVER_NEXT_SCALE,
-            { preview(lab.copy(coverNextScale = it)) }, done)
-        LabSlider("Gap at the bottom", "${lab.coverGapDp.roundToInt()} dp", lab.coverGapDp, COVER_GAP_DP, { preview(lab.copy(coverGapDp = it)) }, done)
-        LabSlider("Shadow", "${(lab.coverShadow * 100).roundToInt()}%", lab.coverShadow, 0f..1f, { preview(lab.copy(coverShadow = it)) }, done)
-        LabChoice("Cover lines", (1..COVER_LINES_MAX).toList(), lab.coverLines, { it.toString() }) { change(lab.copy(coverLines = it)) }
-        LabChoice("While swiping the cover", CoverSwipe.entries, lab.coverSwipe, ::coverSwipeLabel) { change(lab.copy(coverSwipe = it)) }
-    }
     LabChoice("Under open lyrics", OpenLayout.entries, lab.lyricsOpen, ::openLayoutLabel) { change(lab.copy(lyricsOpen = it)) }
     LabChoice("Under Up next", OpenLayout.entries, lab.queueOpen, ::openLayoutLabel) { change(lab.copy(queueOpen = it)) }
     LabSwitch("Swipe to play next", lab.swipePlaysNext, supporting = "In Up next, swipe a song right") { change(lab.copy(swipePlaysNext = it)) }
+}
+
+@Composable
+private fun LyricsLab(appearance: AppearanceSettings) {
+    val lab = appearance.playerLab
+    if (!lab.new) {
+        Text("Needs the New layout", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        return
+    }
+    val change = appearance::changePlayerLab
+    @Composable
+    fun dial(headline: String, value: String, current: Float, range: ClosedFloatingPointRange<Float>, next: (Float) -> PlayerLab) =
+        LabSlider(headline, value, current, range, { appearance.previewPlayerLab(next(it)) }, { change(appearance.playerLab) })
+    fun percent(share: Float) = "${(share * 100).roundToInt()}%"
+    Text("On the cover", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+    dial("Active size", "${lab.coverTextSp.roundToInt()} sp", lab.coverTextSp, COVER_TEXT_SP) { lab.copy(coverTextSp = it) }
+    dial("Inactive size", percent(lab.coverNextScale), lab.coverNextScale, COVER_NEXT_SCALE) { lab.copy(coverNextScale = it) }
+    dial("Inactive opacity", percent(lab.coverRestAlpha), lab.coverRestAlpha, REST_ALPHA) { lab.copy(coverRestAlpha = it) }
+    dial("Inactive blur", "%.1f dp".format(lab.coverRestBlurDp), lab.coverRestBlurDp, COVER_REST_BLUR_DP) { lab.copy(coverRestBlurDp = it) }
+    dial("Gap at the bottom", "${lab.coverGapDp.roundToInt()} dp", lab.coverGapDp, COVER_GAP_DP) { lab.copy(coverGapDp = it) }
+    dial("Shadow", percent(lab.coverShadow), lab.coverShadow, 0f..1f) { lab.copy(coverShadow = it) }
+    LabChoice("Cover lines", (1..COVER_LINES_MAX).toList(), lab.coverLines, { it.toString() }) { change(lab.copy(coverLines = it)) }
+    LabChoice("While swiping the cover", CoverSwipe.entries, lab.coverSwipe, ::coverSwipeLabel) { change(lab.copy(coverSwipe = it)) }
+    val opened = lab.opened
+    Text("Open lyrics", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+    LabChoice("Look", LyricsLook.entries, opened.look, ::lyricsLookLabel) { change(lab.copy(opened = openLyrics(it))) }
+    dial("Open active size", "${opened.textSp.roundToInt()} sp", opened.textSp, OPEN_TEXT_SP) { lab.copy(opened = opened.copy(textSp = it)) }
+    dial("Open inactive size", percent(opened.restScale), opened.restScale, OPEN_REST_SCALE) { lab.copy(opened = opened.copy(restScale = it)) }
+    dial("Open inactive opacity", percent(opened.restAlpha), opened.restAlpha, REST_ALPHA) { lab.copy(opened = opened.copy(restAlpha = it)) }
+    dial("Open inactive blur", "%.1f dp".format(opened.restBlurDp), opened.restBlurDp, OPEN_REST_BLUR_DP) { lab.copy(opened = opened.copy(restBlurDp = it)) }
+    LabChoice("Lines kept clear each side", (0..OPEN_CLEAR_MAX).toList(), opened.clear, { it.toString() }) { change(lab.copy(opened = opened.copy(clear = it))) }
 }
 
 @Composable

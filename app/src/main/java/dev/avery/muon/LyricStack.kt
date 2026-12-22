@@ -7,7 +7,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -24,6 +23,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -34,6 +36,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 private val LyricEasing = CubicBezierEasing(0.2f, 0.8f, 0.2f, 1f)
 private const val LYRIC_MOVE_MILLIS = 550
@@ -61,7 +64,8 @@ internal fun coverLyricsAlpha(swiped: Float): Float = (1f - abs(swiped) / SWIPE_
  */
 @Composable
 internal fun LyricStack(lines: List<LyricLine>, now: Int, count: Int, style: TextStyle, nextScale: Float, gap: Dp,
-    color: Color, nextColor: Color, modifier: Modifier = Modifier, maxLines: Int = Int.MAX_VALUE) {
+    color: Color, nextColor: Color, modifier: Modifier = Modifier, maxLines: Int = Int.MAX_VALUE, restBlur: Dp = 0.dp,
+    halo: Shadow? = null) {
     val heights = remember(lines) { mutableStateMapOf<Int, Int>() }
     val density = LocalDensity.current
     val travel = with(density) { LyricTravel.toPx() }
@@ -81,13 +85,24 @@ internal fun LyricStack(lines: List<LyricLine>, now: Int, count: Int, style: Tex
             val size by animateFloatAsState(scale(i), tween(LYRIC_MOVE_MILLIS, easing = LyricEasing), label = "lyric size")
             val visible by animateFloatAsState(if (shown) 1f else 0f, tween(LYRIC_FADE_MILLIS), label = "lyric fade")
             val ink by animateColorAsState(if (i == now) color else nextColor, tween(LYRIC_FADE_MILLIS), label = "lyric ink")
-            Text(lines[i].text.ifBlank { "♪" }, Modifier.fillMaxWidth().onSizeChanged { heights[i] = it.height }
+            // One line that would be cut short gets the room its smaller size leaves; a wrapped one keeps its
+            // wrapping, or it would reflow as it grows.
+            val room = if (maxLines == 1) scale(i) else 1f
+            Box(Modifier.layout { measurable, constraints ->
+                val line = measurable.measure(constraints.copy(minWidth = 0, maxWidth = (constraints.maxWidth / room).roundToInt()))
+                layout(constraints.maxWidth, line.height) { line.place(0, 0) }
+            }.onSizeChanged { heights[i] = it.height }
                 .graphicsLayer {
                     transformOrigin = TransformOrigin(0f, 1f)
                     translationY = -rise
                     scaleX = size; scaleY = size
                     alpha = visible
-                }, color = ink, style = style, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
+                }.then(if (i != now && restBlur > 0.dp && Expressive.blur) Modifier.blur(restBlur, BlurredEdgeTreatment.Unbounded) else Modifier)) {
+                val text = lines[i].text.ifBlank { "♪" }
+                // A text style holds one shadow, and white words on a white cover need a wide one and a tight one.
+                if (halo != null) Text(text, color = Color.Transparent, style = style.copy(shadow = halo), maxLines = maxLines, overflow = TextOverflow.Ellipsis)
+                Text(text, color = ink, style = style, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
+            }
         }
     }
 }
@@ -98,11 +113,13 @@ internal fun CoverLyrics(lines: List<LyricLine>, now: Int, lab: PlayerLab, offse
     // The card is rebuilt for every song, so this also brings a new song's lyrics in after its cover has landed.
     val arrival = remember { Animatable(0f) }
     LaunchedEffect(Unit) { arrival.animateTo(1f, tween(LYRIC_FADE_MILLIS)) }
-    val blur = with(LocalDensity.current) { 6.dp.toPx() }
+    val dp = with(LocalDensity.current) { 1.dp.toPx() }
+    val ink = Color.Black.copy(alpha = lab.coverShadow)
     LyricStack(lines, now, lab.coverLines, nextScale = lab.coverNextScale, gap = 6.dp,
         style = MaterialTheme.typography.titleLarge.copy(fontSize = lab.coverTextSp.sp, lineHeight = (lab.coverTextSp * 1.22f).sp,
-            fontWeight = FontWeight.Bold, shadow = Shadow(Color.Black.copy(alpha = lab.coverShadow), Offset(0f, blur / 6f), blur)),
-        color = Color.White, nextColor = Color.White.copy(alpha = 0.85f),
+            fontWeight = FontWeight.Bold, shadow = Shadow(ink, Offset(0f, dp), 3 * dp)),
+        halo = Shadow(ink, Offset(0f, 2 * dp), 14 * dp), restBlur = lab.coverRestBlurDp.dp,
+        color = Color.White, nextColor = Color.White.copy(alpha = lab.coverRestAlpha),
         modifier = Modifier.fillMaxSize()
             .graphicsLayer { alpha = arrival.value * if (lab.coverSwipe == CoverSwipe.Fade) coverLyricsAlpha(offset() / size.width) else 1f }
             .padding(start = 18.dp, end = 18.dp, bottom = lab.coverGapDp.dp))
