@@ -160,7 +160,7 @@ class DeviceSettingsTest(unittest.TestCase):
         self.assertEqual(self.pixel.settings['secure/accessibility_enabled'], '1')
 
     def test_a_setting_that_does_not_take_blocks_stop(self):
-        self.hook('PreToolUse', f'adb -s {PIXEL} shell input tap 1 1')
+        self.hook('PreToolUse', f'adb -s {PIXEL} shell getprop')
         self.pixel.settings['system/accelerometer_rotation'] = '1'
         with mock.patch.object(self.pixel, 'apply'):
             status, message = self.hook('Stop')
@@ -193,24 +193,24 @@ class DeviceSettingsTest(unittest.TestCase):
         self.assertEqual(self.hook('Stop')[0], 0)
 
     def test_a_later_save_keeps_the_first_baseline(self):
-        self.hook('PreToolUse', f'adb -s {PIXEL} shell input tap 1 1')
+        self.hook('PreToolUse', f'adb -s {PIXEL} shell getprop')
         self.pixel.settings['system/accelerometer_rotation'] = '1'
-        self.hook('PreToolUse', f'adb -s {PIXEL_MDNS} shell input tap 1 1')
+        self.hook('PreToolUse', f'adb -s {PIXEL_MDNS} shell getprop')
         self.hook('Stop')
 
         self.assertEqual(self.pixel.settings['system/accelerometer_rotation'], '0')
 
     def test_baseline_follows_the_phone_to_a_new_wireless_serial(self):
-        self.hook('PreToolUse', f'adb -s {PIXEL} shell input tap 1 1')
+        self.hook('PreToolUse', f'adb -s {PIXEL} shell getprop')
         self.pixel.settings['system/accelerometer_rotation'] = '1'
         del self.adb.phones[PIXEL]
-        self.hook('PreToolUse', f'adb -s {PIXEL_MDNS} shell input tap 1 1')
+        self.hook('PreToolUse', f'adb -s {PIXEL_MDNS} shell getprop')
 
         self.assertIn(PIXEL_MDNS, self.hook('Stop')[1])
         self.assertEqual(self.pixel.settings['system/accelerometer_rotation'], '0')
 
     def test_hook_never_reads_a_phone_the_command_does_not_target(self):
-        self.hook('PreToolUse', f'adb -s {PIXEL} shell input tap 1 1')
+        self.hook('PreToolUse', f'adb -s {PIXEL} shell getprop')
         self.hook('PreToolUse', 'adb devices -l')
         self.hook('PreToolUse', 'git log --grep adb')
         self.hook('Stop')
@@ -218,7 +218,7 @@ class DeviceSettingsTest(unittest.TestCase):
         self.assertEqual(self.touched(POCO), [])
 
     def test_disconnected_phone_keeps_its_baseline_for_a_later_stop(self):
-        self.hook('PreToolUse', f'adb -s {PIXEL} shell input tap 1 1')
+        self.hook('PreToolUse', f'adb -s {PIXEL} shell getprop')
         self.adb.phones = {POCO: self.poco}
 
         status, message = self.hook('Stop')
@@ -230,12 +230,12 @@ class DeviceSettingsTest(unittest.TestCase):
         self.assertFalse(self.pixel.muted)
 
     def test_serial_from_environment_prefix(self):
-        self.hook('PreToolUse', f'ANDROID_SERIAL={PIXEL} adb shell input tap 1 1')
+        self.hook('PreToolUse', f'ANDROID_SERIAL={PIXEL} adb shell getprop')
 
         self.assertEqual(len(list(Path(self.dir.name).iterdir())), 1)
 
     def test_first_phone_command_mutes_and_stop_brings_the_volume_back(self):
-        self.hook('PreToolUse', f'adb -s {PIXEL} shell input tap 1 1')
+        self.hook('PreToolUse', f'adb -s {PIXEL} shell getprop')
         self.assertTrue(self.pixel.muted)
         self.pixel.speaker = 0
 
@@ -243,7 +243,7 @@ class DeviceSettingsTest(unittest.TestCase):
         self.assertEqual((self.pixel.speaker, self.pixel.muted), (11, False))
 
     def test_forget_keeps_the_settings_but_not_the_mute(self):
-        self.hook('PreToolUse', f'adb -s {PIXEL} shell input tap 1 1')
+        self.hook('PreToolUse', f'adb -s {PIXEL} shell getprop')
         self.pixel.night = 'yes'
         self.pixel.play(CANARY)
 
@@ -254,13 +254,13 @@ class DeviceSettingsTest(unittest.TestCase):
 
     def test_a_phone_the_user_had_muted_stays_muted(self):
         self.pixel.muted = True
-        self.hook('PreToolUse', f'adb -s {PIXEL} shell input tap 1 1')
+        self.hook('PreToolUse', f'adb -s {PIXEL} shell getprop')
         self.hook('Stop')
 
         self.assertTrue(self.pixel.muted)
 
     def test_playback_an_agent_left_running_is_paused_before_unmuting(self):
-        self.hook('PreToolUse', f'adb -s {PIXEL} shell input tap 1 1')
+        self.hook('PreToolUse', f'adb -s {PIXEL} shell getprop')
         self.pixel.play(CANARY)
 
         self.assertEqual(self.hook('Stop')[0], 0)
@@ -269,7 +269,7 @@ class DeviceSettingsTest(unittest.TestCase):
         self.assertEqual(self.pixel.media['org.kde.kdeconnect_tp'], 'PLAYING')
 
     def test_phone_stays_muted_while_playback_cannot_be_paused(self):
-        self.hook('PreToolUse', f'adb -s {PIXEL} shell input tap 1 1')
+        self.hook('PreToolUse', f'adb -s {PIXEL} shell getprop')
         self.pixel.play(STABLE)
 
         status, message = self.hook('Stop')
@@ -279,32 +279,32 @@ class DeviceSettingsTest(unittest.TestCase):
 
     def test_music_the_user_was_playing_carries_on(self):
         self.pixel.play(CANARY)
-        self.hook('PreToolUse', f'adb -s {PIXEL} shell input tap 1 1')
+        self.hook('PreToolUse', f'adb -s {PIXEL} shell getprop')
         self.hook('Stop')
 
         self.assertEqual((self.pixel.media[CANARY], self.pixel.muted), ('PLAYING', False))
 
     def test_another_session_stopping_leaves_a_test_in_progress_alone(self):
-        self.hook('PreToolUse', f'adb -s {PIXEL} shell input tap 1 1', session_id='tester')
+        self.hook('PreToolUse', f'adb -s {PIXEL} shell getprop', session_id='tester')
         self.hook('Stop', session_id='bystander')
         self.assertTrue(self.pixel.muted)
 
-        self.hook('PreToolUse', f'adb -s {PIXEL} shell input tap 1 1', session_id='second')
+        self.hook('PreToolUse', f'adb -s {PIXEL} shell getprop', session_id='second')
         self.hook('Stop', session_id='second')
         self.assertTrue(self.pixel.muted)
         self.hook('Stop', session_id='tester')
         self.assertFalse(self.pixel.muted)
 
     def test_a_session_that_died_does_not_hold_the_phone(self):
-        self.hook('PreToolUse', f'adb -s {PIXEL} shell input tap 1 1', session_id='crashed')
+        self.hook('PreToolUse', f'adb -s {PIXEL} shell getprop', session_id='crashed')
         with mock.patch.object(device_settings.time, 'time', return_value=device_settings.time.time() + 3600):
-            self.hook('PreToolUse', f'adb -s {PIXEL} shell input tap 1 1', session_id='next')
+            self.hook('PreToolUse', f'adb -s {PIXEL} shell getprop', session_id='next')
             self.hook('Stop', session_id='next')
 
         self.assertFalse(self.pixel.muted)
 
     def test_session_end_restores_after_an_interrupted_turn(self):
-        self.hook('PreToolUse', f'adb -s {PIXEL} shell input tap 1 1', session_id='s')
+        self.hook('PreToolUse', f'adb -s {PIXEL} shell getprop', session_id='s')
         self.hook('SessionEnd', session_id='s')
 
         self.assertFalse(self.pixel.muted)
@@ -347,13 +347,24 @@ class DeviceSettingsTest(unittest.TestCase):
                 status, message = self.hook('PreToolUse', f"adb -s {PIXEL} shell '{keys}'")
                 self.assertEqual(status, 2)
                 self.assertIn('phone.py -s SERIAL play|pause', message)
-        for keys in ('input keyevent KEYCODE_BACK', 'input keyevent 4', 'input tap 85 126'):
+        for keys in ('input keyevent KEYCODE_BACK', 'input keyevent 4'):
             with self.subTest(keys):
                 self.assertEqual(self.hook('PreToolUse', f'adb -s {PIXEL} shell {keys}')[0], 0)
 
+    def test_raw_touches_are_refused_with_the_guarded_command(self):
+        for touch in ('input tap 85 126', '"input swipe 1 2 3 4 250; sleep 1"', 'input touchscreen swipe 1 2 3 4',
+                      "'for x in 1 2; do input motionevent MOVE $x 9; done'", 'input text hello'):
+            with self.subTest(touch):
+                status, message = self.hook('PreToolUse', f'adb -s {PIXEL} shell {touch}')
+                self.assertEqual(status, 2)
+                self.assertIn('phone.py -s SERIAL script', message)
+        for fine in (f"python3 tools/phone.py -s {PIXEL} script 'input tap 85 126'", f'adb -s {PIXEL} shell dumpsys input'):
+            with self.subTest(fine):
+                self.assertEqual(self.hook('PreToolUse', fine)[0], 0)
+
     def test_serial_from_a_shell_variable_in_the_same_command(self):
         self.hook('PreToolUse', f'S={PIXEL}; adb -s $S shell settings put system user_rotation 1')
-        self.hook('PreToolUse', f'export S={PIXEL_MDNS} && adb -s "${{S}}" shell input tap 1 1')
+        self.hook('PreToolUse', f'export S={PIXEL_MDNS} && adb -s "${{S}}" shell getprop')
 
         self.assertEqual(len(list(Path(self.dir.name).iterdir())), 1)
         self.assertEqual(json.loads(next(Path(self.dir.name).iterdir()).read_text())['serials'], [PIXEL, PIXEL_MDNS])
@@ -369,7 +380,7 @@ class DeviceSettingsTest(unittest.TestCase):
             err = io.StringIO()
             return device_settings.run_hook(json.dumps(payload), 'codex', stdout=io.StringIO(), stderr=err), err.getvalue()
 
-        command = {'command': f'adb -s {PIXEL} shell input tap 1 1'}
+        command = {'command': f'adb -s {PIXEL} shell getprop'}
         codex(hook_event_name='PreToolUse', tool_name='Bash', session_id='c', tool_input=command)
         self.assertTrue(self.pixel.muted)
         self.assertEqual(codex(hook_event_name='Stop', session_id='c', stop_hook_active=False)[0], 0)
@@ -378,7 +389,7 @@ class DeviceSettingsTest(unittest.TestCase):
         self.assertEqual(codex(hook_event_name='PreToolUse', session_id='c', tool_input=command)[0], 2)
 
     def test_antigravity_denies_restores_and_continues_in_its_own_protocol(self):
-        tap = f'adb -s {PIXEL} shell input tap 1 1'
+        tap = f'adb -s {PIXEL} shell getprop'
         self.assertEqual(self.agy('PreToolUse', tap, conversationId='g'), (0, {'decision': 'allow'}))
         self.assertTrue(self.pixel.muted)
         status, decision = self.agy('PreToolUse', f'adb -s {PIXEL} shell input keyevent 85', conversationId='g')

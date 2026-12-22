@@ -1,5 +1,8 @@
 import os
+import tempfile
 import unittest
+from pathlib import Path
+from subprocess import run as subprocess_run
 from unittest import mock
 
 import phone
@@ -133,7 +136,7 @@ class UntuckTest(unittest.TestCase):
                 + node(content_desc='Mini-player, Myself', bounds='[272,2134][997,2307]') + '</hierarchy>')
         with mock.patch.object(phone, 'dump', return_value=tree), mock.patch.object(phone, 'shell') as shell, \
                 mock.patch('builtins.print'):
-            phone.untuck('pixel')
+            phone.untuck('pixel', phone.CANARY)
         return shell.called
 
     def test_a_page_title_is_not_mistaken_for_the_tabs(self):
@@ -142,6 +145,49 @@ class UntuckTest(unittest.TestCase):
 
     def test_visible_tabs_are_left_alone(self):
         self.assertFalse(self.untuck('Library', 'Library', 'Search', 'Settings'))
+
+
+class InputGuardTest(unittest.TestCase):
+    """Touches run in a real shell with a stand-in phone, so the guard itself is what is tested."""
+
+    def act(self, focus, script='input tap 1 2', package=phone.CANARY):
+        with tempfile.TemporaryDirectory() as directory:
+            for name, body in {'dumpsys': f"echo '  mCurrentFocus=Window{{9b5a290 u0 {focus}}}'", 'input': f'echo "$@" >> {directory}/sent'}.items():
+                tool = Path(directory, name)
+                tool.write_text(f'#!/bin/sh\n{body}\n')
+                tool.chmod(0o755)
+
+            def run(args, **_):
+                return subprocess_run(['sh', '-c', args[-1]], capture_output=True, text=True, env={'PATH': f'{directory}:{os.environ["PATH"]}'})
+
+            with mock.patch.object(phone.subprocess, 'run', run):
+                try:
+                    phone.act('pixel', package, script)
+                    problem = None
+                except phone.PhoneError as error:
+                    problem = str(error)
+            sent = Path(directory, 'sent')
+            return problem, sent.read_text().split('\n')[:-1] if sent.exists() else []
+
+    def test_touches_reach_muon_and_its_permission_dialog(self):
+        for focus in (f'{phone.CANARY}/dev.avery.muon.MainActivity', 'com.google.android.permissioncontroller/x.GrantPermissionsActivity'):
+            self.assertEqual(self.act(focus), (None, ['tap 1 2']))
+
+    def test_nothing_is_sent_to_the_users_own_screens(self):
+        for focus in ('com.google.android.apps.nexuslauncher/x.NexusLauncherActivity', 'NotificationShade',
+                      'dev.avery.muon/dev.avery.muon.MainActivity', 'com.example.dev.avery.muon.canary/x.Main'):
+            with self.subTest(focus):
+                problem, sent = self.act(focus, 'input swipe 1 2 3 4; sleep 0; input tap 5 6')
+                self.assertIn('not in front', problem)
+                self.assertEqual(sent, [])
+
+    def test_launch_asks_before_covering_another_app(self):
+        with mock.patch.object(phone, 'focused_package', return_value='com.example.game'), \
+                mock.patch.object(phone, 'home_package', return_value='com.example.home'), \
+                mock.patch.object(phone, 'shell') as shell:
+            with self.assertRaisesRegex(phone.PhoneError, 'ask before'):
+                phone.launch('pixel', phone.CANARY)
+        shell.assert_not_called()
 
 
 class MediaTest(unittest.TestCase):
