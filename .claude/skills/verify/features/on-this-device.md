@@ -1,6 +1,6 @@
 # On this device
 
-On this device lists every saved copy and played-song cache entry on the phone in one list. It shows how much each part uses, filters by kind, searches, sorts, and plays or shuffles the copies shown. Failed or interrupted saves can be retried. Drawn by `SavedScreen.kt`, with `SavedLibrary.kt` (search, filter, order), `SavedPresentation.kt`, `SavedRetry.kt` and `OfflineUi.kt` (saving progress).
+On this device lists every saved copy and played-song cache entry on the phone in one list. It shows how much each part uses, filters by kind, searches, sorts, and plays or shuffles the copies shown. Failed or interrupted saves can be retried. It is drawn by `SavedScreen.kt`, with `SavedLibrary.kt` (search, filter, order), `SavedPresentation.kt`, `SavedRetry.kt` and `OfflineUi.kt` (saving progress).
 
 ## Sub-features
 
@@ -33,7 +33,7 @@ Preconditions:
 ## Gotchas
 
 - Two nodes read `Downloads`: the summary line `Downloads · 49` and the filter chip. `tap Downloads --exact` hits the chip.
-- The filter and order are screen state, not saved settings. Still, leave `All` and `A–Z` showing.
-- `Play`, `Shuffle` and row taps replace the queue. Mute first, and only when the task is about playing offline copies.
+- The filter and order are not saved settings. Still, leave `All` and `A–Z` showing.
+- `Play`, `Shuffle` and row taps replace the queue. Tap them only when the task is about playing offline copies.
 - `Delete` removes a copy the user saved. Only delete copies the run itself saved.
 - `Retry save` downloads again from Tauon and needs the library loaded.
