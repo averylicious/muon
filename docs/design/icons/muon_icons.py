@@ -31,12 +31,15 @@ ICONS = {
     # Settings rows, from the Refined mockup (2026-10-24).
     'desktop': [('s', rrect(3, 5, 18, 12, 2.5)), ('s', 'M9 20 H15')],
     'wifi': [('s', 'M4 9.5 C8.5 5 15.5 5 20 9.5 M7 13 C9.8 10.2 14.2 10.2 17 13'), ('F', circle(12, 17, 1.7))],
-    'loudness': [('s', 'M4 12 C6 8 8 8 10 12 S14 16 16 12 S20 8 20 8')],
+    # Levels rather than a wave, which 'motion' already is.
+    'loudness': [('s', 'M4.5 10.5 V13.5 M8.25 7.5 V16.5 M12 9.5 V14.5 M15.75 7.5 V16.5 M19.5 10.5 V13.5')],
     'phone': [('s', rrect(7, 3, 10, 18, 2.5)), ('s', 'M11 18 H13')],
-    'palette': [('s', circle(12, 12, 9)), ('F', circle(8, 10, 1.2)), ('F', circle(12, 7.5, 1.2)), ('F', circle(16, 10, 1.2))],
+    'palette': [('s', 'M12 3 A9 9 0 1 0 12 21 C13.7 21 14.4 19.8 14 18.4 C13.5 16.7 14.5 15.3 16.3 15.3 H18 C19.9 15.3 21 14.1 21 12 C21 7 17 3 12 3 Z'),
+                ('F', circle(7.6, 12.6, 1.3)), ('F', circle(9.7, 8.2, 1.3)), ('F', circle(14.7, 8.2, 1.3))],
     'motion': [('s', 'M4 16 C7 16 8 8 12 8 S17 16 20 16')],
-    'blur': [('s', circle(12, 12, 3))] + [('F', circle(round(12 + 7.5 * c, 2), round(12 + 7.5 * s_, 2), 1.1))
-             for c, s_ in ((1, 0), (0.7071, 0.7071), (0, 1), (-0.7071, 0.7071), (-1, 0), (-0.7071, -0.7071), (0, -1), (0.7071, -0.7071))],
+    # Dots that fade outwards; a ring of equal ones reads as the sun, and so as brightness.
+    'blur': [('F', circle(12, 12, 2.3))] + [('F', circle(12 + x, 12 + y, 1.55)) for x, y in ((6, 0), (-6, 0), (0, 6), (0, -6))]
+            + [('F', circle(12 + x, 12 + y, 0.95)) for x in (-6, 6) for y in (-6, 6)],
     'forward': [('s', 'M9.5 6 L15.5 12 L9.5 18')],
     'contrast': [('s', circle(12, 12, 8.5)), ('F', 'M12 3.5 A8.5 8.5 0 0 1 12 20.5 Z')],
     # Vertical sliders: the backdrop lab. Upright, so it is not mistaken for settings' horizontal tune.
@@ -46,8 +49,9 @@ ICONS = {
     'more-vert': [('F', 'M12 3.5 A1.75 1.75 0 1 1 12 7 A1.75 1.75 0 1 1 12 3.5 Z M12 10.25 A1.75 1.75 0 1 1 12 13.75 A1.75 1.75 0 1 1 12 10.25 Z M12 17 A1.75 1.75 0 1 1 12 20.5 A1.75 1.75 0 1 1 12 17 Z')],
     'info': [('s', 'M12 3 A9 9 0 1 1 12 21 A9 9 0 1 1 12 3 Z M12 11 V16.5'), ('F', 'M12 6.6 A1.2 1.2 0 1 1 12 9 A1.2 1.2 0 1 1 12 6.6 Z')],
     'sd-card': [('s', 'M9 3 H17 A2 2 0 0 1 19 5 V19 A2 2 0 0 1 17 21 H7 A2 2 0 0 1 5 19 V7 Z'), ('s', 'M10 7 V10 M13 7 V10 M16 7 V10')],
-    'history': [('s', 'M6.3 6.3 A8 8 0 1 1 4 12'), ('s', 'M6 3 V6.6 H9.6 M12 8 V12 H15.5')],
-    'refresh': [('s', 'M17.7 6.3 A8 8 0 1 0 20 12'), ('s', 'M18 3 V6.6 H14.4')],
+    # Both circles end in the arrow's own corner, or the two make a blob there.
+    'history': [('s', 'M4.8 8 A8.24 8.24 0 1 1 3.8 12.6'), ('s', 'M4.8 3.5 V8 H9.3 M12.4 8.8 V12.4 L15 14')],
+    'refresh': [('s', 'M19.2 8 A8.24 8.24 0 1 0 20.2 12.6'), ('s', 'M19.2 3.5 V8 H14.7')],
     "play": [("f", "M8.5 5.8 L18.5 12 L8.5 18.2 Z")],
     "pause": [("F", rrect(6, 5, 4, 14, 1.5)), ("F", rrect(14, 5, 4, 14, 1.5))],
     "previous": [("F", rrect(5, 5.5, 2.6, 13, 1.3)), ("f", "M18.5 6.3 L10.5 12 L18.5 17.7 Z")],
@@ -57,28 +61,30 @@ ICONS = {
                 ("s", "M3.5 17 H6.6 C7.9 17 9.1 16.4 9.8 15.3 L14.2 8.7 C14.9 7.6 16.1 7 17.4 7 H20"),
                 ("s", "M17.5 4.2 L20.3 7 L17.5 9.8"), ("s", "M17.5 14.2 L20.3 17 L17.5 19.8")],
     "repeat": REPEAT,
-    "repeat-one": REPEAT + [("s1.7", "M11 10.6 L12.4 9.9 V14.1")],
+    "repeat-one": REPEAT + [("s1.8", "M10.6 10.5 L12.4 9.3 V14.7")],
     "volume": [("f", "M4 9.8 H7 L11.5 6 V18 L7 14.2 H4 Z"), ("s", "M15 9.2 A4 4 0 0 1 15 14.8"),
                ("s", "M17.6 6.6 A7.6 7.6 0 0 1 17.6 17.4")],
-    "volume-low": [("f", "M5.5 9.8 H8.5 L13 6 V18 L8.5 14.2 H5.5 Z"), ("s", "M16.5 9.2 A4 4 0 0 1 16.5 14.8")],
+    # The speaker stays put as the volume changes the icon.
+    "volume-low": [("f", "M4 9.8 H7 L11.5 6 V18 L7 14.2 H4 Z"), ("s", "M15 9.2 A4 4 0 0 1 15 14.8")],
     "volume-off": [("f", "M4 9.8 H7 L11.5 6 V18 L7 14.2 H4 Z"), ("s", "M15.5 9.5 L20.5 14.5 M20.5 9.5 L15.5 14.5")],
     "search": [("s", circle(10.5, 10.5, 6)), ("s", "M15 15 L20 20")],
     "library": [("s", rrect(x, y, 6.5, 6.5, 2)) for x in (4, 13.5) for y in (4, 13.5)],
-    "music": [("F", rrect(x, y, 3.2, 20 - y, 1.6)) for x, y in ((4.8, 13.5), (10.4, 5.5), (16, 10))],
+    "music": [("F", rrect(x, y, 3.2, 19.25 - y, 1.6)) for x, y in ((4.8, 12.75), (10.4, 4.75), (16, 9.25))],
     "check": [("s", "M5 12.5 L9.6 17 L19 7.5")],
     "back": [("s", "M19.5 12 H5"), ("s", "M11 6 L5 12 L11 18")],
     "collapse": [("s", "M6 9.5 L12 15.5 L18 9.5")],
     "close": [("s", "M6.5 6.5 L17.5 17.5 M17.5 6.5 L6.5 17.5")],
     # A list with a note: the queue of music. Distinct from play-next's triangle and add-queue's plus.
-    "queue": [("s", "M4 6.5 H14 M4 11.5 H14 M4 16.5 H10"), ("s", "M18 17.2 V7.5 L20.5 8.5"),
-              ("F", circle(16.1, 17.2, 2))],
+    "queue": [("s", "M4 6.5 H13.5 M4 11.5 H13.5 M4 16.5 H10"), ("s", "M18 17 V7.5 L20.8 8.7"),
+              # The stem's outer edge meets the head's, so neither sticks out of the other.
+              ("F", circle(16.4, 17, 2.6))],
     # A speech bubble holding text: words to sing along to.
-    "lyrics": [("s", "M5.5 4.5 H18.5 A2 2 0 0 1 20.5 6.5 V14.5 A2 2 0 0 1 18.5 16.5 H10 L6 19.8 V16.5 H5.5 "
+    "lyrics": [("s", "M5.5 4.5 H18.5 A2 2 0 0 1 20.5 6.5 V14.5 A2 2 0 0 1 18.5 16.5 H11.5 L8 19.7 V16.5 H5.5 "
                      "A2 2 0 0 1 3.5 14.5 V6.5 A2 2 0 0 1 5.5 4.5 Z"),
                ("s", "M7.5 8.5 H16.5 M7.5 12.5 H13")],
     # The lower lines stop short, so the glyph at the bottom right has clear space around it.
-    "play-next": [("s", "M4 6.5 H16 M4 11.5 H12 M4 16.5 H10"), ("f", "M15 14 V20 L20 17 Z")],
-    "add-queue": [("s", "M4 6.5 H16 M4 11.5 H12 M4 16.5 H10"), ("s", "M17.5 14 V20 M14.5 17 H20.5")],
+    "play-next": [("s", "M4 5.5 H16 M4 10.5 H12 M4 15.5 H10"), ("f", "M15 13 V19 L20 16 Z")],
+    "add-queue": [("s", "M4 5.5 H16 M4 10.5 H12 M4 15.5 H10"), ("s", "M17.5 13 V19 M14.5 16 H20.5")],
     "album": [("s", circle(12, 12, 8)), ("s", circle(12, 12, 2.2))],
     "artist": [("s", circle(12, 8, 3.6)), ("s", "M5 19.5 C5.8 16.2 8.6 14 12 14 C15.4 14 18.2 16.2 19 19.5")],
     "delete": [("s", "M4.5 7 H19.5 M9.5 4 H14.5"),
