@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 tools/check_comments.py --claude-hook"
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/tools/check_comments.py\" --claude-hook"
           }
         ]
       }
@@ -16,11 +16,11 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 tools/check_comments.py --claude-hook"
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/tools/check_comments.py\" --claude-hook"
           },
           {
             "type": "command",
-            "command": "python3 tools/device_settings.py --hook claude"
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/tools/device_settings.py\" --hook claude"
           }
         ]
       }
@@ -31,7 +31,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 tools/device_settings.py --hook claude"
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/tools/device_settings.py\" --hook claude"
           }
         ]
       }

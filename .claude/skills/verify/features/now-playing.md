@@ -1,0 +1,42 @@
+# Now Playing
+
+The mini player sits above the tabs with the current song, a play button and Next. Tapping it grows it into Now Playing: cover art, title, a seek bar, transport, shuffle and repeat, a media volume slider, and a capsule that switches between Lyrics and Up next. Drawn by `MiniPlayer.kt`, `NowPlayingScreen.kt`, `PlayerMorph.kt` and `MiniPlayerDrag.kt`/`PlayerDismissDrag.kt` (open and close), `WavySeek.kt`, `MediaVolumeSlider.kt`, `LyricsScreen.kt`, `QueueScreen.kt` (Up next), `CoverBackdrop.kt` and `ArtworkTheme.kt` (backdrop and colours).
+
+## Sub-features
+
+- `np-mini`: `desc=Mini-player, <title>, <artists>` with `desc=Play`/`Pause` and `desc=Next track`.
+- `np-open`: the player with `desc=Collapse the player`, `desc=More options for this song`, `desc=Album artwork, …`, title and artists.
+- `np-transport`: `Playback position` seek bar with elapsed and total time, `Shuffle` and `Repeat` toggles (`checked`/`unchecked`), `Previous`, `Play`/`Pause`, `Next track`.
+- `np-volume`: `Media volume` slider (the phone's media volume).
+- `np-lyrics`: `Lyrics` view; each line is a tappable row (`Play from here` when timed).
+- `np-up-next`: `Up next` view: `Next up`, `<n> songs, <h> hours <m> min`, rows with `More options for <title>`.
+- `np-close`: Back, `Collapse the player` or dragging the top down returns to the mini player.
+
+## How to get to it (user POV)
+
+- Tap the mini player, or swipe it up.
+- Lyrics and Up next: tap the capsule under the volume slider in Now Playing.
+- Close: Back, the collapse button, or drag the player down.
+
+## Driving it with phone.py
+
+Preconditions:
+
+- Baseline state (README); a song is in the queue so the mini player shows.
+- `phone.py mute` succeeded before any step that taps Play, Next, Previous or a row.
+
+- **Open the player.** Tap the mini player. Run `tap Mini-player`. `desc=Collapse the player`, the title, `Playback position`, `Shuffle`, `Previous`, `Play`, `Next track`, `Repeat`, `Media volume`, `Lyrics`, `Up next`.
+- **Lyrics.** Run `tap Lyrics --exact`. The title moves to the top and lyric lines fill a scroll area. Run `back` to return to the player.
+- **Up next.** Run `tap "Up next"`. `Next up` and a count line; the next songs with ⋮ buttons. Run `back`.
+- **Playback moves (muted).** Run `mute`, `tap Play --exact`, then `ui --grep ":"` twice a few seconds apart. The elapsed time grows and the button reads `Pause`. Tap `Pause` to stop. This changes what the user hears next time; leave it paused as you found it.
+- **Close.** Run `back`. The mini player returns above the tabs.
+- **Proof.** `shot <run>/np-player`, `shot <run>/np-lyrics`, `shot <run>/np-up-next`, and for playback two `.ui.txt` reads with different elapsed times.
+
+## Gotchas
+
+- After a restart, the queue is restored paused with `0:00` and a `disabled` seek bar until Play is tapped. That is not a bug.
+- Lyrics need the song to have them (from Tauon, or from LRCLIB when **Find synced lyrics online** is on). Without them the view says so; report the step as not verified for that song.
+- Shuffle and Repeat are remembered settings. Toggle them back to their starting state.
+- Reordering or removing in Up next changes the user's queue. Removing offers Undo; use it.
+- The `Media volume` slider is the phone's media volume. Don't drag it; `mute` and `restore` handle volume.
+- In landscape the mini player becomes a side panel and Lyrics/Up next join the bar.
