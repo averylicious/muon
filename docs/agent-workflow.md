@@ -59,6 +59,8 @@ release link. Flag behaviour changes that need retesting. No Stable.
 Only with the user's go-ahead in the current task ([STATE.md](STATE.md#standing-permissions)). Pixel 8 coordinates assume 1080 × 2400; find the wireless serial with `adb devices`.
 
 - **Put the phone back the way you found it.** Run `python3 tools/device_settings.py save -s <serial>` before your first change and `restore -s <serial>` when you finish. It covers rotation, the Accessibility Menu and its two-finger shortcut, font and animation scale, dark mode, display size and speaker volume. Hooks for Claude Code (`.claude/settings.json`), Codex (`.codex/hooks.json`) and Antigravity (`.agents/hooks.json`) save the baseline before the first `adb` command and keep the agent going until the phone matches it. Codex runs project hooks only after the user trusts them in `/hooks`, and Antigravity only in a trusted folder; any other agent runs both steps itself. One baseline per phone is shared by every agent, so `save` never overwrites the state from before the first agent started. Run `forget` only when the user says to keep a change.
+- **Landscape:** `adb shell wm user-rotation lock 1` turns the phone sideways, and `restore` brings it back. `wm user-rotation free` is not an undo: it switches auto-rotate on, which the user never uses.
+- **Accessibility changes are proven by the UI tree, not by the user.** The user doesn't hand-test TalkBack. Show the labelled, clickable nodes with `tools/phone.py ui` and `shot`, attach them to the PR, and leave accessibility out of the user's manual checks.
 - **Holding predictive Back works over ADB.** Inject the edge swipe yourself and screenshot mid-hold:
 
   ```sh
