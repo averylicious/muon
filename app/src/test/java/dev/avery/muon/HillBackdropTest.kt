@@ -116,7 +116,7 @@ class HillBackdropTest {
     @Test fun aFaintNoteBetweenKicksStillShows() {
         val shown = accents(drop.mapIndexed { i, (at, size) -> at to if (i % 2 == 0) size else 0.24f }, 6f)
         val note = shown[shown.peakNear(drop[11].first)]
-        assertTrue("only $note", note > 0.25f)
+        assertTrue("only $note", note > 0.2f)
     }
 
     @Test fun aRippleReachesEveryCornerInItsTime() {

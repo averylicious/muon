@@ -222,6 +222,12 @@ class PlaybackBeatTest {
         }
     }
 
+    @Test fun aKicksOwnClickIsNotASnare() {
+        val bed = tone(5f, 60f, 0.05f)
+        val click = snapTrace(plus(plus(bed, kicks(8, 100f, 0.6f), delaySec = 0.75f), kicks(8, 3000f, 0.06f), delaySec = 0.75f))
+        assertTrue("reached ${click.max()}", click.drop(1100).max() < 0.05f)
+    }
+
     @Test fun steadySoundsAndSilenceNeverSnap() {
         assertTrue(snapTrace(plus(tone(4f, 60f, 0.4f), tone(4f, 3000f, 0.1f))).drop(500).max() < 0.05f)
         assertTrue(snapTrace(silence(2f)).max() == 0f)

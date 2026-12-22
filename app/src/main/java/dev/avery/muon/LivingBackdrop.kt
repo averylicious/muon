@@ -148,7 +148,7 @@ private const val BACKDROP_PAUSE_DIM = 0.35f
  * rises over [BEAT_ATTACK_SEC] then [BEAT_GLIDE_SEC] so 120 Hz frames never pop, and glides back to rest
  * in [BEAT_DECAY_SEC] so each kick reads as a distinct breath.
  */
-internal class BeatEnvelope(private val decaySec: Float = BEAT_DECAY_SEC) {
+internal class BeatEnvelope(private val decaySec: Float = BEAT_DECAY_SEC, private val peak: Float = 1f) {
     private var rawValue = 0f
     private var shown = 0f
 
@@ -164,7 +164,7 @@ internal class BeatEnvelope(private val decaySec: Float = BEAT_DECAY_SEC) {
         } else 0f
         val next = shown + (rawValue - shown) * (1f - exp(-dt / BEAT_GLIDE_SEC))
         shown = if (rawValue == 0f && next < BACKDROP_REST_ENERGY) 0f else next
-        return shown * e
+        return (shown / peak).coerceAtMost(1f) * e
     }
 
     fun reset() {
@@ -214,18 +214,21 @@ internal class AccentEnvelope {
     }
 }
 
-internal const val ACCENT_AHEAD_US = 115_000L
-private const val ACCENT_DECAY_SEC = 0.08f
-private const val ACCENT_GLIDE_SEC = 0.05f
+internal const val ACCENT_AHEAD_US = 100_000L
+private const val ACCENT_DECAY_SEC = 0.05f
+private const val ACCENT_GLIDE_SEC = 0.045f
 private const val ACCENT_MEMORY_SEC = 3f
 private const val ACCENT_FLOOR = 0.2f
 private const val ACCENT_FULL = 0.5f
 // The faintest hit's share of a full kick.
-private const val ACCENT_LEAST = 0.3f
+private const val ACCENT_LEAST = 0.15f
 // The most the two glides leave of a full hit. Any lower, and steady kicks would flatten at the top and peak early.
-private const val ACCENT_PEAK = 0.46f
+private const val ACCENT_PEAK = 0.35f
 /** As [ACCENT_AHEAD_US], for the shorter run-up of [BackdropClock.snap]. */
 internal const val SNAP_AHEAD_US = 40_000L
+
+/** Peaks at 1 for a full snap, which its two stages would leave at under a half. */
+internal fun snapEnvelope() = BeatEnvelope(SNAP_RELEASE_SEC, peak = 0.45f)
 
 /** Opacity of the lines and shapes: [energy] 1 while playing, easing to 0 over the pause taper. */
 internal fun pauseVisibilityAlpha(energy: Float, fade: BackdropPauseFade): Float {
@@ -325,7 +328,7 @@ private fun rememberBackdropClock(playing: Boolean, taperSec: Float, playRiseSec
     val surging by rememberUpdatedState(beatReactive && beatSpeed)
     val envelope = remember { BeatEnvelope() }
     val accents = remember { AccentEnvelope() }
-    val snaps = remember { BeatEnvelope(SNAP_RELEASE_SEC) }
+    val snaps = remember { snapEnvelope() }
     val isPlaying by rememberUpdatedState(playing)
     // One loop runs from Play until a pause comes to rest; Play and Pause in between only steer it, since
     // relaunching it holds the backdrop still for the frames a new effect takes to start.

@@ -283,7 +283,7 @@ private fun BeatMeter() {
     ObserveBeatWhileStarted()
     val colors = MaterialTheme.colorScheme
     val envelope = remember { BeatEnvelope() }
-    val snaps = remember { BeatEnvelope(SNAP_RELEASE_SEC) }
+    val snaps = remember { snapEnvelope() }
     var punch by remember { mutableFloatStateOf(0f) }
     var snap by remember { mutableFloatStateOf(0f) }
     var macro by remember { mutableFloatStateOf(0f) }

@@ -441,7 +441,7 @@ half4 main(float2 fragCoord) {
     float bold = 1.0 - step(0.5, k - 4.0 * floor(k / 4.0));
     float width = mix(1.1 + 0.3 * uSnap, 1.9 + 0.8 * kick, bold) * uDensity;
     float line = 1.0 - smoothstep(0.5 * width - 0.5, 0.5 * width + 0.5, abs(v - k) / slope);
-    line *= mix(0.26 + 0.34 * uSnap, 0.50 + 0.20 * kick, bold) * (0.5 + 0.7 * up);
+    line *= mix(0.26 + 0.42 * uSnap, 0.50 + 0.20 * kick, bold) * (0.5 + 0.7 * up);
 
     float2 m = q / 96.0;
     float2 tick = abs(fract(m) - 0.5) * 96.0;

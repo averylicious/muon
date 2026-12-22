@@ -6,6 +6,7 @@ import androidx.media3.exoplayer.audio.TeeAudioProcessor
 import java.nio.ByteBuffer
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.ln
 import kotlin.math.log10
@@ -44,6 +45,11 @@ private const val SNAP_AVERAGE_SEC = 1.2f
 private const val SNAP_OVER_AVERAGE = 2f
 private const val SNAP_OVER = 0.3f
 private const val SNAP_GAP_WINDOWS = 9
+// A rise this small may be chance, so it barely shows, and one this large is sure.
+private const val SNAP_DOUBTFUL = 0.75f
+private const val SNAP_SURE = 2.15f
+// A kick has a click of its own, up where the snares are.
+private const val SNAP_KICK_CLICK_US = 60_000L
 /** A snap is the highest rise of this many windows on either side, so it is known that much later. */
 internal const val SNAP_REACH = 3
 internal const val SNAP_RELEASE_SEC = 0.07f
@@ -401,7 +407,7 @@ internal class BassBeatTracker(private val slots: Int = 256) {
             risesHeard = 0
         }
         val i = (n % slots).toInt()
-        if (n >= SNAP_REACH) snaps[((n - SNAP_REACH) % slots).toInt()] = snapBefore(rise, gate) else snapBefore(rise, gate)
+        if (n >= SNAP_REACH) snaps[((n - SNAP_REACH) % slots).toInt()] = snapBefore(rise, gate, stampUs) else snapBefore(rise, gate, stampUs)
         stamps[i] = stampUs
         pulses[i] = envelope
         macros[i] = macroLevel
@@ -423,7 +429,7 @@ internal class BassBeatTracker(private val slots: Int = 256) {
     }
 
     // Takes in the newest window's [rise] and gives the snap level [SNAP_REACH] windows before it.
-    private fun snapBefore(rise: Float, gate: Float): Float {
+    private fun snapBefore(rise: Float, gate: Float, stampUs: Long): Float {
         rises.copyInto(rises, 0, 1)
         bars.copyInto(bars, 0, 1)
         gates.copyInto(gates, 0, 1)
@@ -438,7 +444,9 @@ internal class BassBeatTracker(private val slots: Int = 256) {
         val highest = risesHeard >= rises.size && rises.indices.all { if (it < SNAP_REACH) rises[it] < at else rises[it] <= at }
         if (highest && at > bars[SNAP_REACH] && sinceSnap >= SNAP_GAP_WINDOWS) {
             sinceSnap = 0
-            snapEnvelope = max(snapEnvelope, (0.45f + 0.4f * (at - SNAP_OVER)).coerceAtMost(1f) * gates[SNAP_REACH])
+            val atUs = stampUs - (SNAP_REACH * windowSec * 1e6f).toLong()
+            if (abs(atUs - lastHitUs) >= SNAP_KICK_CLICK_US)
+                snapEnvelope = max(snapEnvelope, ((at - SNAP_DOUBTFUL) / (SNAP_SURE - SNAP_DOUBTFUL)).coerceIn(0.12f, 1f) * gates[SNAP_REACH])
         }
         return snapEnvelope
     }
