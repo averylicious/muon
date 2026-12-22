@@ -268,16 +268,21 @@ private fun Hills(clock: BackdropClock, colors: ColorScheme, look: HillLook, opa
     }
     val dark = colors.background.luminance() < 0.5f
     val ink = backdropLineInk(colors, softInk)
-    val pale = colors.primaryContainer
-    val shape = androidx.compose.ui.graphics.lerp(pale, colors.primary, if (dark) 0.20f else 0.16f)
+    // A light wash is stronger than the theme's own pale colours, which look grey on it, so there the song's
+    // colour tints the wash instead.
+    val tint = overWash && !dark
+    val pale = if (tint) colors.primary else colors.primaryContainer
+    val shape = if (tint) colors.primary.copy(alpha = 0.22f)
+        else androidx.compose.ui.graphics.lerp(pale, colors.primary, if (dark) 0.20f else 0.16f)
+    val shade = if (tint) 0.20f else (if (dark) 0.95f else 0.92f) * (if (overWash) 0.8f else 1f)
     val strength = opacity / BACKDROP_OPACITY_MAX
     Spacer(Modifier.fillMaxSize().drawWithCache {
         val dp = Size(size.width / density, size.height / density)
         shader.setFloatUniform("uDensity", density)
         shader.setFloatUniform("uInk", ink.red, ink.green, ink.blue)
         shader.setFloatUniform("uPale", pale.red, pale.green, pale.blue)
-        shader.setFloatUniform("uShape", shape.red, shape.green, shape.blue)
-        shader.setFloatUniform("uLight", look.light * (if (dark) 0.95f else 0.92f) * (if (overWash) 0.8f else 1f), if (dark) 0.14f else 0.10f)
+        shader.setFloatUniform("uShape", shape.red, shape.green, shape.blue, shape.alpha)
+        shader.setFloatUniform("uLight", look.light * shade, if (dark) 0.14f else 0.10f)
         // Sideways the controls are beside the cover, not below it.
         val low = if (dp.width > dp.height) 10f else 0.59f
         shader.setFloatUniform("uDim", low * dp.height, (low + 0.11f) * dp.height)
@@ -335,7 +340,7 @@ uniform float4 uHillA;
 uniform float4 uHillB;
 uniform float3 uInk;
 uniform float3 uPale;
-uniform float3 uShape;
+uniform float4 uShape;
 
 float3 permute(float3 x) {
     x = ((x * 34.0) + 10.0) * x;
@@ -400,7 +405,7 @@ half4 main(float2 fragCoord) {
     float qa = hasA ? outside(uHillA, p) : 1e5;
     float qb = hasB ? outside(uHillB, p) : 1e5;
     float near = min(qa, qb);
-    if (near < -px) return half4(half3(uShape), 1.0);
+    if (near < -px) return half4(half3(uShape.rgb * uShape.a), half(uShape.a));
 
     float2 q = p + uDrift;
     float3 n1 = land(q / 390.0 * float2(1.0, 1.1), uTurn.x);
@@ -445,8 +450,8 @@ half4 main(float2 fragCoord) {
     color = mix(color, uInk, line);
     alpha = mix(alpha, 1.0, line);
     float top = clamp(0.5 - near * uDensity, 0.0, 1.0);
-    color = mix(color, uShape, top);
-    alpha = mix(alpha, 1.0, top);
+    color = mix(color, uShape.rgb * uShape.a, top);
+    alpha = mix(alpha, uShape.a, top);
     return half4(half3(min(color, float3(alpha))), half(alpha));
 }
 """
