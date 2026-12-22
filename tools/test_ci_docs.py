@@ -1,4 +1,4 @@
-"""Docs agents follow must point at files and sections that exist; the archive keeps its old links."""
+"""Docs agents follow must point at files and sections that exist; third-party notices keep their own links."""
 import re
 import subprocess
 import unittest
@@ -6,7 +6,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parent.parent
-FROZEN = ('docs/archive/', 'docs/licenses/')
+FROZEN = ('docs/licenses/',)
 LINK = re.compile(r'\]\(([^)\s]+)\)')
 HEADING = re.compile(r'#{1,6}\s+(.*)')
 SCREENSHOTS = {'.jpg', '.jpeg', '.png', '.webp'}

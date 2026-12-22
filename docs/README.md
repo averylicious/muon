@@ -16,4 +16,4 @@
 - [Version naming](release-naming.md) and [CI/signing](ci.md)
 - [Third-party notices](licenses/README.md)
 
-History: [docs/archive/](archive/README.md) (audit reports, session handoffs, closed issue snapshots, early validation, feasibility and the Gen 3 experiment notes).
+History: the [`docs-archive-2026-12` tag](https://github.com/averylicious/muon/tree/docs-archive-2026-12/docs/archive/) (audit reports, session handoffs, closed issue snapshots, early validation, feasibility and the Gen 3 experiment notes).
