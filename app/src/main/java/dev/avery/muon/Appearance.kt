@@ -58,7 +58,7 @@ internal fun paletteDescription(choice: PaletteChoice): String = when (choice) {
 enum class NavBarStyle { EdgeToEdge, Floating }
 
 internal fun navBarStyleFrom(stored: String?): NavBarStyle =
-    NavBarStyle.entries.firstOrNull { it.name == stored } ?: NavBarStyle.EdgeToEdge
+    NavBarStyle.entries.firstOrNull { it.name == stored } ?: NavBarStyle.Floating
 
 /** A share of the width inside [FLOAT_MARGIN]. */
 internal const val FLOAT_WIDTH_MIN = 0.6f
@@ -84,7 +84,7 @@ internal fun navBarStyleLabel(style: NavBarStyle): String = when (style) {
 enum class BarSurface { Liquid, Frosted, Tinted, Solid }
 
 internal fun barSurfaceFrom(stored: String?): BarSurface =
-    BarSurface.entries.firstOrNull { it.name == stored } ?: BarSurface.Frosted
+    BarSurface.entries.firstOrNull { it.name == stored } ?: BarSurface.Liquid
 
 /**
  * Blur is the kill switch for phones that struggle with it; `RenderEffect` needs Android 12. The stored

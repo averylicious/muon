@@ -133,11 +133,11 @@ internal fun droppedTab(place: Float, tabs: Int): Int = place.roundToInt().coerc
  * [tuck] (0 to 1) shortens the tabs and fades their labels away; [only] (0 to 1) also folds every tab
  * but the selected one away. Folded tabs keep their semantics, so TalkBack can still reach them.
  * While mostly folded, activating any tab calls [expand] instead: the one showing is already selected,
- * so selecting it would do nothing.
+ * so selecting it would do nothing. [group] is the glass the bar is part of, which the droplet bends too.
  */
 @Composable
 internal fun FloatingTabs(labels: List<String>, selected: Int, select: (Int) -> Unit,
-    modifier: Modifier = Modifier, look: BarLook = BarLook(), height: Dp = FLOAT_TAB_HEIGHT_DEFAULT_DP.dp, tuck: Float = 0f, only: Float = 0f,
+    modifier: Modifier = Modifier, look: BarLook = BarLook(), group: BackdropGroup? = null, height: Dp = FLOAT_TAB_HEIGHT_DEFAULT_DP.dp, tuck: Float = 0f, only: Float = 0f,
     expand: () -> Unit = {}, icon: @Composable (Int) -> Unit) {
     val colors = MaterialTheme.colorScheme
     val tabHeight = lerp(height, tuckedTabHeight(height), tuck)
@@ -149,7 +149,9 @@ internal fun FloatingTabs(labels: List<String>, selected: Int, select: (Int) -> 
     val settle = dropletSpring(look.bounce)
     LaunchedEffect(selected) { if (!held) place.animateTo(selected.toFloat(), settle) }
     val grip by animateFloatAsState(if (held) 1f else 0f, motionSpatial(), label = "grip")
-    val corner = RoundedCornerShape(innerCorner(tabHeight + TABS_PADDING * 2, TABS_PADDING, look.round))
+    val cornerSize = innerCorner(tabHeight + TABS_PADDING * 2, TABS_PADDING, look.round)
+    val corner = RoundedCornerShape(cornerSize)
+    val dark = colors.background.luminance() < 0.5f
     Surface(color = Color.Transparent, contentColor = colors.onSurface, modifier = modifier.fillMaxWidth()) {
         BoxWithConstraints(Modifier.padding(TABS_PADDING).then(if (look.slide && tuck == 0f) Modifier.slideTabs(labels.size, place, settle,
             hold = { held = it }, select = { if (it != selected) select(it) }) else Modifier)) {
@@ -161,8 +163,9 @@ internal fun FloatingTabs(labels: List<String>, selected: Int, select: (Int) -> 
                 scaleX = 1f + look.bounce * (0.16f * stretch + 0.1f * grip)
                 scaleY = 1f + look.bounce * (0.1f * grip - 0.2f * stretch)
             }
-                .background(colors.primary.copy(alpha = 0.16f), corner)
-                .then(LocalLiquidGlass.current?.let { Modifier.border(liquidRim(it, colors.background.luminance() < 0.5f), corner) } ?: Modifier))
+                .then(LocalLiquidGlass.current?.let {
+                    Modifier.backdropPill(group, cornerSize, 1f - only).background(pillFill(colors.primary, dark), corner).border(pillRim(it, dark), corner)
+                } ?: Modifier.background(colors.primary.copy(alpha = 0.16f), corner)))
             Row(Modifier.fillMaxWidth().selectableGroup()) {
                 labels.forEachIndexed { index, label ->
                     val chosen = index == selected

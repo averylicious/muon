@@ -527,7 +527,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                             // top looks cut short. Added as an inset, so the bar's tint covers it.
                             // Floating, a container colour: the page's own would vanish into the list as Solid.
                             if (floating) FloatingTabs(Tab.entries.map { it.name }, tab.ordinal,
-                                look = look, select = { tab = Tab.entries[it]; openedFromSearch = false }, height = appearance.floatTabHeight.dp,
+                                look = look, group = glassGroup.takeIf { mergedGlass }, select = { tab = Tab.entries[it]; openedFromSearch = false }, height = appearance.floatTabHeight.dp,
                                 tuck = tuck, only = if (appearance.tuckIn) tuck else 0f, expand = { tucked = false; tuckScroll.reset() },
                                 modifier = Modifier.barClip(tabsShape).frostedBehind(frost, frost?.tabs, colors.background)
                                     .backdropMember(glassGroup.takeIf { mergedGlass }, tabsShape)
