@@ -18,7 +18,7 @@ Library ── Songs, Albums, Artists, Playlists
 Search ── artist page, album page
 Settings ── On this device
 Mini player, on every tab ── Now Playing ── Lyrics, Up next
-                               └─ Backdrop lab
+                               └─ Now Playing lab
 Any song ── song menu ── album page, artist page
 ```
 
@@ -64,13 +64,13 @@ A sheet over the blurred screen: cover, title, artists and album, then a `Play`,
 
 ## Now Playing
 
-| Player | Up next | Backdrop lab |
+| Player | Up next | Now Playing lab |
 | --- | --- | --- |
-| ![Now Playing](screens/now-playing.webp) | ![Up next](screens/up-next.webp) | ![Backdrop lab](screens/backdrop-lab.webp) |
+| ![Now Playing](screens/now-playing.webp) | ![Up next](screens/up-next.webp) | ![Now Playing lab](screens/backdrop-lab.webp) |
 
 **Player,** from the top:
 
-1. `Collapse the player`, a drag handle, `Backdrop lab` and ⋮.
+1. `Collapse the player`, a drag handle, `Now Playing lab` and ⋮.
 2. Cover, title and artists.
 3. Seek bar with elapsed and total time.
 4. `Shuffle`, `Previous`, `Play`, `Next track`, `Repeat`.
@@ -79,7 +79,7 @@ A sheet over the blurred screen: cover, title, artists and album, then a `Play`,
 
 `Lyrics` and `Up next` replace the cover and the volume slider, and shrink the title into a small header. Behind everything is the moving backdrop, in the cover's colours.
 
-**Backdrop lab** has 20 controls with drifting shapes: 5 choices, 4 sliders, 9 switches, `Play` and `Reset`. The picture shows the older `Style` row, which is now Static, Topo and Shapes. Whether it stays is still open ([#923](https://github.com/averylicious/muon/issues/923)).
+**Now Playing lab** has 20 controls with drifting shapes: 5 choices, 4 sliders, 9 switches, `Play` and `Reset`. The picture shows the older `Style` row, which is now Static, Topo and Shapes. Whether it stays is still open ([#923](https://github.com/averylicious/muon/issues/923)).
 
 ## On this device
 
@@ -134,8 +134,8 @@ On this device shows the least music: with the bars in place, about two songs fi
 
 **The same thing in more than one place:**
 
-- `Theme` and the backdrop style are in both Settings and the Backdrop lab.
-- `Vibrant mini player` changes the bars but is only in the Backdrop lab, not with the other bar settings.
+- `Theme` and the backdrop style are in both Settings and the Now Playing lab.
+- `Vibrant mini player` changes the bars but is only in the Now Playing lab, not with the other bar settings.
 - Eight of the 12 `Appearance` rows are about the bars, blur or the backdrop.
 - The song menu's `Play` does what a tap on the song does.
 - Artists and albums appear as Library views, as Search shelves, and again when the search field opens.

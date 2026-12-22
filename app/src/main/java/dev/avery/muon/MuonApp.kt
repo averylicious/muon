@@ -944,7 +944,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                     lyricsAvailable = playingLyrics,
                     more = playingTrack?.let { track -> { actionTrack = track; actionList = emptyList(); actionFromPlayer = true } },
                     tune = { backdropLab = true },
-                    glassControls = appearance.backdropGlassControls,
+                    glassControls = appearance.backdropGlassControls, lab = appearance.playerLab,
                     // Guarded, so a drag that ends after the player has gone cannot put away
                     // whatever took its place.
                     collapse = { if (playerShown) playerOpen = false },
@@ -957,10 +957,12 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                     playSavedCopy = recovery.switchQueueToSavedCopies,
                     onRetryStream = recovery.retryStream,
                     onRecoveryPlay = recovery.playRecovered,
-                    lyricsBody = { LyricsScreen(song.item, embedded = true, position = position, playing = playback.ui.moving, seek = { player?.seekTo(it) }) { playerView = PlayerView.Cover } },
-                    queueBody = { QueueScreen(player, revision, playback.ui.moving, embedded = true) { playerView = PlayerView.Cover } })
+                    lyricsBody = { LyricsScreen(song.item, embedded = true, position = position, playing = playback.ui.moving, seek = { player?.seekTo(it) },
+                        look = if (appearance.playerLab.new) appearance.playerLab.opened else openLyrics(LyricsLook.Blur)) { playerView = PlayerView.Cover } },
+                    queueBody = { QueueScreen(player, revision, playback.ui.moving, embedded = true,
+                        swipePlaysNext = appearance.playerLab.new && appearance.playerLab.swipePlaysNext) { playerView = PlayerView.Cover } })
             }
-            if (backdropLab && playerShown) BackdropLabSheet(appearance, playback.ui.playing,
+            if (backdropLab && playerShown) NowPlayingLabSheet(appearance, playback.ui.playing,
                 togglePlay = { if (playback.ui.playing) player?.pause() else player?.play() }, dismiss = { backdropLab = false })
             }
             if (playerSheetPresent(playerShown, sheet.onScreen)) MorphingCover(morph, song.item?.mediaMetadata?.artworkUri?.toString())

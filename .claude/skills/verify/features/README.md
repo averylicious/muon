@@ -34,7 +34,7 @@ Each feature file has an H1, one paragraph on what the user sees (ending with th
 - [Library](./library.md): the four views, order menu, artist/album/playlist pages, floating page toolbar and song menu.
 - [Search](./search.md): recent searches, browse shelves, typed search and results.
 - [Now Playing](./now-playing.md): mini player, the player, Lyrics, Up next and playback controls.
-- [Backdrop lab](./backdrop-lab.md): the sheet that tunes the moving Now Playing backdrop.
+- [Now Playing lab](./backdrop-lab.md): the sheet that tunes the moving Now Playing backdrop.
 - [On this device](./on-this-device.md): saved and cached copies with search, filter, order, Play and Shuffle.
 - [Settings](./settings.md): connection, playback, lyrics, storage, appearance and navigation bar options.
 

@@ -49,7 +49,8 @@ internal fun Control(kind: String, label: String, enabled: Boolean = true, actio
 }
 
 @Composable
-internal fun ToggleControl(kind: String, label: String, state: String, active: Boolean, enabled: Boolean, action: () -> Unit) {
+internal fun ToggleControl(kind: String, label: String, state: String, active: Boolean, enabled: Boolean, modifier: Modifier = Modifier,
+    filled: Boolean = false, action: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     // On shows only as shape and colour, so TalkBack hears [state].
     val haptics = LocalHapticFeedback.current
@@ -59,9 +60,11 @@ internal fun ToggleControl(kind: String, label: String, state: String, active: B
     },
         shapes = IconButtonDefaults.toggleableShapes(), enabled = enabled,
         colors = IconButtonDefaults.filledTonalIconToggleButtonColors(
-            containerColor = Color.Transparent, contentColor = colors.onSurfaceVariant,
-            checkedContainerColor = colors.secondaryContainer, checkedContentColor = colors.onSecondaryContainer),
-        modifier = Modifier.semantics { contentDescription = label; stateDescription = state }) {
+            containerColor = if (filled) colors.secondaryContainer else Color.Transparent,
+            contentColor = if (filled) colors.onSecondaryContainer else colors.onSurfaceVariant,
+            checkedContainerColor = if (filled) colors.secondary else colors.secondaryContainer,
+            checkedContentColor = if (filled) colors.onSecondary else colors.onSecondaryContainer),
+        modifier = modifier.semantics { contentDescription = label; stateDescription = state }) {
         MuonIcon(kind)
     }
 }

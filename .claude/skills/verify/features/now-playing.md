@@ -5,7 +5,7 @@ The mini player sits above the tabs with the current song, a play button and Nex
 ## Sub-features
 
 - `np-mini`: `desc=Mini-player, <title>, <artists>` with `desc=Play`/`Pause` and `desc=Next track`.
-- `np-open`: the player with `desc=Collapse the player`, `desc=Backdrop lab` (its own [page](./backdrop-lab.md)), `desc=More options for this song`, `desc=Album artwork, …`, title and artists.
+- `np-open`: the player with `desc=Collapse the player`, `desc=Now Playing lab` (its own [page](./backdrop-lab.md)), `desc=More options for this song`, `desc=Album artwork, …`, title and artists.
 - `np-transport`: `Playback position` seek bar with elapsed and total time, `Shuffle` and `Repeat` toggles (`checked`/`unchecked`), `Previous`, `Play`/`Pause`, `Next track`.
 - `np-volume`: `Media volume` slider (the phone's media volume).
 - `np-lyrics`: `Lyrics` view. Timed lyrics are one tappable row per line, and a tap seeks there. Plain lyrics are one block of text under a line that names their source.
