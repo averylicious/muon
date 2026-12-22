@@ -141,6 +141,13 @@ internal class BackdropGroup {
     }
 }
 
+internal fun Modifier.backdropMember(group: BackdropGroup?, shape: Shape): Modifier = backdropMember(group, FixedShape(shape))
+
+// A lambda would never equal the last one, so every recomposition would redraw the group.
+private data class FixedShape(val shape: Shape) : () -> Shape {
+    override fun invoke() = shape
+}
+
 /** [shape] is read while drawing. */
 internal fun Modifier.backdropMember(group: BackdropGroup?, shape: () -> Shape): Modifier =
     if (group == null || !backdropOnThisPhone) this else then(BackdropMemberElement(group, shape))
