@@ -11,6 +11,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.lazy.LazyItemScope
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
@@ -77,7 +78,6 @@ internal fun SavedCopies(library: SavedLibraryState, current: String?, playing: 
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
     // The expanded title grows with the user's font scale, as in Settings.
     val fontScale = LocalDensity.current.fontScale.coerceIn(1f, 2f)
-    var confirm by remember { mutableStateOf<SavedEntry?>(null) }
     var details by remember { mutableStateOf<SavedEntry?>(null) }
     var explain by remember { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
@@ -98,18 +98,8 @@ internal fun SavedCopies(library: SavedLibraryState, current: String?, playing: 
         }
     }
     val shown = view?.entries.orEmpty()
-    // Only while something may be saving, and only while this list is on screen.
-    val saving = items.any { it.mightBeSaving }
-    var progress by remember { mutableStateOf<Map<String, ActiveDownloadProgress>>(emptyMap()) }
-    LaunchedEffect(saving) {
-        if (!saving) { progress = emptyMap(); return@LaunchedEffect }
-        while (true) {
-            progress = OfflineStore.activeDownloadProgress()
-            delay(SAVE_PROGRESS_POLL_MS)
-        }
-    }
-    val retryable = remember(items) { items.filter { it.canRetry } }
-    val banner = remember(retryable) { retryBannerText(retryable) }
+    val progress = rememberSavedProgress(items)
+    val actions = SavedActions(play, playAll, remove, retryBlocker, retry)
     @Composable
     fun LazyItemScope.row(entry: SavedEntry, index: Int, size: Int) {
         val isCurrent = current == entry.ref.handle
@@ -145,21 +135,10 @@ internal fun SavedCopies(library: SavedLibraryState, current: String?, playing: 
         )
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().semantics { contentDescription = "Loading" })
         LazyColumn(Modifier.fillMaxSize(), state = scroll, contentPadding = PaddingValues(bottom = 24.dp + LocalUnderBars.current)) {
-            if (cardUnavailable) item(key = "card") {
-                Notice("sd-card", "SD card unavailable", "Copies on it are hidden until reconnected.")
-            }
-            if (error != null) item(key = "error") {
-                Text(error, color = colors.error, style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
-            }
+            savedNotices(library, cardUnavailable, items, actions, refresh = null)
             if (items.isEmpty()) {
                 item(key = "empty") { SavedEmpty(busy, error != null, offline) }
                 return@LazyColumn
-            }
-            if (banner != null) item(key = "retry-all") {
-                val eligible = retryable.filter { retryBlocker(it.from) == null }
-                val blocker = retryBlocker(null) ?: if (eligible.isEmpty()) RetryMatch.Blocked.OtherServer.reason else null
-                RetryAllNotice(banner, blocker) { retry(eligible) }
             }
             item(key = "storage") { StorageCard { explain = true } }
             item(key = "search") { SavedSearchField(query) { query = it } }
@@ -178,12 +157,56 @@ internal fun SavedCopies(library: SavedLibraryState, current: String?, playing: 
         }
     }
     if (explain) ExplainSheet { explain = false }
+    SavedCopySheets(details, current, playing, ready, readable = error == null, progress, retryBlocker, dismiss = { details = null },
+        play = { play(shown, it) }, remove = remove, retry = { retry(listOf(it)) })
+}
+
+/** Polls only while something may be saving, and only while the caller is on screen. */
+@Composable
+internal fun rememberSavedProgress(items: List<SavedEntry>): Map<String, ActiveDownloadProgress> {
+    val saving = items.any { it.mightBeSaving }
+    var progress by remember { mutableStateOf<Map<String, ActiveDownloadProgress>>(emptyMap()) }
+    LaunchedEffect(saving) {
+        if (!saving) { progress = emptyMap(); return@LaunchedEffect }
+        while (true) {
+            progress = OfflineStore.activeDownloadProgress()
+            delay(SAVE_PROGRESS_POLL_MS)
+        }
+    }
+    return progress
+}
+
+/** What stands in the way of some copies, above them. [refresh] is for a screen with no Refresh button of its own. */
+internal fun LazyListScope.savedNotices(library: SavedLibraryState, cardUnavailable: Boolean, items: List<SavedEntry>,
+    actions: SavedActions, refresh: (() -> Unit)?) {
+    if (cardUnavailable) item(key = "card") {
+        Notice("sd-card", "SD card unavailable", "Copies on it are hidden until reconnected.")
+    }
+    if (library is SavedLibraryState.Failed) item(key = "error") {
+        if (refresh != null) ErrorCard(library.message, "Refresh", retry = refresh)
+        else Text(library.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+    }
+    val retryable = items.filter { it.canRetry }
+    val banner = retryBannerText(retryable) ?: return
+    item(key = "retry-all") {
+        val eligible = retryable.filter { actions.retryBlocker(it.from) == null }
+        val blocker = actions.retryBlocker(null) ?: if (eligible.isEmpty()) RetryMatch.Blocked.OtherServer.reason else null
+        RetryAllNotice(banner, blocker) { actions.retry(eligible) }
+    }
+}
+
+/** A copy's details, and the question its Delete asks. [readable] is false when the list could not be read, so nothing is deleted. */
+@Composable
+internal fun SavedCopySheets(details: SavedEntry?, current: String?, playing: () -> Boolean, ready: Boolean, readable: Boolean,
+    progress: Map<String, ActiveDownloadProgress>, retryBlocker: (from: String?) -> String?, dismiss: () -> Unit,
+    play: (SavedEntry) -> Unit, remove: (SavedEntry) -> Unit, retry: (SavedEntry) -> Unit) {
+    var confirm by remember { mutableStateOf<SavedEntry?>(null) }
     details?.let { entry ->
         val isCurrent = current == entry.ref.handle
-        SavedDetailsSheet(entry, if (isCurrent) playing() else null, canPlay = ready && entry.complete, canDelete = error == null,
+        SavedDetailsSheet(entry, if (isCurrent) playing() else null, canPlay = ready && entry.complete, canDelete = readable,
             progress = progress[entry.ref.requestId], retryBlocked = retryBlocker(entry.from),
-            dismiss = { details = null }, play = { play(shown, entry) }, delete = { if (error == null) confirm = entry },
-            retry = { retry(listOf(entry)) })
+            dismiss = dismiss, play = { play(entry) }, delete = { if (readable) confirm = entry }, retry = { retry(entry) })
     }
     confirm?.let { entry ->
         val played = entry.ref.source == SavedSource.Played
@@ -199,7 +222,7 @@ internal fun SavedCopies(library: SavedLibraryState, current: String?, playing: 
 }
 
 @Composable
-private fun SavedSearchField(query: String, change: (String) -> Unit) {
+internal fun SavedSearchField(query: String, change: (String) -> Unit) {
     val keyboard = LocalSoftwareKeyboardController.current
     val colors = MaterialTheme.colorScheme
     TextField(query, change, singleLine = true,
@@ -243,7 +266,7 @@ private fun SavedFilterBar(chosen: SavedFilter, choose: (SavedFilter) -> Unit) {
 }
 
 @Composable
-private fun SavedNoMatch(filtered: Boolean, clear: () -> Unit) {
+internal fun SavedNoMatch(filtered: Boolean, clear: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Text("No matching copies", style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -276,17 +299,18 @@ internal fun songSize(bytes: Long): String = when {
 
 /**
  * The ⋮ and a long press open the same details sheet; a tap plays, or opens the sheet for a copy that
- * can't play yet.
+ * can't play yet. [marked] says whether each is a download or a cached copy, where no filter does.
  */
 @Composable
-private fun SavedRow(entry: SavedEntry, current: Boolean, playing: Boolean, ready: Boolean, place: GroupPlace,
+internal fun SavedRow(entry: SavedEntry, current: Boolean, playing: Boolean, ready: Boolean, place: GroupPlace,
     progress: ActiveDownloadProgress?, retryBlocked: String?, retry: (() -> Unit)?,
-    open: () -> Unit, play: () -> Unit, modifier: Modifier = Modifier) {
+    open: () -> Unit, play: () -> Unit, modifier: Modifier = Modifier, marked: Boolean = false) {
     val colors = MaterialTheme.colorScheme
     val title = entry.title()
     val artist = entry.artistLine()
     val state = if (current) playing else null
     val status = entry.statusText(state, progress)
+    val kept = entry.ref.source == SavedSource.Download
     val canRetry = retry != null && retryBlocked == null
     val duration = entry.displaySong?.durationMs?.takeIf { it > 0 }
     val playable = ready && entry.complete
@@ -299,7 +323,8 @@ private fun SavedRow(entry: SavedEntry, current: Boolean, playing: Boolean, read
     // One accessibility node per row, as in TrackRow.
     SegmentedListItem(onClick = tap, shapes = ListItemDefaults.shapes(shape = shape),
         modifier = outer.fillMaxWidth().padding(horizontal = GROUP_INSET).clearAndSetSemantics {
-            contentDescription = listOfNotNull(title, artist, duration?.let(::formatTime)).joinToString(", ")
+            contentDescription = listOfNotNull(title, artist, duration?.let(::formatTime),
+                if (!marked) null else if (kept) "Download" else "Cached").joinToString(", ")
             status?.let { stateDescription = it }
             onClick(if (playable) "Play" else "Song options") { tap(); true }
             onLongClick("More options") { open(); true }
@@ -313,7 +338,10 @@ private fun SavedRow(entry: SavedEntry, current: Boolean, playing: Boolean, read
         leadingContent = { SavedCover(entry, Modifier.size(52.dp), current, playing, progress) },
         supportingContent = {
             Column {
-                Text(artist, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (marked) MuonIcon(if (kept) "download" else "history", Modifier.padding(end = 4.dp).size(14.dp))
+                    Text(artist, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+                }
                 status?.let { StatusLine(statusIcon(entry, state), it, strong = current || !entry.complete) }
             }
         },
@@ -466,7 +494,7 @@ private fun Notice(icon: String, title: String, body: String) {
 
 // Offline, nothing new can be saved, so it says where copies come from instead of how to save one.
 @Composable
-private fun SavedEmpty(busy: Boolean, failed: Boolean, offline: Boolean) {
+internal fun SavedEmpty(busy: Boolean, failed: Boolean, offline: Boolean) {
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         if (busy) { Text("Loading…", style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant); return@Column }

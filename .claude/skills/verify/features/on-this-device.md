@@ -16,7 +16,7 @@ On this device lists every saved copy and played-song cache entry on the phone i
 ## How to get to it (user POV)
 
 - Settings → Storage → `On this device`.
-- The Library tab, while Tauon is unreachable.
+- Offline, the same copies are the Library tab itself: see `library-offline` in [library](library.md).
 - Tap **View** on the floating `Saving 3 of 12 · View` pill while a save runs.
 
 ## Driving it with phone.py
