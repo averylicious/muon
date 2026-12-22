@@ -1,7 +1,8 @@
 package dev.avery.muon
 
 import androidx.activity.compose.PredictiveBackHandler
-import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.SeekableTransitionState
 import androidx.compose.animation.core.rememberTransition
 import android.os.Build
@@ -168,10 +169,10 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
         val reached = model.endpoint != null || model.offline
         // A first connection waits for Connect's shape to finish growing, which a fast network would skip. Not
         // reconnecting at launch, which would then be slower every time.
-        val connectArt = remember { ConnectArt() }
+        val art = remember { GroundArt() }
         var arrived by remember { mutableStateOf(reached) }
         LaunchedEffect(reached) {
-            if (reached && !model.offline && connectArt.step == ConnectStep.Connecting && systemAnimationsOn(context)) delay(CONNECT_ARRIVAL_MS)
+            if (reached && !model.offline && art.step == ConnectStep.Connecting && systemAnimationsOn(context)) delay(CONNECT_ARRIVAL_MS)
             arrived = reached
         }
         val connected = reached && arrived
@@ -380,10 +381,17 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
             val barTint = if (seeThrough) barTint(surface) else 1f
             // Capsules over the list, which runs on under and around them whatever their surface.
             val floating = connected && !rail && appearance.navBar == NavBarStyle.Floating
-            val artVisible = remember { MutableTransitionState(!connected) }.apply { targetState = !connected }
-            val artOnShow = artVisible.currentState || artVisible.targetState
+            var connectGone by remember { mutableStateOf(connected) }
+            LaunchedEffect(connected) { if (connected) delay(CONNECT_LEAVES_MS); connectGone = connected }
+            val libraryFold = remember { { libraryBar.collapsedFraction } }
+            val onLibraryTop = tab == Tab.Library && !model.offline && !rail && openList == null && !artistPage && !albumPage
+            SideEffect {
+                art.at = if (!connected) ArtAt.Connect else if (onLibraryTop && art.headerFits) ArtAt.Library else ArtAt.Nowhere
+                art.fold = libraryFold
+                art.covered = overlayOpen
+            }
             // Connect's panel runs on under the gesture area, and stays put as the bars come in over it.
-            val underBars = seeThrough || floating || artOnShow
+            val underBars = seeThrough || floating || !connectGone
             // One backdrop node for both capsules: the backdrop's cost is mostly per node.
             val mergedGlass = floating && systemBlur
             val glassGroup = remember { BackdropGroup() }
@@ -410,8 +418,6 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
             // While the overlay or a rising preview covers the screen, the tabs behind it stay composed but
             // leave the accessibility tree, so TalkBack cannot wander into hidden content. Only semantics
             // change: the mini player's gesture detector, which may be carrying the preview, is not touched.
-            // Painted with the theme's own background: the scaffold stops short of the side panel in this row,
-            // so the window background would show through around it in a different colour.
             val playerShownState = rememberUpdatedState(playerShown)
             // Lists behind the full-screen overlay stay frozen until the sheet starts moving down.
             val backgroundMoving = remember(playback, sheet) {
@@ -430,12 +436,10 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
             }
             val listMoving = remember(backgroundMoving) { { backgroundMoving.value } }
             val listPlaying = remember(backgroundPlaying) { { backgroundPlaying.value } }
-            // Behind everything, as Connect's art reaches the edges the scaffold keeps its content clear of. The
-            // row paints the ground again only once the art has faded.
-            AnimatedVisibility(artVisible, enter = fadeIn(motionMedium()), exit = fadeOut(motionMedium())) {
-                ConnectBackdrop(connectArt, Modifier.fillMaxSize())
-            }
-            Row(Modifier.fillMaxSize().then(behind).background(if (artOnShow) Color.Transparent else colors.background).then(if (overlayOpen || sheet.previewing) Modifier.clearAndSetSemantics {} else Modifier)) {
+            Box(Modifier.fillMaxSize().then(behind)) {
+            // Paints the theme's background too, under the scaffold and the side panel alike.
+            GroundArtLayer(art, Modifier.fillMaxSize())
+            Row(Modifier.fillMaxSize().then(if (overlayOpen || sheet.previewing) Modifier.clearAndSetSemantics {} else Modifier)) {
                 AnimatedVisibility(visible = connected && rail,
                     enter = slideInHorizontally(motionSpatial()) { -it } + fadeIn(motionShort()),
                     exit = slideOutHorizontally(motionSpatial()) { -it } + fadeOut(motionShort())) {
@@ -587,6 +591,11 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                         }
                         screenTransition.AnimatedContent(transitionSpec = {
                             if (tabPeek.active) peekStepTransform(forward = targetState != Tab.Library)
+                            // From Connect, the page comes up around the shape on its way to the header.
+                            else if (initialState == null) (fadeIn(tween(LIBRARY_ARRIVES_MS, delayMillis = 120)) +
+                                slideInVertically(tween(LIBRARY_ARRIVES_MS, delayMillis = 120, easing = PageBackEasing)) { it / 16 })
+                                // Sideways the rail and the player take their room at once, which would squash it.
+                                .togetherWith(if (rail) fadeOut(snap()) else fadeOut(motionShort()))
                             else (fadeIn(motionMedium()) + slideInVertically(motionSpatial()) { it / 24 })
                                 .togetherWith(fadeOut(motionShort()))
                         }) { shown ->
@@ -595,7 +604,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                             Box(Modifier.fillMaxSize().leaving(tabLeaving)
                                 .then(if (tabPeek.active) Modifier.peekPage(tabPeek, shown, tabEntering, direction) else Modifier)) {
                             when (shown) {
-                                null -> ConnectScreen(model, connectArt, sideways = rail, ::allowLocalNetwork)
+                                null -> ConnectScreen(model, art, sideways = rail, ::allowLocalNetwork)
                                 Tab.Settings -> {
                                     // On this device sits a step below Settings, with a Library page's predictive Back.
                                     val shift = with(LocalDensity.current) { LIBRARY_PAGE_SHIFT.roundToPx() }
@@ -760,7 +769,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                                 }
                                                 LibraryPage.Top ->
                                                     LibraryTop(all.size, library.view, library::choose,
-                                                        model.busy, { model.connect() }, libraryBar, titled = !rail, offline = model.offline) {
+                                                        model.busy, { model.connect() }, libraryBar, titled = !rail, offline = model.offline, art = art) {
                                                         when (library.view) {
                                                             // A new order starts from its top, rather than
                                                             // wherever the previous first row now sits.
@@ -898,6 +907,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                     }
                 }
             }
+            }
             actionTrack?.let { track ->
                 // Read now: the panel is dismissed before its chosen action runs.
                 val fromPlayer = actionFromPlayer
@@ -1030,6 +1040,11 @@ internal fun playerGestureCommits(target: BackTarget): Boolean =
 
 /** Material's modal-sheet scrim opacity, `ScrimTokens.ContainerOpacity`, which it keeps internal. */
 private const val PLAYER_SCRIM_ALPHA = 0.32f
+
+private const val LIBRARY_ARRIVES_MS = 450
+
+// Until Connect has faded out.
+private const val CONNECT_LEAVES_MS = 400L
 
 /**
  * Blocks touches to the library it dims, the same way Material's own `Surface` does, and adds
