@@ -3,6 +3,7 @@
 This directory separates what the app draws today from proposals, so coding and design agents always know which is which:
 
 - [`current/`](current/README.md) — **Real device screenshots** of the currently implemented app (Pixel 8, Gen 4 — Progressive Blur, `0.3.2-canary.2030`). Always treat `current/` — then the Compose code — as ground truth for the existing UI. **Never place unimplemented proposals or drawn mockups inside `current/`.**
+- [Gen 5 screen map](gen-5-living-surfaces/screen-map.md) — **Every Gen 5 screen as it is now**, with small real screenshots, what is on it, and where it is crowded. Read it before designing for Gen 5.
 - [`icons/`](icons/README.md) — **Active vector icon generator** (`muon_icons.py`) that produces `app/src/main/res/drawable/ic_*.xml`.
 
 ## Design generations

@@ -47,10 +47,10 @@ def unknown_labels(doc, shipped):
     return found
 
 
-def unknown_map_labels(doc, shipped):
+def unknown_map_labels(doc, shipped, every_line=False):
     """Labels in the map's Sub-features lists; its recipes also name songs and artists, which the app does not ship."""
     return [f'{doc.relative_to(ROOT)}:{number}: `{label}` is not text in the app'
-            for number, line in enumerate(doc.read_text().splitlines(), 1) if MAP_ENTRY.match(line)
+            for number, line in enumerate(doc.read_text().splitlines(), 1) if every_line or MAP_ENTRY.match(line)
             for label in MAP_LABEL.findall(line) if label.lower() not in shipped]
 
 
@@ -99,6 +99,8 @@ class DocsTest(unittest.TestCase):
     def test_feature_map_labels_exist_in_app(self):
         shipped = app_text()
         missing = [problem for doc in sorted(FEATURE_MAP.glob('*.md')) for problem in unknown_map_labels(doc, shipped)]
+        missing += [problem for doc in sorted((ROOT / 'docs' / 'design').glob('gen-*/screen-map.md'))
+                    for problem in unknown_map_labels(doc, shipped, every_line=True)]
         self.assertEqual(missing, [], 'The verify map lists only controls this branch ships. A phone may run a lab '
                                       'build with more: leave those out, or rename the label to the app\'s current '
                                       'text:\n' + '\n'.join(missing))
