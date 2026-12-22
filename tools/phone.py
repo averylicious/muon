@@ -10,6 +10,7 @@
   python3 tools/phone.py -s SERIAL back
   python3 tools/phone.py -s SERIAL type TEXT           # into the focused field
   python3 tools/phone.py -s SERIAL untuck              # bring back tabs a scroll tucked away
+  python3 tools/phone.py -s SERIAL script 'input tap 9 9; sleep 1'  # raw input, each step only while Muon is in front
   python3 tools/phone.py -s SERIAL shot RUN/STEP       # screenshot and UI tree under the evidence directory
   python3 tools/phone.py -s SERIAL mute                # mute media again, read back
   python3 tools/phone.py -s SERIAL play|pause|next|previous  # Muon's own session only; play needs media muted
@@ -61,6 +62,27 @@ def adb(serial, *args, binary=False, timeout=30):
 
 def shell(serial, command, timeout=30):
     return adb(serial, 'shell', command, timeout=timeout)
+
+
+# Replaces `input` on the phone, so the check and the touch are one step: the user can pick the phone up at any moment.
+# A permission dialog Muon opened counts as Muon.
+NOT_IN_FRONT = 'muon-not-in-front'
+INPUT_GUARD = ('input() {{ dumpsys window | grep mCurrentFocus | grep -qE " ({package}|[a-z.]*permissioncontroller)/" '
+               '|| {{ echo {marker}; exit 9; }}; command input "$@"; }}; ')
+
+
+def act(serial, package, script, timeout=60):
+    guard = INPUT_GUARD.format(package=re.escape(package), marker=NOT_IN_FRONT)
+    try:
+        output = shell(serial, guard + script, timeout=timeout)
+    except PhoneError as error:
+        output = str(error)
+        if NOT_IN_FRONT not in output:
+            raise
+    if NOT_IN_FRONT in output:
+        raise PhoneError(f'{package} is not in front, so nothing was sent. The user may be using the phone: '
+                         'stop, and ask before you open Muon over what they are doing')
+    return output
 
 
 def device_models(listing):
@@ -197,7 +219,15 @@ def doctor(serial, package):
     return 1 if problems else 0
 
 
+def home_package(serial):
+    activity = shell(serial, 'cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME')
+    return activity.strip().splitlines()[-1].split('/')[0]
+
+
 def launch(serial, package):
+    front = focused_package(serial)
+    if front and not front.startswith('dev.avery.muon') and front != home_package(serial):
+        raise PhoneError(f'the user has {front} open; ask before you open Muon over it')
     shell(serial, 'input keyevent KEYCODE_WAKEUP')
     if 'isKeyguardShowing=true' in shell(serial, 'dumpsys window | grep -m1 isKeyguardShowing'):
         raise PhoneError('the phone is locked; ask the user to unlock it')
@@ -211,13 +241,13 @@ def launch(serial, package):
     raise PhoneError(f'{package} did not take focus; focused: {focused_package(serial)}')
 
 
-def tap(serial, label, exact, nth, hold=False, scroll=0):
+def tap(serial, package, label, exact, nth, hold=False, scroll=0):
     nodes = parse_nodes(dump(serial))
     node = find(nodes, label, exact, nth)
     for _ in range(scroll):
         if node is not None:
             break
-        swipe(serial, 'up')
+        swipe(serial, package, 'up')
         time.sleep(0.8)
         nodes = parse_nodes(dump(serial))
         node = find(nodes, label, exact, nth)
@@ -226,7 +256,7 @@ def tap(serial, label, exact, nth, hold=False, scroll=0):
         raise PhoneError(f'no node labelled {label!r}. On screen: {labels}')
     left, top, right, bottom = node['bounds']
     x, y = (left + right) // 2, (top + bottom) // 2
-    shell(serial, f'input swipe {x} {y} {x} {y} 800' if hold else f'input tap {x} {y}')
+    act(serial, package, f'input swipe {x} {y} {x} {y} 800' if hold else f'input tap {x} {y}')
     print(f'{"held" if hold else "tapped"} {describe(0, node)[4:]}')
     return 0
 
@@ -243,13 +273,13 @@ def wait(serial, label, timeout, gone, exact=False):
         time.sleep(0.5)
 
 
-def type_text(serial, text):
-    shell(serial, 'input text ' + shlex.quote(text.replace(' ', '%s')))
+def type_text(serial, package, text):
+    act(serial, package, 'input text ' + shlex.quote(text.replace(' ', '%s')))
     print(f'typed {text!r}')
     return 0
 
 
-def untuck(serial):
+def untuck(serial, package):
     """The tucked nav capsule is missing from the UI tree; it sits left of the mini player, so tap there."""
     nodes = parse_nodes(dump(serial))
     # One match can be the page's own title.
@@ -260,12 +290,12 @@ def untuck(serial):
     if player is None:
         raise PhoneError('no mini player to find the tucked capsule by; scroll the list up instead')
     left, top, _, bottom = player['bounds']
-    shell(serial, f'input tap {left // 2 + 30} {(top + bottom) // 2}')
+    act(serial, package, f'input tap {left // 2 + 30} {(top + bottom) // 2}')
     print('tapped the tucked capsule')
     return 0
 
 
-def swipe(serial, direction):
+def swipe(serial, package, direction):
     width, height = (int(v) for v in re.search(r'(\d+)x(\d+)', shell(serial, 'wm size').splitlines()[-1]).groups())
     middle_x, middle_y = width // 2, height // 2
     reach_x, reach_y = width * 3 // 10, height // 5
@@ -275,7 +305,7 @@ def swipe(serial, direction):
         'left': (middle_x + reach_x, middle_y, middle_x - reach_x, middle_y),
         'right': (middle_x - reach_x, middle_y, middle_x + reach_x, middle_y),
     }
-    shell(serial, 'input swipe {} {} {} {} 600'.format(*ends[direction]))
+    act(serial, package, 'input swipe {} {} {} {} 600'.format(*ends[direction]))
     return 0
 
 
@@ -340,6 +370,7 @@ def main():
     commands.add_parser('back')
     commands.add_parser('untuck')
     commands.add_parser('type').add_argument('text')
+    commands.add_parser('script').add_argument('script')
     commands.add_parser('shot').add_argument('name')
     commands.add_parser('mute')
     for name in MEDIA_ACTIONS:
@@ -374,18 +405,21 @@ def main():
                     print(line)
             return 0
         if args.command == 'tap':
-            return tap(serial, args.label, args.exact, args.nth, args.hold, args.scroll)
+            return tap(serial, args.package, args.label, args.exact, args.nth, args.hold, args.scroll)
         if args.command == 'wait':
             return wait(serial, args.label, args.timeout, args.gone, args.exact)
         if args.command == 'swipe':
-            return swipe(serial, args.direction)
+            return swipe(serial, args.package, args.direction)
         if args.command == 'back':
-            shell(serial, 'input keyevent KEYCODE_BACK')
+            act(serial, args.package, 'input keyevent KEYCODE_BACK')
+            return 0
+        if args.command == 'script':
+            print(act(serial, args.package, args.script), end='')
             return 0
         if args.command == 'type':
-            return type_text(serial, args.text)
+            return type_text(serial, args.package, args.text)
         if args.command == 'untuck':
-            return untuck(serial)
+            return untuck(serial, args.package)
         if args.command == 'shot':
             return shot(serial, args.name)
         if args.command in MEDIA_ACTIONS:
