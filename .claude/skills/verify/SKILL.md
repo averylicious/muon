@@ -31,10 +31,12 @@ python3 tools/phone.py -s $S wait Playlists --exact --timeout 20
 gh run download <run id> -R averylicious/muon -n app-debug-<full SHA> -D <scratch dir>
 adb -s $S install -r <scratch dir>/app-debug.apk
 python3 tools/phone.py -s $S launch                  # the first launch puts Muon's profile in place
+sleep 8                                             # compiling before the profile is there does nothing
 adb -s $S shell cmd package compile -m speed-profile -f dev.avery.muon.canary
+adb -s $S shell dumpsys package dexopt | grep -A2 '\[dev.avery.muon.canary\]'   # must say speed-profile
 ```
 
-**Compile before you judge or measure smoothness.** A fresh install runs uncompiled until Android compiles it, usually overnight on a charger. On the Pixel 8, the frame that builds the Library took about 150 ms uncompiled and 30 ms compiled. Compiling doesn't stop Muon. `adb shell dumpsys package dexopt` shows `status=verify` before and `speed-profile` after.
+**Compile before you judge or measure smoothness.** A fresh install runs uncompiled until Android compiles it, usually overnight on a charger. On the Pixel 8, the frame that builds the Library took about 150 ms uncompiled and 30 ms compiled. Compiling doesn't stop Muon. `Success` from the compile command is not proof: it also prints that when it compiled nothing. If the status is still `verify`, wait and compile again.
 
 `versionCode` is the run number, so an older run cannot replace a newer install. Rerun that branch's build instead of uninstalling. Doctor's `versionName` (`0.4.1-canary.<run>`) tells you which build you are driving. Stable (`dev.avery.muon`) is the user's daily player, and the hooks refuse commands that open or change it. When the user asks for Stable in this conversation, put `MUON_STABLE_OK=1` in front and pass `--package dev.avery.muon`. For a debugging trace, drive the [Diagnostic app](../../../docs/ci.md#diagnostic-build-opt-in-never-published) ("Muon diag") with `--package dev.avery.muon.diagnostic`. It installs beside Canary and must be connected to Tauon first.
 
