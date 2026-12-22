@@ -104,8 +104,10 @@ class HillBackdropTest {
     }
 
     @Test fun aKickNeverMovesTheLandInOneFrame() {
-        val shown = accents(drop, 6f)
-        assertTrue(shown.asList().zipWithNext { a, b -> abs(b - a) }.max() < 0.28f)
+        // A steady drop, and the first loud kick after a quiet stretch.
+        val quietThenLoud = (0 until 12).map { 1f + it * 0.238f to if (it < 8) 0.2f else 0.95f }
+        for (hits in listOf(drop, quietThenLoud))
+            assertTrue(accents(hits, 6f).asList().zipWithNext { a, b -> abs(b - a) }.max() < 0.17f)
     }
 
     @Test fun aQuietPassageStillAnswersButMovesLess() {

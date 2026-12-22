@@ -169,7 +169,7 @@ internal class HillMotion {
 }
 
 // In contour levels, about 17 dp apart on a slope.
-private const val KICK_LEVELS = 0.28f
+private const val KICK_LEVELS = 0.23f
 private const val HILL_SWELL = 0.012f
 internal const val RIPPLE_SLOTS = 12
 /**

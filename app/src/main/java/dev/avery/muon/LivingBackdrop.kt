@@ -192,17 +192,18 @@ internal class AccentEnvelope {
         strongest = maxOf(ACCENT_FLOOR, strongest * exp(-dt / ACCENT_MEMORY_SEC), p)
         // The detector's own release is too slow: a weaker note would ride on what is left of the kick before it.
         if (p > heard) {
+            // A quiet passage's strongest hit still moves less than a loud one's.
+            val loud = sqrt((strongest / ACCENT_FULL).coerceAtMost(1f))
             val size = ACCENT_LEAST + (1f - ACCENT_LEAST) * (p / strongest).pow(1.8f)
             // Squared below, for a quick fall that keeps the size.
-            target = maxOf(target, sqrt(size))
+            target = maxOf(target, sqrt(size * loud))
         } else target *= exp(-dt / ACCENT_DECAY_SEC)
         heard = p
         val glide = 1f - exp(-dt / ACCENT_GLIDE_SEC)
         rising += (target - rising) * glide
         shown += (rising - shown) * glide
         if (target < BACKDROP_REST_ENERGY && shown < BACKDROP_REST_ENERGY) { target = 0f; rising = 0f; shown = 0f }
-        // A quiet passage's strongest hit still moves less than a loud one's.
-        return (shown / ACCENT_PEAK).coerceAtMost(1f).pow(2) * sqrt((strongest / ACCENT_FULL).coerceAtMost(1f)) * energy.coerceIn(0f, 1f)
+        return (shown / ACCENT_PEAK).coerceAtMost(1f).pow(2) * energy.coerceIn(0f, 1f)
     }
 
     fun reset() {
