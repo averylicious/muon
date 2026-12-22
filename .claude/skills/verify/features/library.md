@@ -37,6 +37,7 @@ Preconditions:
 
 ## Gotchas
 
+- A tap on a song row starts it and replaces the queue, with no Undo. Never tap the list by coordinates. For a touch that must do nothing, tap the greeting.
 - After a page or a long scroll, the floating bar can come back tucked. The tabs then vanish from the UI tree, so TalkBack can't reach them either, and only an unlabelled capsule shows left of the mini player. Run `untuck`.
 - The order button's description is `Order: <current>`, and the current label also appears as plain text beside it. `tap "Order:"` hits the button.
 - Album cards in the grid have text but no description, and the Jump back in covers have a description but no text. `tap <album title>` works for both.
