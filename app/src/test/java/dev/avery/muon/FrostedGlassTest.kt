@@ -12,6 +12,7 @@ import org.junit.Test
 class FrostedGlassTest {
     @Test fun onlyFrostedBarsBlurInPortrait() {
         assertTrue(frostedGlassOn(BarSurface.Frosted, sideways = false))
+        assertTrue(frostedGlassOn(BarSurface.Liquid, sideways = false))
         assertFalse(frostedGlassOn(BarSurface.Tinted, sideways = false))
         assertFalse(frostedGlassOn(BarSurface.Solid, sideways = false))
     }
@@ -31,6 +32,7 @@ class FrostedGlassTest {
 
     @Test fun tintedBarsAreThickerThanFrostedOnesAndSolidOnesOpaque() {
         assertEquals(GLASS_TINT, barTint(BarSurface.Frosted), 0f)
+        assertEquals(LiquidGlass.Clear.tint, barTint(BarSurface.Liquid, LiquidGlass.Clear), 0f)
         assertTrue(barTint(BarSurface.Tinted) > barTint(BarSurface.Frosted))
         assertEquals(1f, barTint(BarSurface.Solid), 0f)
     }

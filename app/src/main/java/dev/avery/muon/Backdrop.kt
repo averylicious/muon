@@ -71,7 +71,7 @@ internal enum class GlassLook { Glass, Tinted, Solid }
  * can't draw behind them.
  */
 internal fun glassLook(surface: BarSurface, backdrop: Boolean): GlassLook = when (surface) {
-    BarSurface.Frosted -> if (backdrop) GlassLook.Glass else GlassLook.Solid
+    BarSurface.Frosted, BarSurface.Liquid -> if (backdrop) GlassLook.Glass else GlassLook.Solid
     BarSurface.Tinted -> GlassLook.Tinted
     BarSurface.Solid -> GlassLook.Solid
 }
@@ -144,8 +144,10 @@ internal class BackdropGroup {
 internal fun Modifier.backdropMember(group: BackdropGroup?, shape: Shape): Modifier =
     if (group == null || !backdropOnThisPhone) this else then(BackdropMemberElement(group, shape))
 
-internal fun Modifier.backdropGroup(group: BackdropGroup?, radius: Dp, saturation: Float = 1f): Modifier =
-    if (group == null || !backdropOnThisPhone) this else then(BackdropGroupElement(group, radius, saturation))
+/** With [glass] its lens replaces the plain blur of [radius]; [dark] is for the lens only. */
+internal fun Modifier.backdropGroup(group: BackdropGroup?, radius: Dp, saturation: Float = 1f, glass: LiquidGlass? = null,
+    dark: Boolean = false): Modifier =
+    if (group == null || !backdropOnThisPhone) this else then(BackdropGroupElement(group, radius, saturation, glass, dark))
 
 /** The smallest rect holding every rect with an area, or null when none has one. */
 internal fun unionOf(rects: List<Rect>): Rect? = rects.filter { it.width > 0f && it.height > 0f }
@@ -190,18 +192,20 @@ internal class BackdropMemberNode(private var group: BackdropGroup, shape: Shape
 }
 
 @RequiresApi(Build.VERSION_CODES.BAKLAVA)
-private data class BackdropGroupElement(val group: BackdropGroup, val radius: Dp, val saturation: Float) :
-    ModifierNodeElement<BackdropGroupNode>() {
-    override fun create() = BackdropGroupNode(group, radius, saturation)
-    override fun update(node: BackdropGroupNode) = node.update(group, radius, saturation)
+private data class BackdropGroupElement(val group: BackdropGroup, val radius: Dp, val saturation: Float, val glass: LiquidGlass?,
+    val dark: Boolean) : ModifierNodeElement<BackdropGroupNode>() {
+    override fun create() = BackdropGroupNode(group, radius, saturation, glass, dark)
+    override fun update(node: BackdropGroupNode) = node.update(group, radius, saturation, glass, dark)
 }
 
 @RequiresApi(Build.VERSION_CODES.BAKLAVA)
-private class BackdropGroupNode(private var group: BackdropGroup, private var radius: Dp, private var saturation: Float) :
-    Modifier.Node(), DrawModifierNode, GlobalPositionAwareModifierNode {
+private class BackdropGroupNode(private var group: BackdropGroup, private var radius: Dp, private var saturation: Float,
+    private var glass: LiquidGlass?, private var dark: Boolean) : Modifier.Node(), DrawModifierNode, GlobalPositionAwareModifierNode {
     private var coordinates: LayoutCoordinates? = null
     private var backdrop: Backdrop? = null
     private var backdropDensity = 0f
+    private var lens: LiquidLens? = null
+    private var lensKey: LensKey? = null
     private val edge = Path()
     private val outline = Path()
     private val shape = android.graphics.Path()
@@ -220,8 +224,11 @@ private class BackdropGroupNode(private var group: BackdropGroup, private var ra
         invalidateDraw()
     }
 
-    fun update(group: BackdropGroup, radius: Dp, saturation: Float) {
-        var changed = false
+    fun update(group: BackdropGroup, radius: Dp, saturation: Float, glass: LiquidGlass?, dark: Boolean) {
+        var changed = glass != this.glass || dark != this.dark
+        if ((glass == null) != (this.glass == null)) { backdrop = null; lensKey = null }
+        this.glass = glass
+        this.dark = dark
         if (group !== this.group) {
             if (this.group.host === this) this.group.host = null
             this.group = group
@@ -256,7 +263,16 @@ private class BackdropGroupNode(private var group: BackdropGroup, private var ra
             // The node's outline is in its own coordinates, which start at the union's corner.
             shape.set(edge.asAndroidPath())
             shape.offset(-union.left, -union.top)
-            if (backdrop == null || backdropDensity != density) {
+            val liquid = glass
+            if (liquid != null) {
+                val key = LensKey(liquid, placed.map { (rect, shape) -> GlassPane(rect.translate(-union.topLeft), cornerRadius(rect, shape)) },
+                    density, dark)
+                if (backdrop == null || key != lensKey) {
+                    val effect = (lens ?: LiquidLens().also { lens = it }).effect(key)
+                    backdrop?.replace(effect) ?: run { backdrop = Backdrop(effect, 1f) }
+                    lensKey = key
+                }
+            } else if (backdrop == null || backdropDensity != density) {
                 backdrop = Backdrop(BlurRadiusSpec.uniform(radius).createRenderEffect(size, this).asAndroidRenderEffect(), saturation)
                 backdropDensity = density
             }
@@ -264,6 +280,10 @@ private class BackdropGroupNode(private var group: BackdropGroup, private var ra
         }
         drawContent()
     }
+
+    private fun ContentDrawScope.cornerRadius(rect: Rect, shape: Shape): Float =
+        ((shape.createOutline(rect.size, layoutDirection, this) as? Outline.Rounded)?.roundRect?.topLeftCornerRadius?.x ?: 0f)
+            .coerceAtMost(rect.minDimension / 2f)
 }
 
 // The backdrop effect is 37.2, a minor release lint can't tell from 36; only code behind
@@ -277,6 +297,8 @@ private class Backdrop(blur: RenderEffect, saturation: Float) {
         setClipToOutline(true)
     }
     private val clip = android.graphics.Outline()
+
+    fun replace(effect: RenderEffect) { node.setBackdropRenderEffect(effect) }
 
     fun draw(scope: DrawScope, outline: Outline, edge: Path) {
         when (outline) {

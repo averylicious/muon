@@ -57,11 +57,11 @@ class AppearanceSettingsTest {
 
     @Test fun aFloatingSizeIsStoredOnlyWhenSaved() {
         val settings = AppearanceSettings(prefs)
-        assertEquals(1f, settings.floatWidth, 0f)
+        assertEquals(FLOAT_WIDTH_DEFAULT, settings.floatWidth, 0f)
         assertEquals(FLOAT_TAB_HEIGHT_DEFAULT_DP, settings.floatTabHeight)
         settings.previewFloatWidth(0.75f)
         settings.previewFloatTabHeight(44)
-        assertEquals(1f, AppearanceSettings(prefs).floatWidth, 0f)
+        assertEquals(FLOAT_WIDTH_DEFAULT, AppearanceSettings(prefs).floatWidth, 0f)
         settings.saveFloatSize()
         val restarted = AppearanceSettings(prefs)
         assertEquals(0.75f, restarted.floatWidth, 0f)
@@ -261,5 +261,17 @@ class AppearanceSettingsTest {
         assertEquals(false, AppearanceSettings(prefs).backdropBeatReactive)
         settings.chooseBackdropBeatReactive(true)
         assertEquals(true, AppearanceSettings(prefs).backdropBeatReactive)
+    }
+
+    @Test fun liquidGlassIsKeptOnlyOnceLetGo() {
+        val settings = AppearanceSettings(prefs)
+        assertEquals(LiquidGlass.Soft, settings.liquid)
+        settings.previewLiquid(LiquidGlass.Clear)
+        assertEquals(LiquidGlass.Clear, settings.liquid)
+        assertEquals(LiquidGlass.Soft, AppearanceSettings(prefs).liquid)
+        settings.changeLiquid(LiquidGlass.Deep)
+        assertEquals(LiquidGlass.Deep, AppearanceSettings(prefs).liquid)
+        settings.changeLiquid(LiquidGlass(500f, -4f, Float.NaN, 2f))
+        assertEquals(LiquidGlass(LIQUID_BEND_DP.endInclusive, 0f, LiquidGlass.Soft.tint, 1f), AppearanceSettings(prefs).liquid)
     }
 }

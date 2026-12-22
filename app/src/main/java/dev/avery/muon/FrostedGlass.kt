@@ -62,9 +62,10 @@ internal fun rememberFrost(): Frost {
  */
 internal fun barsSeeThrough(surface: BarSurface, sideways: Boolean): Boolean = surface != BarSurface.Solid && !sideways
 
-internal fun frostedGlassOn(surface: BarSurface, sideways: Boolean): Boolean = surface == BarSurface.Frosted && !sideways
+internal fun frostedGlassOn(surface: BarSurface, sideways: Boolean): Boolean = (surface == BarSurface.Frosted || surface == BarSurface.Liquid) && !sideways
 
-internal fun barTint(surface: BarSurface): Float = when (surface) {
+internal fun barTint(surface: BarSurface, liquid: LiquidGlass = LiquidGlass.Soft): Float = when (surface) {
+    BarSurface.Liquid -> liquid.tint
     BarSurface.Frosted -> GLASS_TINT
     BarSurface.Tinted -> TINTED_TINT
     BarSurface.Solid -> 1f

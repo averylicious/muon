@@ -11,7 +11,7 @@ Settings shows the version, then the server connection, playback loudness, onlin
 - `settings-storage`: `Muon uses <size>` bar (Downloads, Played-song cache, Free), `On this device`, `Played-song cache` with `Clear`, `Cache limit` `1 GB`/`2 GB`/`5 GB`/`10 GB`, `Download quality`. `Store on SD card` shows only on a phone with a card.
 - `settings-appearance`: `Material You` or `Muon` palette, `Theme` (Auto, Light, Dark), `Pure black`.
 - `settings-nav`: `Navigation bar` `Edge to edge`/`Floating`; with Floating, `Bar width` and `Tab height` sliders and `Tuck in while scrolling`.
-- `settings-blur`: `Blur` switch, `Bar surface` `Frosted`/`Tinted`/`Solid`, `Android 17 backdrop blur` (only on Android 17 QPR2 with `Frosted`).
+- `settings-blur`: `Blur` switch, `Bar surface` `Liquid` (Android 17 QPR2 with `Floating` only)/`Frosted`/`Tinted`/`Solid`; with `Liquid`, `Start from` `Clear`/`Soft`/`Deep` and sliders `Bend`, `Glass blur`, `Tint` and `Shine`; `Android 17 backdrop blur` (only on Android 17 QPR2 with `Frosted`).
 - `settings-backdrop`: `Now Playing backdrop` (Static, Topo, Shapes), the last row. The [Now Playing lab](./backdrop-lab.md) has the rest.
 
 ## How to get to it (user POV)

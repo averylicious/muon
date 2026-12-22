@@ -372,15 +372,17 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
             val behind = Modifier.blurBehind(sheet) { menuBlur }
             // Bar surface (FrostedGlass.kt): with the bars along the bottom, Frosted and Tinted let the
             // lists scroll on under the mini player and navigation bar, blurred or sharp; Solid covers them.
-            val surface = effectiveBarSurface(appearance.barSurface, Expressive.blur, Build.VERSION.SDK_INT)
+            val surface = effectiveBarSurface(appearance.barSurface, Expressive.blur, Build.VERSION.SDK_INT,
+                liquidAvailable(appearance.navBar, backdropOnThisPhone))
             val seeThrough = connected && barsSeeThrough(surface, rail)
             val glass = rememberFrost()
             val frosted = seeThrough && frostedGlassOn(surface, rail)
             // Android 17 QPR2's backdrop blurs behind the bars instead of Frost, which then records nothing.
             // The player's growing panel has no glass meanwhile: it needs Frost's copy of the page.
-            val systemBlur = frosted && appearance.backdropBars && backdropOnThisPhone
+            val liquid = appearance.liquid.takeIf { frosted && surface == BarSurface.Liquid }
+            val systemBlur = frosted && (liquid != null || appearance.backdropBars) && backdropOnThisPhone
             val frost = if (frosted && !systemBlur) glass else null
-            val barTint = if (seeThrough) barTint(surface) else 1f
+            val barTint = if (seeThrough) barTint(surface, appearance.liquid) else 1f
             // Capsules over the list, which runs on under and around them whatever their surface.
             val floating = connected && !rail && appearance.navBar == NavBarStyle.Floating
             var connectGone by remember { mutableStateOf(connected) }
@@ -533,12 +535,14 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                             }
                         }
                     }
+                    CompositionLocalProvider(LocalLiquidGlass provides liquid) {
                     if (floating) FloatingStack({ tuck }, appearance.tuckIn, sides.windowInsetsPadding(WindowInsets.navigationBars)
                         .padding(start = FLOAT_MARGIN, end = FLOAT_MARGIN, bottom = FLOAT_MARGIN)
-                        .backdropGroup(glassGroup.takeIf { mergedGlass }, GLASS_BLUR),
+                        .backdropGroup(glassGroup.takeIf { mergedGlass }, GLASS_BLUR, glass = liquid, dark = effectiveDark),
                         appearance.floatWidth, appearance.floatTabHeight.dp, barsDrop, miniBar, navBar)
                     else Column(sides.frostedBehind(frost, frost?.bars, colors.background)
                         .backdropBlur(BlurRadiusSpec.uniform(GLASS_BLUR), RectangleShape, enabled = systemBlur)) { miniBar(); navBar() }
+                    }
                 }) { padding ->
                     // Under see-through bars the content runs to the bottom, behind them, and each list adds
                     // the bars' height to its own end padding instead (LocalUnderBars), so its last row can

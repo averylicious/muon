@@ -68,6 +68,15 @@ class AppearanceTest {
         }
     }
 
+    @Test fun liquidFallsBackToFrostedAndOnlyFloats() {
+        assertEquals(BarSurface.Liquid, effectiveBarSurface(BarSurface.Liquid, blur = true, sdkInt = 37, liquid = true))
+        assertEquals(BarSurface.Frosted, effectiveBarSurface(BarSurface.Liquid, blur = true, sdkInt = 37, liquid = false))
+        assertEquals(BarSurface.Solid, effectiveBarSurface(BarSurface.Liquid, blur = false, sdkInt = 37, liquid = true))
+        assertEquals(true, liquidAvailable(NavBarStyle.Floating, backdrop = true))
+        assertEquals(false, liquidAvailable(NavBarStyle.Floating, backdrop = false))
+        assertEquals(false, liquidAvailable(NavBarStyle.EdgeToEdge, backdrop = true))
+    }
+
     @Test fun everyBarSurfaceHasALabel() {
         for (choice in BarSurface.entries) assertEquals(true, barSurfaceLabel(choice).isNotBlank())
     }
@@ -83,7 +92,7 @@ class AppearanceTest {
     }
 
     @Test fun floatingSizesOutsideTheirRangeFallBackIntoIt() {
-        assertEquals(1f, floatWidthFrom(Float.NaN), 0f)
+        assertEquals(FLOAT_WIDTH_DEFAULT, floatWidthFrom(Float.NaN), 0f)
         assertEquals(FLOAT_WIDTH_MIN, floatWidthFrom(0.1f), 0f)
         assertEquals(1f, floatWidthFrom(1.4f), 0f)
         assertEquals(0.8f, floatWidthFrom(0.8f), 0f)

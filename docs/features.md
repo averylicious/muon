@@ -67,7 +67,7 @@ At rest, Search shows your recent searches, top artists and recent albums. Typin
   - **Theme** is **Auto**, **Light** or **Dark**. Auto follows the system.
   - **Navigation bar** is **Edge to edge** or **Floating**. Floating adds **Bar width**, **Tab height** and **Tuck in while scrolling**, which folds the mini player beside the current tab.
   - **Blur** puts Now Playing on its blurred cover, blurs the library behind the player and the song menu, and frosts the mini player and navigation bar in portrait. Turn it off if the app stutters. The library blur and frosted bars need Android 12 or newer.
-  - **Bar surface** makes the bars **Frosted**, **Tinted** or **Solid**. Frosted uses more battery.
+  - **Bar surface** makes the bars **Frosted**, **Tinted** or **Solid**. Frosted uses more battery. Floating bars on Android 17 QPR2 can also be **Liquid**: glass that bends what is behind its edges. Start from **Clear**, **Soft** or **Deep**, then set **Bend**, **Glass blur**, **Tint** and **Shine**.
   - **Now Playing backdrop** picks what moves behind Now Playing: **Static**, **Topo** or **Shapes**. The sliders icon in Now Playing opens the **Now Playing lab**, which tunes it while a song plays.
 
 ## Even out volume
