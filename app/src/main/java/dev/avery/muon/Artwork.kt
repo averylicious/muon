@@ -7,30 +7,14 @@ import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.animate
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.toShape
 import androidx.compose.runtime.*
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.CacheDrawScope
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.Outline
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.inset
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -202,6 +186,8 @@ internal class CoverFrames<T : Any> {
     var shown by mutableStateOf(Frame<T>(null))
     var leaving by mutableStateOf<Frame<T>?>(null)
     var progress by mutableFloatStateOf(1f)
+    /** 0 while a picture may still come, 1 once it is known there is none ([drawHills]). */
+    var missing by mutableFloatStateOf(0f)
     /** The decoded size of [shown]; 0 for the placeholder. */
     var size = 0
 
@@ -223,9 +209,9 @@ internal class CoverFrames<T : Any> {
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+/** [seed] is the album's [coverSeed], for the hills it shows without a picture. */
 @Composable
-fun Artwork(url: String?, modifier: Modifier = Modifier) {
+internal fun Artwork(url: String?, modifier: Modifier = Modifier, seed: Int = url.hashCode()) {
     val request = url?.let { ArtworkIdentities.request(it) }
     val frames = remember { CoverFrames<ImageBitmap>() }
     // Seeded from the cache during composition so art already decoded draws in the same frame
@@ -235,6 +221,7 @@ fun Artwork(url: String?, modifier: Modifier = Modifier) {
     val cached = remember(request) {
         request?.let(::cachedArtwork).also {
             Snapshot.withoutReadObservation { frames.show(it?.bitmap?.asImageBitmap(), it?.size ?: 0, fade = it == null) }
+            frames.missing = if (request == null) 1f else 0f
         }
     }
     // Read by the load alone: measuring the cover must not compose it again.
@@ -250,7 +237,11 @@ fun Artwork(url: String?, modifier: Modifier = Modifier) {
             // A picture growing into a page passes through every size on the way: only the size it
             // settles at is worth decoding.
             if (frames.size > 0) delay(ARTWORK_SETTLE_MS)
-            val art = fetchArtwork(request, size, disk) ?: return@collectLatest
+            val art = fetchArtwork(request, size, disk)
+            if (art == null) {
+                if (frames.shown.art == null) animate(frames.missing, 1f, animationSpec = motionMedium()) { value, _ -> frames.missing = value }
+                return@collectLatest
+            }
             // A larger copy of the same picture replaces it in place.
             val fade = frames.shown.art == null
             frames.show(art.asImageBitmap(), size, fade)
@@ -259,26 +250,21 @@ fun Artwork(url: String?, modifier: Modifier = Modifier) {
             if (fade) fading = effect.launch { frames.settle(motionMedium()) }
         }
     }
-    val look = placeholderLook()
-    val cookie = if (cached == null) MaterialShapes.Cookie9Sided.toShape() else null
+    val hills = rememberHillColors()
     val ground = MaterialTheme.colorScheme.surfaceVariant
-    Box(modifier.fillMaxSize().onSizeChanged { side.intValue = minOf(it.width, it.height) }.drawWithCache {
-        val outline = cookieOutline(cookie)
-        val note = placeholderNote()
-        onDrawBehind {
-            drawRect(ground)
-            val progress = frames.progress
-            frames.leaving?.let { drawFrame(it.art, 1f - progress, look, outline, note) }
-            drawFrame(frames.shown.art, progress, look, outline, note)
-        }
+    Box(modifier.fillMaxSize().onSizeChanged { side.intValue = minOf(it.width, it.height) }.drawBehind {
+        drawRect(ground)
+        val progress = frames.progress
+        frames.leaving?.let { drawFrame(it.art, 1f - progress, hills, seed, frames.missing) }
+        drawFrame(frames.shown.art, progress, hills, seed, frames.missing)
     })
 }
 
 private const val ARTWORK_SETTLE_MS = 150L
 
-private fun DrawScope.drawFrame(art: ImageBitmap?, alpha: Float, look: PlaceholderLook, cookie: Outline?, note: NoteGlyph) {
+private fun DrawScope.drawFrame(art: ImageBitmap?, alpha: Float, hills: HillColors, seed: Int, missing: Float) {
     if (alpha <= 0f) return
-    if (art == null) { drawCoverPlaceholder(look, cookie, note, alpha); return }
+    if (art == null) { drawHills(hills, seed, missing, alpha); return }
     val width = size.width.roundToInt()
     val height = size.height.roundToInt()
     val crop = centerCrop(art.width, art.height, width, height)
@@ -298,86 +284,9 @@ internal fun centerCrop(sourceWidth: Int, sourceHeight: Int, destWidth: Int, des
     return IntRect(left, top, left + width, top + height)
 }
 
-private class PlaceholderLook(val ground: Color, val cookie: Color, val note: Color)
-
+/** For what is known to have no cover. */
 @Composable
-private fun placeholderLook(): PlaceholderLook {
-    val colors = MaterialTheme.colorScheme
-    return remember(colors) {
-        val dark = colors.background.luminance() < 0.5f
-        PlaceholderLook(colors.surfaceContainerHighest, colors.primary.copy(alpha = if (dark) 0.2f else 0.14f), colors.primary)
-    }
-}
-
-// Each cover keeps its own shape: a material shape rewrites one shared path for every new size it outlines.
-private fun CacheDrawScope.cookieOutline(shape: Shape?): Outline? {
-    shape ?: return null
-    val width = (size.width * PLACEHOLDER_COOKIE).roundToInt()
-    val height = (size.height * PLACEHOLDER_COOKIE).roundToInt()
-    return shape.createOutline(Size(width.toFloat(), height.toFloat()), layoutDirection, this)
-}
-
-// Each part fades on its own, so where they overlap a fade differs slightly from a layer's.
-private fun DrawScope.drawCoverPlaceholder(look: PlaceholderLook, cookie: Outline?, note: NoteGlyph, alpha: Float) {
-    drawRect(look.ground, alpha = alpha)
-    if (cookie != null) centred(PLACEHOLDER_COOKIE) { drawOutline(cookie, look.cookie, alpha = alpha) }
-    centred(PLACEHOLDER_NOTE) { note.draw(this, look.note, alpha) }
-}
-
-// Where `Modifier.fillMaxSize(fraction)` puts a child centred in a box.
-private inline fun DrawScope.centred(fraction: Float, block: DrawScope.() -> Unit) {
-    val width = (size.width * fraction).roundToInt()
-    val height = (size.height * fraction).roundToInt()
-    val left = ((size.width - width) / 2f).roundToInt().toFloat()
-    val top = ((size.height - height) / 2f).roundToInt().toFloat()
-    inset(left, top, size.width - left - width, size.height - top - height, block)
-}
-
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-internal fun CoverPlaceholder(modifier: Modifier = Modifier) {
-    val look = placeholderLook()
-    val cookie = MaterialShapes.Cookie9Sided.toShape()
-    Box(modifier.fillMaxSize().clearAndSetSemantics {}.drawWithCache {
-        val outline = cookieOutline(cookie)
-        val note = placeholderNote()
-        onDrawBehind { drawCoverPlaceholder(look, outline, note, 1f) }
-    })
-}
-
-private const val PLACEHOLDER_COOKIE = 0.66f
-private const val PLACEHOLDER_NOTE = 0.36f
-
-/**
- * In [NoteGlyph]'s grid units: the icon set's 2 while the note is about icon-sized, thinner on a large
- * cover, so Now Playing doesn't show a blown-up icon.
- */
-internal fun placeholderNoteStroke(noteDp: Float): Float = if (noteDp > 40f) 1.5f else 2f
-
-// The same box [centred] gives the note.
-private fun CacheDrawScope.placeholderNote(): NoteGlyph {
-    val side = minOf((size.width * PLACEHOLDER_NOTE).roundToInt(), (size.height * PLACEHOLDER_NOTE).roundToInt()).toFloat()
-    return NoteGlyph(side, placeholderNoteStroke(side.toDp().value))
-}
-
-/**
- * An eighth note on a 24-unit grid [side] wide; [stroke] is in grid units. At 2 the stem's outer edge is
- * flush with the head's, so they join without a bump. Built on its first draw: most covers never show it.
- */
-private class NoteGlyph(side: Float, stroke: Float) {
-    private val u = side / 24f
-    private val width = stroke * u
-    private var stem: Path? = null
-    private var line: Stroke? = null
-
-    fun draw(scope: DrawScope, color: Color, alpha: Float) {
-        val path = stem ?: Path().apply {
-            moveTo(11.7f * u, 17f * u)
-            lineTo(11.7f * u, 4.8f * u)
-            cubicTo(12.4f * u, 7.2f * u, 14.4f * u, 8.4f * u, 16.9f * u, 8.6f * u)
-        }.also { stem = it }
-        val style = line ?: Stroke(width, cap = StrokeCap.Round, join = StrokeJoin.Round).also { line = it }
-        scope.drawPath(path, color, alpha = alpha, style = style)
-        scope.drawCircle(color, 3.2f * u, Offset(9.5f * u, 17f * u), alpha = alpha)
-    }
+internal fun CoverPlaceholder(modifier: Modifier = Modifier, seed: Int = 0) {
+    val hills = rememberHillColors()
+    Box(modifier.fillMaxSize().clearAndSetSemantics {}.drawBehind { drawHills(hills, seed, missing = 1f) })
 }

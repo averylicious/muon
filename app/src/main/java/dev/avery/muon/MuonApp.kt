@@ -1041,7 +1041,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
             if (backdropLab && playerShown) NowPlayingLabSheet(appearance, playback.ui.playing,
                 togglePlay = { if (playback.ui.playing) player?.pause() else player?.play() }, dismiss = { backdropLab = false })
             }
-            if (playerSheetPresent(playerShown, sheet.onScreen)) MorphingCover(morph, song.item?.mediaMetadata?.artworkUri?.toString())
+            if (playerSheetPresent(playerShown, sheet.onScreen)) MorphingCover(morph, song.item?.mediaMetadata?.artworkUri?.toString(), song.item?.coverSeed() ?: 0)
             // Overlay notices stay above the player instead of resizing artwork or hiding behind it.
             if (playerShown) SnackbarHost(snackbar,
                 Modifier.align(androidx.compose.ui.Alignment.BottomCenter).safeDrawingPadding().padding(12.dp)) { data ->

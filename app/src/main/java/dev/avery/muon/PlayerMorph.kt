@@ -205,7 +205,7 @@ internal class MorphFrame(val cover: Rect, val open: Float, val top: Float, val 
  * picture is the large one already in memory; its corners undo the layer's scale.
  */
 @Composable
-internal fun MorphingCover(morph: PlayerMorph, url: String?) {
+internal fun MorphingCover(morph: PlayerMorph, url: String?, seed: Int) {
     val laidOut = morph.coverSize
     if (url == null || laidOut.width <= 0 || laidOut.height <= 0) return
     val density = LocalDensity.current
@@ -226,7 +226,7 @@ internal fun MorphingCover(morph: PlayerMorph, url: String?) {
                 val corner = lerp(MINI_COVER_CORNER.toPx(), NOW_PLAYING_COVER_CORNER.toPx(), frame.open)
                 shape = RoundedCornerShape(corner / scale.coerceAtLeast(0.01f))
                 clip = true
-            })
+            }, seed)
     }
 }
 

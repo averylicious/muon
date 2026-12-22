@@ -73,7 +73,7 @@ internal fun LazyGridScope.jumpBackIn(albums: List<LibraryAlbum>, endpoint: Serv
                 Box(Modifier.fillMaxHeight().maskClip(RoundedCornerShape(24.dp))
                     .clickable(onClickLabel = "Open album") { open(album) }
                     .semantics { contentDescription = "${albumLabel(album.title)}, ${artistLabel(displayCredits(album.artist))}" }) {
-                    Artwork(albumArt(endpoint, album), Modifier.fillMaxSize())
+                    Artwork(albumArt(endpoint, album), Modifier.fillMaxSize(), coverSeed(album.title, album.artist))
                     // The label keeps to the part of the cover the mask leaves on show.
                     val info = carouselItemDrawInfo
                     fun shown(): Float = carouselLabelAlpha(info.size, info.minSize, info.maxSize)

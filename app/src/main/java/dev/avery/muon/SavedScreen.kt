@@ -387,8 +387,9 @@ private fun SavedCover(entry: SavedEntry, modifier: Modifier, current: Boolean =
     progress: ActiveDownloadProgress? = null) {
     Box(modifier.clip(RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
         val cover = entry.coverUrl()
-        if (cover != null) Artwork(cover, Modifier.fillMaxSize())
-        else CoverPlaceholder(Modifier.fillMaxSize())
+        val seed = entry.displaySong?.coverSeed() ?: entry.ref.handle.hashCode()
+        if (cover != null) Artwork(cover, Modifier.fillMaxSize(), seed)
+        else CoverPlaceholder(Modifier.fillMaxSize(), seed)
         if (current) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)))
             NowPlayingBars(playing, color = Color.White)

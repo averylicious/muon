@@ -42,7 +42,9 @@ internal fun albumArt(endpoint: ServerEndpoint?, album: LibraryAlbum): String? =
     album.tracks.firstOrNull()?.let { endpoint?.url("/api1/pic/medium/${it.id}") }
 
 /** What the Library's screens show of an album, whether its songs are Tauon's or copies on this device. */
-internal data class AlbumFace(val key: String, val title: String, val artist: String, val cover: String?)
+internal data class AlbumFace(val key: String, val title: String, val artist: String, val cover: String?) {
+    val seed: Int get() = coverSeed(title, artist)
+}
 
 internal fun LibraryAlbum.face(endpoint: ServerEndpoint?) = AlbumFace(key, title, artist, albumArt(endpoint, this))
 
@@ -76,7 +78,7 @@ internal fun <A : Any> AlbumTiles(albums: List<A>, key: (A) -> String, face: (A)
             val album = face(item)
             Column(springyClick("Open album", RoundedCornerShape(24.dp)) { showWhole(state, album.key); open(item) }.padding(8.dp)) {
                 Artwork(album.cover, sharedPicture(albumPictureKey(album.key))
-                    .fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(16.dp)))
+                    .fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(16.dp)), album.seed)
                 Text(albumLabel(album.title), style = MaterialTheme.typography.titleSmall, maxLines = 1,
                     overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 2.dp, top = 8.dp))
                 Text(artistLabel(displayCredits(album.artist)), style = MaterialTheme.typography.bodySmall,
@@ -149,7 +151,7 @@ internal fun AlbumFrame(face: AlbumFace?, title: String, summary: String, playab
             if (sideways) item(key = "header", contentType = "header") {
                 Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    Artwork(face?.cover, picture().size(cover).clip(RoundedCornerShape(24.dp)))
+                    Artwork(face?.cover, picture().size(cover).clip(RoundedCornerShape(24.dp)), face?.seed ?: 0)
                     Column(Modifier.weight(1f).padding(start = 16.dp)) {
                         Text(name, style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -162,7 +164,7 @@ internal fun AlbumFrame(face: AlbumFace?, title: String, summary: String, playab
             } else item(key = "header", contentType = "header") {
                 Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 12.dp),
                     horizontalAlignment = Alignment.CenterHorizontally) {
-                    Artwork(face?.cover, picture().fillMaxWidth(0.62f).aspectRatio(1f).clip(RoundedCornerShape(32.dp)))
+                    Artwork(face?.cover, picture().fillMaxWidth(0.62f).aspectRatio(1f).clip(RoundedCornerShape(32.dp)), face?.seed ?: 0)
                     Text(name, style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Medium, maxLines = 3, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
                         modifier = Modifier.padding(top = 16.dp))

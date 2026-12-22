@@ -105,7 +105,7 @@ internal fun SongMenuButton(title: String, artist: String, tint: Color, open: ()
 @Composable
 private fun TrackCover(t: TauonTrack, endpoint: ServerEndpoint?, current: Boolean, playing: Boolean) {
     Box(Modifier.size(52.dp).clip(RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
-        Artwork(endpoint?.url("/api1/pic/medium/${t.id}"), Modifier.fillMaxSize())
+        Artwork(endpoint?.url("/api1/pic/medium/${t.id}"), Modifier.fillMaxSize(), t.coverSeed())
         if (current) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)))
             NowPlayingBars(playing, color = Color.White)
