@@ -86,16 +86,19 @@ class HillBackdropTest {
 
     private fun FloatArray.peakNear(at: Float): Int = ((at - 0.1f) / frame).toInt().let { from -> (from..from + 24).maxBy { this[it] } }
 
-    @Test fun aKickPeaksWhenItIsHeard() {
+    @Test fun aKickPeaksWithItsSoundAllOverTheScreen() {
         val shown = accents(drop, 6f)
-        for ((at, _) in drop.filter { it.second > 0.6f }.drop(2)) assertEquals(at, shown.peakNear(at) * frame, 0.045f)
+        // A frame takes about two frames' time to reach the glass.
+        val glass = 0.02f
+        for ((at, _) in drop.filter { it.second > 0.6f }.drop(2)) for (sweep in listOf(0f, RIPPLE_SEC))
+            assertEquals(at, shown.peakNear(at) * frame + glass + sweep, 0.05f)
     }
 
     @Test fun kicksStandOutAndSettleBeforeTheNextHit() {
         val shown = accents(drop, 6f)
         val kick = shown[shown.peakNear(drop[10].first)]
         val note = shown[shown.peakNear(drop[11].first)]
-        assertTrue("$kick against $note", kick > 1.6f * note)
+        assertTrue("$kick against $note", kick > 1.4f * note)
         val between = (shown.peakNear(drop[10].first)..shown.peakNear(drop[11].first)).minOf { shown[it] }
         assertTrue("only fell to $between of $kick", between < 0.35f * kick)
     }
@@ -108,6 +111,12 @@ class HillBackdropTest {
     @Test fun aQuietPassageStillAnswersButMovesLess() {
         val quiet = accents(drop.map { it.first to it.second * 0.3f }, 6f).max()
         assertTrue(quiet > 0.2f && quiet < 0.8f * accents(drop, 6f).max())
+    }
+
+    @Test fun aFaintNoteBetweenKicksStillShows() {
+        val shown = accents(drop.mapIndexed { i, (at, size) -> at to if (i % 2 == 0) size else 0.24f }, 6f)
+        val note = shown[shown.peakNear(drop[11].first)]
+        assertTrue("only $note", note > 0.25f)
     }
 
     @Test fun aRippleReachesEveryCornerInItsTime() {

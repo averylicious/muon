@@ -217,6 +217,7 @@ private fun HillLab(appearance: AppearanceSettings) {
     LabSwitch("Map crosses", look.marks) { change(look.copy(marks = it)) }
     if (!appearance.backdropBeatReactive || !appearance.backdropBeatPulse) return
     LabChoice("Kicks", listOf(true, false), look.ripple, { if (it) "Ripple out" else "Swell" }) { change(look.copy(ripple = it)) }
+    LabSwitch("Snares and hats", look.snaps, supporting = "Light up the thin lines") { change(look.copy(snaps = it)) }
     dial("Kick strength", look.kick, HILL_KICK) { look.copy(kick = it) }
 }
 
@@ -276,13 +277,15 @@ private fun LabSwitch(headline: String, checked: Boolean, enabled: Boolean = tru
     }
 }
 
-// Live macro intensity bar + kick punch dot so both beat layers can be checked against the song by eye.
+// How loud the song is, then a dot for kicks and one for snares and hats, to check what is heard against the song by eye.
 @Composable
 private fun BeatMeter() {
     ObserveBeatWhileStarted()
     val colors = MaterialTheme.colorScheme
     val envelope = remember { BeatEnvelope() }
+    val snaps = remember { BeatEnvelope(SNAP_RELEASE_SEC) }
     var punch by remember { mutableFloatStateOf(0f) }
+    var snap by remember { mutableFloatStateOf(0f) }
     var macro by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(Unit) {
         var last = withFrameNanos { it }
@@ -290,6 +293,7 @@ private fun BeatMeter() {
             val now = withFrameNanos { it }
             val dt = (now - last) / 1_000_000_000f
             punch = envelope.step(PlaybackBeat.pulse(now), energy = 1f, dtSec = dt)
+            snap = snaps.step(PlaybackBeat.snap(now, SNAP_AHEAD_US), energy = 1f, dtSec = dt)
             macro = PlaybackBeat.macro(now)
             last = now
         }
@@ -302,11 +306,15 @@ private fun BeatMeter() {
                 transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f)
             }.background(colors.primary.copy(alpha = 0.75f), CircleShape))
         }
-        Box(Modifier.size(8.dp).graphicsLayer {
-            val p = punch
-            alpha = 0.2f + 0.8f * p
-            scaleX = 0.6f + 0.6f * p
-            scaleY = scaleX
-        }.background(colors.primary, CircleShape))
+        BeatDot { punch }
+        BeatDot { snap }
     }
 }
+
+@Composable
+private fun BeatDot(level: () -> Float) = Box(Modifier.size(8.dp).graphicsLayer {
+    val p = level()
+    alpha = 0.2f + 0.8f * p
+    scaleX = 0.6f + 0.6f * p
+    scaleY = scaleX
+}.background(MaterialTheme.colorScheme.primary, CircleShape))

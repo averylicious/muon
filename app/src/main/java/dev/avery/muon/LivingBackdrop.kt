@@ -148,7 +148,7 @@ private const val BACKDROP_PAUSE_DIM = 0.35f
  * rises over [BEAT_ATTACK_SEC] then [BEAT_GLIDE_SEC] so 120 Hz frames never pop, and glides back to rest
  * in [BEAT_DECAY_SEC] so each kick reads as a distinct breath.
  */
-internal class BeatEnvelope {
+internal class BeatEnvelope(private val decaySec: Float = BEAT_DECAY_SEC) {
     private var rawValue = 0f
     private var shown = 0f
 
@@ -159,7 +159,7 @@ internal class BeatEnvelope {
         rawValue = if (e > 0f && p > rawValue) {
             rawValue + (p - rawValue) * (1f - exp(-dt / BEAT_ATTACK_SEC))
         } else if (rawValue > 0f) {
-            val next = rawValue * exp(-dt / BEAT_DECAY_SEC)
+            val next = rawValue * exp(-dt / decaySec)
             if (next < BACKDROP_REST_ENERGY) 0f else next
         } else 0f
         val next = shown + (rawValue - shown) * (1f - exp(-dt / BEAT_GLIDE_SEC))
@@ -174,9 +174,10 @@ internal class BeatEnvelope {
 }
 
 /**
- * [BeatEnvelope] for the hills, which answer the song's accents: only the start of a hit counts, against the
- * strongest of the last few seconds, so a kick stands out from the notes between and settles before the next
- * one. Its soft run-up takes about [ACCENT_AHEAD_US], so it has to be fed that much early to peak on the hit.
+ * [BeatEnvelope] for the hills, which answer the song's accents: only the start of a hit counts, sized against the
+ * strongest of the last few seconds, so a kick stands out from the notes between, which still show, and settles
+ * before the next one. Its soft run-up takes about [ACCENT_AHEAD_US], so it has to be fed that much early to peak
+ * on the hit.
  */
 internal class AccentEnvelope {
     private var heard = 0f
@@ -188,17 +189,20 @@ internal class AccentEnvelope {
     fun step(pulse: Float, energy: Float, dtSec: Float): Float {
         val dt = dtSec.coerceIn(0f, BACKDROP_MAX_FRAME_SEC)
         val p = pulse.coerceIn(0f, 1f)
+        strongest = maxOf(ACCENT_FLOOR, strongest * exp(-dt / ACCENT_MEMORY_SEC), p)
         // The detector's own release is too slow: a weaker note would ride on what is left of the kick before it.
-        target = if (p > heard) maxOf(target, p) else target * exp(-dt / ACCENT_DECAY_SEC)
+        if (p > heard) {
+            val size = ACCENT_LEAST + (1f - ACCENT_LEAST) * (p / strongest).pow(1.8f)
+            // Squared below, for a quick fall that keeps the size.
+            target = maxOf(target, sqrt(size))
+        } else target *= exp(-dt / ACCENT_DECAY_SEC)
         heard = p
         val glide = 1f - exp(-dt / ACCENT_GLIDE_SEC)
         rising += (target - rising) * glide
         shown += (rising - shown) * glide
         if (target < BACKDROP_REST_ENERGY && shown < BACKDROP_REST_ENERGY) { target = 0f; rising = 0f; shown = 0f }
-        strongest = maxOf(ACCENT_FLOOR, strongest * exp(-dt / ACCENT_MEMORY_SEC))
-        if (shown > strongest) strongest += (shown - strongest) * glide
         // A quiet passage's strongest hit still moves less than a loud one's.
-        return (shown / strongest).coerceAtMost(1f).pow(2) * sqrt((strongest / ACCENT_FULL).coerceAtMost(1f)) * energy.coerceIn(0f, 1f)
+        return (shown / ACCENT_PEAK).coerceAtMost(1f).pow(2) * sqrt((strongest / ACCENT_FULL).coerceAtMost(1f)) * energy.coerceIn(0f, 1f)
     }
 
     fun reset() {
@@ -210,12 +214,18 @@ internal class AccentEnvelope {
     }
 }
 
-internal const val ACCENT_AHEAD_US = 130_000L
+internal const val ACCENT_AHEAD_US = 115_000L
 private const val ACCENT_DECAY_SEC = 0.08f
 private const val ACCENT_GLIDE_SEC = 0.05f
 private const val ACCENT_MEMORY_SEC = 3f
-private const val ACCENT_FLOOR = 0.12f
-private const val ACCENT_FULL = 0.35f
+private const val ACCENT_FLOOR = 0.2f
+private const val ACCENT_FULL = 0.5f
+// The faintest hit's share of a full kick.
+private const val ACCENT_LEAST = 0.3f
+// The most the two glides leave of a full hit. Any lower, and steady kicks would flatten at the top and peak early.
+private const val ACCENT_PEAK = 0.46f
+/** As [ACCENT_AHEAD_US], for the shorter run-up of [BackdropClock.snap]. */
+internal const val SNAP_AHEAD_US = 40_000L
 
 /** Opacity of the lines and shapes: [energy] 1 while playing, easing to 0 over the pause taper. */
 internal fun pauseVisibilityAlpha(energy: Float, fade: BackdropPauseFade): Float {
@@ -273,6 +283,8 @@ internal class BackdropClock(energy: Float) {
     var beat by mutableFloatStateOf(0f)
     /** 0..1, the hills' own kicks ([AccentEnvelope]). */
     var accent by mutableFloatStateOf(0f)
+    /** 0..1, snares, claps and hats. */
+    var snap by mutableFloatStateOf(0f)
     /** 0..1, slow musical intensity scaled by [energy] when beat reactive is on. */
     var macro by mutableFloatStateOf(0f)
     /** 0..1, punch component fed into speed/physics when [speedReactive] is on. */
@@ -313,6 +325,7 @@ private fun rememberBackdropClock(playing: Boolean, taperSec: Float, playRiseSec
     val surging by rememberUpdatedState(beatReactive && beatSpeed)
     val envelope = remember { BeatEnvelope() }
     val accents = remember { AccentEnvelope() }
+    val snaps = remember { BeatEnvelope(SNAP_RELEASE_SEC) }
     val isPlaying by rememberUpdatedState(playing)
     // One loop runs from Play until a pause comes to rest; Play and Pause in between only steer it, since
     // relaunching it holds the backdrop still for the frames a new effect takes to start.
@@ -340,10 +353,12 @@ private fun rememberBackdropClock(playing: Boolean, taperSec: Float, playRiseSec
             clock.glidedActivity = glideBackdropLevel(clock.glidedActivity, clock.heardActivity, dt)
             val punchLevel = envelope.step(rawPunch, clock.energy, dt)
             val accentLevel = accents.step(if (listening) PlaybackBeat.pulse(now, ACCENT_AHEAD_US) else 0f, clock.energy, dt)
+            val snapLevel = snaps.step(if (listening) PlaybackBeat.snap(now, SNAP_AHEAD_US) else 0f, clock.energy, dt)
             val macroLevel = clock.glidedMacro * clock.energy
             val activityLevel = clock.glidedActivity * clock.energy
             clock.beat = if (pulsing) punchLevel else 0f
             clock.accent = if (pulsing) accentLevel else 0f
+            clock.snap = if (pulsing) snapLevel else 0f
             clock.macro = if (pulsing) macroLevel else 0f
             clock.beatSpeed = if (surging) punchLevel else 0f
             clock.macroSpeed = if (surging) macroLevel else 0f
@@ -357,8 +372,10 @@ private fun rememberBackdropClock(playing: Boolean, taperSec: Float, playRiseSec
         }
         envelope.reset()
         accents.reset()
+        snaps.reset()
         clock.beat = 0f
         clock.accent = 0f
+        clock.snap = 0f
         clock.macro = 0f
         clock.beatSpeed = 0f
         clock.macroSpeed = 0f

@@ -13,7 +13,7 @@ The Now Playing lab is a sheet over Now Playing that tunes the moving backdrop w
 - `lab-pause`: `On pause` (Keep, Dim, Hide), the `Blur on pause` switch and the `Pause blur` slider.
 - `lab-legibility`: `Focus zone`, `Soft line ink` and `Lower blur` switches.
 - `lab-surfaces`: `Vibrant mini player` and `Glass controls` switches.
-- `lab-hills`: with Hills, `Hill` (None, Cover, Corner, Two) is where the big shape stands, then `Light on high ground` and `Map crosses`. With `Beat pulse` on, also `Kicks` (`Ripple out`, `Swell`) and `Kick strength`. Drawn by `HillBackdrop.kt`; Android 13 and up.
+- `lab-hills`: with Hills, `Hill` (None, Cover, Corner, Two) is where the big shape stands, then `Light on high ground` and `Map crosses`. With `Beat pulse` on, also `Kicks` (`Ripple out`, `Swell`), `Snares and hats` and `Kick strength`. Beside `Beat reactive`, a bar shows how loud the song is, then a dot each for kicks and for snares and hats. Drawn by `HillBackdrop.kt`; Android 13 and up.
 - `lab-shape`: with Shapes, `Shape` (Filled, Outline, Big, Tide). Filled and Outline drift and bump. Big is one giant shape at the top right. Tide adds two slow swells behind the playback buttons.
 
 ## How to get to it (user POV)

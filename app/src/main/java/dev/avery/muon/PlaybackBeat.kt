@@ -7,6 +7,7 @@ import java.nio.ByteBuffer
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.PI
 import kotlin.math.exp
+import kotlin.math.ln
 import kotlin.math.log10
 import kotlin.math.max
 import kotlin.math.min
@@ -33,6 +34,19 @@ private const val BEAT_FLUX_DEADZONE = 0.26f
 private const val BEAT_FLUX_SPAN = 1.05f
 private const val BEAT_MIN_TARGET = 0.14f
 private const val BEAT_REFRACTORY_US = 95_000L
+// Snares, claps and hats, which the kick's bands cannot hear: the summed log rise of three bands above them. In a
+// loud mix they rise by a third at most, so they count against their own recent average rather than a fixed level.
+private const val SNAP_LOW_HZ = 1500f
+private const val SNAP_HIGH_HZ = 5000f
+private const val SNAP_FLOOR = 0.004f
+private const val SNAP_PREV_SEC = 0.02f
+private const val SNAP_AVERAGE_SEC = 1.2f
+private const val SNAP_OVER_AVERAGE = 2f
+private const val SNAP_OVER = 0.3f
+private const val SNAP_GAP_WINDOWS = 9
+/** A snap is the highest rise of this many windows on either side, so it is known that much later. */
+internal const val SNAP_REACH = 3
+internal const val SNAP_RELEASE_SEC = 0.07f
 // Macro intensity: 400 ms RMS compared in dB against a slowly adapting track peak ceiling.
 private const val MACRO_RMS_SEC = 0.40f
 private const val MACRO_ATTACK_SEC = 0.65f
@@ -66,6 +80,8 @@ internal class BassBeatTracker(private val slots: Int = 256) {
     private var lowPass = 0f
     private var punchPass = 0f
     private var snarePass = 0f
+    private var snapLowPass = 0f
+    private var snapHighPass = 0f
     private var windowFrames = 0
     private var windowSec = BEAT_WINDOW_SEC
     private var averageFall = 0f
@@ -83,6 +99,20 @@ internal class BassBeatTracker(private val slots: Int = 256) {
     private var punch2 = 0f
     private var snare1 = 0f
     private var snare2 = 0f
+    private var snapLow1 = 0f
+    private var snapLow2 = 0f
+    private var snapHigh1 = 0f
+    private var snapHigh2 = 0f
+    private val snapSums = FloatArray(3)
+    private val snapPrev = FloatArray(3)
+    private var snapAverage = 0f
+    private var snapEnvelope = 0f
+    private var sinceSnap = SNAP_GAP_WINDOWS
+    // The last windows' rises, what each had to beat, and how present the song was, newest last.
+    private val rises = FloatArray(2 * SNAP_REACH + 1)
+    private val bars = FloatArray(2 * SNAP_REACH + 1)
+    private val gates = FloatArray(2 * SNAP_REACH + 1)
+    private var risesHeard = 0
     private var lowSum = 0f
     private var punchSum = 0f
     private var snareSum = 0f
@@ -111,6 +141,7 @@ internal class BassBeatTracker(private val slots: Int = 256) {
     @Volatile private var gainOffsetDb = 0f
     private val stamps = LongArray(slots)
     private val pulses = FloatArray(slots)
+    private val snaps = FloatArray(slots)
     private val macros = FloatArray(slots)
     private val activities = FloatArray(slots)
     // Publishes the ring: entries below it are complete.
@@ -140,6 +171,8 @@ internal class BassBeatTracker(private val slots: Int = 256) {
             lowPass = 1f - exp(-2f * PI.toFloat() * BASS_CUTOFF_HZ / sampleRateHz)
             punchPass = 1f - exp(-2f * PI.toFloat() * PUNCH_CUTOFF_HZ / sampleRateHz)
             snarePass = 1f - exp(-2f * PI.toFloat() * SNARE_CUTOFF_HZ / sampleRateHz)
+            snapLowPass = 1f - exp(-2f * PI.toFloat() * SNAP_LOW_HZ / sampleRateHz)
+            snapHighPass = 1f - exp(-2f * PI.toFloat() * SNAP_HIGH_HZ / sampleRateHz)
             windowFrames = max(1, (sampleRateHz * BEAT_WINDOW_SEC).roundToInt())
             val window = windowFrames.toFloat() / sampleRateHz
             windowSec = window
@@ -193,6 +226,15 @@ internal class BassBeatTracker(private val slots: Int = 256) {
         punch2 = 0f
         snare1 = 0f
         snare2 = 0f
+        snapLow1 = 0f
+        snapLow2 = 0f
+        snapHigh1 = 0f
+        snapHigh2 = 0f
+        snapSums.fill(0f)
+        snapEnvelope = 0f
+        snapAverage = 0f
+        sinceSnap = SNAP_GAP_WINDOWS
+        risesHeard = 0
         lowSum = 0f
         punchSum = 0f
         snareSum = 0f
@@ -239,6 +281,16 @@ internal class BassBeatTracker(private val slots: Int = 256) {
             snare2 += (snare1 - snare2) * snarePass
             val punch = punch2 - low2
             val snare = snare2 - punch2
+            snapLow1 += (mono - snapLow1) * snapLowPass
+            snapLow2 += (snapLow1 - snapLow2) * snapLowPass
+            snapHigh1 += (mono - snapHigh1) * snapHighPass
+            snapHigh2 += (snapHigh1 - snapHigh2) * snapHighPass
+            val body = snapLow2 - punch2
+            val crack = snapHigh2 - snapLow2
+            val air = mono - snapHigh2
+            snapSums[0] += body * body
+            snapSums[1] += crack * crack
+            snapSums[2] += air * air
             lowSum += low2 * low2
             punchSum += punch * punch
             snareSum += snare * snare
@@ -267,6 +319,7 @@ internal class BassBeatTracker(private val slots: Int = 256) {
         val punchRms = sqrt(punchSum / windowCount)
         val snareRms = sqrt(snareSum / windowCount)
         val fullRms = sqrt(fullMs)
+        val rise = snapRise(windowCount)
         lowSum = 0f
         punchSum = 0f
         snareSum = 0f
@@ -345,8 +398,10 @@ internal class BassBeatTracker(private val slots: Int = 256) {
         if (n > 0L && stampUs <= stamps[((n - 1) % slots).toInt()]) {
             n = 0L
             lastHitUs = Long.MIN_VALUE / 2
+            risesHeard = 0
         }
         val i = (n % slots).toInt()
+        if (n >= SNAP_REACH) snaps[((n - SNAP_REACH) % slots).toInt()] = snapBefore(rise, gate) else snapBefore(rise, gate)
         stamps[i] = stampUs
         pulses[i] = envelope
         macros[i] = macroLevel
@@ -354,32 +409,70 @@ internal class BassBeatTracker(private val slots: Int = 256) {
         written = n + 1
     }
 
+    // How far the upper bands rose in the window just ended, each in its own logarithm.
+    private fun snapRise(frames: Int): Float {
+        var sum = 0f
+        for (band in snapSums.indices) {
+            val level = ln(sqrt(snapSums[band] / frames) + SNAP_FLOOR)
+            snapSums[band] = 0f
+            if (risesHeard == 0) snapPrev[band] = level
+            sum += max(0f, level - snapPrev[band])
+            snapPrev[band] += (level - snapPrev[band]) * (1f - exp(-windowSec / SNAP_PREV_SEC))
+        }
+        return sum
+    }
+
+    // Takes in the newest window's [rise] and gives the snap level [SNAP_REACH] windows before it.
+    private fun snapBefore(rise: Float, gate: Float): Float {
+        rises.copyInto(rises, 0, 1)
+        bars.copyInto(bars, 0, 1)
+        gates.copyInto(gates, 0, 1)
+        rises[rises.lastIndex] = rise
+        bars[bars.lastIndex] = SNAP_OVER_AVERAGE * snapAverage + SNAP_OVER
+        gates[gates.lastIndex] = gate
+        snapAverage += (rise - snapAverage) * (1f - exp(-windowSec / SNAP_AVERAGE_SEC))
+        risesHeard++
+        sinceSnap++
+        snapEnvelope *= exp(-windowSec / SNAP_RELEASE_SEC)
+        val at = rises[SNAP_REACH]
+        val highest = risesHeard >= rises.size && rises.indices.all { if (it < SNAP_REACH) rises[it] < at else rises[it] <= at }
+        if (highest && at > bars[SNAP_REACH] && sinceSnap >= SNAP_GAP_WINDOWS) {
+            sinceSnap = 0
+            snapEnvelope = max(snapEnvelope, (0.45f + 0.4f * (at - SNAP_OVER)).coerceAtMost(1f) * gates[SNAP_REACH])
+        }
+        return snapEnvelope
+    }
+
     /**
      * The pulse at [streamUs], interpolated between windows. Before the oldest kept window it is 0; past
      * the newest it decays as a released hit would.
      */
-    fun pulseAtUs(streamUs: Long): Float = sampleRing(streamUs, pulses, decayPastEnd = true)
+    fun pulseAtUs(streamUs: Long): Float = sampleRing(streamUs, pulses, releaseSec = BEAT_RELEASE_SEC)
+
+    /** As [pulseAtUs], for snares, claps and hats. The newest [SNAP_REACH] windows are not known yet. */
+    fun snapAtUs(streamUs: Long): Float = sampleRing(streamUs, snaps, releaseSec = SNAP_RELEASE_SEC, behind = SNAP_REACH)
 
     /**
      * Slow song intensity (0..1) at [streamUs], synced to the same heard clock as [pulseAtUs]. Holds its
      * latest value past the newest window rather than decaying between audio bursts.
      */
-    fun macroAtUs(streamUs: Long): Float = sampleRing(streamUs, macros, decayPastEnd = false)
+    fun macroAtUs(streamUs: Long): Float = sampleRing(streamUs, macros)
 
     /** Rhythmic onset density (0..1) at [streamUs], distinguishing slow ballads from fast ramps and drops. */
-    fun activityAtUs(streamUs: Long): Float = sampleRing(streamUs, activities, decayPastEnd = false)
+    fun activityAtUs(streamUs: Long): Float = sampleRing(streamUs, activities)
 
-    private fun sampleRing(streamUs: Long, values: FloatArray, decayPastEnd: Boolean): Float {
-        val n = written
-        if (n == 0L) return 0f
+    // Past the newest window a value decays over [releaseSec], or holds without one.
+    private fun sampleRing(streamUs: Long, values: FloatArray, releaseSec: Float? = null, behind: Int = 0): Float {
+        val n = written - behind
+        if (n <= 0L) return 0f
         // One slot short of the ring, as the writer may be refilling the oldest.
-        val oldest = max(0L, n - slots + 1)
+        val oldest = max(0L, n + behind - slots + 1)
         var k = n - 1
         while (k >= oldest && stamps[(k % slots).toInt()] > streamUs) k--
         if (k < oldest) return 0f
         val i = (k % slots).toInt()
         val value = if (k == n - 1) {
-            if (decayPastEnd) values[i] * exp(-(streamUs - stamps[i]) / 1e6f / BEAT_RELEASE_SEC) else values[i]
+            if (releaseSec != null) values[i] * exp(-(streamUs - stamps[i]) / 1e6f / releaseSec) else values[i]
         } else {
             val j = ((k + 1) % slots).toInt()
             val span = stamps[j] - stamps[i]
@@ -494,6 +587,9 @@ internal object PlaybackBeat {
      */
     fun pulse(nowNanos: Long = System.nanoTime(), aheadUs: Long = 0L): Float = readHeard(nowNanos, channel = 0, aheadUs)
 
+    /** As [pulse], for snares, claps and hats. */
+    fun snap(nowNanos: Long = System.nanoTime(), aheadUs: Long = 0L): Float = readHeard(nowNanos, channel = 3, aheadUs)
+
     /** 0..1, slow musical intensity for the sound leaving the speaker at [nowNanos]; 0 while unobserved. */
     fun macro(nowNanos: Long = System.nanoTime()): Float = readHeard(nowNanos, channel = 1)
 
@@ -514,9 +610,10 @@ internal object PlaybackBeat {
         val value = when (channel) {
             0 -> tracker.pulseAtUs(readAt)
             1 -> tracker.macroAtUs(readAt)
+            3 -> tracker.snapAtUs(readAt)
             else -> tracker.activityAtUs(readAt)
         }
-        val release = if (channel == 0) BEAT_RELEASE_SEC else MACRO_RELEASE_SEC
+        val release = when (channel) { 0 -> BEAT_RELEASE_SEC; 3 -> SNAP_RELEASE_SEC; else -> MACRO_RELEASE_SEC }
         return if (sinceUs <= BEAT_HEARD_COAST_US) value
             else value * exp(-(sinceUs - BEAT_HEARD_COAST_US) / 1e6f / release)
     }
