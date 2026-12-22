@@ -1,13 +1,15 @@
 """Save a test phone's settings before agent testing and put them back afterwards.
 
-  python3 tools/device_settings.py save -s SERIAL      # keeps an existing baseline
+  python3 tools/device_settings.py save -s SERIAL      # keeps an existing baseline; mutes media
   python3 tools/device_settings.py check [-s SERIAL]   # exit 1 lists what differs
   python3 tools/device_settings.py restore [-s SERIAL]
   python3 tools/device_settings.py forget [-s SERIAL]  # the user keeps the phone as it is now
-  python3 tools/device_settings.py --hook claude|codex|agy  # PreToolUse saves, Stop blocks until restored
+  python3 tools/device_settings.py --hook claude|codex|agy  # PreToolUse saves and guards, Stop restores
 
 Baselines live outside the repository, keyed by the phone's hardware serial, so every worktree, agent and
 adb serial of one phone shares one baseline: the state before the first agent touched it.
+
+The hook reads the shell command, so a phone command inside a script file or a Python program is not guarded.
 """
 import argparse
 import datetime
@@ -18,6 +20,7 @@ import re
 import shlex
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 
@@ -43,9 +46,22 @@ SETTINGS = (
 )
 NIGHT, SIZE, DENSITY, SPEAKER, MUTED = 'uimode/night', 'wm/size', 'wm/density', 'audio/speaker_volume', 'audio/music_muted'
 SPEAKER_DEVICE = 2
-ADB_COMMAND = re.compile(r'(?:^|[\s;&|(`])adb(?:\s|$)')
-SERIAL_FLAG = re.compile(r'\badb\s+(?:-\w+\s+)*-s\s+(\S+)')
-SERIAL_ENV = re.compile(r'\bANDROID_SERIAL=(\S+)')
+PHONE_TOOLS = ('adb', 'phone.py')
+UNTOUCHING = {'devices', 'doctor', 'version', 'help', 'start-server', 'kill-server', 'connect', 'disconnect', 'pair', 'mdns'}
+SHELLS = {'sh', 'bash', 'zsh', 'fish'}
+WRAPPERS = {'env', 'timeout', 'sudo', 'nohup', 'setsid', 'time', 'exec', 'command', 'xargs', 'nice', 'python3', 'python',
+            'do', 'then', 'else', 'elif', 'if', 'while', 'until', '!', '{'}
+OPERATORS = ';&|()<>\n'
+ASSIGNMENT = re.compile(r'(\w+)=(.*)', re.DOTALL)
+HEREDOC = re.compile(r'<<-?[ \t]*([\'"]?)(\w+)\1([^\n]*)\n(.*?)\n[ \t]*\2(?=\n|$)', re.DOTALL)
+STABLE = re.compile(r'\bdev\.avery\.muon(?![.\w])')
+LOOKUP = re.compile(r'\s*(?:dumpsys|pidof|ps|grep|pm\s+(?:list|path|dump)|cmd\s+package\s+(?:list|resolve-activity))\b')
+STABLE_ALLOWED = re.compile(r'\bMUON_STABLE_OK=1\b')
+KEYEVENT = re.compile(r'\bkeyevent\b([^;|&\n]*)')
+MEDIA_KEYS = {'79', '85', '86', '87', '88', '89', '90', '126', '127'}
+MEDIA_DISPATCH = re.compile(r'\bmedia(?:_session)?\s+dispatch\b')
+MUON_PACKAGE = 'dev.avery.muon'
+SESSION_IDLE = 30 * 60
 
 
 def state_dir():
@@ -137,6 +153,37 @@ def known_serial(serial):
     return any(serial in baseline.get('serials', ()) for _, baseline in load_all())
 
 
+def playing_packages(serial):
+    """Muon apps whose own media session is playing; KDE Connect's mirror of the desktop is not one of them."""
+    playing, package = set(), ''
+    for line in run_adb(['-s', serial, 'shell', 'dumpsys media_session']).splitlines():
+        line = line.strip()
+        if line.startswith('package='):
+            package = line.split('=', 1)[1]
+        elif 'state=PlaybackState {state=PLAYING' in line and package.startswith(MUON_PACKAGE):
+            playing.add(package)
+    return playing
+
+
+def media_command(serial, package, action):
+    """Send play, pause, next or previous to one app's session. Returns why it could not, or None.
+
+    A media key goes to whichever session Android ranks first, which can be KDE Connect's and so the desktop.
+    `monitor` picks a session by tag, and every Media3 app uses the same tag.
+    """
+    listing = run_adb(['-s', serial, 'shell', 'cmd media_session list-sessions'])
+    sessions = re.findall(r'tag=(.*), package=(\S+)', listing)
+    tags = [tag for tag, owner in sessions if owner == package]
+    if not tags:
+        return f'{package} has no media session; open it first'
+    sharing = [owner for tag, owner in sessions if tag == tags[0]]
+    if len(sharing) > 1:
+        return f'{" and ".join(sharing)} share one session tag, so adb cannot pick; tap the button in Muon'
+    run_adb(['-s', serial, 'shell',
+             f'(echo {action}; sleep 1; echo q) | cmd media_session monitor {shlex.quote(tags[0])}'])
+    return None
+
+
 def save(serial):
     hardware, model, values = read(serial)
     if not hardware:
@@ -154,9 +201,13 @@ def save(serial):
         'serials': [serial],
         'saved': datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds'),
         'values': values,
+        'playing': sorted(playing_packages(serial)),
+        'sessions': {},
     }
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(baseline, indent=1))
+    if values.get(MUTED) != 'true':
+        run_adb(['-s', serial, 'shell', restore_command(MUTED, 'true')])
     return baseline
 
 
@@ -193,7 +244,7 @@ def describe(baseline, diffs, serial):
     return '\n'.join(lines)
 
 
-def check(serial=None, out=sys.stdout, clear=False):
+def check(serial=None, out=sys.stdout):
     """Exit status: 0 when every reachable phone matches its baseline, 1 otherwise."""
     status = 0
     online = connected()
@@ -206,9 +257,36 @@ def check(serial=None, out=sys.stdout, clear=False):
         if diffs:
             print(describe(baseline, diffs, target), file=out)
             status = 1
-        elif clear:
-            path.unlink()
     return status
+
+
+def pause_started_playback(serial, baseline):
+    """Pause Muon apps that were not playing before testing, so unmuting is silent. Returns those still playing."""
+    started = playing_packages(serial) - set(baseline.get('playing', ()))
+    for package in started:
+        media_command(serial, package, 'pause')
+    return started & playing_packages(serial) if started else started
+
+
+def restore_phone(path, baseline, serial, out):
+    still_playing = pause_started_playback(serial, baseline)
+    diffs = differences(baseline, read(serial)[2])
+    if still_playing:
+        diffs = [diff for diff in diffs if diff[0] not in (MUTED, SPEAKER)]
+    if diffs:
+        run_adb(['-s', serial, 'shell', '; '.join(restore_command(name, before) for name, before, _ in diffs)])
+    left = differences(baseline, read(serial)[2])
+    if still_playing:
+        print(f'{", ".join(sorted(still_playing))} is still playing, so the phone stays muted. '
+              'Tap Pause in it, then restore again.', file=out)
+    if left:
+        print(describe(baseline, left, serial), file=out)
+        print('These did not take; tell the user which settings are still changed.', file=out)
+    if left or still_playing:
+        return 1
+    path.unlink()
+    print(f'{baseline["model"]} ({serial}) is back to how it was before testing.', file=out)
+    return 0
 
 
 def restore(serial=None, out=sys.stdout):
@@ -220,17 +298,7 @@ def restore(serial=None, out=sys.stdout):
             print(f'{baseline["model"]} is not connected; nothing restored.', file=out)
             status = 1
             continue
-        diffs = differences(baseline, read(target)[2])
-        if diffs:
-            run_adb(['-s', target, 'shell', '; '.join(restore_command(name, before) for name, before, _ in diffs)])
-        left = differences(baseline, read(target)[2])
-        if left:
-            print(describe(baseline, left, target), file=out)
-            print('These did not take; tell the user which settings are still changed.', file=out)
-            status = 1
-            continue
-        path.unlink()
-        print(f'{baseline["model"]} ({target}) is back to how it was before testing.', file=out)
+        status |= restore_phone(path, baseline, target, out)
     return status
 
 
@@ -244,46 +312,163 @@ def expand(token, command):
     return value or None
 
 
+def without_heredocs(command):
+    """Drop heredoc text, which is usually a file being written, but keep it when adb or a shell will run it."""
+    def replace(match):
+        line = command[command.rfind('\n', 0, match.start()) + 1:match.start()]
+        body, rest = shlex.quote(match.group(4)), match.group(3)
+        if re.search(r'(?:^|[\s/])adb\s', line):
+            return f' {body} {rest}'
+        if re.search(rf'(?:^|[\s/])(?:{"|".join(SHELLS)})\s*$', line):
+            return f' -c {body} {rest}'
+        return rest
+    return HEREDOC.sub(replace, command)
+
+
+def phone_commands(command):
+    """Arguments of each adb and phone.py call the shell would run; quoted text that only mentions adb is not one."""
+    text = re.sub(r'^\s*#.*$', '', without_heredocs(command).replace('\\\n', ' '), flags=re.MULTILINE)
+    lexer = shlex.shlex(text, posix=True, punctuation_chars=OPERATORS)
+    lexer.whitespace, lexer.whitespace_split, lexer.commenters = ' \t\r', True, ''
+    try:
+        tokens = list(lexer)
+    except ValueError:
+        return [match.group(1).split() for match in re.finditer(r'(?:^|[\s;&|(`/])adb\s([^\n;&|]*)', text)]
+    calls, segment = [], []
+    for token in [*tokens, ';']:
+        if set(token) - set(OPERATORS) or not token:
+            segment.append(token)
+            for nested in re.findall(r'\$\((.*)\)|`(.*)`', token, re.DOTALL):
+                calls += phone_commands(nested[0] or nested[1])
+            continue
+        calls += segment_calls(segment)
+        segment = []
+    return calls
+
+
+def segment_calls(words):
+    wrapped = False
+    for index, word in enumerate(words):
+        name = word.rsplit('/', 1)[-1]
+        if name in PHONE_TOOLS:
+            return [words[index + 1:]]
+        if name in SHELLS:
+            scripts = [words[at + 1] for at in range(index, len(words) - 1) if re.fullmatch(r'-\w*c', words[at])]
+            return phone_commands(scripts[0]) if scripts else []
+        if name in WRAPPERS:
+            wrapped = True
+        elif not (ASSIGNMENT.fullmatch(word) or word == 'export'
+                  or wrapped and re.fullmatch(r'-\S*|\d+(?:\.\d+)?[smhd]?', word)):
+            return []
+    return []
+
+
+def touches_phone(args):
+    skip = False
+    for word in args:
+        if skip or word.startswith('-'):
+            skip = not skip and word in ('-s', '-t', '-H', '-P', '--package')
+            continue
+        return word not in UNTOUCHING
+    return False
+
+
 def target_serial(command):
-    for pattern in (SERIAL_FLAG, SERIAL_ENV):
-        found = pattern.search(command)
-        if found:
-            serial = expand(found.group(1).strip('\'"'), command)
+    for args in phone_commands(command):
+        if touches_phone(args) and '-s' in args[:-1]:
+            serial = expand(args[args.index('-s') + 1], command)
             if serial:
                 return serial
-    env = os.environ.get('ANDROID_SERIAL')
+    assigned = re.search(r'\bANDROID_SERIAL=(\S+)', command)
+    env = expand(assigned.group(1).strip('\'"'), command) if assigned else os.environ.get('ANDROID_SERIAL')
     if env:
         return env
     online = connected()
     return online[0] if len(online) == 1 else None
 
 
+def acts_on_stable(text):
+    """Looking Stable up is fine; anything else that names it could open, stop or replace the user's player."""
+    remote = f' {text}'.split(' shell ', 1)[-1]
+    return any(STABLE.search(part) and not LOOKUP.match(part) for part in re.split(r'[;|&\n]+', remote))
+
+
+def refusal(command):
+    """Why a phone command must not run, or None."""
+    for args in phone_commands(command):
+        text = re.sub(r'\$\{?\w+\}?', lambda name: expand(name.group(0), command) or name.group(0), ' '.join(args))
+        if acts_on_stable(text) and not STABLE_ALLOWED.search(command):
+            return ('dev.avery.muon is Muon Stable, the user\'s daily player. Use Muon Canary (dev.avery.muon.canary). Lookups such as dumpsys are fine. '
+                    'Only if the user asked for Stable in this conversation, rerun with MUON_STABLE_OK=1 in front.')
+        keys = [key for found in KEYEVENT.finditer(text) for key in re.split(r'[\s\'"]+', found.group(1))]
+        if MEDIA_DISPATCH.search(text) or any(key in MEDIA_KEYS or 'MEDIA_' in key or 'HEADSETHOOK' in key for key in keys):
+            return ('Media keys go to whichever app Android picks, which can be KDE Connect and so the user\'s desktop. '
+                    'Use `python3 tools/phone.py -s SERIAL play|pause|next|previous`, which reaches Muon Canary only.')
+    return None
+
+
 def hook_event(payload):
-    """Event name, shell command and loop guard from a Claude Code or Codex payload, or Antigravity's camelCase one."""
+    """Event, shell command, loop guard and session from a Claude Code or Codex payload, or Antigravity's camelCase one."""
     if 'hookEventName' in payload:
         call = payload.get('toolCall') or {}
         command = (call.get('args') or {}).get('CommandLine') if call.get('name') == 'run_command' else None
-        return payload['hookEventName'], command or '', bool(payload.get('continuationActive'))
+        return (payload['hookEventName'], command or '', bool(payload.get('continuationActive')),
+                payload.get('conversationId') or '')
     command = (payload.get('tool_input') or {}).get('command')
-    return payload.get('hook_event_name'), command or '', bool(payload.get('stop_hook_active'))
+    return (payload.get('hook_event_name'), command or '', bool(payload.get('stop_hook_active')),
+            payload.get('session_id') or '')
+
+
+def before_command(command, session, out):
+    """Refuse a forbidden phone command; otherwise save the baseline and note that this session uses the phone."""
+    reason = refusal(command)
+    if reason:
+        print(reason, file=out)
+        return True
+    if not any(touches_phone(args) for args in phone_commands(command)):
+        return False
+    serial = target_serial(command)
+    if serial and (known_serial(serial) or serial in connected()):
+        if not known_serial(serial):
+            save(serial)
+        for path, baseline in selected(serial):
+            baseline.setdefault('sessions', {})[session] = time.time()
+            path.write_text(json.dumps(baseline, indent=1))
+    return False
+
+
+def after_session(session, out):
+    """Restore each phone this session used, unless another session used it recently and may be mid-test."""
+    failed = False
+    online = None
+    for path, baseline in load_all():
+        sessions = baseline.get('sessions', {})
+        if session not in sessions:
+            continue
+        online = connected() if online is None else online
+        serial = reachable(baseline, online)
+        if serial is None:
+            print(f'{baseline["model"]} is not connected; its baseline from {baseline["saved"]} is kept.', file=out)
+            continue
+        if any(used > time.time() - SESSION_IDLE for other, used in sessions.items() if other != session):
+            del sessions[session]
+            path.write_text(json.dumps(baseline, indent=1))
+            continue
+        failed |= bool(restore_phone(path, baseline, serial, out))
+    return failed
 
 
 def handle_hook(payload, out):
-    """PreToolUse saves a baseline before a phone's first adb command; Stop returns True while a phone differs."""
-    event, command, continuing = hook_event(payload)
+    """True blocks: a refused command before it runs, or stopping while a phone could not be restored."""
+    event, command, continuing, session = hook_event(payload)
     try:
         if event == 'PreToolUse':
-            if ADB_COMMAND.search(command):
-                serial = target_serial(command)
-                if serial and not known_serial(serial) and serial in connected():
-                    save(serial)
-            return False
-        if event != 'Stop' or continuing or not load_all():
-            return False
-        return bool(check(out=out, clear=True))
+            return before_command(command, session, out)
+        if event in ('Stop', 'SessionEnd'):
+            return after_session(session, out) and not continuing
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         print(f'device_settings: {error}', file=out)
-        return False
+    return False
 
 
 def run_hook(raw_stdin, runtime, stdout=sys.stdout, stderr=sys.stderr):
@@ -297,12 +482,11 @@ def run_hook(raw_stdin, runtime, stdout=sys.stdout, stderr=sys.stderr):
     if runtime != 'agy':
         print(message.getvalue(), end='', file=stderr)
         return 2 if blocked else 0
+    before = isinstance(payload, dict) and payload.get('hookEventName') == 'PreToolUse'
     if blocked:
-        decision = {'decision': 'continue', 'reason': message.getvalue()}
-    elif isinstance(payload, dict) and payload.get('hookEventName') == 'PreToolUse':
-        decision = {'decision': 'allow'}
+        decision = {'decision': 'deny' if before else 'continue', 'reason': message.getvalue()}
     else:
-        decision = {}
+        decision = {'decision': 'allow'} if before else {}
     print(json.dumps(decision), file=stdout)
     return 0
 

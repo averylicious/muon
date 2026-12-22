@@ -23,12 +23,12 @@ The mini player sits above the tabs with the current song, a play button and Nex
 Preconditions:
 
 - Baseline state (README); a song is in the queue so the mini player shows.
-- `phone.py mute` succeeded before any step that taps Play, Next, Previous or a row.
+- Media is muted (your first phone command does it; `doctor` shows `muted=true`).
 
 - **Open the player.** Tap the mini player. Run `tap Mini-player`. `desc=Collapse the player`, the title, `Playback position`, `Shuffle`, `Previous`, `Play`, `Next track`, `Repeat`, `Media volume`, `Lyrics`, `Up next`.
 - **Lyrics.** Run `tap Lyrics --exact`. The title moves to the top and lyric lines fill a scroll area. Run `back` to return to the player.
 - **Up next.** Run `tap "Up next"`. `Next up` and a count line; the next songs with ⋮ buttons. Run `back`.
-- **Playback moves (muted).** Run `mute`, `tap Play --exact`, then `ui --grep ":"` twice a few seconds apart. The elapsed time grows and the button reads `Pause`. Tap `Pause` to stop. This changes what the user hears next time; leave it paused as you found it.
+- **Playback moves (muted).** Run `tap Play --exact`, then `ui --grep ":"` twice a few seconds apart. The elapsed time grows and the button reads `Pause`. Tap `Pause` to stop. When the button is not what you are proving, `phone.py play` and `pause` do the same. This changes what the user hears next time; leave it paused as you found it.
 - **Close.** Run `back`. The mini player returns above the tabs.
 - **Proof.** `shot <run>/np-player`, `shot <run>/np-lyrics`, `shot <run>/np-up-next`, and for playback two `.ui.txt` reads with different elapsed times.
 

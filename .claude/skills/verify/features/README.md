@@ -7,7 +7,7 @@ The maintained map of what a user can see and do in Muon, for driving it on a ph
 - The user authorized phone access in this task, and `python3 tools/phone.py -s $S doctor` exits 0.
 - Muon Canary is connected to Tauon: the Library shows `Streaming from Tauon on your desktop`.
 - The library has songs, albums, artists and playlists. Labels below come from the user's library (Vicetone, Collide); substitute what `ui` shows on the day.
-- Media is muted (`phone.py mute`) before any step that can start playback.
+- Media is muted before any step that can start playback; your first phone command does it.
 
 ## Driving conventions
 

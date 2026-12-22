@@ -11,10 +11,11 @@
   python3 tools/phone.py -s SERIAL type TEXT           # into the focused field
   python3 tools/phone.py -s SERIAL untuck              # bring back tabs a scroll tucked away
   python3 tools/phone.py -s SERIAL shot RUN/STEP       # screenshot and UI tree under the evidence directory
-  python3 tools/phone.py -s SERIAL mute                # media volume 0, read back
+  python3 tools/phone.py -s SERIAL mute                # mute media again, read back
+  python3 tools/phone.py -s SERIAL play|pause|next|previous  # Muon's own session only; play needs media muted
   python3 tools/phone.py -s SERIAL restore             # put the phone's settings back; evidence stays
 
-Every command that touches the phone first saves its settings baseline (tools/device_settings.py), so a run
+Every command that touches the phone first saves its settings baseline and mutes media (tools/device_settings.py), so a run
 that starts with `tap` is covered too. Label lookups read the UiAutomator tree, which switches accessibility
 services such as the Accessibility Menu off; `restore` turns them back on and drops the baseline, so the next
 command saves a fresh one.
@@ -33,6 +34,7 @@ import device_settings
 
 
 CANARY = 'dev.avery.muon.canary'
+MEDIA_ACTIONS = ('play', 'pause', 'next', 'previous')
 BOUNDS = re.compile(r'\[(\d+),(\d+)\]\[(\d+),(\d+)\]')
 STATES = ('checked', 'selected', 'focused')
 
@@ -287,11 +289,27 @@ def shot(serial, name):
 
 
 def mute(serial):
-    shell(serial, 'cmd audio set-volume 3 0')
-    volume = shell(serial, 'cmd audio get-stream-volume 3').strip().split()[-1]
-    if volume != '0':
-        raise PhoneError(f'media volume reads {volume}, not 0; ask the user before playing anything')
-    print('media volume 0')
+    shell(serial, 'cmd audio adj-mute 3')
+    require_muted(serial)
+    print('media muted')
+    return 0
+
+
+def require_muted(serial):
+    if shell(serial, 'cmd audio is-stream-mute 3').strip() != 'true':
+        raise PhoneError('media is not muted; run `mute`, and ask the user before playing anything if it does not take')
+
+
+def media(serial, package, action):
+    if action != 'pause':
+        require_muted(serial)
+    problem = device_settings.media_command(serial, package, action)
+    if problem:
+        raise PhoneError(problem)
+    playing = package in device_settings.playing_packages(serial)
+    if action in ('play', 'pause') and playing != (action == 'play'):
+        raise PhoneError(f'{package} did not {action}')
+    print(f'{package} is {"playing" if playing else "paused"}')
     return 0
 
 
@@ -320,6 +338,8 @@ def main():
     commands.add_parser('type').add_argument('text')
     commands.add_parser('shot').add_argument('name')
     commands.add_parser('mute')
+    for name in MEDIA_ACTIONS:
+        commands.add_parser(name)
     commands.add_parser('restore')
     args = parser.parse_args()
 
@@ -364,6 +384,8 @@ def main():
             return untuck(serial)
         if args.command == 'shot':
             return shot(serial, args.name)
+        if args.command in MEDIA_ACTIONS:
+            return media(serial, args.package, args.command)
         return mute(serial)
     except (PhoneError, subprocess.SubprocessError, OSError) as error:
         print(f'phone: {error}', file=sys.stderr)

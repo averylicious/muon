@@ -121,5 +121,35 @@ class BaselineTest(unittest.TestCase):
         restore.assert_called_once_with('pixel')
 
 
+class MediaTest(unittest.TestCase):
+    """Playback goes to Muon's own session, never as a media key KDE Connect could pass to the desktop."""
+
+    def media(self, action, muted='true', problem=None, playing=()):
+        with mock.patch.object(phone, 'shell', return_value=muted), mock.patch('builtins.print'), \
+                mock.patch.object(phone.device_settings, 'media_command', return_value=problem) as send, \
+                mock.patch.object(phone.device_settings, 'playing_packages', return_value=set(playing)):
+            try:
+                return phone.media('pixel', phone.CANARY, action), send
+            except phone.PhoneError as error:
+                return str(error), send
+
+    def test_play_needs_media_muted(self):
+        result, send = self.media('play', muted='false')
+        self.assertIn('not muted', result)
+        send.assert_not_called()
+
+    def test_play_and_pause_check_that_they_took(self):
+        self.assertEqual(self.media('play', playing=[phone.CANARY])[0], 0)
+        self.assertEqual(self.media('pause', muted='false')[0], 0)
+        self.assertIn('did not play', self.media('play')[0])
+
+    def test_a_shared_session_tag_is_reported_not_guessed(self):
+        listing = ('Sessions:\n  tag=androidx.media3.session.id., package=dev.avery.muon\n'
+                   '  tag=androidx.media3.session.id., package=dev.avery.muon.canary\n')
+        with mock.patch.object(phone.device_settings, 'run_adb', return_value=listing) as adb:
+            self.assertIn('share one session tag', phone.device_settings.media_command('pixel', phone.CANARY, 'play'))
+        adb.assert_called_once()
+
+
 if __name__ == '__main__':
     unittest.main()
