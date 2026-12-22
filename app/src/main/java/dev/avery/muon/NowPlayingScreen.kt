@@ -253,8 +253,9 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
                     }
                     sideways -> Row(Modifier.fillMaxSize().padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Column(Modifier.padding(start = 16.dp).width(sidewaysCoverSize).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            // In half the width its icons reach the middle, where the handle would be.
                             PlayerBar(dismiss, dragHeight, collapse, actions = sideActions, glass = glass,
-                                modifier = sharedPart("bar", shared)) { away() }
+                                modifier = sharedPart("bar", shared), handle = false) { away() }
                             SongRow(p, Modifier, shared)
                             Spacer(Modifier.weight(1f))
                             Column(Modifier.fillMaxWidth().backdropGroup(bottomGlass, GlassControlBlur, GLASS_CONTROL_SATURATION),
@@ -309,10 +310,12 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
                         }
                         SongRow(p, Modifier.padding(horizontal = 16.dp), shared)
                         Box(Modifier.weight(1f).fillMaxWidth().onGloballyPositioned { places.open = ground.topOf(it) }) {
+                            // The view rides up inside the tray, so nothing of it shows above the tray's edge.
+                            val ride = Modifier.graphicsLayer { translationY = places.top(layouts.openness()).minus(places.open).takeUnless(Float::isNaN) ?: 0f }
                             Column(Modifier.fillMaxSize()) {
-                                Box(Modifier.fillMaxWidth().height(24.dp).viewPull(scrub, shown, PlayerView.Cover, dragHeight * TRAY_TRAVEL, setView),
+                                Box(ride.fillMaxWidth().height(24.dp).viewPull(scrub, shown, PlayerView.Cover, dragHeight * TRAY_TRAVEL, setView),
                                     contentAlignment = Alignment.Center) { TrayHandle() }
-                                Box(Modifier.weight(1f).fillMaxWidth().softEdges()) { body() }
+                                Box(Modifier.weight(1f).fillMaxWidth().softEdges()) { Box(ride.fillMaxSize()) { body() } }
                                 Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                     if (open == OpenLayout.Full) FullControls(p, position, player, view, setView, playing, moving, Modifier.fillMaxWidth())
                                     else PlayerControls(p, position, player, narrow, volume = open == OpenLayout.Volume, shared = shared,
@@ -430,6 +433,13 @@ private class TrayRoot {
 private class TrayPlaces {
     var closed by mutableFloatStateOf(Float.NaN)
     var open by mutableFloatStateOf(Float.NaN)
+
+    // Whichever of the two has not been laid out yet has the other's place until it has.
+    fun top(openness: Float): Float {
+        val from = if (closed.isNaN()) open else closed
+        val to = if (open.isNaN()) closed else open
+        return from + (to - from) * openness
+    }
 }
 
 private fun SeekableTransitionState<PlayerView>.openness(): Float {
@@ -445,11 +455,7 @@ private fun TrayGround(places: TrayPlaces, layouts: SeekableTransitionState<Play
     val color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)
     val below = WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding()
     Box(Modifier.fillMaxSize().drawBehind {
-        val open = layouts.openness()
-        // Whichever of the two has not been laid out yet has the other's place until it has.
-        val closedAt = if (places.closed.isNaN()) places.open else places.closed
-        val openAt = if (places.open.isNaN()) places.closed else places.open
-        val top = closedAt + (openAt - closedAt) * open
+        val top = places.top(layouts.openness())
         if (top.isNaN()) return@drawBehind
         val corner = 28.dp.toPx()
         drawRoundRect(color, Offset(0f, top), Size(size.width, size.height - top + below.toPx() + corner), CornerRadius(corner))
@@ -605,7 +611,7 @@ private fun glassRimBrush(colors: ColorScheme): Brush {
 @Composable
 private fun PlayerBar(dismiss: PlayerSheet?, dragHeight: Float, collapse: () -> Unit,
     actions: (@Composable RowScope.() -> Unit)? = null, glass: Boolean = false,
-    modifier: Modifier = Modifier, away: () -> Unit) {
+    modifier: Modifier = Modifier, handle: Boolean = true, away: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val dark = colors.background.luminance() < 0.5f
     Box(modifier.fillMaxWidth().dismissDrag(dismiss, dragHeight) { away() },
@@ -613,7 +619,7 @@ private fun PlayerBar(dismiss: PlayerSheet?, dragHeight: Float, collapse: () -> 
         // Decorative, and centred on the player, not the space left beside the collapse button.
         // Painted rather than a Surface, which would add an empty node for a screen reader
         // to land on and a touch target of its own.
-        Box(Modifier.size(width = 32.dp, height = 4.dp)
+        if (handle) Box(Modifier.size(width = 32.dp, height = 4.dp)
             .background(colors.onSurfaceVariant, RoundedCornerShape(50)))
         if (glass) {
             // Surface keeps the 40 dp glass fill and rim aligned while minimumInteractiveComponentSize keeps the 48 dp hit target.
