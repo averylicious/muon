@@ -64,8 +64,8 @@ internal fun lastWords(lines: List<LyricLine>): Int = lines.indexOfLast { it.tex
 internal fun coverLyricsAlpha(swiped: Float): Float = (1f - abs(swiped) / SWIPE_FRACTION).coerceIn(0f, 1f)
 
 /**
- * The line being sung with the next ones under it, [count] in all, resting on the bottom unless [centred]. A change of line is
- * one move: the next grows into the current one's place while the old one leaves above.
+ * The line being sung with the next ones under it, [count] in all, resting on the bottom unless [centred].
+ * A change of line is one move: the next grows into the current one's place while the old one leaves above.
  */
 @Composable
 internal fun LyricStack(lines: List<LyricLine>, now: Int, count: Int, style: TextStyle, nextScale: Float, gap: Dp,
@@ -98,9 +98,9 @@ internal fun LyricStack(lines: List<LyricLine>, now: Int, count: Int, style: Tex
             val ink by animateColorAsState(if (i == now) color else nextColor, tween(LYRIC_FADE_MILLIS), label = "lyric ink")
             // One line that would be cut short gets the room its smaller size leaves; a wrapped one keeps its
             // wrapping, or it would reflow as it grows.
-            val room = if (maxLines == 1) scale(i) else 1f
+            val share = if (maxLines == 1) scale(i) else 1f
             Box(Modifier.layout { measurable, constraints ->
-                val line = measurable.measure(constraints.copy(minWidth = 0, maxWidth = (constraints.maxWidth / room).roundToInt()))
+                val line = measurable.measure(constraints.copy(minWidth = 0, maxWidth = (constraints.maxWidth / share).roundToInt()))
                 layout(constraints.maxWidth, line.height) { line.place(0, 0) }
             }.onSizeChanged { heights[i] = it.height }
                 .graphicsLayer {
@@ -125,7 +125,8 @@ internal fun CoverLyrics(lines: List<LyricLine>, now: Int, lab: PlayerLab, offse
     val arrival = remember { Animatable(0f) }
     LaunchedEffect(Unit) { arrival.animateTo(1f, tween(LYRIC_FADE_MILLIS)) }
     val dp = with(LocalDensity.current) { 1.dp.toPx() }
-    val ink = Color.Black.copy(alpha = lab.coverShadow)
+    // Never opaque: Android then takes the text's own alpha for the shadow, and the halo's text is transparent.
+    val ink = Color.Black.copy(alpha = lab.coverShadow.coerceAtMost(0.99f))
     LyricStack(lines, now, lab.coverLines, nextScale = lab.coverNextScale, gap = 6.dp,
         style = MaterialTheme.typography.titleLarge.copy(fontSize = lab.coverTextSp.sp, lineHeight = (lab.coverTextSp * 1.22f).sp,
             fontWeight = FontWeight.Bold, shadow = Shadow(ink, Offset(0f, dp), 3 * dp)),
