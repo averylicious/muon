@@ -37,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -350,7 +351,8 @@ internal fun NowPlayingBackdrop(url: String?, style: BackdropStyle, ground: Back
     taperSec: Float, playRiseSec: Float, beatReactive: Boolean, beatPulse: Boolean,
     beatSpeed: Boolean, pauseFade: BackdropPauseFade, pauseBlur: Boolean, pauseBlurDp: Float, playing: Boolean,
     modifier: Modifier = Modifier, focusZone: Boolean = false, softInk: Boolean = false,
-    lowerBlur: Boolean = false, readingView: Boolean = false, shape: BackdropShape = BackdropShape.Outline) {
+    lowerBlur: Boolean = false, readingView: Boolean = false, shape: BackdropShape = BackdropShape.Outline,
+    hills: HillLook = HillLook(), cover: () -> Rect? = { null }) {
     val colors = MaterialTheme.colorScheme
     if (colors.background == Color.Black) return
     val cover = showCoverBackdrop(Expressive.blur, colors.background)
@@ -364,7 +366,8 @@ internal fun NowPlayingBackdrop(url: String?, style: BackdropStyle, ground: Back
     val lineInk = backdropLineInk(colors, softInk)
     Box(modifier.fillMaxSize().clearAndSetSemantics {}) {
         if (washed) CoverWash(url, dark, clock)
-        else TonalGround(colors)
+        // The hills light their own ground.
+        else if (style != BackdropStyle.Hills) TonalGround(colors)
         PauseLayer(clock, pauseFade, pauseBlur, pauseBlurDp) {
             when (style) {
                 BackdropStyle.Topographic -> Contours(clock, lineInk, opacity, focusZone, readingView)
@@ -375,6 +378,8 @@ internal fun NowPlayingBackdrop(url: String?, style: BackdropStyle, ground: Back
                     BackdropShape.Big, BackdropShape.Tide -> BigShape(clock, colors, opacity, overWash = washed,
                         tide = shape == BackdropShape.Tide)
                 }
+                BackdropStyle.Hills -> HillBackdrop(clock, colors, hills, opacity, overWash = washed, softInk = softInk,
+                    pulsing = beatReactive && beatPulse, reading = readingView, cover = cover)
                 BackdropStyle.Static -> Unit
             }
         }
@@ -678,7 +683,7 @@ internal fun tideEdge(swell: Swell, x: Float, phase: Float, macro: Float, punch:
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun BigShape(clock: BackdropClock, colors: ColorScheme, opacity: Float, overWash: Boolean, tide: Boolean) {
+internal fun BigShape(clock: BackdropClock, colors: ColorScheme, opacity: Float, overWash: Boolean, tide: Boolean) {
     val morph by produceState<Morph?>(null) {
         value = withContext(Dispatchers.Default) { Morph(MaterialShapes.Cookie9Sided, MaterialShapes.SoftBurst) }
     }

@@ -194,6 +194,26 @@ internal class PlayerMorph(private val sheet: PlayerSheet) {
     fun miniCoverModifier(): Modifier = Modifier.onGloballyPositioned { miniCover = it }
         .graphicsLayer { alpha = if (frame() != null) 0f else 1f }
 
+    /** Now Playing's big and small cover in the player's own panel, in pixels; null until each has been placed. */
+    var bigCover by mutableStateOf<Rect?>(null)
+        private set
+    var smallCover by mutableStateOf<Rect?>(null)
+        private set
+    private var big: LayoutCoordinates? = null
+    private var small: LayoutCoordinates? = null
+
+    fun placed(big: Boolean): Modifier = Modifier.onGloballyPositioned {
+        if (big) this.big = it else small = it
+        placeCovers()
+    }
+
+    /** Also once the panel itself is placed, which may come after its covers. */
+    fun placeCovers() {
+        val body = body.live() ?: return
+        big.live()?.let { bigCover = body.localBoundingBoxOf(it, clipBounds = false) }
+        small.live()?.let { smallCover = body.localBoundingBoxOf(it, clipBounds = false) }
+    }
+
     fun coverModifier(): Modifier = Modifier.onGloballyPositioned { cover = it; coverSize = it.size }
         .graphicsLayer { alpha = if (frame() != null) 0f else 1f }
 }

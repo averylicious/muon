@@ -1,0 +1,452 @@
+package dev.avery.muon
+
+import android.content.SharedPreferences
+import android.graphics.RuntimeShader
+import android.os.Build
+import androidx.annotation.RequiresApi
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.ColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.util.lerp
+import kotlinx.coroutines.flow.first
+import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.math.max
+import kotlin.math.min
+
+/** Under [BackdropStyle.Hills]: what stands on the land. */
+enum class HillSpot { None, Cover, Corner, Two }
+
+internal fun hillSpotLabel(spot: HillSpot): String = when (spot) {
+    HillSpot.None -> "None"
+    HillSpot.Cover -> "Cover"
+    HillSpot.Corner -> "Corner"
+    HillSpot.Two -> "Two"
+}
+
+/** [light] is how much high ground glows and [kick] how far a kick moves the lines, both 1 as designed. */
+data class HillLook(
+    val spot: HillSpot = HillSpot.Cover,
+    /** A kick travels out from the cover; otherwise all the land swells with it at once. */
+    val ripple: Boolean = true,
+    val light: Float = 1f,
+    val kick: Float = 1f,
+    val marks: Boolean = true,
+) {
+    internal fun bounded() = copy(light = light.within(HILL_LIGHT, 1f), kick = kick.within(HILL_KICK, 1f))
+}
+
+internal val HILL_LIGHT = 0f..1f
+internal val HILL_KICK = 0f..2f
+
+private fun Float.within(range: ClosedFloatingPointRange<Float>, fallback: Float) = if (isNaN()) fallback else coerceIn(range)
+
+internal fun SharedPreferences.hillLook(): HillLook = HillLook().let { d ->
+    HillLook(HillSpot.entries.firstOrNull { it.name == getString("backdrop_hill_spot", null) } ?: d.spot,
+        getBoolean("backdrop_hill_ripple", d.ripple), getFloat("backdrop_hill_light", d.light),
+        getFloat("backdrop_hill_kick", d.kick), getBoolean("backdrop_hill_marks", d.marks)).bounded()
+}
+
+internal fun SharedPreferences.saveHillLook(look: HillLook) = edit().putString("backdrop_hill_spot", look.spot.name)
+    .putBoolean("backdrop_hill_ripple", look.ripple).putFloat("backdrop_hill_light", look.light)
+    .putFloat("backdrop_hill_kick", look.kick).putBoolean("backdrop_hill_marks", look.marks).apply()
+
+/** A hilltop in dp: its centre and its radius at the crests. A radius of 0 is no hill. */
+internal data class HillTop(val x: Float, val y: Float, val radius: Float)
+
+internal const val HILL_TOPS = 2
+private val NO_HILL = HillTop(0f, 0f, 0f)
+
+/**
+ * Where the hilltops belong. [cover] is the cover on show, [width] and [height] the screen, all in dp;
+ * [reading] is with lyrics or Up next open. Null while [HillSpot.Cover] has no cover to stand under.
+ */
+internal fun hillTops(spot: HillSpot, width: Float, height: Float, cover: Rect?, reading: Boolean): List<HillTop>? {
+    val side = min(width, height)
+    val wide = width > height
+    val corner = when {
+        reading -> HillTop(width - 0.04f * side, 0.15f * side, 0.31f * side)
+        wide -> HillTop(width - 0.10f * side, 0.12f * side, 0.38f * side)
+        else -> HillTop(width - 0.10f * side, 0.26f * side, 0.51f * side)
+    }
+    return when (spot) {
+        HillSpot.None -> emptyList()
+        // Wide enough for the bumps to show all round the cover, the small one of an open view included.
+        HillSpot.Cover -> cover?.let { listOf(HillTop(it.center.x, it.center.y, 0.55f * max(it.width, it.height) + 17f)) }
+        HillSpot.Corner -> listOf(corner)
+        HillSpot.Two -> listOf(corner, when {
+            reading -> HillTop(0.015f * side, height - 0.14f * side, 0.23f * side)
+            wide -> HillTop(0.05f * side, 0.95f * height, 0.25f * side)
+            else -> HillTop(0.05f * side, 0.755f * height, 0.27f * side)
+        })
+    }
+}
+
+private const val HILL_SPRING = 110f
+private const val HILL_DAMPING = 13.5f
+private const val HILL_MAX_STEP_SEC = 0.05f
+private const val READING_GLIDE_SEC = 0.25f
+
+/** The hilltops on their way to where [hillTops] puts them, each on a spring, so a new view or song never moves them in one frame. */
+internal class HillMotion {
+    private val at = Array(HILL_TOPS) { FloatArray(3) }
+    private val speed = Array(HILL_TOPS) { FloatArray(3) }
+    /** 0 with the cover on show to 1 with lyrics or Up next open. */
+    var reading = 0f
+        private set
+    private var placed = false
+
+    operator fun get(n: Int) = HillTop(at[n][0], at[n][1], at[n][2])
+
+    fun settle(to: List<HillTop>, reading: Boolean) {
+        for (n in 0 until HILL_TOPS) {
+            val top = to.getOrNull(n)
+            if (top != null) { at[n][0] = top.x; at[n][1] = top.y }
+            at[n][2] = top?.radius ?: 0f
+            speed[n].fill(0f)
+        }
+        this.reading = if (reading) 1f else 0f
+        placed = true
+    }
+
+    fun settled(to: List<HillTop>, reading: Boolean): Boolean = placed && this.reading == (if (reading) 1f else 0f) &&
+        (0 until HILL_TOPS).all { n ->
+            val top = to.getOrNull(n)
+            speed[n].all { it == 0f } && at[n][2] == (top?.radius ?: 0f) && (top == null || at[n][0] == top.x && at[n][1] == top.y)
+        }
+
+    fun step(to: List<HillTop>, reading: Boolean, dtSec: Float) {
+        if (!placed) return settle(to, reading)
+        val dt = dtSec.coerceIn(0f, HILL_MAX_STEP_SEC)
+        val target = if (reading) 1f else 0f
+        this.reading += (target - this.reading) * (1f - exp(-dt / READING_GLIDE_SEC))
+        if (abs(this.reading - target) < 0.002f) this.reading = target
+        for (n in 0 until HILL_TOPS) {
+            val top = to.getOrNull(n)
+            // A new hill grows where it belongs, rather than flying in from where the last one was.
+            if (top != null && at[n][2] < 1f) { at[n][0] = top.x; at[n][1] = top.y }
+            val goal = floatArrayOf(top?.x ?: at[n][0], top?.y ?: at[n][1], top?.radius ?: 0f)
+            repeat(HILL_SUBSTEPS) {
+                val h = dt / HILL_SUBSTEPS
+                for (k in 0..2) {
+                    speed[n][k] += (HILL_SPRING * (goal[k] - at[n][k]) - HILL_DAMPING * speed[n][k]) * h
+                    at[n][k] += speed[n][k] * h
+                }
+            }
+            if ((0..2).all { abs(goal[it] - at[n][it]) < 0.05f && abs(speed[n][it]) < 0.5f }) {
+                goal.copyInto(at[n])
+                speed[n].fill(0f)
+            }
+            at[n][2] = max(0f, at[n][2])
+        }
+    }
+
+    private companion object { const val HILL_SUBSTEPS = 4 }
+}
+
+// Most kicks reach 0.2 to 0.35 of the detector's range, so those get most of the movement and a big one only a little more.
+private const val KICK_GAIN = 2.2f
+// In contour levels, about 17 dp apart on a slope. A swell moves every line at once, so more than this reads as a
+// twitch; a ripple moves only the ones it passes.
+private const val SWELL_LEVELS = 0.17f
+private const val RIPPLE_LEVELS = 0.42f
+private const val HILL_SWELL = 0.008f
+internal const val RIPPLE_SLOTS = 12
+internal const val RIPPLE_SLOT_SEC = 0.06f
+private const val RIPPLE_DP_PER_SEC = 720f
+private const val RIPPLE_FADE_DP = 460f
+
+/** [punch] is [BackdropClock.beat]; [strength] 1 is the lab's 100%. */
+internal fun hillKick(punch: Float, strength: Float): Float = strength.coerceAtLeast(0f) * (1f - exp(-KICK_GAIN * punch.coerceIn(0f, 1f)))
+
+private const val RISE_QUIET = 0.74f
+private const val RISE_LOUD = 0.34f
+private const val RISE_STEADY = 0.95f
+
+/** How high the land is: [macro] raises it with the song's loudness. Without [pulsing] it keeps one height. */
+internal fun hillRise(macro: Float, pulsing: Boolean): Float =
+    if (pulsing) RISE_QUIET + RISE_LOUD * macro.coerceIn(0f, 1f) else RISE_STEADY
+
+/** The last kicks as they were shown, so a ripple can pass a point after it has left the hilltop. */
+internal class KickTrail {
+    private val times = LongArray(SLOTS)
+    private val values = FloatArray(SLOTS)
+    private var n = 0L
+
+    fun add(nanos: Long, value: Float) {
+        val last = if (n > 0) times[((n - 1) % SLOTS).toInt()] else Long.MIN_VALUE
+        if (nanos <= last) return
+        times[(n % SLOTS).toInt()] = nanos
+        values[(n % SLOTS).toInt()] = value
+        n++
+    }
+
+    /** Fills [into] with what was shown [RIPPLE_SLOT_SEC] times its index before [nanos]. */
+    fun read(nanos: Long, into: FloatArray) {
+        var k = n - 1
+        val oldest = max(0L, n - SLOTS)
+        for (i in into.indices) {
+            val at = nanos - (i * RIPPLE_SLOT_SEC * 1e9f).toLong()
+            while (k >= oldest && times[(k % SLOTS).toInt()] > at) k--
+            if (k < oldest) { into[i] = 0f; continue }
+            val a = (k % SLOTS).toInt()
+            into[i] = if (k == n - 1) values[a] else {
+                val b = ((k + 1) % SLOTS).toInt()
+                lerp(values[a], values[b], ((at - times[a]).toDouble() / (times[b] - times[a])).toFloat())
+            }
+        }
+    }
+
+    // A whole ripple at 120 frames a second, with room to spare.
+    private companion object { const val SLOTS = 128 }
+}
+
+/**
+ * Contours of open land with the big shape as a hilltop, ground and all. [cover] is the cover on show in
+ * pixels, read as it moves. Needs [RuntimeShader]; before Android 13 the big shape shows alone.
+ */
+@Composable
+internal fun HillBackdrop(clock: BackdropClock, colors: ColorScheme, look: HillLook, opacity: Float, overWash: Boolean,
+    softInk: Boolean, pulsing: Boolean, reading: Boolean, cover: () -> Rect?) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) Hills(clock, colors, look, opacity, overWash, softInk, pulsing, reading, cover)
+    else if (look.spot != HillSpot.None) BigShape(clock, colors, opacity, overWash, tide = false)
+}
+
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+@Composable
+private fun Hills(clock: BackdropClock, colors: ColorScheme, look: HillLook, opacity: Float, overWash: Boolean,
+    softInk: Boolean, pulsing: Boolean, reading: Boolean, cover: () -> Rect?) {
+    // A shader the device's compiler rejects leaves the ground bare rather than crashing the player.
+    val shader = remember { runCatching { RuntimeShader(HILL_SHADER) }.getOrNull() } ?: return
+    val brush = remember(shader) { ShaderBrush(shader) }
+    val context = LocalContext.current
+    val animate = remember(context) { systemAnimationsOn(context) }
+    val motion = remember { HillMotion() }
+    val trail = remember { KickTrail() }
+    val kicks = remember { FloatArray(RIPPLE_SLOTS) }
+    var screen by remember { mutableStateOf(Size.Zero) }
+    val density = LocalDensity.current.density
+    var moved by remember { mutableLongStateOf(0L) }
+    val spot by rememberUpdatedState(look.spot)
+    val open by rememberUpdatedState(reading)
+    val coverPx by rememberUpdatedState(cover)
+    fun coverDp(): Rect? = coverPx()?.let { Rect(it.left / density, it.top / density, it.right / density, it.bottom / density) }
+    // Without a cover to stand under, a hill stays where it is.
+    fun tops(): List<HillTop> = hillTops(spot, screen.width, screen.height, coverDp(), open) ?: listOf(motion[0])
+    LaunchedEffect(animate, density) {
+        if (!animate) return@LaunchedEffect
+        // Apart from the song's clock, as lyrics open and close while paused too.
+        while (true) {
+            snapshotFlow { screen != Size.Zero && !motion.settled(tops(), open) }.first { it }
+            var last = withFrameNanos { it }
+            while (!motion.settled(tops(), open)) {
+                val now = withFrameNanos { it }
+                motion.step(tops(), open, (now - last) / 1e9f)
+                last = now
+                moved = now
+            }
+        }
+    }
+    val dark = colors.background.luminance() < 0.5f
+    val ink = backdropLineInk(colors, softInk)
+    val pale = colors.primaryContainer
+    val shape = androidx.compose.ui.graphics.lerp(pale, colors.primary, if (dark) 0.20f else 0.16f)
+    val strength = opacity / BACKDROP_OPACITY_MAX
+    Spacer(Modifier.fillMaxSize().drawWithCache {
+        val dp = Size(size.width / density, size.height / density)
+        shader.setFloatUniform("uDensity", density)
+        shader.setFloatUniform("uInk", ink.red, ink.green, ink.blue)
+        shader.setFloatUniform("uPale", pale.red, pale.green, pale.blue)
+        shader.setFloatUniform("uShape", shape.red, shape.green, shape.blue)
+        shader.setFloatUniform("uLight", look.light * (if (dark) 0.95f else 0.92f) * (if (overWash) 0.8f else 1f), if (dark) 0.14f else 0.10f)
+        // Sideways the controls are beside the cover, not below it.
+        val low = if (dp.width > dp.height) 10f else 0.59f
+        shader.setFloatUniform("uDim", low * dp.height, (low + 0.11f) * dp.height)
+        shader.setFloatUniform("uMarks", if (look.marks) 1f else 0f)
+        onDrawBehind {
+            moved
+            screen = dp
+            if (!animate) motion.settle(tops(), open)
+            val t = clock.phase
+            val kick = hillKick(clock.beat, look.kick)
+            trail.add(clock.frameNanos, kick)
+            if (look.ripple) trail.read(clock.frameNanos, kicks) else kicks.fill(kick)
+            shader.setFloatUniform("uDrift", t * LAND_DP_PER_SEC, -0.4f * t * LAND_DP_PER_SEC)
+            shader.setFloatUniform("uTurn", t * LAND_TURN_PER_SEC, 1.3f * t * LAND_TURN_PER_SEC)
+            shader.setFloatUniform("uRise", LAND_LEVELS * hillRise(clock.macro, pulsing) * (1f - 0.35f * motion.reading))
+            shader.setFloatUniform("uLines", strength * (1f - 0.3f * motion.reading))
+            shader.setFloatUniform("uKicks", kicks)
+            shader.setFloatUniform("uKickLevels", if (look.ripple) RIPPLE_LEVELS else SWELL_LEVELS)
+            val a = motion[0]
+            val b = motion[1]
+            val swell = 1f + HILL_SWELL * kick
+            shader.setFloatUniform("uHillA", a.x, a.y, a.radius * swell, 0.07f * t)
+            shader.setFloatUniform("uHillB", b.x, b.y, b.radius * swell, -0.09f * t)
+            val from = if (a.radius > 0f) a else coverDp()?.let { HillTop(it.center.x, it.center.y, 0.5f * it.width) } ?: NO_HILL
+            shader.setFloatUniform("uFrom", from.x, from.y, from.radius)
+            shader.setFloatUniform("uRipple", if (look.ripple) 1f / (RIPPLE_DP_PER_SEC * RIPPLE_SLOT_SEC) else 0f, if (look.ripple) RIPPLE_FADE_DP else 1e6f)
+            drawRect(brush)
+        }
+    })
+}
+
+private const val LAND_DP_PER_SEC = 3.2f
+private const val LAND_TURN_PER_SEC = 0.045f
+private const val LAND_LEVELS = 6.6f
+
+/**
+ * Heights are in contour levels: a line runs wherever one is whole. The land is two octaves of simplex noise
+ * whose gradients turn in place, which gives its slope exactly, so a pixel needs no neighbours' noise. Beside a
+ * hilltop only the distance from it counts, so no line can touch it.
+ */
+internal const val HILL_SHADER = """
+uniform float uDensity;
+uniform float2 uDrift;
+uniform float2 uTurn;
+uniform float uRise;
+uniform float uLines;
+uniform float2 uLight;
+uniform float2 uDim;
+uniform float uMarks;
+uniform float uKicks[12];
+uniform float uKickLevels;
+uniform float2 uRipple;
+uniform float3 uFrom;
+uniform float4 uHillA;
+uniform float4 uHillB;
+uniform float3 uInk;
+uniform float3 uPale;
+uniform float3 uShape;
+
+float3 permute(float3 x) {
+    x = ((x * 34.0) + 10.0) * x;
+    return x - floor(x * (1.0 / 289.0)) * 289.0;
+}
+
+// The noise at p and its slope.
+float3 land(float2 p, float turn) {
+    float2 i = floor(p + dot(p, float2(0.366025403784439)));
+    float2 a = p - i + dot(i, float2(0.211324865405187));
+    float2 s = (a.x > a.y) ? float2(1.0, 0.0) : float2(0.0, 1.0);
+    float2 b = a - s + 0.211324865405187;
+    float2 c = a - 0.577350269189626;
+    i = i - floor(i * (1.0 / 289.0)) * 289.0;
+    float3 h = permute(permute(i.y + float3(0.0, s.y, 1.0)) + i.x + float3(0.0, s.x, 1.0));
+    // Neighbouring gradients turn opposite ways, so the land rises and sinks instead of swirling.
+    float3 g = h * 0.0217408142463653 + turn * (1.0 - 2.0 * mod(h, 2.0));
+    float3 gx = cos(g);
+    float3 gy = sin(g);
+    float3 x = float3(a.x, b.x, c.x);
+    float3 y = float3(a.y, b.y, c.y);
+    float3 w = max(0.5 - x * x - y * y, 0.0);
+    float3 w3 = w * w * w;
+    float3 w4 = w3 * w;
+    float3 d = gx * x + gy * y;
+    return 130.0 * float3(dot(w4, d), dot(w4, gx) - 8.0 * dot(w3 * d, x), dot(w4, gy) - 8.0 * dot(w3 * d, y));
+}
+
+// Distance in dp outside a hilltop; its bumps fade as the lines leave it. The radius is at the crests.
+float outside(float4 hill, float2 p) {
+    float2 d = p - hill.xy;
+    float r = length(d);
+    float bump = 0.062 * cos(9.0 * (atan(d.y, d.x) - hill.w));
+    float q = r - hill.z * (1.0 + bump) / 1.062;
+    if (q <= 0.0) return q;
+    return max(r - hill.z * (1.0 + bump * exp(-q / 150.0)) / 1.062, min(q, 8.0));
+}
+
+float height(float level, float qa, float qb) {
+    float near = min(qa, qb);
+    if (near <= 0.0) return 6.55;
+    if (near <= 8.0) return 6.55 - near / 18.0;
+    float wa = smoothstep(8.0, 230.0, qa);
+    float wb = smoothstep(8.0, 230.0, qb);
+    float free = level + 7.55 * (exp(-qa / 108.0) + exp(-qb / 108.0));
+    return free * wa * wb + (1.0 - wa) * (6.55 - qa / 18.0) + (1.0 - wb) * (6.55 - qb / 18.0);
+}
+
+float kickAt(float lag) {
+    float sum = 0.0;
+    for (int i = 0; i < 12; i++) sum += uKicks[i] * max(0.0, 1.0 - abs(lag - float(i)));
+    return sum;
+}
+
+half4 main(float2 fragCoord) {
+    float2 p = fragCoord / uDensity;
+    float px = 1.0 / uDensity;
+    float2 dx = float2(px, 0.0);
+    float2 dy = float2(0.0, px);
+    bool hasA = uHillA.z > 1.0;
+    bool hasB = uHillB.z > 1.0;
+    float qa = hasA ? outside(uHillA, p) : 1e5;
+    float qb = hasB ? outside(uHillB, p) : 1e5;
+    float near = min(qa, qb);
+    if (near < -px) return half4(half3(uShape), 1.0);
+
+    float2 q = p + uDrift;
+    float3 n1 = land(q / 390.0 * float2(1.0, 1.1), uTurn.x);
+    float3 n2 = land(q / 190.0 + float2(3.3, -1.7), uTurn.y);
+    float level = uRise * (0.75 * n1.x + 0.25 * n2.x);
+    float2 climb = uRise * px * (0.75 * n1.yz * float2(1.0, 1.1) / 390.0 + 0.25 * n2.yz / 190.0);
+    float base = height(level, qa, qb);
+    float hx = height(level + climb.x, hasA ? outside(uHillA, p + dx) : 1e5, hasB ? outside(uHillB, p + dx) : 1e5) - base;
+    float hy = height(level + climb.y, hasA ? outside(uHillA, p + dy) : 1e5, hasB ? outside(uHillB, p + dy) : 1e5) - base;
+    float slope = max(length(float2(hx, hy)), 1e-5);
+
+    // A kick lifts the ground, so its lines move away from the tops and come back.
+    float away = max(0.0, length(p - uFrom.xy) - uFrom.z);
+    float kick = kickAt(away * uRipple.x) * exp(-away / uRipple.y);
+    float v = base + uKickLevels * kick * clamp(near / 18.0, 0.0, 1.0);
+
+    float up = clamp((v + 5.5) / 12.0, 0.0, 1.0);
+    float glow = up * (0.42 + 0.58 * smoothstep(0.0, 120.0, near)) * (1.0 - 0.6 * smoothstep(uDim.x, uDim.y, p.y));
+    float shade = uLight.x * glow * (0.55 + 0.45 * glow);
+    float3 color = mix(uPale, uInk, uLight.y * glow * glow) * shade;
+    // Under one step of 8-bit colour, against bands in the dark.
+    float grain = fract(52.9829189 * fract(dot(fragCoord, float2(0.06711056, 0.00583715)))) - 0.5;
+    float alpha = clamp(shade + grain * step(0.001, shade) / 255.0, 0.0, 1.0);
+
+    float k = floor(v + 0.5);
+    float bold = 1.0 - step(0.5, k - 4.0 * floor(k / 4.0));
+    float width = mix(1.1, 1.9 + 0.5 * kick, bold) * uDensity;
+    float line = 1.0 - smoothstep(0.5 * width - 0.5, 0.5 * width + 0.5, abs(v - k) / slope);
+    line *= mix(0.26, 0.50 + 0.14 * kick, bold) * (0.5 + 0.7 * up);
+
+    float2 m = q / 96.0;
+    float2 tick = abs(fract(m) - 0.5) * 96.0;
+    if (uMarks > 0.5 && max(tick.x, tick.y) < 6.0) {
+        float2 mid = (floor(m) + 0.5) * 96.0 - uDrift;
+        float room = min(hasA ? outside(uHillA, mid) : 1e5, hasB ? outside(uHillB, mid) : 1e5);
+        float2 r = tick * uDensity;
+        float arms = (1.0 - smoothstep(0.6 * uDensity - 0.5, 0.6 * uDensity + 0.5, min(r.x, r.y)))
+            * (1.0 - smoothstep(4.5 * uDensity - 0.5, 4.5 * uDensity + 0.5, max(r.x, r.y)));
+        line = max(line, 0.31 * arms * smoothstep(12.0, 20.0, room));
+    }
+    line = clamp(line * uLines, 0.0, 1.0);
+    color = mix(color, uInk, line);
+    alpha = mix(alpha, 1.0, line);
+    float top = clamp(0.5 - near * uDensity, 0.0, 1.0);
+    color = mix(color, uShape, top);
+    alpha = mix(alpha, 1.0, top);
+    return half4(half3(min(color, float3(alpha))), half(alpha));
+}
+"""

@@ -109,7 +109,7 @@ internal fun barSurfaceLabel(choice: BarSurface): String = when (choice) {
 }
 
 /** What fills Now Playing behind its controls. Static is the blurred cover alone. */
-enum class BackdropStyle { Static, Topographic, Shapes }
+enum class BackdropStyle { Static, Topographic, Shapes, Hills }
 
 internal fun backdropStyleFrom(stored: String?): BackdropStyle =
     BackdropStyle.entries.firstOrNull { it.name == stored } ?: BackdropStyle.Shapes
@@ -118,6 +118,7 @@ internal fun backdropStyleLabel(style: BackdropStyle): String = when (style) {
     BackdropStyle.Static -> "Static"
     BackdropStyle.Topographic -> "Topo"
     BackdropStyle.Shapes -> "Shapes"
+    BackdropStyle.Hills -> "Hills"
 }
 
 /**
@@ -275,6 +276,8 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
         private set
     var backdropShape by mutableStateOf(backdropShapeFrom(prefs.getString(KEY_BACKDROP_SHAPE, null)))
         private set
+    var hillLook by mutableStateOf(prefs.hillLook())
+        private set
 
     init {
         Expressive.blur = prefs.getBoolean(KEY_EXPRESSIVE_BLUR, true)
@@ -413,6 +416,14 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
         prefs.edit().putString(KEY_BACKDROP_SHAPE, shape.name).apply()
     }
 
+    /** Follows a finger; [changeHillLook] stores it. */
+    fun previewHillLook(next: HillLook) { hillLook = next.bounded() }
+
+    fun changeHillLook(next: HillLook) {
+        previewHillLook(next)
+        prefs.saveHillLook(hillLook)
+    }
+
     /** Every backdrop choice back to its default; the rest of Appearance is left alone. */
     fun resetBackdrop() {
         backdropStyle = backdropStyleFrom(null)
@@ -432,6 +443,7 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
         backdropSoftInk = false
         backdropLowerBlur = true
         backdropShape = backdropShapeFrom(null)
+        changeHillLook(HillLook())
         prefs.edit().remove(KEY_BACKDROP_STYLE).remove(KEY_BACKDROP_GROUND).remove(KEY_BACKDROP_OPACITY)
             .remove(KEY_BACKDROP_TAPER).remove(KEY_BACKDROP_PLAY_RISE)
             .remove(KEY_BACKDROP_BEAT_REACTIVE).remove(KEY_BACKDROP_BEAT_PULSE).remove(KEY_BACKDROP_BEAT_SPEED)
