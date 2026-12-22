@@ -1,5 +1,6 @@
 package dev.avery.muon
 
+import android.os.PowerManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
@@ -18,15 +19,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -39,6 +43,7 @@ import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
 private const val SHAPE_TURN_DEG_PER_SEC = 6f
@@ -49,6 +54,8 @@ private const val WAVE_CROSS_SEC = 19f
 private const val SHAPE_INK = 0.65f
 // How quickly the shape and the wave close in on a new place: most of the way in half a second.
 private const val ART_GLIDE_PER_SEC = 5f
+private const val ART_FADE_SPEED = 2.5f
+private const val HEADER_FRAME_NANOS = 15_000_000L
 // A frame after a long stall moves things as far as this, rather than by the whole stall.
 private const val ART_MAX_FRAME_SEC = 0.05f
 internal const val ART_LINES = 9
@@ -111,16 +118,39 @@ internal fun stepLines(way: Float, pulsing: Boolean, dt: Float): Float {
     return if (next < 1f) next else if (pulsing) next.mod(1f) else 0f
 }
 
-internal fun artGlide(from: Float, to: Float, dt: Float): Float = to + (from - to) * exp(-ART_GLIDE_PER_SEC * dt)
+/** Lands on [to] once within [near], as an exponential never quite does. */
+internal fun artGlide(from: Float, to: Float, dt: Float, near: Float = 0.3f): Float {
+    val at = to + (from - to) * exp(-ART_GLIDE_PER_SEC * dt)
+    return if (abs(at - to) < near) to else at
+}
 
-/** What the Connect screen tells the art behind it, which is drawn by the app's root to reach the screen's edges. */
+/** In Library's top right corner. [unit] is the width it is drawn for, which stops growing on wide windows. */
+internal fun headerPlace(width: Float, unit: Float): ArtPlace = ArtPlace(width - 0.067f * unit, 0.103f * unit, 0.34f * unit)
+
+/** [folded], 0 to 1, takes the art up and away with Library's bar. */
+internal fun foldedPlace(place: ArtPlace, folded: Float, unit: Float): ArtPlace =
+    ArtPlace(place.x + 0.10f * unit * folded, place.y - 0.28f * unit * folded, place.radius * (1f - 0.35f * folded))
+
+internal enum class ArtAt { Connect, Library, Nowhere }
+
+/**
+ * What the screens tell the art behind them. The app's root draws it, so it reaches the window's edges and
+ * travels from Connect to Library's header as one shape.
+ */
 @Stable
-internal class ConnectArt {
+internal class GroundArt {
+    var at by mutableStateOf(ArtAt.Connect)
     var step by mutableStateOf(ConnectStep.Looking)
     var loaded by mutableStateOf<Float?>(null)
     var sideways by mutableStateOf(false)
     /** The title's top in the root, in pixels, for the wave behind it; NaN until it is placed. */
     var titleTop by mutableFloatStateOf(Float.NaN)
+    /** Whether Library's window is tall enough for its greeting, which the art sits beside. */
+    var headerFits by mutableStateOf(true)
+    /** How far Library's bar is folded, 0 to 1. */
+    var fold by mutableStateOf({ 0f })
+    /** Something covers the art, so it need not move. */
+    var covered by mutableStateOf(false)
 }
 
 // Plain fields, all read while drawing; [frame] alone is state, and one write a frame redraws once.
@@ -130,69 +160,117 @@ private class ArtMotion {
     var lines = 0f
     var place: ArtPlace? = null
     var wave = Float.NaN
+    /** 0 on Connect, 1 in Library's header, and on the way between them. */
+    var header = 0f
+    var shown = 0f
     var size = Size.Zero
+    var unit = 0f
 
-    fun step(dt: Float, art: ConnectArt) {
+    private fun target(art: GroundArt): ArtPlace? = when (art.at) {
+        ArtAt.Connect -> artPlace(art.step, art.loaded, size.width, size.height, art.sideways)
+        ArtAt.Library -> headerPlace(size.width, unit)
+        ArtAt.Nowhere -> place
+    }
+
+    // Off Connect, down past the bottom edge.
+    private fun waveTarget(art: GroundArt) = if (art.at == ArtAt.Connect) art.titleTop else size.height * 1.1f
+
+    fun step(dt: Float, art: GroundArt) {
         seconds += dt
-        lines = stepLines(lines, art.step.waiting && art.loaded == null, dt)
-        val to = artPlace(art.step, art.loaded, size.width, size.height, art.sideways)
-        place = place?.let { ArtPlace(artGlide(it.x, to.x, dt), artGlide(it.y, to.y, dt), artGlide(it.radius, to.radius, dt)) } ?: to
-        wave = if (wave.isNaN() || art.titleTop.isNaN()) art.titleTop else artGlide(wave, art.titleTop, dt)
+        lines = stepLines(lines, art.at == ArtAt.Connect && art.step.waiting && art.loaded == null, dt)
+        val to = target(art) ?: return
+        // Out of sight it goes straight there, rather than flying in from where it was last seen.
+        val from = place.takeIf { shown > 0f } ?: to
+        place = ArtPlace(artGlide(from.x, to.x, dt), artGlide(from.y, to.y, dt), artGlide(from.radius, to.radius, dt))
+        if (art.at != ArtAt.Nowhere) header = artGlide(header, if (art.at == ArtAt.Library) 1f else 0f, dt, near = 0.001f)
+        shown = artGlide(shown, if (art.at == ArtAt.Nowhere) 0f else 1f, dt * ART_FADE_SPEED, near = 0.004f)
+        wave = if (wave.isNaN()) art.titleTop else artGlide(wave, waveTarget(art), dt).takeUnless(Float::isNaN) ?: wave
     }
 
-    fun settle(art: ConnectArt) {
-        place = artPlace(art.step, art.loaded, size.width, size.height, art.sideways)
-        wave = art.titleTop
+    fun settle(art: GroundArt) {
+        place = target(art)
+        if (art.at != ArtAt.Nowhere) header = if (art.at == ArtAt.Library) 1f else 0f
+        shown = if (art.at == ArtAt.Nowhere) 0f else 1f
+        wave = waveTarget(art)
     }
+
+    fun settled(art: GroundArt): Boolean = size == Size.Zero || place == target(art) && lines == 0f &&
+        header == (if (art.at == ArtAt.Library) 1f else if (art.at == ArtAt.Connect) 0f else header) && shown == (if (art.at == ArtAt.Nowhere) 0f else 1f) && (wave.isNaN() || wave == waveTarget(art))
 }
 
-/** The big shape, the contour lines around it and the wave the title stands on. */
+/** The big shape, the contour lines around it and, on Connect, the wave the title stands on. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun ConnectBackdrop(art: ConnectArt, modifier: Modifier = Modifier) {
+internal fun GroundArtLayer(art: GroundArt, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
     val context = LocalContext.current
     val animate = remember(context) { systemAnimationsOn(context) }
+    val power = remember(context) { context.getSystemService(PowerManager::class.java) }
     val shapes by produceState<ArtShapes?>(null) { value = withContext(Dispatchers.Default) { ArtShapes() } }
     val motion = remember { ArtMotion() }
+    val ground = colors.background
     // A wallpaper's container colour can be as strong as a button's, too much for a shape this big.
-    val fill = lerp(colors.background, colors.primaryContainer, SHAPE_INK)
+    val fill = lerp(ground, colors.primaryContainer, SHAPE_INK)
+    val fade = remember(ground) { Brush.verticalGradient(listOf(ground.copy(alpha = 0f), ground)) }
     LaunchedEffect(animate) {
         if (!animate) return@LaunchedEffect
-        var last = withFrameNanos { it }
+        // Library is where Muon is left open, so there it turns only while it can be seen, and not on battery saver.
+        fun resting() = art.at != ArtAt.Connect && motion.settled(art) &&
+            (art.at == ArtAt.Nowhere || art.covered || art.fold() >= 1f || power?.isPowerSaveMode == true)
         while (true) {
-            val now = withFrameNanos { it }
-            if (motion.size != Size.Zero) motion.step(((now - last) / 1e9f).coerceAtMost(ART_MAX_FRAME_SEC), art)
-            last = now
-            motion.frame = now
+            snapshotFlow { resting() }.first { !it }
+            var last = withFrameNanos { it }
+            while (!resting()) {
+                val now = withFrameNanos { it }
+                // At rest in the header it turns by a fraction of a pixel a frame, so half a fast screen's frames do.
+                if (art.at == ArtAt.Library && now - last < HEADER_FRAME_NANOS && motion.settled(art)) continue
+                if (motion.size != Size.Zero) motion.step(((now - last) / 1e9f).coerceAtMost(ART_MAX_FRAME_SEC), art)
+                last = now
+                motion.frame = now
+            }
         }
     }
-    Box(modifier.background(colors.background)) {
+    Box(modifier.background(ground)) {
         val drawn = shapes ?: return@Box
         // A layer of its own, so a frame records this drawing and nothing else of the app.
         Spacer(Modifier.fillMaxSize().graphicsLayer {}.drawBehind {
             motion.frame
             motion.size = size
+            motion.unit = minOf(size.width, HEADER_ART_WIDTH.toPx())
             if (!animate || motion.place == null) motion.settle(art)
-            val place = motion.place ?: return@drawBehind
-            for (n in 0 until ART_LINES) {
-                val at = n + motion.lines
-                val alpha = lineAlpha(at)
-                if (alpha <= 0f) continue
-                val across = 2f * place.radius * lineRadius(at)
-                // Each a little further round than the last, as contours of one hill never quite repeat.
-                placed(place, across, motion.seconds * LINES_TURN_DEG_PER_SEC + at * 3f) {
-                    drawPath(drawn.line(lineLobes(at)), colors.primary, alpha = alpha, style = Stroke(1.5.dp.toPx() / across))
+            val folded = motion.header * art.fold().coerceIn(0f, 1f)
+            val ink = motion.shown * (1f - folded)
+            val place = foldedPlace(motion.place ?: return@drawBehind, folded, motion.unit)
+            if (ink > 0f) {
+                for (n in 0 until ART_LINES) {
+                    val at = n + motion.lines
+                    val alpha = lineAlpha(at) * ink
+                    if (alpha <= 0f) continue
+                    val across = 2f * place.radius * lineRadius(at)
+                    // Each a little further round than the last, as contours of one hill never quite repeat.
+                    placed(place, across, motion.seconds * LINES_TURN_DEG_PER_SEC + at * 3f) {
+                        drawPath(drawn.line(lineLobes(at)), colors.primary, alpha = alpha, style = Stroke(1.5.dp.toPx() / across))
+                    }
                 }
-            }
-            placed(place, 2f * place.radius, motion.seconds * SHAPE_TURN_DEG_PER_SEC) {
-                drawPath(drawn.shape(artLobes(motion.seconds)), fill)
+                // In the header the lines run out above the view buttons.
+                if (motion.header > 0f) {
+                    val top = (0.27f - 0.28f * folded) * motion.unit
+                    val band = 0.29f * motion.unit
+                    translate(top = top) { drawRect(fade, size = Size(size.width, band), alpha = motion.header) }
+                    drawRect(ground, Offset(0f, top + band), Size(size.width, size.height - top - band), alpha = motion.header)
+                }
+                placed(place, 2f * place.radius, motion.seconds * SHAPE_TURN_DEG_PER_SEC + 50f * folded) {
+                    drawPath(drawn.shape(artLobes(motion.seconds)), fill, alpha = ink)
+                }
             }
             if (!motion.wave.isNaN())
                 drawWave(drawn.wave, motion.wave - WAVE_ABOVE_TITLE.toPx(), motion.seconds, colors.surfaceContainerLow)
         })
     }
 }
+
+// The widest window the header's art still grows with.
+private val HEADER_ART_WIDTH = 440.dp
 
 // Draws a path of the unit box as [across] pixels, turned about the shape's centre.
 private inline fun DrawScope.placed(at: ArtPlace, across: Float, degrees: Float, draw: DrawScope.() -> Unit) =

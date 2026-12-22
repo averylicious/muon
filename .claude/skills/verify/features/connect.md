@@ -1,6 +1,6 @@
 # Connect
 
-Connect shows one step at a time on a panel at the bottom, over a big slowly turning shape, contour lines and a wave. It is what Muon opens on with no server, and while it reconnects to a saved one at launch. The lines pulse while Muon is looking or reconnecting, and the shape moves to the middle and grows as playlists load. It is drawn by `ConnectScreen.kt` (the panel), `ConnectStep.kt` (which step shows) and `ConnectArt.kt` (the art, which `MuonApp.kt` puts behind the whole app).
+Connect shows one step at a time on a panel at the bottom, over a big slowly turning shape, contour lines and a wave. It is what Muon opens on with no server, and while it reconnects to a saved one at launch. The lines pulse while Muon is looking or reconnecting, and the shape moves to the middle and grows as playlists load. It is drawn by `ConnectScreen.kt` (the panel), `ConnectStep.kt` (which step shows) and `GroundArt.kt` (the art, which `MuonApp.kt` puts behind the whole app, and which moves on into the Library header).
 
 ## Sub-features
 

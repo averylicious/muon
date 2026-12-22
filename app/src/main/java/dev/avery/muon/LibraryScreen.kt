@@ -24,6 +24,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -56,9 +57,8 @@ internal fun libraryHeaderHeight(windowHeight: Float, fontScale: Float): Float? 
 @Composable
 private fun LibraryHeader(tracks: Int, expandedHeight: Float?, titled: Boolean, offline: Boolean,
     scrollBehavior: TopAppBarScrollBehavior) {
-    val colors = TopAppBarDefaults.topAppBarColors(
-        containerColor = MaterialTheme.colorScheme.background,
-        scrolledContainerColor = MaterialTheme.colorScheme.background)
+    // Clear, for the art behind the page ([GroundArt]).
+    val colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent, scrolledContainerColor = Color.Transparent)
     // The scaffold already applies the status bar inset to this content.
     val insets = WindowInsets(0, 0, 0, 0)
     if (expandedHeight == null) {
@@ -135,9 +135,10 @@ private fun rememberHourOfDay(): State<Int> = produceState(LocalTime.now().hour)
 @Composable
 internal fun LibraryTop(tracks: Int, view: LibraryView, choose: (LibraryView) -> Unit,
     refreshing: Boolean, refresh: () -> Unit, bar: TopAppBarState = rememberTopAppBarState(),
-    titled: Boolean = true, offline: Boolean = false, content: @Composable BoxScope.() -> Unit) {
+    titled: Boolean = true, offline: Boolean = false, art: GroundArt? = null, content: @Composable BoxScope.() -> Unit) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val expanded = libraryHeaderHeight(maxHeight.value, LocalDensity.current.fontScale)
+        SideEffect { art?.headerFits = expanded != null }
         val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(bar)
         Column(Modifier.fillMaxSize()) {
             LibraryHeader(tracks, expanded, titled, offline, scrollBehavior)

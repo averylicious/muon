@@ -11,7 +11,7 @@ import kotlin.math.abs
 import kotlin.math.hypot
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
-class ConnectArtTest {
+class GroundArtTest {
     private val nine = Morph(MaterialShapes.Circle, MaterialShapes.Cookie9Sided)
     private val twelve = Morph(MaterialShapes.Circle, MaterialShapes.Cookie12Sided)
 
@@ -73,6 +73,25 @@ class ConnectArtTest {
             assertEquals(sizes.sorted(), sizes)
             assertTrue(sizes.last() > sizes.first())
         }
+    }
+
+    @Test fun inTheHeaderTheShapeKeepsClearOfTheGreetingAndTheViews() {
+        // The greeting's longest line is about half the width, and the view buttons start at 0.57 of it down.
+        val place = headerPlace(1080f, 1080f)
+        assertTrue(place.x - place.radius > 0.55f * 1080f)
+        assertTrue(place.y + place.radius < 0.5f * 1080f)
+    }
+
+    @Test fun foldingTakesTheShapeOffTheTop() {
+        val gone = foldedPlace(headerPlace(1080f, 1080f), 1f, 1080f)
+        assertTrue(gone.y + gone.radius < 0.1f * 1080f)
+        assertEquals(headerPlace(1080f, 1080f), foldedPlace(headerPlace(1080f, 1080f), 0f, 1080f))
+    }
+
+    @Test fun aGlideLandsExactly() {
+        var at = 0f
+        repeat(240) { at = artGlide(at, 100f, 1f / 60f) }
+        assertEquals(100f, at, 0f)
     }
 
     @Test fun aGlideArrivesWhateverTheFrameRate() {

@@ -44,7 +44,7 @@ import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun ConnectScreen(model: LibraryModel, art: ConnectArt, sideways: Boolean, allowLocalNetwork: () -> Unit) {
+internal fun ConnectScreen(model: LibraryModel, art: GroundArt, sideways: Boolean, allowLocalNetwork: () -> Unit) {
     val context = LocalContext.current
     var nsd by remember { mutableStateOf(DiscoverySnapshot(DiscoveryStatus.IDLE)) }
     val discovery = remember { ServerDiscovery(context, { _, _ -> }, {}, { nsd = it }) }
