@@ -7,10 +7,15 @@ import android.graphics.Shader
 import android.os.Build
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 
 internal val LIQUID_BEND_DP = 0f..48f
@@ -44,6 +49,16 @@ internal fun SharedPreferences.saveLiquidGlass(glass: LiquidGlass) = edit().putF
 
 /** The glass the floating bars are made of; null while they are any other surface. */
 internal val LocalLiquidGlass = compositionLocalOf<LiquidGlass?> { null }
+
+private const val GLOW_BELOW_TINT = 0.45f
+
+/** Glass this clear lets a dark cover through, so what is written on it carries a glow of the ground's colour. */
+@Composable
+internal fun TextStyle.overGlass(): TextStyle {
+    val glass = LocalLiquidGlass.current?.takeIf { it.tint < GLOW_BELOW_TINT } ?: return this
+    val blur = with(LocalDensity.current) { 6.dp.toPx() }
+    return copy(shadow = Shadow(MaterialTheme.colorScheme.background.copy(alpha = 1f - glass.tint / 2f), blurRadius = blur))
+}
 
 /** Light from the top left catches the rim there, and again where it leaves. */
 internal fun liquidRim(glass: LiquidGlass, dark: Boolean): BorderStroke {

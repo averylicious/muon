@@ -21,6 +21,12 @@ class PlayerMorphTest {
         assertNull(morphTravel(miniTop = 130f, topInset = 130f))
     }
 
+    @Test fun thePanelOverClearGlassIsSolidAlmostAtOnce() {
+        assertEquals(0.14f, morphSolidAlpha(0.14f, 0f), 1e-6f)
+        assertEquals(1f, morphSolidAlpha(0.14f, 0.05f), 1e-6f)
+        assertEquals(1f, morphSolidAlpha(0.14f, 0.6f), 0f)
+    }
+
     @Test fun thePanelStartsAsTheMiniPlayerAndTurnsIntoNowPlaying() {
         assertEquals(0f, morphColorProgress(0f), 0f)
         assertEquals(0.5f, morphColorProgress(0.175f), 1e-6f)

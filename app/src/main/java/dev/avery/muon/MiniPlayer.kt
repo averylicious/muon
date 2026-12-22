@@ -236,7 +236,7 @@ internal fun MiniPlayerFace(p: PlaybackUi, position: () -> Long, ready: Boolean,
             else Spacer(Modifier.size(48.dp))
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                 Text(p.item?.mediaMetadata?.title?.toString().orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.titleSmall)
+                    style = MaterialTheme.typography.titleSmall.overGlass())
                 MiniSubtitle(p.error != null, p.item?.mediaMetadata?.artist?.toString().orEmpty(), stalled, frozen)
             }
             }
@@ -257,8 +257,8 @@ private fun MiniSubtitle(hasError: Boolean, artist: String, stalled: () -> Boole
     }
     Text(
         if (hasError) "Playback interrupted · open player to retry" else if (shownStalled) "Buffering…" else artist,
-        maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall.overGlass(),
+        color = if (LocalLiquidGlass.current != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
     )
 }
 

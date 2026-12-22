@@ -1100,7 +1100,7 @@ private fun PlayerHost(sheet: PlayerSheet, open: Boolean, backdrop: @Composable 
     Surface(Modifier.fillMaxSize()
         .playerSheet(sheet, WindowInsets.safeDrawing, edge, morph)
         .frostedPanel(frost, libraryGround) { morph.growing() }
-        .drawBehind { drawRect(morph.panelColor(miniColor, ground)) },
+        .drawBehind { drawRect(morph.panelColor(miniColor, ground, blurred = frost != null)) },
         color = Color.Transparent, contentColor = colors.onBackground) {
         // Fills the whole sheet, status bar included.
         backdrop(Modifier.graphicsLayer { alpha = morph.backdropAlpha() })

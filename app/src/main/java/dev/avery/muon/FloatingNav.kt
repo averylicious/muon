@@ -177,7 +177,7 @@ internal fun FloatingTabs(labels: List<String>, selected: Int, select: (Int) -> 
                         val ink = if (chosen || LocalLiquidGlass.current != null) colors.onSurface else colors.onSurfaceVariant
                         CompositionLocalProvider(LocalContentColor provides ink) {
                             icon(index)
-                            Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false,
+                            Text(label, style = MaterialTheme.typography.labelMedium.overGlass(), maxLines = 1, softWrap = false,
                                 modifier = (if (labelled) Modifier else Modifier.clearAndSetSemantics {})
                                     .graphicsLayer { alpha = (1f - tuck) * shown }.layout { measurable, constraints ->
                                     val placeable = measurable.measure(constraints)

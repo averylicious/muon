@@ -40,6 +40,7 @@ internal val NOW_PLAYING_COVER_CORNER: Dp = 24.dp
 
 /** Like the others here, a fraction of the way open. */
 private const val MORPH_COLOR_SPAN = 0.35f
+private const val MORPH_SOLID_SPAN = 0.05f
 private const val MORPH_FACE_FADE = 0.25f
 private const val MORPH_CONTENT_FROM = 0.2f
 private const val MORPH_CONTENT_SPAN = 0.5f
@@ -49,6 +50,9 @@ internal fun morphColorProgress(open: Float): Float {
     val x = (open / MORPH_COLOR_SPAN).coerceIn(0f, 1f)
     return x * x * (3f - 2f * x)
 }
+
+/** Glass that shows the page sharp behind it, not blurred, is solid before the panel has left the bar it grew from. */
+internal fun morphSolidAlpha(tint: Float, open: Float): Float = lerp(tint, 1f, (open / MORPH_SOLID_SPAN).coerceIn(0f, 1f))
 
 internal fun morphFaceAlpha(open: Float): Float = (1f - open / MORPH_FACE_FADE).coerceIn(0f, 1f)
 
@@ -137,9 +141,11 @@ internal class PlayerMorph(private val sheet: PlayerSheet) {
     /** Only once the panel has been laid out, so there is never a frame with neither it nor the mini player. */
     fun covering(): Boolean = sheet.position.value < 1f && travel() != null && body.live() != null
 
-    fun panelColor(from: Color, to: Color): Color {
+    /** [blurred] is whether the page behind the panel is ([frostedPanel]). */
+    fun panelColor(from: Color, to: Color, blurred: Boolean): Color {
         val open = growth() ?: return to
-        return androidx.compose.ui.graphics.lerp(from, to, morphColorProgress(open))
+        val start = if (blurred) from else from.copy(alpha = morphSolidAlpha(from.alpha, open))
+        return androidx.compose.ui.graphics.lerp(start, to, morphColorProgress(open))
     }
 
     fun growing(): Boolean = growth() != null
