@@ -2,6 +2,7 @@ package dev.avery.muon
 
 import androidx.compose.ui.geometry.Rect
 import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.hypot
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -69,11 +70,49 @@ class HillBackdropTest {
         assertTrue(motion[1].radius < 5f)
     }
 
-    @Test fun mostKicksShowAndNoneAtZeroStrength() {
-        assertEquals(0f, hillKick(0f, 1f), 0f)
-        assertEquals(0f, hillKick(1f, 0f), 0f)
-        assertTrue(hillKick(0.3f, 1f) > 0.4f)
-        assertTrue(hillKick(1f, 1f) < 1f)
+    // Pulses as the detector makes them, a jump and then its release, read as early as the app reads them.
+    private fun accents(hits: List<Pair<Float, Float>>, seconds: Float): FloatArray {
+        val envelope = AccentEnvelope()
+        val ahead = (ACCENT_AHEAD_US + BEAT_DISPLAY_LEAD_US) / 1e6f
+        return FloatArray((seconds / frame).toInt()) { i ->
+            val at = i * frame + ahead
+            val pulse = hits.filter { it.first <= at }.maxOfOrNull { it.second * exp(-(at - it.first) / BEAT_RELEASE_SEC) } ?: 0f
+            envelope.step(pulse, 1f, frame)
+        }
+    }
+
+    // As in a 126 BPM drop: the kick, and a weaker note halfway to the next.
+    private val drop = (0 until 20).map { 1f + it * 0.238f to if (it % 2 == 0) 0.77f else 0.46f }
+
+    private fun FloatArray.peakNear(at: Float): Int = ((at - 0.1f) / frame).toInt().let { from -> (from..from + 24).maxBy { this[it] } }
+
+    @Test fun aKickPeaksWhenItIsHeard() {
+        val shown = accents(drop, 6f)
+        for ((at, _) in drop.filter { it.second > 0.6f }.drop(2)) assertEquals(at, shown.peakNear(at) * frame, 0.045f)
+    }
+
+    @Test fun kicksStandOutAndSettleBeforeTheNextHit() {
+        val shown = accents(drop, 6f)
+        val kick = shown[shown.peakNear(drop[10].first)]
+        val note = shown[shown.peakNear(drop[11].first)]
+        assertTrue("$kick against $note", kick > 1.6f * note)
+        val between = (shown.peakNear(drop[10].first)..shown.peakNear(drop[11].first)).minOf { shown[it] }
+        assertTrue("only fell to $between of $kick", between < 0.35f * kick)
+    }
+
+    @Test fun aKickNeverMovesTheLandInOneFrame() {
+        val shown = accents(drop, 6f)
+        assertTrue(shown.asList().zipWithNext { a, b -> abs(b - a) }.max() < 0.28f)
+    }
+
+    @Test fun aQuietPassageStillAnswersButMovesLess() {
+        val quiet = accents(drop.map { it.first to it.second * 0.3f }, 6f).max()
+        assertTrue(quiet > 0.2f && quiet < 0.8f * accents(drop, 6f).max())
+    }
+
+    @Test fun aRippleReachesEveryCornerInItsTime() {
+        for (spot in HillSpot.entries) for (hill in tops(spot)!!) for (x in listOf(0f, 411f)) for (y in listOf(0f, 914f))
+            assertTrue(hypot(x - hill.x, y - hill.y) - hill.radius <= rippleReach(hill, 411f, 914f) + 0.01f)
     }
 
     @Test fun loudPartsRaiseTheHills() {
@@ -83,10 +122,11 @@ class HillBackdropTest {
 
     @Test fun aRippleShowsEachKickLaterFurtherOut() {
         val trail = KickTrail()
-        // One kick 0.18 s ago, at 120 frames a second.
-        for (f in 0..120) trail.add(f * 8_333_333L, if (f in 97..99) 1f else 0f)
+        // One kick three slots ago, in millisecond frames.
+        val at = 300 - (3 * RIPPLE_SLOT_SEC * 1000).toInt()
+        for (ms in 270..300) trail.add(ms * 1_000_000L, if (ms in at - 2..at + 2) 1f else 0f)
         val out = FloatArray(RIPPLE_SLOTS)
-        trail.read(120 * 8_333_333L, out)
+        trail.read(300_000_000L, out)
         assertEquals(3, out.indices.maxBy { out[it] })
         assertEquals(0f, out[0], 0f)
         assertEquals(0f, out[RIPPLE_SLOTS - 1], 0f)

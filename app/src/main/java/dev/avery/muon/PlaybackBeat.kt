@@ -488,8 +488,11 @@ internal object PlaybackBeat {
         observers.decrementAndGet()
     }
 
-    /** 0..1, proportional kick/punch onset for the sound leaving the speaker at [nowNanos]; 0 while unobserved. */
-    fun pulse(nowNanos: Long = System.nanoTime()): Float = readHeard(nowNanos, channel = 0)
+    /**
+     * 0..1, proportional kick/punch onset for the sound leaving the speaker at [nowNanos]; 0 while unobserved.
+     * [aheadUs] looks further into sound already decoded but not heard yet, of which the output holds about 0.25 s.
+     */
+    fun pulse(nowNanos: Long = System.nanoTime(), aheadUs: Long = 0L): Float = readHeard(nowNanos, channel = 0, aheadUs)
 
     /** 0..1, slow musical intensity for the sound leaving the speaker at [nowNanos]; 0 while unobserved. */
     fun macro(nowNanos: Long = System.nanoTime()): Float = readHeard(nowNanos, channel = 1)
@@ -497,7 +500,7 @@ internal object PlaybackBeat {
     /** 0..1, smoothed rhythmic tempo/onset density at [nowNanos]; 0 while unobserved. */
     fun activity(nowNanos: Long = System.nanoTime()): Float = readHeard(nowNanos, channel = 2)
 
-    private fun readHeard(nowNanos: Long, channel: Int): Float {
+    private fun readHeard(nowNanos: Long, channel: Int, aheadUs: Long = 0L): Float {
         if (observers.get() == 0) return 0f
         var us = C.TIME_UNSET
         var at = 0L
@@ -507,7 +510,7 @@ internal object PlaybackBeat {
         }
         if (us == C.TIME_UNSET) return 0f
         val sinceUs = max(0L, (nowNanos - at) / 1000L)
-        val readAt = us + min(sinceUs, BEAT_HEARD_COAST_US) + BEAT_DISPLAY_LEAD_US
+        val readAt = us + min(sinceUs, BEAT_HEARD_COAST_US) + BEAT_DISPLAY_LEAD_US + aheadUs
         val value = when (channel) {
             0 -> tracker.pulseAtUs(readAt)
             1 -> tracker.macroAtUs(readAt)
