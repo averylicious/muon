@@ -76,5 +76,5 @@ Only with the user's go-ahead in the current task ([STATE.md](STATE.md#standing-
 
   If it still isn't muted, ask the user. `restore` puts the speaker volume back; if it reports the volume still differs, use Muon's own Now Playing volume slider.
 - **Reopening Muon:** `adb shell monkey -p <package> -c android.intent.category.LAUNCHER 1` brings the existing task forward. `am start -n …/MainActivity` stacks a second MainActivity with its own state.
-- **Inspecting the screen:** prefer `screencap` and `input tap`. UiAutomator (`uiautomator dump`) switches off accessibility services such as the Accessibility Menu; `restore` turns them back on.
+- **Driving Muon:** `python3 tools/phone.py` launches Muon, taps controls by their label, and saves screenshots with the on-screen UI tree as evidence. The [verify skill](../.claude/skills/verify/SKILL.md) is the recipe, and its [feature map](../.claude/skills/verify/features/README.md) lists every screen's controls and the files that draw them. Any agent can follow both. Reading labels uses UiAutomator, which switches off accessibility services such as the Accessibility Menu; `restore` turns them back on.
 - **Installing:** `versionCode` is the Actions run number, so an older run's APK cannot replace a newer one ([build notes](#build-notes)).
