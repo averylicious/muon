@@ -1,6 +1,7 @@
 package dev.avery.muon
 
 import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.SeekableTransitionState
 import androidx.compose.animation.core.rememberTransition
 import android.os.Build
@@ -369,7 +370,8 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
             val barTint = if (seeThrough) barTint(surface) else 1f
             // Capsules over the list, which runs on under and around them whatever their surface.
             val floating = connected && !rail && appearance.navBar == NavBarStyle.Floating
-            val underBars = seeThrough || floating
+            // Connect has no bars, and its panel runs on under the gesture area.
+            val underBars = seeThrough || floating || !connected
             // One backdrop node for both capsules: the backdrop's cost is mostly per node.
             val mergedGlass = floating && systemBlur
             val glassGroup = remember { BackdropGroup() }
@@ -416,7 +418,15 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
             }
             val listMoving = remember(backgroundMoving) { { backgroundMoving.value } }
             val listPlaying = remember(backgroundPlaying) { { backgroundPlaying.value } }
-            Row(Modifier.fillMaxSize().then(behind).background(colors.background).then(if (overlayOpen || sheet.previewing) Modifier.clearAndSetSemantics {} else Modifier)) {
+            // Behind everything, as Connect's art reaches the edges the scaffold keeps its content clear of. The
+            // row paints the ground again only once the art has faded.
+            val connectArt = remember { ConnectArt() }
+            val artVisible = remember { MutableTransitionState(!connected) }.apply { targetState = !connected }
+            AnimatedVisibility(artVisible, enter = fadeIn(motionMedium()), exit = fadeOut(motionMedium())) {
+                ConnectBackdrop(connectArt, Modifier.fillMaxSize())
+            }
+            val artOnShow = artVisible.currentState || artVisible.targetState
+            Row(Modifier.fillMaxSize().then(behind).background(if (artOnShow) Color.Transparent else colors.background).then(if (overlayOpen || sheet.previewing) Modifier.clearAndSetSemantics {} else Modifier)) {
                 AnimatedVisibility(visible = connected && rail,
                     enter = slideInHorizontally(motionSpatial()) { -it } + fadeIn(motionShort()),
                     exit = slideOutHorizontally(motionSpatial()) { -it } + fadeOut(motionShort())) {
@@ -433,7 +443,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                     }
                 }
                 // The rail takes the start inset itself, so the content leaves it out.
-                Scaffold(Modifier.weight(1f), containerColor = colors.background, snackbarHost = { if (!playerShown) Column(
+                Scaffold(Modifier.weight(1f), containerColor = Color.Transparent, contentColor = colors.onBackground, snackbarHost = { if (!playerShown) Column(
                     // Down with the floating bars as they tuck, as the page toolbar does.
                     Modifier.offset { IntOffset(0, barsDrop.px) }, horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
                     val saveBatch = SaveBatches.batch
@@ -576,7 +586,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                             Box(Modifier.fillMaxSize().leaving(tabLeaving)
                                 .then(if (tabPeek.active) Modifier.peekPage(tabPeek, shown, tabEntering, direction) else Modifier)) {
                             when (shown) {
-                                null -> ConnectScreen(model, ::allowLocalNetwork)
+                                null -> ConnectScreen(model, connectArt, sideways = rail, ::allowLocalNetwork)
                                 Tab.Settings -> {
                                     // On this device sits a step below Settings, with a Library page's predictive Back.
                                     val shift = with(LocalDensity.current) { LIBRARY_PAGE_SHIFT.roundToPx() }

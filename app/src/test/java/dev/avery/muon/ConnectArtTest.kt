@@ -1,0 +1,83 @@
+package dev.avery.muon
+
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MaterialShapes
+import androidx.graphics.shapes.Cubic
+import androidx.graphics.shapes.Morph
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.math.abs
+import kotlin.math.hypot
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+class ConnectArtTest {
+    private val nine = Morph(MaterialShapes.Circle, MaterialShapes.Cookie9Sided)
+    private val twelve = Morph(MaterialShapes.Circle, MaterialShapes.Cookie12Sided)
+
+    // Distances from the centre the art turns about, in outer radii of the unit box.
+    private fun reaches(cubics: List<Cubic>): List<Float> = cubics.flatMap { c ->
+        (0..12).map { s ->
+            val t = s / 12f
+            val u = 1f - t
+            val x = u * u * u * c.anchor0X + 3 * u * u * t * c.control0X + 3 * u * t * t * c.control1X + t * t * t * c.anchor1X
+            val y = u * u * u * c.anchor0Y + 3 * u * u * t * c.control0Y + 3 * u * t * t * c.control1Y + t * t * t * c.anchor1Y
+            2f * hypot(x - 0.5f, y - 0.5f)
+        }
+    }
+
+    @Test fun noVisibleLineEverTouchesTheShape() {
+        val shape = (0..200).maxOf { i ->
+            val lobes = artLobes(i * 26f / 200)
+            reaches((if (lobes >= 0f) nine else twelve).asCubics(abs(lobes))).max()
+        }
+        for (i in 0..ART_LINES * 20) {
+            val at = i / 20f
+            if (lineAlpha(at) == 0f) continue
+            val line = lineRadius(at) * reaches(nine.asCubics(lineLobes(at))).min()
+            assertTrue("line $at reaches in to $line, the shape out to $shape", line > shape + 0.02f)
+        }
+    }
+
+    @Test fun theShapeOnlyChangesCookieAsACircle() {
+        var last = artLobes(0f)
+        for (i in 1..2600) {
+            val lobes = artLobes(i / 100f)
+            assertTrue("jump at $i", abs(lobes - last) < 0.02f)
+            last = lobes
+        }
+        assertEquals(1f, artLobes(0f), 0f)
+        assertEquals(-1f, artLobes(26f * 0.6f), 0f)
+        assertEquals(artLobes(1f), artLobes(27f), 1e-3f)
+    }
+
+    @Test fun linesFinishTheirStepAndRest() {
+        var way = 0f
+        repeat(40) { way = stepLines(way, pulsing = true, dt = 1f / 60f) }
+        assertTrue(way > 0f)
+        var frames = 0
+        while (way > 0f) { way = stepLines(way, pulsing = false, dt = 1f / 60f); frames++ }
+        assertTrue("$frames", frames in 1..160)
+        assertEquals(0f, stepLines(0f, pulsing = false, dt = 1f), 0f)
+    }
+
+    @Test fun aStepOutwardsLooksTheSameAsNone() {
+        // The first line must be unseen where it starts, and the last where it ends, or the loop would blink.
+        assertEquals(0f, lineAlpha(0f), 0f)
+        assertTrue(lineAlpha(ART_LINES.toFloat()) < 0.03f)
+    }
+
+    @Test fun theShapeGrowsAsTheLibraryLoads() {
+        for (sideways in listOf(false, true)) {
+            val sizes = listOf(0f, 0.5f, 1f).map { artPlace(ConnectStep.Connecting, it, 1080f, 2400f, sideways).radius }
+            assertEquals(sizes.sorted(), sizes)
+            assertTrue(sizes.last() > sizes.first())
+        }
+    }
+
+    @Test fun aGlideArrivesWhateverTheFrameRate() {
+        fun after(frames: Int) = (1..frames).fold(0f) { at, _ -> artGlide(at, 100f, 1f / frames) }
+        assertEquals(after(30), after(120), 0.01f)
+        assertTrue(after(60) > 99f)
+    }
+}

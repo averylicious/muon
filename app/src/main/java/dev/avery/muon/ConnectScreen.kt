@@ -1,30 +1,49 @@
 package dev.avery.muon
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun ConnectScreen(model: LibraryModel, allowLocalNetwork: () -> Unit) {
+internal fun ConnectScreen(model: LibraryModel, art: ConnectArt, sideways: Boolean, allowLocalNetwork: () -> Unit) {
     val context = LocalContext.current
     var nsd by remember { mutableStateOf(DiscoverySnapshot(DiscoveryStatus.IDLE)) }
     val discovery = remember { ServerDiscovery(context, { _, _ -> }, {}, { nsd = it }) }
@@ -54,13 +73,11 @@ internal fun ConnectScreen(model: LibraryModel, allowLocalNetwork: () -> Unit) {
     // saved address stopped answering. Exactly one answer is connected to without asking, once per
     // visit, and not over an address the user is typing; several are listed to choose from.
     var autoTried by rememberSaveable { mutableStateOf(false) }
-    var typed by rememberSaveable { mutableStateOf(false) }
-    // This screen outlives the load while it fades out; keep what it showed rather than flash the form.
+    var typing by rememberSaveable { mutableStateOf(false) }
+    // This screen outlives the load while it fades out, and keeps the step it was on.
     val leaving = model.endpoint != null || model.offline
-    val shown = remember { BooleanArray(1) }
-    // Without access there is nothing to wait for, and the form holds the card that asks for it.
-    if (!leaving) shown[0] = model.reconnecting && allowed
-    val reconnecting = shown[0]
+    // Without access there is nothing to wait for, only something to allow.
+    val reconnecting = model.reconnecting && allowed
     // Nothing is looked for until Android 17 allows it; granting access starts the scan. Nor while
     // reconnecting: asking every host at once would compete with the saved server's short timeout.
     LaunchedEffect(discovery, round, allowed, reconnecting) {
@@ -112,7 +129,7 @@ internal fun ConnectScreen(model: LibraryModel, allowLocalNetwork: () -> Unit) {
     LaunchedEffect(scan, model.busy, allowed, scanOwner) {
         if (!allowed || model.busy || scanOwner !== activeRound || scanOwner?.isCurrent() != true)
             return@LaunchedEffect
-        autoConnectTarget(scan, autoTried, typed)?.let { server ->
+        autoConnectTarget(scan, autoTried, typing)?.let { server ->
             autoTried = true
             model.address = server.origin
             model.connect()
@@ -123,80 +140,204 @@ internal fun ConnectScreen(model: LibraryModel, allowLocalNetwork: () -> Unit) {
         model.listenOffline()
     }
     BackHandler(model.choosingServer && !leaving) { model.reconnect() }
-    val colors = MaterialTheme.colorScheme
-    Column(Modifier.fillMaxSize().background(colors.surfaceContainer).verticalScroll(rememberScrollState())
-        .padding(horizontal = 16.dp).padding(bottom = 24.dp + LocalUnderBars.current)) {
-        if(storage!=StorageAvailability.Ready) Text(
-            if(storage==StorageAvailability.Failed) "Couldn't open saved copies. Files are safe; restart Muon to retry."
-            else "Opening saved copies…",style=MaterialTheme.typography.bodyMedium,
-            modifier=Modifier.padding(top=12.dp))
-        if (reconnecting) {
-            Reconnecting(model.address.removePrefix("http://"), model.progress, downloaded, ::playSaved) {
-                autoTried = true // The only server found may be the one being left.
-                model.chooseServer()
+    BackHandler(typing && !model.choosingServer && !model.busy && !leaving) { typing = false }
+    // Before the search's effect has run it is idle, which is not an answer yet.
+    val searching = scan.status == DiscoveryStatus.SEARCHING || scan.status == DiscoveryStatus.IDLE
+    val now = connectStep(reconnecting, model.busy, allowed, model.choosingServer, typing, searching, scan.servers.size,
+        tried = autoTried)
+    val kept = remember { arrayOf(now) }
+    if (!leaving) kept[0] = now
+    val step = kept[0]
+    SideEffect {
+        if (leaving) return@SideEffect
+        art.step = step
+        art.loaded = model.loadedShare
+        art.sideways = sideways
+    }
+    fun connect(server: DiscoveredServer) {
+        if (scanOwner !== activeRound || scanOwner?.isCurrent() != true) return
+        model.address = server.origin
+        model.connect()
+    }
+    fun rescan() { typing = false; round++ }
+    AnimatedContent(step, Modifier.fillMaxSize(), transitionSpec = {
+        (fadeIn(motionMedium()) + slideInVertically(motionSpatial()) { it / 24 }).togetherWith(fadeOut(motionShort()))
+    }, label = "connect step") { shown ->
+        ConnectPage(sideways, onTitlePlaced = { if (shown == step) art.titleTop = it }, title = {
+            if (shown == ConnectStep.AnotherServer) IconButton(onClick = { model.reconnect() },
+                modifier = Modifier.padding(bottom = 4.dp).offset(x = (-12).dp)
+                    .semantics { contentDescription = "Back to reconnecting" }) { MuonIcon("back") }
+            when (shown) {
+                ConnectStep.Reconnecting -> Title("Reconnecting…", "Saved copies play meanwhile.".takeIf { downloaded > 0 })
+                ConnectStep.AnotherServer -> Title("Another server", "Pick one on this network, or type its address.")
+                else -> Title("Bring your\nlibrary along.", "Stream Tauon on your local network.")
             }
-            return@Column
-        }
-        if (model.choosingServer) IconButton(onClick = { model.reconnect() },
-            modifier = Modifier.padding(top = 8.dp).semantics { contentDescription = "Back to reconnecting" }) { MuonIcon("back") }
-        // The greeting is bold, as Library's is, where the app's other titles are medium.
-        Text("Bring your\nlibrary along.", style = MaterialTheme.typography.screenTitle, fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = if (model.choosingServer) 8.dp else 40.dp))
-        Text("Stream Tauon on your local network.",
-            style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant,
-            modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 12.dp, bottom = 24.dp))
-        Surface(shape = RoundedCornerShape(28.dp), color = colors.surfaceContainerLowest, modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Server address", style = MaterialTheme.typography.titleSmall, color = colors.onSurfaceVariant)
-                OutlinedTextField(model.address, { model.address = it; typed = true },
-                    placeholder = { Text("192.168.1.10:7814") }, singleLine = true, shape = RoundedCornerShape(16.dp),
-                    enabled = !model.busy, modifier = Modifier.fillMaxWidth())
-                // Without local network access, Connect asks for it first and connects once granted.
-                // Separate controls cancel a pressed gesture when the loading state changes;
-                // a released Cancel must not turn into a new Connect action at completion.
-                if (model.busy) OutlinedButton(onClick = {
-                    autoTried = true // A discovery result must not immediately restart a cancelled load.
-                    model.cancelLoad()
-                }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
-                    Text("Cancel", style = MaterialTheme.typography.titleMedium)
-                } else Button(onClick = { if (allowed) model.connect() else allowLocalNetwork() },
-                    enabled = model.address.isNotBlank(),
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
-                    Text("Connect", style = MaterialTheme.typography.titleMedium)
-                }
-                if (model.busy) {
-                    LinearWavyProgressIndicator(Modifier.fillMaxWidth())
-                    if (model.progress.isNotEmpty()) Text(model.progress, style = MaterialTheme.typography.bodySmall,
-                        color = colors.onSurfaceVariant)
-                }
+        }) {
+            when (storage) {
+                StorageAvailability.Ready -> Unit
+                StorageAvailability.Failed -> Note("Couldn't open saved copies. Files are safe; restart Muon to retry.")
+                else -> Note("Opening saved copies…")
             }
-        }
-        if (!allowed) {
-            // Android 17 asks before apps reach devices on the local network; say why before it does.
-            Surface(shape = RoundedCornerShape(24.dp), color = colors.secondaryContainer, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
-                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Allow local network access", style = MaterialTheme.typography.titleMedium, color = colors.onSecondaryContainer)
-                    Text("Needed to find Tauon and stream your music on Wi-Fi.",
-                        style = MaterialTheme.typography.bodyMedium, color = colors.onSecondaryContainer)
-                    FilledTonalButton(onClick = allowLocalNetwork, modifier = Modifier.align(Alignment.End)) {
-                        Text(if (LocalNetworkState.denied) "Open settings" else "Allow")
+            if (!shown.waiting) model.error?.let { ErrorCard(it, modifier = Modifier) }
+            when (shown) {
+                ConnectStep.Reconnecting -> {
+                    Status(model.address.removePrefix("http://"), model.progress,
+                        "On a VPN? Allow LAN access".takeIf { model.progress == NOT_ANSWERING }) { ConnectLoader() }
+                    if (downloaded > 0) PlaySavedButton(saved, downloaded, ::playSaved)
+                    TextButton(onClick = {
+                        autoTried = true // The only server found may be the one being left.
+                        model.chooseServer()
+                    }, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Use another server") }
+                }
+                ConnectStep.Connecting -> {
+                    Status(model.address.removePrefix("http://"), model.progress) { ConnectLoader() }
+                    val loaded by animateFloatAsState(model.loadedShare ?: 0f, WavyProgressIndicatorDefaults.ProgressAnimationSpec, label = "loaded")
+                    LinearWavyProgressIndicator(progress = { loaded }, modifier = Modifier.fillMaxWidth())
+                    FilledTonalButton(onClick = {
+                        autoTried = true // A discovery result must not immediately restart a cancelled load.
+                        model.cancelLoad()
+                    }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Cancel") }
+                }
+                // Android 17 asks before apps reach devices on the local network; say why before it does.
+                ConnectStep.Allow -> {
+                    Status("Allow local network access", "Needed to find Tauon and stream your music on Wi-Fi.") {
+                        MuonIcon("wifi", Modifier.size(32.dp))
+                    }
+                    WideButton(if (LocalNetworkState.denied) "Open settings" else "Allow", onClick = allowLocalNetwork)
+                }
+                ConnectStep.Looking -> {
+                    Status("Looking for Tauon…", "On this Wi-Fi") { ConnectLoader() }
+                    TextButton(onClick = { typing = true }, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Enter address") }
+                }
+                ConnectStep.Found -> {
+                    ServerRows(scan.servers, searching, ::connect, ::rescan)
+                    TextButton(onClick = { typing = true }, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Enter address") }
+                }
+                ConnectStep.NotFound -> {
+                    Status("No server found", "Check Tauon's remote control or enter its address.") { MuonIcon("info", Modifier.size(32.dp)) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilledTonalButton(onClick = ::rescan, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text("Scan again") }
+                        FilledTonalButton(onClick = { typing = true }, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text("Enter address") }
                     }
                 }
-            }
-        } else model.error?.let { ErrorCard(it, modifier = Modifier.padding(top = 12.dp)) }
-
-        GroupHeading("On this network")
-        val found = scan.servers
-        val rows = found.size + 1
-        found.forEachIndexed { i, server ->
-            // Choosing a server connects to it: there is nothing left to confirm.
-            GroupRow(groupShape(i, rows), onClick = {
-                if (scanOwner === activeRound && scanOwner?.isCurrent() == true) {
-                    model.address = server.origin
-                    model.connect()
+                ConnectStep.Address -> {
+                    AddressForm(model, focused = true)
+                    TextButton(onClick = ::rescan, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Scan again") }
                 }
-            },
-                enabled = !model.busy, label = "Connect") {
+                ConnectStep.AnotherServer -> {
+                    ServerRows(scan.servers, searching, ::connect, ::rescan)
+                    AddressForm(model, focused = false)
+                }
+            }
+            if (!shown.waiting && downloaded > 0) GroupRow(groupShape(0, 1), onClick = ::playSaved, enabled = true, label = "Open saved copies") {
+                Column(Modifier.weight(1f)) {
+                    Text("Saved copies", style = MaterialTheme.typography.titleMedium)
+                    Text("${copyCount(downloaded)} · offline only", style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Text("Open", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            }
+            if (shown != ConnectStep.Reconnecting) Text("Tauon's API has no login or encryption. Only connect on a network you trust.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 6.dp))
+        }
+    }
+}
+
+// The title over the art and the panel under it, both resting on the bottom of the screen where a thumb is,
+// or side by side when [sideways]. [onTitlePlaced] takes the title's top in the root, in pixels.
+@Composable
+private fun ConnectPage(sideways: Boolean, onTitlePlaced: (Float) -> Unit, title: @Composable ColumnScope.() -> Unit,
+    panel: @Composable ColumnScope.() -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val under = LocalUnderBars.current
+    // The keyboard covers the bars, so only what it adds to them counts.
+    val keyboard = Modifier.windowInsetsPadding(WindowInsets.ime.exclude(WindowInsets(bottom = under)))
+    val heading = Modifier.onGloballyPositioned { onTitlePlaced(it.positionInRoot().y) }
+    val inPanel: @Composable (Modifier) -> Unit = { modifier ->
+        Column(modifier.widthIn(max = PANEL_CONTENT_WIDTH).padding(start = 18.dp, end = 18.dp, top = 22.dp, bottom = 22.dp + under),
+            verticalArrangement = Arrangement.spacedBy(12.dp), content = panel)
+    }
+    if (sideways) Row(keyboard.fillMaxSize()) {
+        Column(Modifier.weight(0.45f).fillMaxHeight().verticalScroll(rememberScrollState(), reverseScrolling = true)
+            .padding(start = 24.dp, end = 16.dp, top = 24.dp, bottom = 24.dp + under).then(heading), verticalArrangement = Arrangement.Bottom, content = title)
+        Surface(Modifier.weight(0.55f).fillMaxHeight(), RoundedCornerShape(topStart = PANEL_CORNER, bottomStart = PANEL_CORNER), colors.surfaceContainerHigh) {
+            Box(Modifier.verticalScroll(rememberScrollState()), contentAlignment = Alignment.TopCenter) { inPanel(Modifier.fillMaxWidth()) }
+        }
+    } else BoxWithConstraints(keyboard.fillMaxSize()) {
+        val screen = maxHeight
+        Column(Modifier.verticalScroll(rememberScrollState()).heightIn(min = screen), verticalArrangement = Arrangement.Bottom) {
+            Column(Modifier.padding(start = 24.dp, end = 24.dp, top = ART_ROOM, bottom = 22.dp).then(heading), content = title)
+            Surface(Modifier.fillMaxWidth(), RoundedCornerShape(topStart = PANEL_CORNER, topEnd = PANEL_CORNER), colors.surfaceContainerHigh) {
+                Box(contentAlignment = Alignment.TopCenter) { inPanel(Modifier.fillMaxWidth()) }
+            }
+        }
+    }
+}
+
+private val PANEL_CORNER = 32.dp
+private val PANEL_CONTENT_WIDTH = 560.dp
+
+// Kept for the art above the title when the text is too large for the screen and the page scrolls.
+private val ART_ROOM = 72.dp
+
+@Composable
+private fun Title(text: String, below: String?) {
+    // Bold, as Library's greeting is, where the app's other titles are medium.
+    Text(text, style = MaterialTheme.typography.screenTitle, fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() })
+    if (below != null) Text(below, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = 8.dp))
+}
+
+@Composable
+private fun Note(text: String) = Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 6.dp))
+
+@Composable
+private fun Status(text: String, below: String, hint: String? = null, leading: @Composable () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp).heightIn(min = 56.dp).semantics(mergeDescendants = true) {
+        liveRegion = LiveRegionMode.Polite
+    }, verticalAlignment = Alignment.CenterVertically) {
+        CompositionLocalProvider(LocalContentColor provides colors.primary) { leading() }
+        Column(Modifier.weight(1f).padding(start = 16.dp)) {
+            Text(text, style = MaterialTheme.typography.titleMedium, overflow = TextOverflow.Ellipsis, maxLines = 2)
+            if (below.isNotEmpty()) Text(below, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+            if (hint != null) Text(hint, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun WideButton(text: String, enabled: Boolean = true, onClick: () -> Unit) =
+    Button(onClick = onClick, enabled = enabled, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+        Text(text, style = MaterialTheme.typography.titleMedium)
+    }
+
+// Without local network access, Connect is not reachable: [ConnectStep.Allow] comes first.
+@Composable
+private fun AddressForm(model: LibraryModel, focused: Boolean) {
+    val focus = remember { FocusRequester() }
+    if (focused) LaunchedEffect(Unit) { focus.requestFocus() }
+    val ready = model.address.isNotBlank()
+    Text("Server address", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 6.dp))
+    OutlinedTextField(model.address, { model.address = it }, placeholder = { Text("192.168.1.10:7814") }, singleLine = true,
+        shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth().focusRequester(focus),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
+        keyboardActions = KeyboardActions(onGo = { if (ready) model.connect() }))
+    WideButton("Connect", enabled = ready) { model.connect() }
+}
+
+// Choosing a server connects to it: there is nothing left to confirm.
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun ServerRows(servers: List<DiscoveredServer>, searching: Boolean, choose: (DiscoveredServer) -> Unit, rescan: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Column {
+        Text("On this network", style = MaterialTheme.typography.titleSmall, color = colors.onSurfaceVariant,
+            modifier = Modifier.padding(start = 6.dp, bottom = 8.dp))
+        servers.forEachIndexed { i, server ->
+            GroupRow(groupShape(i, servers.size + 1), onClick = { choose(server) }, enabled = true, label = "Connect") {
                 Column(Modifier.weight(1f)) {
                     Text(server.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(server.origin.removePrefix("http://"), style = MaterialTheme.typography.bodyMedium,
@@ -205,79 +346,45 @@ internal fun ConnectScreen(model: LibraryModel, allowLocalNetwork: () -> Unit) {
                 Text("Use", style = MaterialTheme.typography.labelLarge, color = colors.primary)
             }
         }
-        val searching = scan.status == DiscoveryStatus.SEARCHING
-        GroupRow(groupShape(rows - 1, rows), onClick = { round++ }, enabled = allowed && !searching && !model.busy, label = "Scan again") {
+        GroupRow(groupShape(servers.size, servers.size + 1), onClick = rescan, enabled = !searching, label = "Scan again") {
             if (searching) {
-                ExpressiveLoader(Modifier.size(24.dp))
+                LoadingIndicator(Modifier.size(24.dp))
                 Text("Looking for Tauon…", style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant,
                     modifier = Modifier.padding(start = 16.dp))
             } else Column {
-                Text(if (allowed) "Scan again" else "Network access needed",
-                    style = MaterialTheme.typography.titleMedium, color = colors.primary)
-                if (!allowed) Text("Allow local network access above.",
-                    style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-                else if (found.isEmpty()) Text("No server found. Check Tauon's remote control or enter its address.",
+                Text("Scan again", style = MaterialTheme.typography.titleMedium, color = colors.primary)
+                if (servers.isEmpty()) Text("No server found. Check Tauon's remote control.",
                     style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
             }
         }
-
-        if (downloaded > 0) {
-            GroupHeading("On this phone")
-            GroupRow(groupShape(0, 1), onClick = ::playSaved, enabled = true, label = "Open saved copies") {
-                Column(Modifier.weight(1f)) {
-                    Text("Saved copies", style = MaterialTheme.typography.titleMedium)
-                    Text("${copyCount(downloaded)} · offline only",
-                        style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-                }
-                Text("Open", style = MaterialTheme.typography.labelLarge, color = colors.primary)
-            }
-        }
-
-        Text("Tauon's API has no login or encryption. Only connect on a network you trust.",
-            style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant,
-            modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 28.dp))
     }
 }
+
+private const val SAVED_COVERS = 3
+
+@Composable
+private fun PlaySavedButton(saved: SavedLibraryState, copies: Long, play: () -> Unit) {
+    val covers = remember(saved) {
+        (saved as? SavedLibraryState.Ready)?.items.orEmpty().asSequence().filter { it.complete }.mapNotNull { it.coverUrl() }
+            .distinct().take(SAVED_COVERS).toList()
+    }
+    val colors = MaterialTheme.colorScheme
+    Button(onClick = play, modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
+        contentPadding = PaddingValues(start = 14.dp, end = 20.dp, top = 8.dp, bottom = 8.dp)) {
+        if (covers.isNotEmpty()) Row(Modifier.padding(end = 14.dp).clearAndSetSemantics {}, horizontalArrangement = Arrangement.spacedBy((-24).dp)) {
+            covers.forEach { Artwork(it, Modifier.size(40.dp).border(2.dp, colors.primary, COVER_SHAPE).padding(2.dp).clip(COVER_SHAPE)) }
+        }
+        Column(Modifier.weight(1f)) {
+            Text("Play saved copies", style = MaterialTheme.typography.titleMedium)
+            Text("${copyCount(copies)} on this phone", style = MaterialTheme.typography.bodySmall)
+        }
+        MuonIcon("play")
+    }
+}
+
+private val COVER_SHAPE = RoundedCornerShape(10.dp)
 
 private fun copyCount(copies: Long) = "$copies ${if (copies == 1L) "copy" else "copies"}"
-
-@Composable
-private fun Reconnecting(address: String, status: String, copies: Long, playSaved: () -> Unit, chooseServer: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    Text("Reconnecting…", style = MaterialTheme.typography.screenTitle, fontWeight = FontWeight.Bold,
-        modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 40.dp))
-    if (copies > 0) Text("Saved copies play meanwhile.",
-        style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant,
-        modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 12.dp))
-    Surface(shape = RoundedCornerShape(28.dp), color = colors.surfaceContainerLowest,
-        modifier = Modifier.fillMaxWidth().padding(top = 24.dp)) {
-        Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
-            ExpressiveLoader(Modifier.size(40.dp))
-            Column(Modifier.weight(1f).padding(start = 16.dp)) {
-                Text(address, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(status, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-                if (status == NOT_ANSWERING) Text("On a VPN? Allow LAN access",
-                    style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-            }
-        }
-    }
-    if (copies > 0) {
-        Button(onClick = playSaved, modifier = Modifier.fillMaxWidth().padding(top = 24.dp).heightIn(min = 56.dp)) {
-            Text("Play saved copies", style = MaterialTheme.typography.titleMedium)
-        }
-        Text(copyCount(copies), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant,
-            textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
-    }
-    TextButton(onClick = chooseServer, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
-        Text("Use another server")
-    }
-}
-
-@Composable
-private fun GroupHeading(text: String) {
-    Text(text, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(start = 8.dp, top = 28.dp, bottom = 8.dp))
-}
 
 private fun groupShape(index: Int, count: Int) = RoundedCornerShape(
     topStart = if (index == 0) 24.dp else 4.dp, topEnd = if (index == 0) 24.dp else 4.dp,
@@ -296,4 +403,4 @@ private fun GroupRow(shape: RoundedCornerShape, onClick: () -> Unit, enabled: Bo
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun ExpressiveLoader(modifier: Modifier) = LoadingIndicator(modifier)
+private fun ConnectLoader() = LoadingIndicator(Modifier.size(44.dp))

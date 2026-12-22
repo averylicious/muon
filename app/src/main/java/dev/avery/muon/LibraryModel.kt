@@ -22,6 +22,8 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
     var busy by mutableStateOf(false); private set
     var error by mutableStateOf<String?>(null); private set
     var progress by mutableStateOf(""); private set
+    /** Playlists loaded so far, 0 to 1; null until the server has answered, and when nothing is loading. */
+    var loadedShare by mutableStateOf<Float?>(null); private set
     /** The library is only the saved copies. */
     var offline by mutableStateOf(false); private set
     /** The saved server is being connected to at launch, or copies are being opened instead of it. */
@@ -39,7 +41,10 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
 
     fun refreshSaved() { savedLibrary.refresh() }
 
-    private val loads = LibraryLoads(viewModelScope) { busy = it; if (!it) reconnecting = false }
+    private val loads = LibraryLoads(viewModelScope) {
+        busy = it
+        if (!it) { reconnecting = false; loadedShare = null }
+    }
     val allTracks: List<TauonTrack> get() = libraryTracks(tracksByPlaylist,
         playlists.asSequence().map { it.id }.asIterable())
     init { reconnect() }
@@ -58,6 +63,7 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
     /** Stops reconnecting, so the fallback to saved copies can't close the form while it is in use. */
     fun chooseServer() {
         cancelLoad()
+        address = ""
         choosingServer = true
     }
 
@@ -83,6 +89,7 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
                 lists.forEachIndexed { i, list ->
                     ensureCurrent()
                     progress = "Loading playlists ${i + 1} / ${lists.size}"
+                    loadedShare = i.toFloat() / lists.size
                     // A failed playlist does not discard the others.
                     val songs = try { api.tracks(list.id) }
                     catch (failure: CancellationException) { throw failure }
@@ -90,6 +97,7 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
                     if (songs != null) loaded[list.id] = songs
                 }
                 ensureCurrent()
+                loadedShare = 1f
                 // Playlist IDs mean nothing on another server.
                 val previous = tracksByPlaylist.takeIf { endpoint?.origin == e.origin && !offline }
                 val load = combineLoad(lists, loaded, previous)

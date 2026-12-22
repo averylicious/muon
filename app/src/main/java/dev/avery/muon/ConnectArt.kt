@@ -1,0 +1,249 @@
+package dev.avery.muon
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MaterialShapes
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.toPath
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.graphics.shapes.Morph
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+private const val SHAPE_TURN_DEG_PER_SEC = 6f
+private const val LINES_TURN_DEG_PER_SEC = 4f
+private const val SHAPE_CYCLE_SEC = 26f
+private const val LINE_STEP_SEC = 2.4f
+private const val WAVE_CROSS_SEC = 19f
+// How quickly the shape and the wave close in on a new place: most of the way in half a second.
+private const val ART_GLIDE_PER_SEC = 5f
+// A frame after a long stall moves things as far as this, rather than by the whole stall.
+private const val ART_MAX_FRAME_SEC = 0.05f
+internal const val ART_LINES = 9
+/** Where a line growing out from under the shape is clear of it all round, and starts to show. */
+internal const val LINE_CLEAR = 0.8f
+
+/** The shape's centre and outer radius, in pixels. */
+internal data class ArtPlace(val x: Float, val y: Float, val radius: Float)
+
+/** [loaded] is the share of the library loaded, 0 to 1, or null before the server has answered. */
+internal fun artPlace(step: ConnectStep, loaded: Float?, width: Float, height: Float, sideways: Boolean): ArtPlace {
+    // Sideways, the art keeps to the half the panel leaves free.
+    if (sideways) return when {
+        loaded != null -> ArtPlace(0.22f * width, 0.40f * height, (0.20f + 0.14f * loaded) * height)
+        step.waiting -> ArtPlace(0.10f * width, 0.30f * height, 0.42f * height)
+        else -> ArtPlace(0.08f * width, 0.22f * height, 0.38f * height)
+    }
+    return when {
+        loaded != null -> ArtPlace(0.5f * width, 0.61f * width, (0.295f + 0.195f * loaded) * width)
+        step.waiting -> ArtPlace(0.867f * width, 0.303f * width, 0.49f * width)
+        step == ConnectStep.AnotherServer -> ArtPlace(0.94f * width, 0.10f * width, 0.355f * width)
+        step == ConnectStep.Found -> ArtPlace(0.94f * width, 0.154f * width, 0.365f * width)
+        else -> ArtPlace(0.95f * width, 0.246f * width, 0.445f * width)
+    }
+}
+
+/**
+ * 1 is Material's nine-sided cookie, -1 its twelve-sided one and 0 a circle. Going from one cookie to the
+ * other through the circle keeps every shape between them even; their bumps don't line up, so a direct morph
+ * is lumpy halfway.
+ */
+internal fun artLobes(seconds: Float): Float {
+    val at = (seconds / SHAPE_CYCLE_SEC).mod(1f)
+    return when {
+        at < 0.3f -> 1f
+        at < 0.5f -> cos(PI.toFloat() * (at - 0.3f) / 0.2f)
+        at < 0.8f -> -1f
+        else -> -cos(PI.toFloat() * (at - 0.8f) / 0.2f)
+    }
+}
+
+/** [at] counts lines outwards from the shape's edge, which is 0; the result is in the shape's own radii. */
+internal fun lineRadius(at: Float): Float = 1.02f + 0.2f * at
+
+/** How much of the cookie is left in a line, 1 to 0: rounder the further out it is. */
+internal fun lineLobes(at: Float): Float = (0.72f - 0.07f * at).coerceIn(0f, 1f)
+
+internal fun lineAlpha(at: Float): Float =
+    0.46f * (1f - at / (ART_LINES + 0.5f)).coerceAtLeast(0f) * ((at - LINE_CLEAR) / (1f - LINE_CLEAR)).coerceIn(0f, 1f)
+
+/**
+ * The lines' way out to the next one's place, 0 until 1, where the picture is the same again. Once no longer
+ * [pulsing] they finish the step they are on and rest at 0.
+ */
+internal fun stepLines(way: Float, pulsing: Boolean, dt: Float): Float {
+    if (!pulsing && way == 0f) return 0f
+    val next = way + dt / LINE_STEP_SEC
+    return if (next < 1f) next else if (pulsing) next.mod(1f) else 0f
+}
+
+internal fun artGlide(from: Float, to: Float, dt: Float): Float = to + (from - to) * exp(-ART_GLIDE_PER_SEC * dt)
+
+/** What the Connect screen tells the art behind it, which is drawn by the app's root to reach the screen's edges. */
+@Stable
+internal class ConnectArt {
+    var step by mutableStateOf(ConnectStep.Looking)
+    var loaded by mutableStateOf<Float?>(null)
+    var sideways by mutableStateOf(false)
+    /** The title's top in the root, in pixels, for the wave behind it; NaN until it is placed. */
+    var titleTop by mutableFloatStateOf(Float.NaN)
+}
+
+// Plain fields, all read while drawing; [frame] alone is state, and one write a frame redraws once.
+private class ArtMotion {
+    var frame by mutableLongStateOf(0L)
+    var seconds = 0f
+    var lines = 0f
+    var place: ArtPlace? = null
+    var wave = Float.NaN
+    var size = Size.Zero
+
+    fun step(dt: Float, art: ConnectArt) {
+        seconds += dt
+        lines = stepLines(lines, art.step.waiting && art.loaded == null, dt)
+        val to = artPlace(art.step, art.loaded, size.width, size.height, art.sideways)
+        place = place?.let { ArtPlace(artGlide(it.x, to.x, dt), artGlide(it.y, to.y, dt), artGlide(it.radius, to.radius, dt)) } ?: to
+        wave = if (wave.isNaN() || art.titleTop.isNaN()) art.titleTop else artGlide(wave, art.titleTop, dt)
+    }
+
+    fun settle(art: ConnectArt) {
+        place = artPlace(art.step, art.loaded, size.width, size.height, art.sideways)
+        wave = art.titleTop
+    }
+}
+
+/** The big shape, the contour lines around it and the wave the title stands on. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun ConnectBackdrop(art: ConnectArt, modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
+    val context = LocalContext.current
+    val animate = remember(context) { systemAnimationsOn(context) }
+    val shapes by produceState<ArtShapes?>(null) { value = withContext(Dispatchers.Default) { ArtShapes() } }
+    val motion = remember { ArtMotion() }
+    LaunchedEffect(animate) {
+        if (!animate) return@LaunchedEffect
+        var last = withFrameNanos { it }
+        while (true) {
+            val now = withFrameNanos { it }
+            if (motion.size != Size.Zero) motion.step(((now - last) / 1e9f).coerceAtMost(ART_MAX_FRAME_SEC), art)
+            last = now
+            motion.frame = now
+        }
+    }
+    Box(modifier.background(colors.background)) {
+        val drawn = shapes ?: return@Box
+        // A layer of its own, so a frame records this drawing and nothing else of the app.
+        Spacer(Modifier.fillMaxSize().graphicsLayer {}.drawBehind {
+            motion.frame
+            motion.size = size
+            if (!animate || motion.place == null) motion.settle(art)
+            val place = motion.place ?: return@drawBehind
+            for (n in 0 until ART_LINES) {
+                val at = n + motion.lines
+                val alpha = lineAlpha(at)
+                if (alpha <= 0f) continue
+                val across = 2f * place.radius * lineRadius(at)
+                // Each a little further round than the last, as contours of one hill never quite repeat.
+                placed(place, across, motion.seconds * LINES_TURN_DEG_PER_SEC + at * 3f) {
+                    drawPath(drawn.line(lineLobes(at)), colors.primary, alpha = alpha, style = Stroke(1.5.dp.toPx() / across))
+                }
+            }
+            placed(place, 2f * place.radius, motion.seconds * SHAPE_TURN_DEG_PER_SEC) {
+                drawPath(drawn.shape(artLobes(motion.seconds)), colors.primaryContainer)
+            }
+            if (!art.sideways && !motion.wave.isNaN())
+                drawWave(drawn.wave, motion.wave - WAVE_ABOVE_TITLE.toPx(), motion.seconds, colors.surfaceContainerLow)
+        })
+    }
+}
+
+// Draws a path of the unit box as [across] pixels, turned about the shape's centre.
+private inline fun DrawScope.placed(at: ArtPlace, across: Float, degrees: Float, draw: DrawScope.() -> Unit) =
+    withTransform({
+        translate(at.x - across / 2f, at.y - across / 2f)
+        rotate(degrees, Offset(across / 2f, across / 2f))
+        scale(across, across, Offset.Zero)
+    }) { draw() }
+
+private val WAVE_ABOVE_TITLE = 34.dp
+private val WAVE_RISE = 16.dp
+
+private fun DrawScope.drawWave(path: Path, top: Float, seconds: Float, color: Color) {
+    if (top >= size.height) return
+    val rise = WAVE_RISE.toPx()
+    // Two waves side by side in one unit each: a whole wave's shift looks the same as none.
+    withTransform({
+        translate(-(seconds / WAVE_CROSS_SEC).mod(1f) * size.width, top)
+        scale(size.width, rise, Offset.Zero)
+    }) { drawPath(path, color) }
+    drawRect(color, Offset(0f, top + rise - 1f), Size(size.width, size.height - top - rise + 1f))
+}
+
+// Material's own shapes, in the unit box. Paths are kept, as building one from a morph is the costly part.
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+private class ArtShapes {
+    private val nine = Morph(MaterialShapes.Circle, MaterialShapes.Cookie9Sided)
+    private val twelve = Morph(MaterialShapes.Circle, MaterialShapes.Cookie12Sided)
+    private val filled = Path()
+    private var filledLobes = Float.NaN
+    private val lines = arrayOfNulls<Path>(LINE_LEVELS + 1)
+    val wave = Path().apply {
+        moveTo(0f, 0f)
+        for (n in 0 until 2) {
+            cubicTo(n + 0.18f, -1f, n + 0.32f, -1f, n + 0.5f, 0f)
+            cubicTo(n + 0.68f, 1f, n + 0.82f, 1f, n + 1f, 0f)
+        }
+        lineTo(2f, 1f)
+        lineTo(0f, 1f)
+        close()
+    }
+
+    fun shape(lobes: Float): Path {
+        if (lobes != filledLobes) {
+            (if (lobes >= 0f) nine else twelve).toPath(abs(lobes), filled)
+            filledLobes = lobes
+        }
+        return filled
+    }
+
+    fun line(lobes: Float): Path {
+        val level = (lobes * LINE_LEVELS).roundToInt()
+        return lines[level] ?: nine.toPath(level.toFloat() / LINE_LEVELS, Path()).also { lines[level] = it }
+    }
+
+    private companion object {
+        /** Neighbouring levels differ by under half a pixel on the largest line. */
+        const val LINE_LEVELS = 160
+    }
+}
