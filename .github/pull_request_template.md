@@ -1,40 +1,41 @@
-## Change
+<!-- Aim for a one-minute read. Delete any section or line that has nothing to say. -->
 
-<!-- Problem and resulting behaviour, proportional to the change. -->
+## Why
 
-## Integration
+<!-- The problem, and what the user asked for. -->
 
-- Track / destination: <!-- main or gen-5-living-surfaces -->
-- Destination commit included in this head: <!-- full SHA; refresh before merging -->
-- Cross-track source / forward-sync: <!-- source PR/commit, sync needed, or not applicable -->
-- Shared contracts affected: <!-- settings/schema, storage, playback/API, build/CI, or None -->
+## What changed
 
-## Agent attribution
+<!-- Behaviour first. Mention a rejected alternative only if a reviewer would ask about it. -->
 
-- Implementation: <!-- actual model; tool/client; effort if known -->
-- Other contributors: <!-- model and role, or None -->
-- Review: Pending user-requested Astra review.
+## Who did what
 
-## Validation
+- Implementation: <!-- model; tool or client; effort if known -->
+- Review: <!-- One line per review that happened, in one of these forms:
+  Self-review by <model>: <what it read and what it found>
+  Subagent review by <model>: <what it found and what you changed>
+  Independent review by <the user, or another session's model>: <result> -->
+
+## Verification
 
 - Built commit: <!-- full SHA -->
-- Automated checks: <!-- Actions run link; disclose failures and unrun checks -->
-- Manual QA: Pending user testing. <!-- Docs-only: Not needed; no app behaviour changed. -->
-- Comments: <!-- new comments only for unique or non-standard logic; tools/check_comments.py passes -->
-- Limitations: <!-- unverified behaviour, or None identified within scope -->
+- Checks: <!-- run links; say what failed or did not run -->
+- On a device: <!-- what was driven and on which build, "Pending user testing", or "Not needed" and why -->
+- Not verified: <!-- what could still be wrong -->
 
 ## Test build
 
-<!-- Docs-only: link the run and write "No APK generated; device QA not needed". -->
+<!-- Delete this section when CI built no APK. -->
 
-- Actions run:
-- Canary APK artifact: <!-- app-debug-<full-SHA> -->
-- Version / run number:
+- Canary: <!-- version, run link and app-debug-<full SHA> -->
 
-## Manual checks
+## For you to check
 
-<!-- Short steps and expected results, or Not needed. -->
+<!-- Short steps with the expected result. Delete this section when the user has nothing to test. -->
 
-## Handoff
+## Integration
 
-<!-- Remaining work; merge under the AGENTS.md standing permissions or leave open at the user's request. Self-review is not independent review; a merge is not a Stable release. -->
+- Destination: <!-- main or gen-5-living-surfaces, and the destination commit this head includes -->
+- Affects: <!-- settings or schema, storage, playback or API, build or CI. Delete if none. -->
+- Sync: <!-- source PR or commit, and any sync still needed. Delete if none. -->
+- Merge: <!-- when checks pass, or what it waits for -->
