@@ -25,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -55,7 +56,7 @@ internal fun libraryHeaderHeight(windowHeight: Float, fontScale: Float): Float? 
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun LibraryHeader(tracks: Int, expandedHeight: Float?, titled: Boolean, offline: Boolean,
+private fun LibraryHeader(subtitle: String?, expandedHeight: Float?, titled: Boolean, offline: Boolean,
     scrollBehavior: TopAppBarScrollBehavior) {
     // Clear, for the art behind the page ([GroundArt]).
     val colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent, scrolledContainerColor = Color.Transparent)
@@ -69,7 +70,7 @@ private fun LibraryHeader(tracks: Int, expandedHeight: Float?, titled: Boolean, 
             colors = colors, windowInsets = insets)
     } else {
         LargeTopAppBar(
-            title = { Greeting(tracks, offline) },
+            title = { Greeting(subtitle, offline) },
             colors = colors,
             expandedHeight = expandedHeight.dp,
             windowInsets = insets,
@@ -80,7 +81,7 @@ private fun LibraryHeader(tracks: Int, expandedHeight: Float?, titled: Boolean, 
 
 /** Bold, because regular weight reads wrong on a two-line greeting. */
 @Composable
-private fun Greeting(tracks: Int, offline: Boolean) {
+private fun Greeting(subtitle: String?, offline: Boolean) {
     val collapsed = inCollapsedBarSlot()
     if (collapsed) {
         Text("Library", style = MaterialTheme.typography.barTitle,
@@ -95,7 +96,7 @@ private fun Greeting(tracks: Int, offline: Boolean) {
                 fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         // The count is left to each view's own bar.
-        if (tracks > 0) Text(if (offline) "Offline · songs saved on this phone" else "Streaming from Tauon on your desktop",
+        if (subtitle != null) Text(subtitle,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -128,6 +129,8 @@ private fun rememberHourOfDay(): State<Int> = produceState(LocalTime.now().hour)
  *
  * [titled] false, beside a navigation rail, leaves a window too short for the greeting with no bar.
  *
+ * [beside] stands at the end of the views' row.
+ *
  * The collapsing bar's nested scroll sits *inside* the pull container, so a drag down at the top
  * unfolds the greeting, and only a further pull refreshes.
  */
@@ -135,14 +138,15 @@ private fun rememberHourOfDay(): State<Int> = produceState(LocalTime.now().hour)
 @Composable
 internal fun LibraryTop(tracks: Int, view: LibraryView, choose: (LibraryView) -> Unit,
     refreshing: Boolean, refresh: () -> Unit, bar: TopAppBarState = rememberTopAppBarState(),
-    titled: Boolean = true, offline: Boolean = false, art: GroundArt? = null, content: @Composable BoxScope.() -> Unit) {
+    titled: Boolean = true, subtitle: String = "Streaming from Tauon on your desktop", offline: Boolean = false, art: GroundArt? = null,
+    views: List<LibraryView> = LibraryView.entries, beside: (@Composable () -> Unit)? = null, content: @Composable BoxScope.() -> Unit) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val expanded = libraryHeaderHeight(maxHeight.value, LocalDensity.current.fontScale)
         SideEffect { art?.headerFits = expanded != null }
         val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(bar)
         Column(Modifier.fillMaxSize()) {
-            LibraryHeader(tracks, expanded, titled, offline, scrollBehavior)
-            LibraryChips(view, choose)
+            LibraryHeader(subtitle.takeIf { tracks > 0 }, expanded, titled, offline, scrollBehavior)
+            LibraryChips(view, choose, views, beside)
             LibraryPane(refreshing, refresh) {
                 Box(Modifier.fillMaxSize().then(
                     if (expanded != null) Modifier.nestedScroll(scrollBehavior.nestedScrollConnection)
@@ -177,8 +181,14 @@ internal fun LibraryPane(refreshing: Boolean, refresh: () -> Unit, content: @Com
 }
 
 @Composable
-internal fun LibraryChips(view: LibraryView, choose: (LibraryView) -> Unit) {
-    ConnectedViews(view, choose)
+internal fun LibraryChips(view: LibraryView, choose: (LibraryView) -> Unit, views: List<LibraryView> = LibraryView.entries,
+    beside: (@Composable () -> Unit)? = null) {
+    if (beside == null) ConnectedViews(view, views, choose, Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp))
+    else Row(Modifier.padding(start = 24.dp, end = 16.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        ConnectedViews(view, views, choose, Modifier.weight(1f))
+        Spacer(Modifier.width(8.dp))
+        beside()
+    }
 }
 
 /**
@@ -188,7 +198,6 @@ internal fun LibraryChips(view: LibraryView, choose: (LibraryView) -> Unit) {
 @Composable
 internal fun <T> SortBar(count: String?, options: List<T>, current: T, label: (T) -> String, inset: Dp = 0.dp,
     choose: (T) -> Unit) {
-    var open by remember { mutableStateOf(false) }
     // [inset]: room the container already leaves, as the album grid's padding does.
     Row(Modifier.fillMaxWidth().padding(start = 24.dp - inset, end = (12.dp - inset).coerceAtLeast(0.dp)),
         verticalAlignment = Alignment.CenterVertically) {
@@ -196,30 +205,37 @@ internal fun <T> SortBar(count: String?, options: List<T>, current: T, label: (T
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         else Spacer(Modifier.weight(1f))
-        Box {
-            // Without the chevron the order reads as a label.
-            val order: @Composable RowScope.() -> Unit = {
-                Text(label(current), maxLines = 1)
-                Spacer(Modifier.width(4.dp))
-                MuonIcon("collapse", Modifier.size(18.dp))
-            }
-            val described = Modifier.semantics { contentDescription = "Order: ${label(current)}" }
-            FilledTonalButton(onClick = { open = true }, modifier = described,
-                contentPadding = PaddingValues(start = 16.dp, end = 12.dp), content = order)
-            DropdownMenuPopup(expanded = open, onDismissRequest = { open = false }) {
-                DropdownMenuGroup(shapes = MenuDefaults.groupShape(0, 1)) {
-                    options.forEachIndexed { index, option ->
-                        SelectableDropdownMenuItem(selected = option == current,
-                            onClick = { open = false; choose(option) },
-                            text = { Text(label(option)) },
-                            shapes = MenuDefaults.itemShape(index, options.size),
-                            // As behind the current song, rather than Material's default tertiary.
-                            colors = MenuDefaults.selectableItemColors(
-                                selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                selectedTextColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                selectedLeadingIconColor = MaterialTheme.colorScheme.onSecondaryContainer),
-                            selectedLeadingIcon = { MuonIcon("check", Modifier.size(18.dp)) })
-                    }
+        OrderButton(options, current, label, choose = choose)
+    }
+}
+
+@Composable
+internal fun <T> OrderButton(options: List<T>, current: T, label: (T) -> String, modifier: Modifier = Modifier,
+    shape: Shape = ButtonDefaults.filledTonalShape, choose: (T) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        // Without the chevron the order reads as a label.
+        val order: @Composable RowScope.() -> Unit = {
+            Text(label(current), maxLines = 1)
+            Spacer(Modifier.width(4.dp))
+            MuonIcon("collapse", Modifier.size(18.dp))
+        }
+        val described = modifier.semantics { contentDescription = "Order: ${label(current)}" }
+        FilledTonalButton(onClick = { open = true }, modifier = described, shape = shape,
+            contentPadding = PaddingValues(start = 16.dp, end = 12.dp), content = order)
+        DropdownMenuPopup(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuGroup(shapes = MenuDefaults.groupShape(0, 1)) {
+                options.forEachIndexed { index, option ->
+                    SelectableDropdownMenuItem(selected = option == current,
+                        onClick = { open = false; choose(option) },
+                        text = { Text(label(option)) },
+                        shapes = MenuDefaults.itemShape(index, options.size),
+                        // As behind the current song, rather than Material's default tertiary.
+                        colors = MenuDefaults.selectableItemColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                            selectedTextColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                            selectedLeadingIconColor = MaterialTheme.colorScheme.onSecondaryContainer),
+                        selectedLeadingIcon = { MuonIcon("check", Modifier.size(18.dp)) })
                 }
             }
         }
@@ -364,16 +380,15 @@ private val ViewButtonPadding = 12.dp
  * label fits; with large text they keep their own widths and the row scrolls.
  */
 @Composable
-private fun ConnectedViews(view: LibraryView, choose: (LibraryView) -> Unit) {
-    val views = LibraryView.entries
+private fun ConnectedViews(view: LibraryView, views: List<LibraryView>, choose: (LibraryView) -> Unit, modifier: Modifier) {
     val style = MaterialTheme.typography.labelLarge
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
-    val widest = remember(style, density) {
+    val widest = remember(style, density, views) {
         with(density) { views.maxOf { measurer.measure(it.name, style).size.width }.toDp() }
     }
     val gap = ButtonGroupDefaults.ConnectedSpaceBetween
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp)) {
+    BoxWithConstraints(modifier) {
         val fits = (widest + ViewButtonPadding * 2) * views.size + gap * (views.size - 1) <= maxWidth
         Row((if (fits) Modifier.fillMaxWidth() else Modifier.horizontalScroll(rememberScrollState())).selectableGroup(),
             horizontalArrangement = Arrangement.spacedBy(gap)) {
