@@ -30,6 +30,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.ClipOp
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.RectangleShape
@@ -42,6 +44,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.GlobalPositionAwareModifierNode
@@ -135,6 +138,7 @@ private const val SEARCH_FADE_STEPS = 5
 internal class BackdropGroup {
     internal var host: DrawModifierNode? = null
     internal val members = mutableListOf<BackdropMemberNode>()
+    internal var pill: BackdropPillNode? = null
 
     fun invalidate() {
         host?.invalidateDraw()
@@ -151,6 +155,52 @@ private data class FixedShape(val shape: Shape) : () -> Shape {
 /** [shape] is read while drawing. */
 internal fun Modifier.backdropMember(group: BackdropGroup?, shape: () -> Shape): Modifier =
     if (group == null || !backdropOnThisPhone) this else then(BackdropMemberElement(group, shape))
+
+/** A lens inside a member, for glass only: it moves over the group's one pane and adds none. [strength] is a [GlassPill]'s. */
+internal fun Modifier.backdropPill(group: BackdropGroup?, corner: Dp, strength: Float): Modifier =
+    if (group == null || !backdropOnThisPhone) this else then(BackdropPillElement(group, corner, strength))
+
+private data class BackdropPillElement(val group: BackdropGroup, val corner: Dp, val strength: Float) : ModifierNodeElement<BackdropPillNode>() {
+    override fun create() = BackdropPillNode(group, corner, strength)
+    override fun update(node: BackdropPillNode) = node.update(group, corner, strength)
+}
+
+internal class BackdropPillNode(private var group: BackdropGroup, corner: Dp, strength: Float) : Modifier.Node(), GlobalPositionAwareModifierNode {
+    var corner = corner
+        private set
+    var strength = strength
+        private set
+    var coordinates: LayoutCoordinates? = null
+        private set
+
+    override fun onAttach() { group.pill = this }
+
+    override fun onDetach() {
+        leave()
+        coordinates = null
+    }
+
+    override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
+        this.coordinates = coordinates
+        group.invalidate()
+    }
+
+    fun update(group: BackdropGroup, corner: Dp, strength: Float) {
+        if (group !== this.group) {
+            leave()
+            this.group = group
+            if (isAttached) group.pill = this
+        }
+        this.corner = corner
+        this.strength = strength
+        group.invalidate()
+    }
+
+    private fun leave() {
+        if (group.pill === this) group.pill = null
+        group.invalidate()
+    }
+}
 
 /** With [glass] its lens replaces the plain blur of [radius]; [dark] is for the lens only. */
 internal fun Modifier.backdropGroup(group: BackdropGroup?, radius: Dp, saturation: Float = 1f, glass: LiquidGlass? = null,
@@ -214,6 +264,7 @@ private class BackdropGroupNode(private var group: BackdropGroup, private var ra
     private var backdropDensity = 0f
     private var lens: LiquidLens? = null
     private var lensKey: LensKey? = null
+    private val shadow = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
     private val edge = Path()
     private val outline = Path()
     private val shape = android.graphics.Path()
@@ -274,7 +325,9 @@ private class BackdropGroupNode(private var group: BackdropGroup, private var ra
             val liquid = glass
             if (liquid != null) {
                 val panes = placed.map { (rect, shape) -> GlassPane(rect.translate(-union.topLeft), cornerRadius(rect, shape)) }
-                val key = LensKey(liquid, panes.joined(), density, dark)
+                val whole = panes.joined()
+                castShadow(whole.map { it.copy(bounds = it.bounds.translate(union.topLeft)) })
+                val key = LensKey(liquid, whole, pill(host, union), density, dark)
                 if (backdrop == null || key != lensKey) {
                     val effect = (lens ?: LiquidLens().also { lens = it }).effect(key)
                     backdrop?.replace(effect) ?: run { backdrop = Backdrop(effect, 1f) }
@@ -287,6 +340,22 @@ private class BackdropGroupNode(private var group: BackdropGroup, private var ra
             backdrop?.draw(this, union, edge, shape)
         }
         drawContent()
+    }
+
+    private fun ContentDrawScope.pill(host: LayoutCoordinates?, union: Rect): GlassPill? {
+        val node = group.pill?.takeIf { it.strength > 0f } ?: return null
+        val coords = node.coordinates?.takeIf { it.isAttached } ?: return null
+        val rect = host?.localBoundingBoxOf(coords, clipBounds = false)?.takeIf { it.width > 0f && it.height > 0f } ?: return null
+        return GlassPill(GlassPane(rect.translate(-union.topLeft), node.corner.toPx().coerceAtMost(rect.minDimension / 2f)), node.strength)
+    }
+
+    // Only around the bars: under them it would darken the glass.
+    private fun ContentDrawScope.castShadow(panes: List<GlassPane>) {
+        clipPath(edge, ClipOp.Difference) {
+            val canvas = drawContext.canvas.nativeCanvas
+            shadow.setShadowLayer(24.dp.toPx(), 0f, 8.dp.toPx(), Color(0xFF280C06).copy(alpha = if (dark) 0.5f else 0.2f).toArgb())
+            for ((bounds, radius) in panes) canvas.drawRoundRect(bounds.left, bounds.top, bounds.right, bounds.bottom, radius, radius, shadow)
+        }
     }
 
     private fun ContentDrawScope.cornerRadius(rect: Rect, shape: Shape): Float =

@@ -37,9 +37,9 @@ enum class TabLabels(val label: String) { All("All"), Chosen("Current"), None("N
  * are half circles. [edgeDp] is the room under the bars and [gapDp] the room between them.
  */
 data class BarLook(val round: Float = 1f, val edgeDp: Int = 12, val gapDp: Int = 8, val labels: TabLabels = TabLabels.All,
-    val joined: Boolean = false, val slide: Boolean = true, val bounce: Float = 0.6f) {
+    val joined: Boolean = false, val slide: Boolean = true, val bounce: Float = 0.9f) {
     fun bounded() = copy(round = if (round.isNaN()) 1f else round.coerceIn(0f, 1f), edgeDp = edgeDp.coerceIn(BAR_EDGE_DP),
-        gapDp = gapDp.coerceIn(BAR_GAP_DP), bounce = if (bounce.isNaN()) 0.6f else bounce.coerceIn(0f, 1f))
+        gapDp = gapDp.coerceIn(BAR_GAP_DP), bounce = if (bounce.isNaN()) 0.9f else bounce.coerceIn(0f, 1f))
 }
 
 internal fun SharedPreferences.barLook(): BarLook {

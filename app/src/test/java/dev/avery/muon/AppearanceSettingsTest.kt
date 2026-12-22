@@ -26,8 +26,13 @@ class AppearanceSettingsTest {
         Expressive.blur = true
     }
 
-    @Test fun aFreshInstallGetsFrostedBars() {
-        assertEquals(BarSurface.Frosted, AppearanceSettings(prefs).barSurface)
+    @Test fun aFreshInstallShowsClearGlassInFloatingBars() {
+        val settings = AppearanceSettings(prefs)
+        assertEquals(BarSurface.Liquid, settings.barSurface)
+        assertEquals(LiquidGlass.Clear, settings.liquid)
+        assertEquals(NavBarStyle.Floating, settings.navBar)
+        assertEquals(BarSurface.Liquid, effectiveBarSurface(settings.barSurface, Expressive.blur, 37, liquidAvailable(settings.navBar, backdrop = true)))
+        assertEquals(BarSurface.Frosted, effectiveBarSurface(settings.barSurface, Expressive.blur, 34, liquidAvailable(settings.navBar, backdrop = false)))
     }
 
     @Test fun blurIsTheMasterSwitchForFrostedBars() {
@@ -44,9 +49,9 @@ class AppearanceSettingsTest {
     }
 
     @Test fun aChosenNavigationBarSurvivesARestart() {
-        assertEquals(NavBarStyle.EdgeToEdge, AppearanceSettings(prefs).navBar)
-        AppearanceSettings(prefs).chooseNavBar(NavBarStyle.Floating)
         assertEquals(NavBarStyle.Floating, AppearanceSettings(prefs).navBar)
+        AppearanceSettings(prefs).chooseNavBar(NavBarStyle.EdgeToEdge)
+        assertEquals(NavBarStyle.EdgeToEdge, AppearanceSettings(prefs).navBar)
     }
 
     @Test fun tuckInIsOffUntilChosenAndSurvivesARestart() {
@@ -80,14 +85,13 @@ class AppearanceSettingsTest {
 
     @Test fun theBackdropIsOnForFloatingBarsAndOffEdgeToEdgeByDefault() {
         val settings = AppearanceSettings(prefs)
-        assertEquals(false, settings.backdropBars)
-        settings.chooseNavBar(NavBarStyle.Floating)
         assertEquals(true, settings.backdropBars)
+        settings.chooseNavBar(NavBarStyle.EdgeToEdge)
+        assertEquals(false, settings.backdropBars)
     }
 
     @Test fun turningTheFloatingBackdropOffSurvivesSwitchingStyles() {
         val settings = AppearanceSettings(prefs)
-        settings.chooseNavBar(NavBarStyle.Floating)
         settings.chooseBackdropBars(false)
         settings.chooseNavBar(NavBarStyle.EdgeToEdge)
         assertEquals(false, settings.backdropBars)
@@ -98,6 +102,7 @@ class AppearanceSettingsTest {
 
     @Test fun theEdgeToEdgeBackdropLeavesTheFloatingOneAlone() {
         val settings = AppearanceSettings(prefs)
+        settings.chooseNavBar(NavBarStyle.EdgeToEdge)
         settings.chooseBackdropBars(true)
         assertEquals(true, AppearanceSettings(prefs).backdropBars)
         settings.chooseBackdropBars(false)
@@ -107,7 +112,7 @@ class AppearanceSettingsTest {
     }
 
     @Test fun theOldSingleSwitchCarriesOverToEdgeToEdgeOnly() {
-        prefs.edit().putBoolean("backdrop_bars", true).commit()
+        prefs.edit().putBoolean("backdrop_bars", true).putString("nav_bar", NavBarStyle.EdgeToEdge.name).commit()
         assertEquals(true, AppearanceSettings(prefs).backdropBars)
         prefs.edit().putBoolean("backdrop_bars", false).putString("nav_bar", NavBarStyle.Floating.name).commit()
         val settings = AppearanceSettings(prefs)
@@ -117,7 +122,7 @@ class AppearanceSettingsTest {
     }
 
     @Test fun aStoredEdgeToEdgeChoiceOutlivesTheOldSwitch() {
-        prefs.edit().putBoolean("backdrop_bars", true).commit()
+        prefs.edit().putBoolean("backdrop_bars", true).putString("nav_bar", NavBarStyle.EdgeToEdge.name).commit()
         AppearanceSettings(prefs).chooseBackdropBars(false)
         assertEquals(false, AppearanceSettings(prefs).backdropBars)
     }
@@ -275,13 +280,13 @@ class AppearanceSettingsTest {
 
     @Test fun liquidGlassIsKeptOnlyOnceLetGo() {
         val settings = AppearanceSettings(prefs)
-        assertEquals(LiquidGlass.Soft, settings.liquid)
-        settings.previewLiquid(LiquidGlass.Clear)
         assertEquals(LiquidGlass.Clear, settings.liquid)
-        assertEquals(LiquidGlass.Soft, AppearanceSettings(prefs).liquid)
+        settings.previewLiquid(LiquidGlass.Soft)
+        assertEquals(LiquidGlass.Soft, settings.liquid)
+        assertEquals(LiquidGlass.Clear, AppearanceSettings(prefs).liquid)
         settings.changeLiquid(LiquidGlass.Deep)
         assertEquals(LiquidGlass.Deep, AppearanceSettings(prefs).liquid)
         settings.changeLiquid(LiquidGlass(500f, -4f, Float.NaN, 2f))
-        assertEquals(LiquidGlass(LIQUID_BEND_DP.endInclusive, 0f, LiquidGlass.Soft.tint, 1f), AppearanceSettings(prefs).liquid)
+        assertEquals(LiquidGlass(LIQUID_BEND_DP.endInclusive, 0f, LiquidGlass.Clear.tint, 1f), AppearanceSettings(prefs).liquid)
     }
 }

@@ -65,9 +65,9 @@ At rest, Search shows your recent searches, top artists and recent albums. Typin
   - **Material You** takes colours from your wallpaper (Android 12 and later). **Muon** uses the app's own palette.
   - **Pure black** makes dark mode backgrounds true black for OLED screens.
   - **Theme** is **Auto**, **Light** or **Dark**. Auto follows the system.
-  - **Navigation bar** is **Edge to edge** or **Floating**. Floating adds **Bar width**, **Tab height**, **Corners**, **Distance from edge**, **Gap** and **Tab labels** (**All**, **Current** or **None**). **Bars** are **Separate** or **Joined** into one pane. **Slide between tabs** lets you drag along the tabs, and **Bounce** sets how springy that is. **Tuck in while scrolling** folds the mini player beside the current tab.
+  - **Navigation bar** is **Floating**, the default, or **Edge to edge**. Floating adds **Bar width**, **Tab height**, **Corners**, **Distance from edge**, **Gap** and **Tab labels** (**All**, **Current** or **None**). **Bars** are **Separate** or **Joined** into one pane. **Slide between tabs** lets you drag along the tabs, and **Bounce** sets how springy that is. **Tuck in while scrolling** folds the mini player beside the current tab.
   - **Blur** puts Now Playing on its blurred cover, blurs the library behind the player and the song menu, and frosts the mini player and navigation bar in portrait. Turn it off if the app stutters. The library blur and frosted bars need Android 12 or newer.
-  - **Bar surface** makes the bars **Frosted**, **Tinted** or **Solid**. Frosted uses more battery. Floating bars on Android 17 QPR2 can also be **Liquid**: glass that bends what is behind its edges. Start from **Clear**, **Soft** or **Deep**, then set **Bend**, **Glass blur**, **Tint** and **Shine**.
+  - **Bar surface** makes the bars **Frosted**, **Tinted** or **Solid**. Frosted uses more battery. Floating bars on Android 17 QPR2 can also be **Liquid**, the default there: glass that bends what is behind its edges. Other phones start with Frosted. For Liquid, start from **Clear**, **Soft** or **Deep**, then set **Bend**, **Glass blur**, **Tint** and **Shine**.
   - **Now Playing backdrop** picks what moves behind Now Playing: **Static**, **Topo** or **Shapes**. The sliders icon in Now Playing opens the **Now Playing lab**, which tunes it while a song plays.
 
 ## Even out volume

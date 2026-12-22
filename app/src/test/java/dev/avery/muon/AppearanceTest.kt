@@ -45,9 +45,9 @@ class AppearanceTest {
         }
     }
 
-    @Test fun barSurfaceIsFrostedUntilChosen() {
-        assertEquals(BarSurface.Frosted, barSurfaceFrom(null))
-        assertEquals(BarSurface.Frosted, barSurfaceFrom("tinted"))
+    @Test fun barSurfaceIsLiquidUntilChosen() {
+        assertEquals(BarSurface.Liquid, barSurfaceFrom(null))
+        assertEquals(BarSurface.Liquid, barSurfaceFrom("tinted"))
         for (choice in BarSurface.entries) assertEquals(choice, barSurfaceFrom(choice.name))
     }
 
@@ -81,9 +81,9 @@ class AppearanceTest {
         for (choice in BarSurface.entries) assertEquals(true, barSurfaceLabel(choice).isNotBlank())
     }
 
-    @Test fun navigationBarIsEdgeToEdgeUntilFloatingIsChosen() {
-        assertEquals(NavBarStyle.EdgeToEdge, navBarStyleFrom(null))
-        assertEquals(NavBarStyle.EdgeToEdge, navBarStyleFrom("floating"))
+    @Test fun navigationBarFloatsUntilEdgeToEdgeIsChosen() {
+        assertEquals(NavBarStyle.Floating, navBarStyleFrom(null))
+        assertEquals(NavBarStyle.Floating, navBarStyleFrom("floating"))
         for (style in NavBarStyle.entries) assertEquals(style, navBarStyleFrom(style.name))
     }
 
