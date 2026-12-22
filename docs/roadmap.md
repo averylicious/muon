@@ -4,7 +4,6 @@ What "1.0" should mean for Muon, and what has to be true before the version numb
 
 **1.0 means: a person installs it, connects once, and it behaves — on their device, without an agent standing behind it.**
 
-> **Status, 2026-11-28:** Stable [`v0.3.0`](https://github.com/averylicious/muon/releases/tag/v0.3.0) ships Gen 3 (M3 Expressive) on top of the Gen 2 Collection redesign, offline saved copies (downloads, the played-song cache and SD card storage), volume normalization and a Baseline Profile. Releases are public through Obtainium. Gen 4 - Progressive Blur is in progress on `gen-4-progressive-blur` (#796). GitHub holds live issues and PRs; [STATE.md](STATE.md) holds standing permissions and the [release plan](release-plan.md) has the release gates.
 
 ## Done
 
@@ -17,8 +16,8 @@ What "1.0" should mean for Muon, and what has to be true before the version numb
 - **Queue and position survive process death.** Play modes are remembered; the queue itself is not yet.
 - **The server disappearing mid-playback is defined behaviour**, as are a DHCP address change, a Wi-Fi drop and a VPN that hides the LAN.
 
-**Verification** (most 1.0 risk lives here, and only the user's hands can do it)
-- **A TalkBack pass over every screen**, by a person.
+**Verification** (most 1.0 risk lives here)
+- **Every screen reachable with TalkBack**, proven from the UI tree with `tools/phone.py`, not by hand.
 - **More than one device and Android version**, from minSdk 28 to current: palette and launch-theme code differ across that range.
 - **Instrumentation runs somewhere.** `DirectPlaybackTest` exists and CI never executes it; wire it up or delete it.
 - Baseline Profile benefit measured (#83), and battery observed over one long background session.

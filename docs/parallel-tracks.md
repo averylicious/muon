@@ -1,6 +1,6 @@
 # Parallel tracks
 
-Authorized by the user on 2026-09-28. Main and the experiment proceed independently, without routine live coordination. Standing permissions: [STATE.md](STATE.md); verify live heads on GitHub.
+Authorized by the user on 2026-09-28. Main and the experiment proceed independently, without routine live coordination. Standing permissions: [AGENTS.md](../AGENTS.md#standing-permissions); verify live heads on GitHub.
 
 | Track | Destination | Default owner | Purpose |
 | --- | --- | --- | --- |
@@ -29,7 +29,7 @@ git fetch origin main:refs/remotes/origin/main gen-5-living-surfaces:refs/remote
 python3 tools/check_branch_policy.py --base main --head "$(git rev-parse HEAD)" --source "$(git branch --show-current)"
 ```
 
-The **Branch policy / Branch direction** PR check rejects `gen-5-living-surfaces` or `sync/main-into-*` heads targeting `main`, requires the head to contain its current destination, requires forward-sync heads to contain current `main`, and fails when history cannot be verified. It has a read-only token and no signing secrets. Never move a ref backwards or disable the check to make it pass; change the policy only through a reviewed PR.
+The **Branch policy / Branch direction** PR check runs the same preflight; its errors name the fix. Never move a ref backwards or disable the check to make it pass; change the policy only through a reviewed PR.
 
 Before merging, refresh the head, destination and CI. **Build, test and sign** and **Branch direction** must both pass on the final head. If the destination moved, merge it in, inspect the result and rerun CI. Record the head and destination on the PR and merge with the expected SHA:
 
