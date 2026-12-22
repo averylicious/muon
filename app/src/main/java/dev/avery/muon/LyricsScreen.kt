@@ -73,13 +73,8 @@ private fun Lyrics(item: MediaItem?, embedded: Boolean, position: () -> Long, pl
     LaunchedEffect(attempt, prefs.online) {
         failure = false; found = false; synced = null; credit = null; loaded = false
         if (item == null) { lyrics = "Play a song to view lyrics"; return@LaunchedEffect }
-        // Not asked of Tauon by track number, which may now name another song, nor of LRCLIB ([savedLyricsView]).
         if (isSavedHandle(item.mediaId)) {
-            val view = savedLyricsView(cached = {
-                try { if (prefs.online) songSyncedLyrics(context, item, network = false) else null }
-                catch (e: CancellationException) { throw e } catch (e: Exception) { null }
-            }, stored = { withContext(Dispatchers.IO) { runCatching { OfflineStore.savedLyrics(item.mediaId) }.getOrNull() } })
-            when (view) {
+            when (val view = savedSongLyrics(context, item, prefs.online)) {
                 is SavedLyricsView.Synced -> { synced = view.lines; credit = lyricsCredit(synced = true, view.source) }
                 is SavedLyricsView.Plain -> { lyrics = view.text; credit = lyricsCredit(synced = false, LyricsSource.Tauon); found = true }
                 is SavedLyricsView.Message -> lyrics = view.text
@@ -87,16 +82,7 @@ private fun Lyrics(item: MediaItem?, embedded: Boolean, position: () -> Long, pl
             return@LaunchedEffect
         }
         lyrics = "Loading lyrics…"
-        val view = resolveLiveLyrics(
-            online = prefs.online,
-            lrclib = { songSyncedLyrics(context, item, network = true) },
-            tauon = {
-                val id = item.mediaId.substringAfterLast('/').toLong()
-                val endpoint = ServerEndpoint.parse(item.mediaId.substringBeforeLast('/'))
-                TauonApi(endpoint).lyrics(id)
-            },
-        )
-        when (view) {
+        when (val view = liveSongLyrics(context, item, prefs.online)) {
             is LiveLyricsView.Synced -> { synced = view.lines; credit = lyricsCredit(synced = true, view.source, view.fallback); loaded = true }
             is LiveLyricsView.Plain -> { lyrics = view.text; credit = lyricsCredit(synced = false, LyricsSource.Tauon, view.fallback); found = true; loaded = true }
             is LiveLyricsView.Message -> { lyrics = view.text; loaded = true }
@@ -159,6 +145,44 @@ private fun Lyrics(item: MediaItem?, embedded: Boolean, position: () -> Long, pl
     }
 }
 
+// Not asked of Tauon by track number, which may now name another song, nor of LRCLIB ([savedLyricsView]).
+private suspend fun savedSongLyrics(context: android.content.Context, item: MediaItem, online: Boolean): SavedLyricsView =
+    savedLyricsView(cached = {
+        try { if (online) songSyncedLyrics(context, item, network = false) else null }
+        catch (e: CancellationException) { throw e } catch (e: Exception) { null }
+    }, stored = { withContext(Dispatchers.IO) { runCatching { OfflineStore.savedLyrics(item.mediaId) }.getOrNull() } })
+
+private suspend fun liveSongLyrics(context: android.content.Context, item: MediaItem, online: Boolean): LiveLyricsView =
+    resolveLiveLyrics(online = online, lrclib = { songSyncedLyrics(context, item, network = true) }, tauon = {
+        val id = item.mediaId.substringAfterLast('/').toLong()
+        TauonApi(ServerEndpoint.parse(item.mediaId.substringBeforeLast('/'))).lyrics(id)
+    })
+
+/** [item]'s timed lyrics, from wherever the Lyrics view would take them; null while loading and for a song with none. */
+@Composable
+internal fun rememberSyncedLines(item: MediaItem?): List<LyricLine>? {
+    val prefs = rememberLyricsPreferences()
+    val context = LocalContext.current
+    val meta = item?.mediaMetadata
+    return produceState<List<LyricLine>?>(null, item?.mediaId, meta?.title?.toString(), meta?.artist?.toString(), prefs.online) {
+        value = null
+        value = when {
+            item == null -> null
+            isSavedHandle(item.mediaId) -> (savedSongLyrics(context, item, prefs.online) as? SavedLyricsView.Synced)?.lines
+            else -> (liveSongLyrics(context, item, prefs.online) as? LiveLyricsView.Synced)?.lines
+        }
+    }.value
+}
+
+/** The index in [lines] of the one being sung, or -1 before the first. */
+@Composable
+internal fun rememberCurrentLine(lines: List<LyricLine>, position: () -> Long, playing: Boolean): State<Int> {
+    val clock = rememberLyricsClock(position, playing)
+    // Paused, the exact position, so a tapped line is the one shown rather than its successor.
+    val lead = if (playing) SYNCED_LYRICS_LEAD_MS else 0L
+    return remember(lines, lead) { derivedStateOf { currentLine(lines, clock.longValue, lead) } }
+}
+
 private suspend fun songSyncedLyrics(context: android.content.Context, item: MediaItem, network: Boolean): SyncedLookup? {
     val meta = item.mediaMetadata
     return syncedLyrics(SyncedLyricsCache(context), if (network) Lrclib.forApp(context) else null,
@@ -202,10 +226,7 @@ private fun rememberLyricsClock(position: () -> Long, playing: Boolean): LongSta
 /** Lyrics in Focus: lines blur the further they are from the sung one (Blur switch on, Android 12+). */
 @Composable
 private fun SyncedLines(lines: List<LyricLine>, credit: String, position: () -> Long, playing: Boolean, seek: (Long) -> Unit, top: Dp) {
-    val clock = rememberLyricsClock(position, playing)
-    // Paused, the exact position, so a tapped line is the one shown rather than its successor.
-    val lead = if (playing) SYNCED_LYRICS_LEAD_MS else 0L
-    val now by remember(lines, lead) { derivedStateOf { currentLine(lines, clock.longValue, lead) } }
+    val now by rememberCurrentLine(lines, position, playing)
     val list = rememberLazyListState()
     var heldUntil by remember { mutableLongStateOf(0L) }
     LaunchedEffect(list) {

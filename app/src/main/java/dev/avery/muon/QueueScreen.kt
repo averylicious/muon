@@ -75,7 +75,7 @@ private fun queueSnapshot(player: Player, revision: Int): QueueSnapshot {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun QueueScreen(player: MediaController?, revision: () -> Int, sounding: Boolean, embedded: Boolean = false,
-    back: () -> Unit) {
+    swipePlaysNext: Boolean = false, back: () -> Unit) {
     val rev = revision()
     val snapshot = remember(player, rev) { player?.let { queueSnapshot(it, rev) } ?: QueueSnapshot(null, emptyList()) }
     val snackbar = remember { SnackbarHostState() }
@@ -202,6 +202,20 @@ internal fun QueueScreen(player: MediaController?, revision: () -> Int, sounding
         }
     }
 
+    /** Moves the song to just after the one playing. Only in the list's own order, where that place is one index. */
+    fun playNext(entry: QueueEntry) {
+        val p = player ?: return
+        val to = (snapshot.current?.index ?: return) + 1
+        if (!reorderable || entry.index <= to || !queueEntryCurrent(p, snapshot.stamp, revision(), entry.index, entry.item)) return
+        p.moveMediaItem(entry.index, to)
+        scope.launch {
+            val undo = notices.show("“${entry.item.mediaMetadata.title ?: "Song"}” plays next", actionLabel = "Undo", duration = SnackbarDuration.Short)
+            // Anything may have happened to the queue since, so the song goes back only if it is still where this put it.
+            if (undo == SnackbarResult.ActionPerformed && currentPlayer === p && !p.shuffleModeEnabled && p.currentMediaItemIndex == to - 1 &&
+                entry.index < p.mediaItemCount && p.getMediaItemAt(to) == entry.item) p.moveMediaItem(to, entry.index)
+        }
+    }
+
     Scaffold(
         modifier = Modifier.fillMaxSize().then(if (embedded) Modifier else Modifier.nestedScroll(scrollBehavior.nestedScrollConnection)),
         // Embedded in Now Playing (its Up next view), the player's own ground and header stand in.
@@ -270,14 +284,21 @@ internal fun QueueScreen(player: MediaController?, revision: () -> Int, sounding
                     } else Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)).then(gap),
                     gesturesEnabled = editable && dragKey == null,
                     // A refused removal (the queue changed under the finger) puts the row back.
-                    onDismiss = { remove(entry) { scope.launch { state.reset() } } },
+                    enableDismissFromStartToEnd = !swipePlaysNext || reorderable,
+                    onDismiss = { side ->
+                        if (swipePlaysNext && side == SwipeToDismissBoxValue.StartToEnd) {
+                            scope.launch { state.reset() }
+                            playNext(entry)
+                        } else remove(entry) { scope.launch { state.reset() } }
+                    },
                     backgroundContent = {
+                        val toEnd = state.dismissDirection == SwipeToDismissBoxValue.StartToEnd
+                        val next = swipePlaysNext && toEnd
                         Box(Modifier.fillMaxSize().padding(horizontal = GROUP_INSET).clip(shape)
-                            .background(colors.errorContainer).padding(horizontal = 24.dp),
-                            contentAlignment = if (state.dismissDirection == SwipeToDismissBoxValue.StartToEnd)
-                                Alignment.CenterStart else Alignment.CenterEnd) {
-                            CompositionLocalProvider(LocalContentColor provides colors.onErrorContainer) {
-                                MuonIcon("delete")
+                            .background(if (next) colors.primary else colors.errorContainer).padding(horizontal = 24.dp),
+                            contentAlignment = if (toEnd) Alignment.CenterStart else Alignment.CenterEnd) {
+                            CompositionLocalProvider(LocalContentColor provides if (next) colors.onPrimary else colors.onErrorContainer) {
+                                MuonIcon(if (next) "play-next" else "delete")
                             }
                         }
                     },
@@ -298,6 +319,7 @@ internal fun QueueScreen(player: MediaController?, revision: () -> Int, sounding
                         },
                         // Swiping and dragging mean nothing to a screen reader; both stay one action away.
                         remove = if (editable) ({ remove(entry) }) else null,
+                        playNext = if (swipePlaysNext && reorderable && position > 0) ({ playNext(entry) }) else null,
                         moveUp = if (reorderable && position > 0) ({ step(entry, -1) }) else null,
                         moveDown = if (reorderable && position < snapshot.upNext.size - 1) ({ step(entry, 1) }) else null,
                         handle = if (!reorderable) null else Modifier.pointerInput(entry.key) {
@@ -371,7 +393,7 @@ private fun NowPlayingQueueRow(item: MediaItem, sounding: Boolean) {
  */
 @Composable
 private fun UpNextQueueRow(item: MediaItem, icons: QueueRowIcons, shape: Shape, held: Boolean, play: () -> Unit,
-    remove: (() -> Unit)?, moveUp: (() -> Unit)?, moveDown: (() -> Unit)?, handle: Modifier?) {
+    remove: (() -> Unit)?, playNext: (() -> Unit)?, moveUp: (() -> Unit)?, moveDown: (() -> Unit)?, handle: Modifier?) {
     val colors = MaterialTheme.colorScheme
     val meta = item.mediaMetadata
     val title = meta.title?.toString().orEmpty().ifBlank { "Untitled" }
@@ -401,6 +423,7 @@ private fun UpNextQueueRow(item: MediaItem, icons: QueueRowIcons, shape: Shape, 
             customActions = listOfNotNull(
                 moveUp?.let { CustomAccessibilityAction("Move up") { it(); true } },
                 moveDown?.let { CustomAccessibilityAction("Move down") { it(); true } },
+                playNext?.let { CustomAccessibilityAction("Play next") { it(); true } },
                 remove?.let { CustomAccessibilityAction("Remove from queue") { it(); true } },
             )
         },
@@ -429,6 +452,8 @@ private fun UpNextQueueRow(item: MediaItem, icons: QueueRowIcons, shape: Shape, 
                             contentDescription = "More options for $title"
                         }) { Icon(icons.more, contentDescription = null, Modifier.size(24.dp)) }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            if (playNext != null) DropdownMenuItem(text = { Text("Play next") }, leadingIcon = { MuonIcon("play-next") },
+                                onClick = { menu = false; playNext() })
                             DropdownMenuItem(text = { Text("Remove from queue") }, leadingIcon = { MuonIcon("delete") },
                                 onClick = { menu = false; remove() })
                         }

@@ -1,10 +1,12 @@
-# Backdrop lab
+# Now Playing lab
 
-The Backdrop lab is a sheet over Now Playing that tunes the moving backdrop while the song plays. Every change applies and saves at once. It is drawn by `BackdropLab.kt`. The backdrop itself is drawn by `LivingBackdrop.kt` (styles and motion), `ShapeField.kt` (how the drifting shapes bump) and `CoverBackdrop.kt` (cover wash), and `PlaybackBeat.kt` reads the beat from the player's audio. `Appearance.kt` stores the choices.
+The Now Playing lab is a sheet over Now Playing that tunes the moving backdrop while the song plays. Every change applies and saves at once. It is drawn by `BackdropLab.kt`. The backdrop itself is drawn by `LivingBackdrop.kt` (styles and motion), `ShapeField.kt` (how the drifting shapes bump) and `CoverBackdrop.kt` (cover wash), and `PlaybackBeat.kt` reads the beat from the player's audio. `Appearance.kt` stores the choices.
 
 ## Sub-features
 
-- `lab-header`: `Backdrop lab`, `Play` or `Pause`, and `Reset`, which puts back every choice except `Theme`.
+- `lab-pages`: `Tune` switches between `Layout` (the page it opens on) and `Backdrop`, which has everything below except the `lab-layout` rows.
+- `lab-layout`: `Layout` `Today`/`New`; with `New`, `Lyrics while closed` `Tap cover`/`Tray`/`Cover`/`Off`, sliders `Cover text`, `Next line size`, `Gap at the bottom` and `Shadow`, `Cover lines`, `While swiping the cover` `Fade away`/`Stay`, `Under open lyrics` and `Under Up next` `Volume`/`No volume`/`Full screen`, and the `Swipe to play next` switch.
+- `lab-header`: `Now Playing lab`, `Play` or `Pause`, and `Reset`, which puts back the page on show, except `Theme`.
 - `lab-look`: `Theme` (Auto, Light, Dark), `Style` (Static, Topo, Shapes), `Ground` (Auto, Tonal, Vibrant) and the `Opacity` slider.
 - `lab-motion`: `Pause taper` and `Play ramp` sliders, and the `Beat reactive`, `Beat pulse` and `Beat speed` switches.
 - `lab-pause`: `On pause` (Keep, Dim, Hide), the `Blur on pause` switch and the `Pause blur` slider.
@@ -14,7 +16,7 @@ The Backdrop lab is a sheet over Now Playing that tunes the moving backdrop whil
 
 ## How to get to it (user POV)
 
-- Open Now Playing, then tap the sliders icon at the top right (`Backdrop lab`).
+- Open Now Playing, then tap the sliders icon at the top right (`Now Playing lab`).
 - `Theme` and the style, as `Now Playing backdrop`, are also in Settings under Appearance.
 - Close: Back, swipe the sheet down, or tap outside it.
 
@@ -25,7 +27,7 @@ Preconditions:
 - Baseline state (README); a song is in the queue.
 - Record the user's choices first with two `shot`s, one before and one after `swipe up`. They are tuned by hand.
 
-- **Open.** Run `tap Mini-player`, then `tap "Backdrop lab"`. The sheet lists `Theme`, `Style`, `Ground` and `Opacity`, with the chosen option `checked`.
+- **Open.** Run `tap Mini-player`, then `tap "Now Playing lab"`. It opens on `Layout`; run `tap Backdrop --exact`. The sheet lists `Theme`, `Style`, `Ground` and `Opacity`, with the chosen option `checked`.
 - **Read the rest.** Run `swipe up`. The switches and the `On pause` choice show. To return to the top, run `back` and open the sheet again.
 - **Try a style.** Note the checked style. Run `tap Static --exact`, which then reads `checked`. Take a `shot`, then tap the recorded style again and check it.
 - **See it move.** Run `phone.py play`, close the sheet with `back`, and take two `shot`s a second apart. The lines or shapes sit in different places. Run `phone.py pause`.

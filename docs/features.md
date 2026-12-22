@@ -30,10 +30,12 @@ At rest, Search shows your recent searches, top artists and recent albums. Typin
 - **Now Playing:**
   - It takes its colours from the song's cover and, with **Blur** on, sits on a blurred copy of it.
   - Swipe the cover sideways to skip; drag the top down, or use Back, to put the player away.
+  - A tray at the bottom shows the line being sung, or the next song when there are no timed lyrics. Tap it or pull it up for Lyrics or Up next. Tap the cover to move the lyrics onto it. Upright phones only; sideways, the lyrics still show on the cover.
+  - The sliders icon opens the **Now Playing lab**: **Layout** switches back to the older design (**Today**) and tunes the cover's lyrics and what stays under open lyrics and Up next; **Backdrop** tunes what moves behind it.
   - It has a seek bar, previous, play/pause, next, shuffle and repeat, a media volume slider and a ⋮ for the song menu. The played part of the seek bar is a wave that rolls while the song plays, and it turns wavy in place while a track buffers.
   - Previous restarts the song; pressed again within three seconds, or in a song's first three seconds, it goes to the song before.
   - **Lyrics** shows the lyrics Tauon has stored. With **Find synced lyrics online** on, timed lyrics from LRCLIB show first. The button stands out when the song has lyrics.
-  - **Up next** shows what's playing and what's next. Drag to reorder when shuffle is off; swipe a song away to remove it.
+  - **Up next** shows what's playing and what's next. Drag to reorder when shuffle is off. Swipe a song left to remove it, or right to play it next. With shuffle on, only removing works.
 - **Shuffle and repeat:** Repeat cycles Off, All and One. Both settings are remembered.
 - **In the background:** playback carries on with the screen off, from the notification and the lock screen. Unplugging headphones pauses it.
 - **Volume:** the slider is the phone's own media volume, for whatever speaker or headphones are in use. It doesn't change the volume on the desktop.
@@ -63,7 +65,7 @@ At rest, Search shows your recent searches, top artists and recent albums. Typin
   - **Navigation bar** is **Edge to edge** or **Floating**. Floating adds **Bar width**, **Tab height** and **Tuck in while scrolling**, which folds the mini player beside the current tab.
   - **Blur** puts Now Playing on its blurred cover, blurs the library behind the player and the song menu, and frosts the mini player and navigation bar in portrait. Turn it off if the app stutters. The library blur and frosted bars need Android 12 or newer.
   - **Bar surface** makes the bars **Frosted**, **Tinted** or **Solid**. Frosted uses more battery.
-  - **Now Playing backdrop** picks what moves behind Now Playing: **Static**, **Topo** or **Shapes**. The sliders icon in Now Playing opens the **Backdrop lab**, which tunes it while a song plays.
+  - **Now Playing backdrop** picks what moves behind Now Playing: **Static**, **Topo** or **Shapes**. The sliders icon in Now Playing opens the **Now Playing lab**, which tunes it while a song plays.
 
 ## Even out volume
 

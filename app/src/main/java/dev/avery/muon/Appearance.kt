@@ -259,6 +259,8 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
     /** Visual separation lab toggle C (Android 17 QPR2): progressive blur behind the lower controls. */
     var backdropLowerBlur by mutableStateOf(prefs.getBoolean(KEY_BACKDROP_LOWER_BLUR, true))
         private set
+    var playerLab by mutableStateOf(prefs.playerLab())
+        private set
     var backdropShape by mutableStateOf(backdropShapeFrom(prefs.getString(KEY_BACKDROP_SHAPE, null)))
         private set
 
@@ -383,6 +385,14 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
         if (enabled == backdropLowerBlur) return
         backdropLowerBlur = enabled
         prefs.edit().putBoolean(KEY_BACKDROP_LOWER_BLUR, enabled).apply()
+    }
+
+    /** Follows a finger; [changePlayerLab] stores it. */
+    fun previewPlayerLab(next: PlayerLab) { playerLab = next.bounded() }
+
+    fun changePlayerLab(next: PlayerLab) {
+        previewPlayerLab(next)
+        prefs.savePlayerLab(playerLab)
     }
 
     fun chooseBackdropShape(shape: BackdropShape) {

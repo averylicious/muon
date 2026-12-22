@@ -17,6 +17,7 @@ internal fun iconRes(kind: String): Int = when (kind) {
     "repeat-one" -> R.drawable.ic_repeat_one
     "volume" -> R.drawable.ic_volume
     "volume-low" -> R.drawable.ic_volume_low
+    "volume-off" -> R.drawable.ic_volume_off
     "search" -> R.drawable.ic_search
     "library" -> R.drawable.ic_library
     "music" -> R.drawable.ic_music
@@ -53,7 +54,7 @@ internal fun iconRes(kind: String): Int = when (kind) {
 /** Every kind [iconRes] maps must be listed: MuonIconsTest checks only these for a drawable of their own. */
 internal val ICON_KINDS = listOf(
     "play", "pause", "previous", "next", "shuffle", "repeat", "repeat-one",
-    "volume", "volume-low", "search", "library", "music", "check", "settings",
+    "volume", "volume-low", "volume-off", "search", "library", "music", "check", "settings",
     "back", "collapse", "close", "queue", "lyrics",
     "play-next", "add-queue", "album", "artist", "delete", "drag-handle", "download",
     "more", "info", "sd-card", "history", "refresh",
