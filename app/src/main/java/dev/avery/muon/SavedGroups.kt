@@ -7,7 +7,12 @@ import java.text.Collator
  * one song stay two, as in [SavedEntry]. [artist] is an album's; blank labels stay blank, as in [LibraryAlbum].
  */
 internal data class SavedGroup(val key: String, val name: String, val artist: String, val copies: List<SavedEntry>) {
-    val cover: String? get() = copies.firstNotNullOfOrNull { it.coverUrl() }
+    fun albumFace() = AlbumFace(key, name, artist, copies.firstNotNullOfOrNull { it.coverUrl() })
+
+    /** An artist's newest covers, one from each album, as [artistCoverTracks] picks them. */
+    fun covers(count: Int): List<String> = copies.asReversed().filter { it.coverUrl() != null }
+        .distinctBy { copy -> copy.displaySong?.let(::albumKey) ?: copy.ref.handle }.take(count).mapNotNull { it.coverUrl() }
+
     val playable: Boolean get() = copies.any { it.complete }
 }
 

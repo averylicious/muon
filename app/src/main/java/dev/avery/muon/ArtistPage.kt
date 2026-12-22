@@ -2,6 +2,7 @@ package dev.avery.muon
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -20,6 +21,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
@@ -32,8 +34,48 @@ internal fun ArtistPage(artist: LibraryArtist?, name: String, albums: List<Libra
     currentIndex: Int, playing: () -> Boolean, ready: Boolean, state: LazyListState, backLabel: String = "Back to artists",
     saveKey: String? = null, actions: (TauonTrack) -> Unit, back: () -> Unit,
     playAll: (shuffle: Boolean) -> Unit, openAlbum: (LibraryAlbum) -> Unit, play: (TauonTrack, Int) -> Unit) {
-    val colors = MaterialTheme.colorScheme
     val playable = artist?.tracks?.any { it.playable } == true && ready
+    ArtistFrame(artist?.name ?: name, artist?.let { artistSummary(albums.size, it.tracks.size) }, playable, state, backLabel, back, playAll,
+        picture = {
+            ArtistAvatar(artist ?: LibraryArtist("", name, emptyList()), side = it, endpoint = endpoint,
+                modifier = artist?.let { shown -> sharedPicture(artistPictureKey(shown.key)) } ?: Modifier)
+        },
+        buttons = { PlayAllButtons(playable, playAll, artist?.tracks.orEmpty(), endpoint, it, saveKey) }) {
+        if (artist == null) {
+            item(key = "waiting", contentType = "waiting") {
+                Text("Loading artist…", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(24.dp))
+            }
+            return@ArtistFrame
+        }
+        item(key = "download", contentType = "download") { DownloadAll(artist.tracks, endpoint) }
+        if (albums.isNotEmpty()) {
+            item(key = "albums-label", contentType = "label") { SectionHeading("Albums") }
+            item(key = "albums", contentType = "albums") {
+                AlbumRow(albums, endpoint, open = openAlbum)
+            }
+        }
+        item(key = "songs-label", contentType = "label") { SectionHeading("Songs") }
+        itemsIndexed(artist.tracks, key = { i, t -> "${t.id}#$i" }, contentType = { _, _ -> "track" }) { index, track ->
+            // Every song here is theirs, so the line under it says only where it comes from; a guest
+            // appearance still names the others credited.
+            val credits = displayCredits(track.artist)
+            val subtitle = remember(track, artist.name) {
+                listOfNotNull(credits.takeIf { !it.equals(displayCredits(artist.name), ignoreCase = true) && it.isNotBlank() },
+                    track.album.trim().ifBlank { null }).joinToString(" · ")
+            }
+            val current = index == currentIndex
+            TrackRow(track, endpoint, current, if (current) playing() else false, ready,
+                subtitle = if (track.playable) subtitle else trackSubtitle(track.artist, track.album, false),
+                actions = { actions(track) }, place = groupPlace(index, artist.tracks.size)) { play(track, index) }
+        }
+    }
+}
+
+/** An artist's page around its [content]. A null [summary] is not yet known. [buttons] is as in [AlbumFrame]. */
+@Composable
+internal fun ArtistFrame(name: String, summary: String?, playable: Boolean, state: LazyListState, backLabel: String, back: () -> Unit,
+    playAll: (shuffle: Boolean) -> Unit, picture: @Composable (side: Dp) -> Unit, buttons: @Composable (PaddingValues) -> Unit,
+    content: LazyListScope.() -> Unit) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // Sideways, Play and Shuffle join the name's column, so the albums and songs start higher.
         val sideways = sidewaysLayout(maxWidth.value, maxHeight.value)
@@ -45,47 +87,20 @@ internal fun ArtistPage(artist: LibraryArtist?, name: String, albums: List<Libra
             }
             item(key = "header", contentType = "header") {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    ArtistAvatar(artist ?: LibraryArtist("", name, emptyList()), side = 96.dp, endpoint = endpoint,
-                        modifier = artist?.let { sharedPicture(artistPictureKey(it.key)) } ?: Modifier)
+                    picture(96.dp)
                     Column(Modifier.weight(1f).padding(start = 16.dp)) {
-                        Text(artistLabel(artist?.name ?: name), style = MaterialTheme.typography.headlineMedium,
+                        Text(artistLabel(name), style = MaterialTheme.typography.headlineMedium,
                             fontWeight = FontWeight.Medium, maxLines = 3, overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.semantics { heading() })
-                        if (artist != null) Text(artistSummary(albums.size, artist.tracks.size),
-                            style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant,
+                        if (summary != null) Text(summary,
+                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(top = 4.dp))
-                        if (sideways) PlayAllButtons(playable, playAll, artist?.tracks.orEmpty(), endpoint, PaddingValues(top = 12.dp), saveKey)
+                        if (sideways) buttons(PaddingValues(top = 12.dp))
                     }
                 }
             }
-            if (!sideways) item(key = "actions", contentType = "actions") { PlayAllButtons(playable, playAll, artist?.tracks.orEmpty(), endpoint, saveKey = saveKey) }
-            if (artist != null) item(key = "download", contentType = "download") { DownloadAll(artist.tracks, endpoint) }
-            if (artist == null) {
-                item(key = "waiting", contentType = "waiting") {
-                    Text("Loading artist…", color = colors.onSurfaceVariant, modifier = Modifier.padding(24.dp))
-                }
-                return@LazyColumn
-            }
-            if (albums.isNotEmpty()) {
-                item(key = "albums-label", contentType = "label") { SectionHeading("Albums") }
-                item(key = "albums", contentType = "albums") {
-                    AlbumRow(albums, endpoint, open = openAlbum)
-                }
-            }
-            item(key = "songs-label", contentType = "label") { SectionHeading("Songs") }
-            itemsIndexed(artist.tracks, key = { i, t -> "${t.id}#$i" }, contentType = { _, _ -> "track" }) { index, track ->
-                // Every song here is theirs, so the line under it says only where it comes from; a guest
-                // appearance still names the others credited.
-                val credits = displayCredits(track.artist)
-                val subtitle = remember(track, artist.name) {
-                    listOfNotNull(credits.takeIf { !it.equals(displayCredits(artist.name), ignoreCase = true) && it.isNotBlank() },
-                        track.album.trim().ifBlank { null }).joinToString(" · ")
-                }
-                val current = index == currentIndex
-                TrackRow(track, endpoint, current, if (current) playing() else false, ready,
-                    subtitle = if (track.playable) subtitle else trackSubtitle(track.artist, track.album, false),
-                    actions = { actions(track) }, place = groupPlace(index, artist.tracks.size)) { play(track, index) }
-            }
+            if (!sideways) item(key = "actions", contentType = "actions") { buttons(PAGE_ACTIONS_PADDING) }
+            content()
         }
         PageToolbar(state, actionsIndex = pageActionsIndex(sideways), enabled = playable, backLabel = backLabel, back = back, playAll = playAll)
     }

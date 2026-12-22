@@ -10,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -293,18 +294,27 @@ internal fun ArtistRows(artists: List<LibraryArtist>?, loading: Boolean, state: 
     endpoint: ServerEndpoint? = null, open: (LibraryArtist) -> Unit) {
     if (artists.isNullOrEmpty()) EmptyMessageList(
         if (loading || artists == null) "Loading artists…" else "No artists yet. Add music in Tauon, then refresh.")
-    else LazyColumn(Modifier.fillMaxSize().scrollIndicator(rememberScrollIndicator(state),
+    else ArtistList(artists, { it.key }, { it.name }, { it.tracks.size }, state,
+        picture = { ArtistAvatar(it, endpoint = endpoint, modifier = sharedPicture(artistPictureKey(it.key))) }, open = open)
+}
+
+/** [lead] stands above the artists and scrolls with them. */
+@Composable
+internal fun <A : Any> ArtistList(artists: List<A>, key: (A) -> String, name: (A) -> String, songs: (A) -> Int, state: LazyListState,
+    picture: @Composable (A) -> Unit, lead: LazyListScope.() -> Unit = {}, open: (A) -> Unit) {
+    LazyColumn(Modifier.fillMaxSize().scrollIndicator(rememberScrollIndicator(state),
         MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f), bottomInset = LocalUnderBars.current), state = state,
         contentPadding = PaddingValues(bottom = 12.dp + LocalUnderBars.current)) {
-        items(artists, key = { it.key }, contentType = { "artist" }) { artist ->
+        lead()
+        items(artists, key = key, contentType = { "artist" }) { artist ->
             ListItem(
                 onClick = { open(artist) },
-                supportingContent = { Text(artistSongCount(artist.tracks.size)) },
-                leadingContent = { ArtistAvatar(artist, endpoint = endpoint, modifier = sharedPicture(artistPictureKey(artist.key))) },
+                supportingContent = { Text(artistSongCount(songs(artist))) },
+                leadingContent = { picture(artist) },
                 colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.background),
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.semantics { onClick(label = "Open artist") { open(artist); true } },
-            ) { Text(artistLabel(artist.name), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            ) { Text(artistLabel(name(artist)), maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
     }
 }
@@ -319,22 +329,31 @@ internal fun ArtistRows(artists: List<LibraryArtist>?, loading: Boolean, state: 
 @Composable
 internal fun ArtistAvatar(artist: LibraryArtist, side: Dp = 40.dp, endpoint: ServerEndpoint? = null,
     modifier: Modifier = Modifier) {
-    val large = side >= 64.dp
-    val covers = remember(artist.key, artist.tracks.size, endpoint) {
+    val covers = remember(artist.key, artist.tracks.size, endpoint, side) {
         if (endpoint == null) emptyList()
-        else artistCoverTracks(artist, if (large) 4 else 1).map { endpoint.url("/api1/pic/medium/${it.id}") }
+        else artistCoverTracks(artist, artistCovers(side)).map { endpoint.url("/api1/pic/medium/${it.id}") }
     }
+    ArtistPicture(artist.key, artist.name, covers, side, modifier)
+}
+
+/** How many covers a circle this wide has room for. */
+internal fun artistCovers(side: Dp): Int = if (side >= 64.dp) 4 else 1
+
+/** [ArtistAvatar], given its [covers], at most [artistCovers] of them. */
+@Composable
+internal fun ArtistPicture(key: String, name: String, covers: List<String>, side: Dp, modifier: Modifier = Modifier) {
     if (covers.isNotEmpty()) {
         CoverMosaic(covers, modifier.size(side).clip(CircleShape).clearAndSetSemantics {})
         return
     }
     val colors = MaterialTheme.colorScheme
-    val (container, content) = when (artistTone(artist.key)) {
+    val large = artistCovers(side) > 1
+    val (container, content) = when (artistTone(key)) {
         0 -> colors.primaryContainer to colors.onPrimaryContainer
         1 -> colors.secondaryContainer to colors.onSecondaryContainer
         else -> colors.tertiaryContainer to colors.onTertiaryContainer
     }
-    val initials = artistInitials(artist.name)
+    val initials = artistInitials(name)
     // Grows with the text so the initials fit, but from 64 dp only a little: doubled, the circle would
     // squeeze the name beside it into a column.
     val scaled = side * LocalDensity.current.fontScale.coerceIn(1f, if (large) 1.25f else 2f)

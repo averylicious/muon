@@ -7,9 +7,11 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -39,6 +41,11 @@ import androidx.compose.ui.unit.dp
 internal fun albumArt(endpoint: ServerEndpoint?, album: LibraryAlbum): String? =
     album.tracks.firstOrNull()?.let { endpoint?.url("/api1/pic/medium/${it.id}") }
 
+/** What the Library's screens show of an album, whether its songs are Tauon's or copies on this device. */
+internal data class AlbumFace(val key: String, val title: String, val artist: String, val cover: String?)
+
+internal fun LibraryAlbum.face(endpoint: ServerEndpoint?) = AlbumFace(key, title, artist, albumArt(endpoint, this))
+
 /**
  * [albums] is null while the library is still being grouped or sorted. [state] is owned by the caller
  * so the position outlives an open album. [recent] leads the grid as Jump back in when there are
@@ -50,15 +57,25 @@ internal fun AlbumGrid(albums: List<LibraryAlbum>?, loading: Boolean, endpoint: 
     open: (LibraryAlbum) -> Unit) {
     if (albums.isNullOrEmpty()) EmptyMessageList(
         if (loading || albums == null) "Loading albums…" else "No albums yet. Add music in Tauon, then refresh.")
-    else LazyVerticalGrid(GridCells.Adaptive(160.dp), Modifier.fillMaxSize(), state = state,
+    else AlbumTiles(albums, { it.key }, { it.face(endpoint) }, state, lead = {
+        if (recent.size >= RECENT_ALBUMS_SHOWN_FROM) jumpBackIn(recent, endpoint, open)
+        sortBar?.let { bar -> item(key = "sort", span = { GridItemSpan(maxLineSpan) }, contentType = "sort") { bar() } }
+    }, open)
+}
+
+/** [lead] stands above the tiles and scrolls with them. */
+@Composable
+internal fun <A : Any> AlbumTiles(albums: List<A>, key: (A) -> String, face: (A) -> AlbumFace, state: LazyGridState,
+    lead: LazyGridScope.() -> Unit, open: (A) -> Unit) {
+    LazyVerticalGrid(GridCells.Adaptive(160.dp), Modifier.fillMaxSize(), state = state,
         // Each tile carries 8 dp of its own padding, so a press lights a box with room around the title;
         // the grid's own padding is smaller to match.
         contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 0.dp, bottom = 8.dp + LocalUnderBars.current)) {
-        if (recent.size >= RECENT_ALBUMS_SHOWN_FROM) jumpBackIn(recent, endpoint, open)
-        sortBar?.let { bar -> item(key = "sort", span = { GridItemSpan(maxLineSpan) }, contentType = "sort") { bar() } }
-        items(albums, key = { it.key }, contentType = { "album" }) { album ->
-            Column(springyClick("Open album", RoundedCornerShape(24.dp)) { openWhole(state, album, open) }.padding(8.dp)) {
-                Artwork(albumArt(endpoint, album), sharedPicture(albumPictureKey(album.key))
+        lead()
+        items(albums, key = key, contentType = { "album" }) { item ->
+            val album = face(item)
+            Column(springyClick("Open album", RoundedCornerShape(24.dp)) { showWhole(state, album.key); open(item) }.padding(8.dp)) {
+                Artwork(album.cover, sharedPicture(albumPictureKey(album.key))
                     .fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(16.dp)))
                 Text(albumLabel(album.title), style = MaterialTheme.typography.titleSmall, maxLines = 1,
                     overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 2.dp, top = 8.dp))
@@ -74,14 +91,51 @@ internal fun AlbumGrid(albums: List<LibraryAlbum>?, loading: Boolean, endpoint: 
  * [album] is null while this library's albums are still being grouped, when the page waits with its
  * [title] and Back still works.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun AlbumPage(album: LibraryAlbum?, title: String, endpoint: ServerEndpoint?, currentIndex: Int,
     playing: () -> Boolean, ready: Boolean, backLabel: String = "Back to albums", saveKey: String? = null,
     actions: (TauonTrack) -> Unit, back: () -> Unit, playAll: (shuffle: Boolean) -> Unit, play: (TauonTrack, Int) -> Unit) {
-    val colors = MaterialTheme.colorScheme
     val playable = album?.tracks?.any { it.playable } == true && ready
+    AlbumFrame(album?.face(endpoint), title, album?.let { albumSummary(it.tracks) }.orEmpty(), playable, backLabel, back, playAll,
+        buttons = { PlayAllButtons(playable, playAll, album?.tracks.orEmpty(), endpoint, it, saveKey) }) {
+        if (album == null) {
+            item(key = "waiting", contentType = "waiting") {
+                Text("Loading album…", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(24.dp))
+            }
+            return@AlbumFrame
+        }
+        item(key = "download", contentType = "download") { DownloadAll(album.tracks, endpoint) }
+        itemsIndexed(album.tracks, key = { i, t -> "${t.id}#$i" }, contentType = { _, _ -> "track" }) { i, track ->
+            val current = i == currentIndex
+            AlbumTrackRow(
+                index = i,
+                count = album.tracks.size,
+                track = track,
+                albumArtist = album.artist,
+                current = current,
+                playing = if (current) playing() else false,
+                ready = ready,
+                play = { play(track, i) },
+                actions = { actions(track) },
+            )
+        }
+    }
+}
+
+/**
+ * An album's page around its [songs]. A null [face] shows [title] alone. [buttons] is Play and Shuffle,
+ * given the padding of where they stand.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun AlbumFrame(face: AlbumFace?, title: String, summary: String, playable: Boolean, backLabel: String, back: () -> Unit,
+    playAll: (shuffle: Boolean) -> Unit, buttons: @Composable (PaddingValues) -> Unit, songs: LazyListScope.() -> Unit) {
+    val colors = MaterialTheme.colorScheme
     val state = rememberLazyListState()
+    // Asked for inside the header, so a cover scrolled away has no flight.
+    val picture: @Composable () -> Modifier = { face?.let { sharedPicture(albumPictureKey(it.key)) } ?: Modifier }
+    val name = albumLabel(face?.title ?: title)
+    val about = face?.let { "${artistLabel(displayCredits(it.artist))} · $summary" }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // Sideways the stacked cover alone filled the height; beside the title, the first songs show too.
         val sideways = sidewaysLayout(maxWidth.value, maxHeight.value)
@@ -95,50 +149,30 @@ internal fun AlbumPage(album: LibraryAlbum?, title: String, endpoint: ServerEndp
             if (sideways) item(key = "header", contentType = "header") {
                 Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    Artwork(album?.let { albumArt(endpoint, it) },
-                        (album?.let { sharedPicture(albumPictureKey(it.key)) } ?: Modifier).size(cover)
-                            .clip(RoundedCornerShape(24.dp)))
+                    Artwork(face?.cover, picture().size(cover).clip(RoundedCornerShape(24.dp)))
                     Column(Modifier.weight(1f).padding(start = 16.dp)) {
-                        Text(albumLabel(album?.title ?: title), style = MaterialTheme.typography.headlineSmall,
+                        Text(name, style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        if (album != null) Text("${artistLabel(displayCredits(album.artist))} · ${albumSummary(album.tracks)}",
+                        if (about != null) Text(about,
                             style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant, maxLines = 1,
                             overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
-                        PlayAllButtons(playable, playAll, album?.tracks.orEmpty(), endpoint, PaddingValues(top = 12.dp), saveKey)
+                        buttons(PaddingValues(top = 12.dp))
                     }
                 }
             } else item(key = "header", contentType = "header") {
                 Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 12.dp),
                     horizontalAlignment = Alignment.CenterHorizontally) {
-                    Artwork(album?.let { albumArt(endpoint, it) },
-                        (album?.let { sharedPicture(albumPictureKey(it.key)) } ?: Modifier).fillMaxWidth(0.62f).aspectRatio(1f)
-                            .clip(RoundedCornerShape(32.dp)))
-                    Text(albumLabel(album?.title ?: title), style = MaterialTheme.typography.headlineSmall,
+                    Artwork(face?.cover, picture().fillMaxWidth(0.62f).aspectRatio(1f).clip(RoundedCornerShape(32.dp)))
+                    Text(name, style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Medium, maxLines = 3, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
                         modifier = Modifier.padding(top = 16.dp))
-                    if (album != null) Text("${artistLabel(displayCredits(album.artist))} · ${albumSummary(album.tracks)}",
+                    if (about != null) Text(about,
                         style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant, maxLines = 2,
                         overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp))
                 }
             }
-            if (!sideways) item(key = "actions", contentType = "actions") { PlayAllButtons(playable, playAll, album?.tracks.orEmpty(), endpoint, saveKey = saveKey) }
-            if (album != null) item(key = "download", contentType = "download") { DownloadAll(album.tracks, endpoint) }
-            if (album == null) item(key = "waiting", contentType = "waiting") {
-                Text("Loading album…", color = colors.onSurfaceVariant, modifier = Modifier.padding(24.dp))
-            } else itemsIndexed(album.tracks, key = { i, t -> "${t.id}#$i" }, contentType = { _, _ -> "track" }) { i, track ->
-                val current = i == currentIndex
-                AlbumTrackRow(
-                    index = i,
-                    count = album.tracks.size,
-                    track = track,
-                    albumArtist = album.artist,
-                    current = current,
-                    playing = if (current) playing() else false,
-                    ready = ready,
-                    play = { play(track, i) },
-                    actions = { actions(track) },
-                )
-            }
+            if (!sideways) item(key = "actions", contentType = "actions") { buttons(PAGE_ACTIONS_PADDING) }
+            songs()
         }
         PageToolbar(state, actionsIndex = pageActionsIndex(sideways), enabled = playable, backLabel = backLabel, back = back, playAll = playAll)
     }
@@ -189,14 +223,13 @@ private fun AlbumTrackRow(index: Int, count: Int, track: TauonTrack, albumArtist
 }
 
 /**
- * Opens an album from the grid, first bringing its tile fully into view when part of it is hidden
+ * For opening an album from the grid: first brings its tile fully into view when part of it is hidden
  * above the viewport: the cover flies from the whole tile, and Back flies it home to the whole tile.
  * Applied at the next layout, the same one the flight measures from.
  */
-private fun openWhole(state: LazyGridState, album: LibraryAlbum, open: (LibraryAlbum) -> Unit) {
-    val tile = state.layoutInfo.visibleItemsInfo.firstOrNull { it.key == album.key }
+private fun showWhole(state: LazyGridState, albumKey: String) {
+    val tile = state.layoutInfo.visibleItemsInfo.firstOrNull { it.key == albumKey }
     if (tile != null && tileHiddenAbove(tile.offset.y)) state.requestScrollToItem(tile.index)
-    open(album)
 }
 
 /** Wide enough for a three-digit track number in labelLarge. */
@@ -204,6 +237,8 @@ private val TRACK_NUMBER_SLOT = 32.dp
 
 /** [offsetY] is from the top of the grid's viewport. */
 internal fun tileHiddenAbove(offsetY: Int): Boolean = offsetY < 0
+
+internal val PAGE_ACTIONS_PADDING = PaddingValues(horizontal = 20.dp, vertical = 12.dp)
 
 /**
  * [saveKey] names the page for [SaveBatches]: its Save copies shows that batch's progress, and says
@@ -213,7 +248,7 @@ internal fun tileHiddenAbove(offsetY: Int): Boolean = offsetY < 0
 @Composable
 internal fun PlayAllButtons(enabled: Boolean, playAll: (shuffle: Boolean) -> Unit,
     saveTracks: List<TauonTrack> = emptyList(), endpoint: ServerEndpoint? = null,
-    padding: PaddingValues = PaddingValues(horizontal = 20.dp, vertical = 12.dp), saveKey: String? = null) {
+    padding: PaddingValues = PAGE_ACTIONS_PADDING, saveKey: String? = null) {
     val context = LocalContext.current
     val saveable = remember(saveTracks) { saveTracks.filter { it.playable } }
     val canSave = endpoint != null && saveable.isNotEmpty()

@@ -13,10 +13,10 @@ class SavedGroupsTest {
     private val collator = libraryCollator(Locale.US)
 
     // Every copy claims the same track number, as Tauon may reuse one.
-    private fun copy(id: String, title: String?, artist: String = "Artist", album: String = "Album", added: Long = 0L) =
+    private fun copy(id: String, title: String?, artist: String = "Artist", album: String = "Album", added: Long = 0L, cover: Boolean = false) =
         SavedEntry(requireNotNull(SavedRef.download(SavedShelf.Phone, id, id)),
             title?.let { TauonTrack(1, it, artist, album, 1000, true, false) }, null, Download.STATE_COMPLETED,
-            SavedCoverage.Full, 10L, false, addedMs = added)
+            SavedCoverage.Full, 10L, cover, addedMs = added)
 
     private fun group(items: List<SavedEntry>, albums: AlbumOrder = AlbumOrder.Title, artists: ArtistOrder = ArtistOrder.MostSongs) =
         groupSaved(items, albums, artists, collator)
@@ -44,6 +44,13 @@ class SavedGroupsTest {
     @Test fun eachCreditedArtistGetsTheCopy() {
         val groups = group(listOf(copy("a", "Duet", artist = "Ann; Bob"), copy("b", "Solo", artist = "Bob")))
         assertEquals(listOf("Bob" to 2, "Ann" to 1), groups.artists.map { it.name to it.copies.size })
+    }
+
+    @Test fun anArtistShowsOneNewestCoverFromEachAlbum() {
+        val artist = group(listOf(copy("a", "One", album = "Old", added = 1, cover = true), copy("b", "Two", album = "New", added = 2, cover = true),
+            copy("c", "Three", album = "New", added = 3, cover = true), copy("d", "Four", album = "Bare", added = 4))).artists.single()
+        assertEquals(listOf(savedArtUrl("c"), savedArtUrl("a")), artist.covers(4))
+        assertEquals(listOf(savedArtUrl("c")), artist.covers(1))
     }
 
     @Test fun aCopyWithoutTagsIsStillListed() {

@@ -1,10 +1,12 @@
-@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class, ExperimentalSharedTransitionApi::class)
 
 package dev.avery.muon
 
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.core.SeekableTransitionState
 import androidx.compose.animation.core.rememberTransition
 import androidx.compose.foundation.layout.*
@@ -12,33 +14,23 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -114,10 +106,15 @@ internal fun OfflineLibrary(library: SavedLibraryState, settings: LibrarySetting
     }
     val shift = with(LocalDensity.current) { LIBRARY_PAGE_SHIFT.roundToPx() }
     val direction = LocalLayoutDirection.current
-    rememberTransition(state, label = "offline page").AnimatedContent(contentKey = { it.key },
+    val pages = rememberTransition(state, label = "offline page")
+    SharedTransitionLayout {
+    val shared = this
+    pages.AnimatedContent(contentKey = { it.key },
         transitionSpec = { libraryPageTransform(shift, backGesture = peek.active) }) { shownPage ->
         val leaving = transition.targetState != EnterExitState.Visible
         val entering = !leaving && transition.currentState != transition.targetState
+        // Not during a Back gesture, as in the online Library (BackPeek.active).
+        CompositionLocalProvider(LocalSharedMotion provides if (peek.active) null else SharedMotion(shared, this)) {
         Box(Modifier.fillMaxSize().leaving(leaving)
             .then(if (peek.active) Modifier.peekPage(peek, shownPage, entering, direction) else Modifier)) {
             if (shownPage != LibraryPage.Top) {
@@ -142,14 +139,16 @@ internal fun OfflineLibrary(library: SavedLibraryState, settings: LibrarySetting
                         }, modifier = Modifier.semantics { contentDescription = "Search saved songs" }) { MuonIcon("search") }
                     }) {
                     when (view) {
-                        LibraryView.Albums -> SavedAlbumGrid(groups?.albums, places.albums, settings, note, choose)
-                        LibraryView.Artists -> SavedArtistRows(groups?.artists, places.artists, settings, note, choose)
+                        LibraryView.Albums -> SavedAlbums(groups?.albums, places.albums, settings, note, choose)
+                        LibraryView.Artists -> SavedArtists(groups?.artists, places.artists, settings, note, choose)
                         else -> SavedSongs(items, library, places.songs, note, ready, cardUnavailable, actions, refresh,
                             query.takeIf { finding }, { query = it }) { entry, shown, index -> row(entry, shown, index) }
                     }
                 }
             }
         }
+        }
+    }
     }
     SavedCopySheets(details?.first, current, playing, ready, readable, progress, actions.retryBlocker, dismiss = { details = null },
         play = { entry -> actions.play(details?.second ?: listOf(entry), entry) }, remove = actions.remove, retry = { actions.retry(listOf(it)) })
@@ -227,87 +226,44 @@ private fun SavedSongs(items: List<SavedEntry>, library: SavedLibraryState, stat
 }
 
 @Composable
-private fun SavedAlbumGrid(albums: List<SavedGroup>?, state: LazyGridState, settings: LibrarySettings, note: OfflineNote, open: (String) -> Unit) {
-    LazyVerticalGrid(GridCells.Adaptive(160.dp), Modifier.fillMaxSize(), state = state,
-        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 8.dp + LocalUnderBars.current)) {
+private fun SavedAlbums(albums: List<SavedGroup>?, state: LazyGridState, settings: LibrarySettings, note: OfflineNote, open: (String) -> Unit) =
+    AlbumTiles(albums.orEmpty(), { it.key }, SavedGroup::albumFace, state, lead = {
         item(key = "note", span = { GridItemSpan(maxLineSpan) }, contentType = "note") { OfflineNoteRow(note, Modifier.padding(vertical = 6.dp)) }
-        if (albums == null) return@LazyVerticalGrid
-        item(key = "sort", span = { GridItemSpan(maxLineSpan) }, contentType = "sort") {
+        if (albums != null) item(key = "sort", span = { GridItemSpan(maxLineSpan) }, contentType = "sort") {
             SortBar("${albums.size} ${if (albums.size == 1) "album" else "albums"}", AlbumOrder.entries, settings.albumOrder, { it.label }, 12.dp) {
                 settings.chooseAlbumOrder(it)
             }
         }
-        items(albums, key = { it.key }, contentType = { "album" }) { album ->
-            Column(springyClick("Open album", RoundedCornerShape(24.dp)) { open(album.key) }.padding(8.dp)) {
-                Artwork(album.cover, Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(16.dp)))
-                Text(albumLabel(album.name), style = MaterialTheme.typography.titleSmall, maxLines = 1,
-                    overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 2.dp, top = 8.dp))
-                Text(artistLabel(displayCredits(album.artist)), style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(start = 2.dp, bottom = 4.dp))
-            }
-        }
-    }
-}
+    }) { open(it.key) }
 
 @Composable
-private fun SavedArtistRows(artists: List<SavedGroup>?, state: LazyListState, settings: LibrarySettings, note: OfflineNote, open: (String) -> Unit) {
-    LazyColumn(Modifier.fillMaxSize(), state = state, contentPadding = PaddingValues(bottom = 12.dp + LocalUnderBars.current)) {
+private fun SavedArtists(artists: List<SavedGroup>?, state: LazyListState, settings: LibrarySettings, note: OfflineNote, open: (String) -> Unit) =
+    ArtistList(artists.orEmpty(), { it.key }, { it.name }, { it.copies.size }, state, picture = { SavedArtistPicture(it, 40.dp) }, lead = {
         noteItem(note)
-        if (artists == null) return@LazyColumn
-        item(key = "sort", contentType = "sort") {
+        if (artists != null) item(key = "sort", contentType = "sort") {
             SortBar("${artists.size} ${if (artists.size == 1) "artist" else "artists"}", ArtistOrder.entries, settings.artistOrder, { it.label }) {
                 settings.chooseArtistOrder(it)
             }
         }
-        items(artists, key = { it.key }, contentType = { "artist" }) { artist ->
-            ListItem(onClick = { open(artist.key) }, supportingContent = { Text(artistSongCount(artist.copies.size)) },
-                leadingContent = { SavedArtistPicture(artist, large = false) },
-                colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.background),
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.semantics { onClick(label = "Open artist") { open(artist.key); true } },
-            ) { Text(artistLabel(artist.name), maxLines = 1, overflow = TextOverflow.Ellipsis) }
-        }
-    }
-}
+    }) { open(it.key) }
 
 @Composable
-private fun SavedArtistPicture(artist: SavedGroup, large: Boolean) {
-    val side = if (large) 96.dp else 40.dp
-    val cover = artist.cover
-    if (cover != null) Artwork(cover, Modifier.size(side).clip(CircleShape))
-    else ArtistAvatar(LibraryArtist(artist.key, artist.name, emptyList()), side)
+private fun SavedArtistPicture(artist: SavedGroup, side: Dp) {
+    val covers = remember(artist, side) { artist.covers(artistCovers(side)) }
+    ArtistPicture(artist.key, artist.name, covers, side, sharedPicture(artistPictureKey(artist.key)))
 }
 
 // [group] is null while the copies are being read.
 @Composable
 private fun SavedGroupPage(group: SavedGroup?, artist: Boolean, ready: Boolean, back: () -> Unit, playAll: (shuffle: Boolean) -> Unit,
     row: @Composable LazyItemScope.(SavedEntry, Int) -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    LazyColumn(Modifier.fillMaxSize(), state = rememberLazyListState(), contentPadding = PaddingValues(bottom = 24.dp + LocalUnderBars.current)) {
-        item(key = "back", contentType = "back") {
-            IconButton(onClick = back, modifier = Modifier.padding(start = 8.dp)
-                .semantics { contentDescription = if (artist) "Back to artists" else "Back to albums" }) { MuonIcon("back") }
-        }
-        if (group == null) return@LazyColumn
-        val count = "${artistSongCount(group.copies.size)} on this device"
-        item(key = "header", contentType = "header") {
-            if (artist) Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                SavedArtistPicture(group, large = true)
-                Column(Modifier.weight(1f).padding(start = 16.dp)) {
-                    Text(artistLabel(group.name), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Medium, maxLines = 3,
-                        overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
-                    Text(count, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
-                }
-            } else Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Artwork(group.cover, Modifier.widthIn(max = 280.dp).fillMaxWidth(0.62f).aspectRatio(1f).clip(RoundedCornerShape(32.dp)))
-                Text(albumLabel(group.name), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Medium, maxLines = 3,
-                    overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 16.dp).semantics { heading() })
-                Text("${artistLabel(displayCredits(group.artist))} · $count", style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp))
-            }
-        }
-        item(key = "actions", contentType = "actions") { PlayAllButtons(ready && group.playable, playAll) }
-        itemsIndexed(group.copies, key = { _, it -> it.ref.handle }, contentType = { _, _ -> "saved" }) { i, it -> row(it, i) }
+    val playable = ready && group?.playable == true
+    val count = group?.let { "${artistSongCount(it.copies.size)} on this device" }
+    val buttons: @Composable (PaddingValues) -> Unit = { PlayAllButtons(playable, playAll, padding = it) }
+    val copies: LazyListScope.() -> Unit = {
+        itemsIndexed(group?.copies.orEmpty(), key = { _, it -> it.ref.handle }, contentType = { _, _ -> "saved" }) { i, it -> row(it, i) }
     }
+    if (artist) ArtistFrame(group?.name.orEmpty(), count, playable, rememberLazyListState(), "Back to artists", back, playAll,
+        picture = { side -> if (group != null) SavedArtistPicture(group, side) }, buttons, copies)
+    else AlbumFrame(group?.albumFace(), "", count.orEmpty(), playable, "Back to albums", back, playAll, buttons, copies)
 }
