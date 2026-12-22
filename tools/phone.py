@@ -67,7 +67,10 @@ def shell(serial, command, timeout=30):
 # Replaces `input` on the phone, so the check and the touch are one step: the user can pick the phone up at any moment.
 # A permission dialog Muon opened counts as Muon.
 NOT_IN_FRONT = 'muon-not-in-front'
-INPUT_GUARD = ('input() {{ dumpsys window | grep mCurrentFocus | grep -qE " ({package}|[a-z.]*permissioncontroller)/" '
+# A menu is a window of its own that names no app, so there the app behind it counts.
+INPUT_GUARD = ('input() {{ w=$(dumpsys window | grep -E "mCurrentFocus|mFocusedApp"); '
+               'echo "$w" | grep mCurrentFocus | grep -qE " ({package}|[a-z.]*permissioncontroller)/" '
+               '|| {{ echo "$w" | grep mCurrentFocus | grep -q "Pop-Up Window" && echo "$w" | grep mFocusedApp | grep -qE " {package}/"; }} '
                '|| {{ echo {marker}; exit 9; }}; command input "$@"; }}; ')
 
 
