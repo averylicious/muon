@@ -5,7 +5,7 @@ This map lists what a user can see and do in Muon, and how to drive it on a phon
 ## Baseline preconditions
 
 - The user authorized phone access in this task, and `python3 tools/phone.py -s $S doctor` exits 0.
-- Muon Canary is connected to Tauon: the Library shows `Streaming from Tauon on your desktop`.
+- Muon Canary is connected to Tauon: the Library shows its four view buttons. `Streaming from Tauon on your desktop` also shows, but only with the list scrolled to the top.
 - The library has songs, albums, artists and playlists. Labels below come from the user's library (Vicetone, Collide). Substitute what `ui` shows on the day.
 - Media is muted before any step that can start playback. Your first phone command does it.
 
@@ -15,7 +15,8 @@ This map lists what a user can see and do in Muon, and how to drive it on a phon
 - Tabs are `Library`, `Search`, `Settings`. After scrolling, the floating bar may tuck them away. Run `untuck` before tapping a tab.
 - Tap by label. Song rows are matched by title, since their description is `title, artists, album, m:ss`.
 - `checked`/`unchecked` on a `ui` line is the state of the switch, chip or segmented button that label belongs to.
-- Back (`phone.py back`) closes sheets, pages and the player in that order.
+- Back (`phone.py back`) closes the keyboard, then sheets, pages and the player.
+- Landscape: run `adb shell wm user-rotation lock 1`. The tabs move to a rail on the left, and the mini player becomes a panel on the right (`PlayerPanel.kt`, `WindowLayout.kt`). `restore` turns the phone back.
 
 ## Proof and skip reporting
 
@@ -39,5 +40,5 @@ Each feature file has an H1, one paragraph on what the user sees (ending with th
 ## Not mapped yet
 
 - **Connect and Reconnecting…** (`ConnectScreen.kt`): reaching it needs Disconnect, which forgets the user's server, or a Tauon outage. Map it when the user sets one up.
-- **Landscape layouts** (`PlayerPanel.kt`, `WindowLayout.kt`): the side panel and rail. Rotate with `adb shell wm user-rotation lock 1`. `restore` turns the phone back.
+- **Dialogs that need a fault:** `Loudness tags missing` (`MuonApp.kt`) and `Playback error details` (`NowPlayingScreen.kt`).
 - **Lab-only rows:** a lab build may show extra Settings rows and a `Backdrop lab` button in Now Playing. Map them on the lab branch, not here.

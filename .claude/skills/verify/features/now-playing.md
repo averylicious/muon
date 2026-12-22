@@ -8,13 +8,13 @@ The mini player sits above the tabs with the current song, a play button and Nex
 - `np-open`: the player with `desc=Collapse the player`, `desc=More options for this song`, `desc=Album artwork, …`, title and artists.
 - `np-transport`: `Playback position` seek bar with elapsed and total time, `Shuffle` and `Repeat` toggles (`checked`/`unchecked`), `Previous`, `Play`/`Pause`, `Next track`.
 - `np-volume`: `Media volume` slider (the phone's media volume).
-- `np-lyrics`: `Lyrics` view; each line is a tappable row (`Play from here` when timed).
-- `np-up-next`: `Up next` view: `Next up`, `<n> songs, <h> hours <m> min`, rows with `More options for <title>`.
-- `np-close`: Back, `Collapse the player` or dragging the top down returns to the mini player.
+- `np-lyrics`: `Lyrics` view. Timed lyrics are one tappable row per line, and a tap seeks there. Plain lyrics are one block of text under a line that names their source.
+- `np-up-next`: `Up next` view: `Next up`, `<n> songs, <h> hours <m> min`, rows with `More options for <title>`. A tap on a row plays it.
+- `np-close`: `Collapse the player`, or dragging the top bar down, returns to the mini player. Back does too, but from Lyrics or Up next it returns to the cover first.
 
 ## How to get to it (user POV)
 
-- Tap the mini player, or swipe it up.
+- Tap the mini player, or swipe it up. A sideways swipe on the mini player or the cover changes the track.
 - Lyrics and Up next: tap the capsule under the volume slider in Now Playing.
 - Close: Back, the collapse button, or drag the player down.
 
@@ -39,4 +39,6 @@ Preconditions:
 - Shuffle and Repeat are remembered settings. Toggle them back to their starting state.
 - Reordering or removing in Up next changes the user's queue. Removing offers Undo. Use it.
 - The `Media volume` slider is the phone's media volume. Don't drag it. The hooks mute media and restore the volume.
-- In landscape the mini player becomes a side panel and Lyrics/Up next join the bar.
+- `phone.py swipe down` does not close the player, because only the top bar drags. Use `back`.
+- Repeat cycles Off, All, One. `ui` shows All and One both as `checked`, so take a screenshot to tell them apart.
+- In landscape a panel on the right replaces the mini player. It has no `Mini-player` label. Open the player with `tap "Album artwork"`. Lyrics and Up next move to the top bar.

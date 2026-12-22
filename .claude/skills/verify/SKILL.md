@@ -20,10 +20,10 @@ python3 tools/phone.py devices                       # serial and model of each 
 S=<Pixel 8 serial>                                   # the wireless serial changes between sessions
 python3 tools/phone.py -s $S doctor
 python3 tools/phone.py -s $S launch                  # saves the settings baseline, wakes, opens Muon Canary
-python3 tools/phone.py -s $S wait "Streaming from Tauon on your desktop" --timeout 20
+python3 tools/phone.py -s $S wait Playlists --exact --timeout 20
 ```
 
-`launch` prints `ready: dev.avery.muon.canary has focus`. The wait line proves the library loaded from Tauon. A **Reconnecting…** screen means the desktop is unreachable. Report that and stop.
+`launch` prints `ready: dev.avery.muon.canary has focus`. The wait line finds the Library's view buttons, which show only when the library loaded from Tauon. If Muon reopened on another tab, run `untuck` and tap `Library` first. A **Reconnecting…** screen, or a Library tab that shows On this device, means the desktop is unreachable. Report that and stop.
 
 **Testing a specific build:** the APK comes from the PR's Android APKs run (artifact `app-debug-<full SHA>`). Installing replaces whatever Canary the user is running, often a lab build, so ask first:
 
@@ -55,7 +55,7 @@ python3 tools/phone.py -s $S play|pause|next|previous  # Muon's own session; pla
 python3 tools/phone.py -s $S mute                    # mute again and read it back
 ```
 
-- `ui` lines read `[i] text | desc=description  flags  @left,top-right,bottom`. Flags: `clickable`, `checked`/`unchecked` (switches, segmented buttons and chips), `selected`, `scrollable`, `disabled`. Song rows are one description: `title, artists, album, m:ss`.
+- `ui` lines read `[i] text | desc=description  flags  @left,top-right,bottom`. Flags: `clickable`, `checked`/`unchecked` (switches, segmented buttons and chips), `selected`, `scrollable`, `disabled`. A line that reads `(switch with no label)` is a switch TalkBack can't name. Match it to the text beside it by its bounds, and report it as an accessibility bug. Song rows are one description: `title, artists, album, m:ss`.
 - Prefer labels from the feature map. Coordinates are a last resort, and the only one needed today is inside `untuck`.
 - `tap` fails with the list of labels on screen when nothing matches. Read it rather than retrying.
 - Every `ui`, `tap`, `wait` and `shot` runs UiAutomator, which switches the Accessibility Menu off. `restore` turns it back on, and the Stop hook runs it when you finish.
