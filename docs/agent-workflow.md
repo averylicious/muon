@@ -4,9 +4,9 @@
 
 ## One change through the cycle
 
-1. **Implementation agent:** scoped change on a branch, PR, latest-head checks, then attribution, tested commit, signed Canary artifact and manual checks on the PR.
+1. **Implementation agent:** scoped change on a branch, PR, latest-head checks, then a self-review, tested commit, signed Canary artifact and manual checks on the PR.
 2. **You:** download the artifact ZIP, install `app-debug.apk` over Muon Canary, and report results on the PR. Testing another PR replaces that install; Stable is separate.
-3. **Merge:** under the [standing permissions](../AGENTS.md#standing-permissions) the track owner merges blocker-free PRs at their verified head unless you ask to leave one open. Astra reviews when you request it.
+3. **Merge:** under the [standing permissions](../AGENTS.md#standing-permissions) the track owner merges blocker-free PRs at their verified head unless you ask to leave one open. Ask for a subagent or a separate session when you want more than the author's self-review.
 4. **GitHub Actions:** a successful APK-producing `main` build publishes the next Canary prerelease for Obtainium. Stable is a separate explicit request.
 
 Nothing delegates or approves automatically. Parallel tasks each get their own branch and worktree.
@@ -30,15 +30,15 @@ auto-merge, release tags or Stable. If blocked, say exactly what remains
 unverified.
 ```
 
-## Astra review starter prompt
+## Independent review starter prompt
 
 ```text
 Read AGENTS.md and review Muon PR #<number>.
 My manual QA: <results, or not tested yet>.
 
 Inspect the diff and surrounding code, regressions, test coverage and
-latest-head CI. Update attribution, separating your fixes from review. No
-device debugging.
+latest-head CI. Add an "Independent review by <your model>" line to the PR, and list your
+fixes separately. No device debugging.
 
 This cycle: <review only and leave open / review and merge once blocking
 findings are resolved and the final head passes>.
