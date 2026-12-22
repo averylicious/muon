@@ -245,7 +245,7 @@ internal class BackdropClock(energy: Float) {
 }
 
 // "Remove animations" sets the animator scale to 0.
-private fun systemAnimationsOn(context: Context): Boolean =
+internal fun systemAnimationsOn(context: Context): Boolean =
     Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) != 0f
 
 // The frame loop ends once paused and at rest, or at once with animations off, so a still backdrop

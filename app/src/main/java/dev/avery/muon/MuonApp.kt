@@ -1,6 +1,7 @@
 package dev.avery.muon
 
 import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.SeekableTransitionState
 import androidx.compose.animation.core.rememberTransition
 import android.os.Build
@@ -69,6 +70,7 @@ import androidx.media3.session.MediaController
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -163,7 +165,16 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
         // waiting for a recomposition to carry the new value down.
         val revision = remember(playback) { { playback.revision } }
         // Offline, the saved copies show with or without a known server.
-        val connected = model.endpoint != null || model.offline
+        val reached = model.endpoint != null || model.offline
+        // A first connection waits for Connect's shape to finish growing, which a fast network would skip. Not
+        // reconnecting at launch, which would then be slower every time.
+        val connectArt = remember { ConnectArt() }
+        var arrived by remember { mutableStateOf(reached) }
+        LaunchedEffect(reached) {
+            if (reached && !model.offline && connectArt.step == ConnectStep.Connecting && systemAnimationsOn(context)) delay(CONNECT_ARRIVAL_MS)
+            arrived = reached
+        }
+        val connected = reached && arrived
         val origin = model.endpoint?.origin
         val browse = rememberLibraryBrowseState(model, library, song.item?.mediaId, query)
         val all = browse.all
@@ -369,7 +380,10 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
             val barTint = if (seeThrough) barTint(surface) else 1f
             // Capsules over the list, which runs on under and around them whatever their surface.
             val floating = connected && !rail && appearance.navBar == NavBarStyle.Floating
-            val underBars = seeThrough || floating
+            val artVisible = remember { MutableTransitionState(!connected) }.apply { targetState = !connected }
+            val artOnShow = artVisible.currentState || artVisible.targetState
+            // Connect's panel runs on under the gesture area, and stays put as the bars come in over it.
+            val underBars = seeThrough || floating || artOnShow
             // One backdrop node for both capsules: the backdrop's cost is mostly per node.
             val mergedGlass = floating && systemBlur
             val glassGroup = remember { BackdropGroup() }
@@ -416,7 +430,12 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
             }
             val listMoving = remember(backgroundMoving) { { backgroundMoving.value } }
             val listPlaying = remember(backgroundPlaying) { { backgroundPlaying.value } }
-            Row(Modifier.fillMaxSize().then(behind).background(colors.background).then(if (overlayOpen || sheet.previewing) Modifier.clearAndSetSemantics {} else Modifier)) {
+            // Behind everything, as Connect's art reaches the edges the scaffold keeps its content clear of. The
+            // row paints the ground again only once the art has faded.
+            AnimatedVisibility(artVisible, enter = fadeIn(motionMedium()), exit = fadeOut(motionMedium())) {
+                ConnectBackdrop(connectArt, Modifier.fillMaxSize())
+            }
+            Row(Modifier.fillMaxSize().then(behind).background(if (artOnShow) Color.Transparent else colors.background).then(if (overlayOpen || sheet.previewing) Modifier.clearAndSetSemantics {} else Modifier)) {
                 AnimatedVisibility(visible = connected && rail,
                     enter = slideInHorizontally(motionSpatial()) { -it } + fadeIn(motionShort()),
                     exit = slideOutHorizontally(motionSpatial()) { -it } + fadeOut(motionShort())) {
@@ -433,7 +452,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                     }
                 }
                 // The rail takes the start inset itself, so the content leaves it out.
-                Scaffold(Modifier.weight(1f), containerColor = colors.background, snackbarHost = { if (!playerShown) Column(
+                Scaffold(Modifier.weight(1f), containerColor = Color.Transparent, contentColor = colors.onBackground, snackbarHost = { if (!playerShown) Column(
                     // Down with the floating bars as they tuck, as the page toolbar does.
                     Modifier.offset { IntOffset(0, barsDrop.px) }, horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
                     val saveBatch = SaveBatches.batch
@@ -576,7 +595,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                             Box(Modifier.fillMaxSize().leaving(tabLeaving)
                                 .then(if (tabPeek.active) Modifier.peekPage(tabPeek, shown, tabEntering, direction) else Modifier)) {
                             when (shown) {
-                                null -> ConnectScreen(model, ::allowLocalNetwork)
+                                null -> ConnectScreen(model, connectArt, sideways = rail, ::allowLocalNetwork)
                                 Tab.Settings -> {
                                     // On this device sits a step below Settings, with a Library page's predictive Back.
                                     val shift = with(LocalDensity.current) { LIBRARY_PAGE_SHIFT.roundToPx() }
