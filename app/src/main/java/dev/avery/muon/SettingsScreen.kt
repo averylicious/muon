@@ -442,7 +442,9 @@ private fun PlaybackGroup() {
     }
 }
 
-private enum class LiquidStart(val glass: LiquidGlass) { Clear(LiquidGlass.Clear), Soft(LiquidGlass.Soft), Deep(LiquidGlass.Deep) }
+private enum class LiquidStart(val label: String, val glass: LiquidGlass) {
+    Clear("Clear", LiquidGlass.Clear), Soft("Soft", LiquidGlass.Soft), Deep("Deep", LiquidGlass.Deep)
+}
 
 @Composable
 private fun LiquidRows(appearance: AppearanceSettings, first: Int, rows: Int) {
@@ -452,7 +454,7 @@ private fun LiquidRows(appearance: AppearanceSettings, first: Int, rows: Int) {
         SliderRow(index = first + row, count = rows, headline = headline, supporting = shown, value = value, range = range, steps = 0,
             change = { appearance.previewLiquid(next(it)) }, done = { appearance.changeLiquid(appearance.liquid) })
     ChoiceRow(index = first, count = rows, headline = "Start from", options = LiquidStart.entries,
-        chosen = LiquidStart.entries.firstOrNull { it.glass == glass }, label = { it?.name.orEmpty() }) { start -> start?.let { appearance.changeLiquid(it.glass) } }
+        chosen = LiquidStart.entries.firstOrNull { it.glass == glass }, label = { it?.label.orEmpty() }) { start -> start?.let { appearance.changeLiquid(it.glass) } }
     dial(1, "Bend", "${glass.bendDp.roundToInt()} dp", glass.bendDp, LIQUID_BEND_DP) { glass.copy(bendDp = it) }
     dial(2, "Glass blur", "${glass.blurDp.roundToInt()} dp", glass.blurDp, LIQUID_BLUR_DP) { glass.copy(blurDp = it) }
     dial(3, "Tint", "${(glass.tint * 100).roundToInt()}%", glass.tint, LIQUID_TINT) { glass.copy(tint = it) }
