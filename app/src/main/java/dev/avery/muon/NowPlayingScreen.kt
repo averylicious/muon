@@ -525,7 +525,7 @@ private fun NextSong(item: MediaItem?, repeats: Boolean) {
             Text(if (repeats) "Repeats after this song" else "End of queue", color = colors.onSurfaceVariant)
             return@Row
         }
-        Artwork(item.mediaMetadata.artworkUri?.toString(), Modifier.size(46.dp).clip(RoundedCornerShape(10.dp)))
+        Artwork(item.mediaMetadata.artworkUri?.toString(), Modifier.size(46.dp).clip(RoundedCornerShape(10.dp)), item.coverSeed())
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
             Text(item.mediaMetadata.title?.toString().orEmpty().ifBlank { "Untitled" }, style = MaterialTheme.typography.titleMedium,
                 color = colors.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -786,7 +786,7 @@ private fun PlaybackErrorCard(
 private fun SongRow(p: PlaybackUi, modifier: Modifier, shared: PlayerShared?) {
     val item = p.item ?: return
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Artwork(item.mediaMetadata.artworkUri?.toString(), sharedPart("cover", shared).size(52.dp).clip(CoverShape))
+        Artwork(item.mediaMetadata.artworkUri?.toString(), sharedPart("cover", shared).size(52.dp).clip(CoverShape), item.coverSeed())
         Column(Modifier.weight(1f).padding(start = 14.dp)) {
             Text(item.mediaMetadata.title?.toString().orEmpty(), sharedText("title", shared),
                 style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -925,23 +925,18 @@ private fun swipeTarget(player: MediaController, revision: Int): SwipeTarget {
     )
 }
 
-/** A null cover still means the track is there. */
 @Immutable
-private data class Neighbours(val previous: String?, val hasPrevious: Boolean,
-    val next: String?, val hasNext: Boolean)
+private data class Neighbours(val previous: MediaItem?, val next: MediaItem?)
 
 /**
  * Covers for the directions the target says are available, so nothing previews a destination the
  * player would refuse to move to. Read once per track or queue change, never while a finger moves.
  */
 private fun neighbours(player: MediaController?, target: SwipeTarget?): Neighbours {
-    if (player == null || target == null) return Neighbours(null, false, null, false)
-    fun art(index: Int): String? = player.getMediaItemAt(index).mediaMetadata.artworkUri?.toString()
+    if (player == null || target == null) return Neighbours(null, null)
     return Neighbours(
-        previous = if (target.canPrevious) art(target.previousIndex) else null,
-        hasPrevious = target.canPrevious,
-        next = if (target.canNext) art(target.nextIndex) else null,
-        hasNext = target.canNext,
+        previous = if (target.canPrevious) player.getMediaItemAt(target.previousIndex) else null,
+        next = if (target.canNext) player.getMediaItemAt(target.nextIndex) else null,
     )
 }
 
@@ -1101,8 +1096,8 @@ private fun ArtworkGesture(p: PlaybackUi, player: MediaController?, shown: Int,
             scaleX = pose.underScale; scaleY = pose.underScale
             shape = card; clip = true
         }
-        if (sides.hasPrevious) Artwork(sides.previous, Modifier.matchParentSize().under(towardsNext = false))
-        if (sides.hasNext) Artwork(sides.next, Modifier.matchParentSize().under(towardsNext = true))
+        sides.previous?.let { Artwork(it.mediaMetadata.artworkUri?.toString(), Modifier.matchParentSize().under(towardsNext = false), it.coverSeed()) }
+        sides.next?.let { Artwork(it.mediaMetadata.artworkUri?.toString(), Modifier.matchParentSize().under(towardsNext = true), it.coverSeed()) }
         Box(Modifier.matchParentSize().graphicsLayer {
                 val pose = stackPose(offset.value / size.width.coerceAtLeast(1f))
                 translationX = offset.value
@@ -1111,7 +1106,7 @@ private fun ArtworkGesture(p: PlaybackUi, player: MediaController?, shown: Int,
                 shadowElevation = (kotlin.math.abs(offset.value) / 12f).coerceAtMost(12.dp.toPx())
                 shape = card; clip = true
             }) {
-            Artwork(p.item?.mediaMetadata?.artworkUri?.toString(), Modifier.matchParentSize())
+            Artwork(p.item?.mediaMetadata?.artworkUri?.toString(), Modifier.matchParentSize(), p.item?.coverSeed() ?: 0)
             overlay?.invoke { offset.value }
         }
     }

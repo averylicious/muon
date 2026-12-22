@@ -15,6 +15,8 @@ The library has four views, chosen with the connected buttons under the greeting
 | **Artists** | each credited artist, pictured by their album covers | Most songs, A–Z |
 | **Playlists** | Tauon's playlists, each with a mosaic of its covers | Tauon's order |
 
+Albums and songs without a cover show Muon's hills instead. Each album has its own, the same everywhere.
+
 - **Sorting:** A–Z lists have a letter scroller at the edge for jumping through the alphabet; it ticks lightly at each new letter. Muon remembers each view's order.
 - **Refreshing:** pull down to reload changes from the desktop.
 - **Album, artist and playlist pages:** each starts with **Play**, **Shuffle** and **Save copies**, then its songs. An artist's page also shows the albums they appear on. On album and artist pages, once those buttons scroll away, a floating toolbar brings back Play, Shuffle, Back and Back to top.

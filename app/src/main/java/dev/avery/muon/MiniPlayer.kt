@@ -232,7 +232,7 @@ internal fun MiniPlayerFace(p: PlaybackUi, position: () -> Long, ready: Boolean,
                 alpha = 1f - 0.7f * (kotlin.math.abs(moved) / size.width.coerceAtLeast(1f)).coerceAtMost(1f)
             }, verticalAlignment = Alignment.CenterVertically) {
             if (cover != null) Artwork(p.item?.mediaMetadata?.artworkUri?.toString(), Modifier.size(48.dp)
-                .then(cover).clip(RoundedCornerShape(MINI_COVER_CORNER)))
+                .then(cover).clip(RoundedCornerShape(MINI_COVER_CORNER)), p.item?.coverSeed() ?: 0)
             else Spacer(Modifier.size(48.dp))
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                 Text(p.item?.mediaMetadata?.title?.toString().orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis,

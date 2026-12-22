@@ -375,7 +375,7 @@ private fun NowPlayingQueueRow(item: MediaItem, sounding: Boolean) {
         .heightIn(min = 64.dp).padding(horizontal = 12.dp, vertical = 8.dp)
         .semantics(mergeDescendants = true) { stateDescription = "Now playing" },
         verticalAlignment = Alignment.CenterVertically) {
-        QueueCover(meta.artworkUri?.toString(), playing = true, sounding = sounding)
+        QueueCover(meta.artworkUri?.toString(), item.coverSeed(), playing = true, sounding = sounding)
         Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
             Text(meta.title?.toString().orEmpty().ifBlank { "Untitled" }, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 color = colors.onSecondaryContainer, fontWeight = FontWeight.SemiBold)
@@ -436,7 +436,7 @@ private fun UpNextQueueRow(item: MediaItem, icons: QueueRowIcons, shape: Shape, 
                 if (handle != null) Box(handle.padding(end = 6.dp).size(40.dp), contentAlignment = Alignment.Center) {
                     Icon(icons.dragHandle, contentDescription = null, Modifier.size(24.dp))
                 }
-                QueueCover(meta.artworkUri?.toString(), playing = false, sounding = false)
+                QueueCover(meta.artworkUri?.toString(), item.coverSeed(), playing = false, sounding = false)
             }
         },
         supportingContent = if (artist.isBlank()) null else {
@@ -467,9 +467,9 @@ private fun UpNextQueueRow(item: MediaItem, icons: QueueRowIcons, shape: Shape, 
 }
 
 @Composable
-private fun QueueCover(artwork: String?, playing: Boolean, sounding: Boolean) {
+private fun QueueCover(artwork: String?, seed: Int, playing: Boolean, sounding: Boolean) {
     Box(Modifier.size(52.dp).clip(RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
-        Artwork(artwork, Modifier.fillMaxSize())
+        Artwork(artwork, Modifier.fillMaxSize(), seed)
         if (playing) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)))
             NowPlayingBars(sounding, color = Color.White)
