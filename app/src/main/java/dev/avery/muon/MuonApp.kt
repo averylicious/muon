@@ -6,6 +6,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.SeekableTransitionState
 import androidx.compose.animation.core.rememberTransition
 import android.os.Build
+import android.os.SystemClock
 import androidx.compose.ui.platform.LocalLayoutDirection
 import android.content.Intent
 import android.net.Uri
@@ -54,6 +55,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -436,7 +438,10 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
             }
             val listMoving = remember(backgroundMoving) { { backgroundMoving.value } }
             val listPlaying = remember(backgroundPlaying) { { backgroundPlaying.value } }
-            Box(Modifier.fillMaxSize().then(behind)) {
+            Box(Modifier.fillMaxSize().pointerInput(art) {
+                // Seen on the way down and left alone: any touch keeps the header's art turning.
+                awaitPointerEventScope { while (true) { awaitPointerEvent(PointerEventPass.Initial); art.touched(SystemClock.uptimeMillis()) } }
+            }.then(behind)) {
             // Paints the theme's background too, under the scaffold and the side panel alike.
             GroundArtLayer(art, Modifier.fillMaxSize())
             Row(Modifier.fillMaxSize().then(if (overlayOpen || sheet.previewing) Modifier.clearAndSetSemantics {} else Modifier)) {
@@ -592,8 +597,8 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                         screenTransition.AnimatedContent(transitionSpec = {
                             if (tabPeek.active) peekStepTransform(forward = targetState != Tab.Library)
                             // From Connect, the page comes up around the shape on its way to the header.
-                            else if (initialState == null) (fadeIn(tween(LIBRARY_ARRIVES_MS, delayMillis = 120)) +
-                                slideInVertically(tween(LIBRARY_ARRIVES_MS, delayMillis = 120, easing = PageBackEasing)) { it / 16 })
+                            else if (initialState == null) (fadeIn(tween(LIBRARY_ARRIVES_MS, delayMillis = 60)) +
+                                slideInVertically(tween(LIBRARY_ARRIVES_MS, delayMillis = 60, easing = PageBackEasing)) { it / 16 })
                                 // Sideways the rail and the player take their room at once, which would squash it.
                                 .togetherWith(if (rail) fadeOut(snap()) else fadeOut(motionShort()))
                             else (fadeIn(motionMedium()) + slideInVertically(motionSpatial()) { it / 24 })
@@ -1041,7 +1046,7 @@ internal fun playerGestureCommits(target: BackTarget): Boolean =
 /** Material's modal-sheet scrim opacity, `ScrimTokens.ContainerOpacity`, which it keeps internal. */
 private const val PLAYER_SCRIM_ALPHA = 0.32f
 
-private const val LIBRARY_ARRIVES_MS = 450
+private const val LIBRARY_ARRIVES_MS = 340
 
 // Until Connect has faded out.
 private const val CONNECT_LEAVES_MS = 400L

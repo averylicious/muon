@@ -4,7 +4,7 @@ A tour of every screen and setting. For pictures of each one, see the [reference
 
 ## Library
 
-Beside the greeting, a big shape turns slowly with contour lines around it. It folds away as you scroll, and stays still on battery saver or with animations off.
+Beside the greeting, a big shape turns slowly with contour lines around it. It folds away as you scroll, slows to a stop 30 seconds after your last touch, and stays still on battery saver or with animations off.
 
 The library has four views, chosen with the connected buttons under the greeting:
 
