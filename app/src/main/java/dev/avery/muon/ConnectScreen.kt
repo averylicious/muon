@@ -266,7 +266,9 @@ private fun ConnectPage(sideways: Boolean, under: Dp, onTitlePlaced: (Float) -> 
     }
     if (sideways) Row(keyboard.fillMaxSize()) {
         Column(Modifier.weight(0.45f).fillMaxHeight().verticalScroll(rememberScrollState(), reverseScrolling = true)
-            .padding(start = 24.dp, end = 16.dp, top = 24.dp, bottom = 24.dp + under).then(heading), verticalArrangement = Arrangement.Bottom, content = title)
+            .padding(start = 24.dp, end = 16.dp, top = 24.dp, bottom = 24.dp + under), verticalArrangement = Arrangement.Bottom) {
+            Column(heading, content = title)
+        }
         Surface(Modifier.weight(0.55f).fillMaxHeight(), RoundedCornerShape(topStart = PANEL_CORNER, bottomStart = PANEL_CORNER), colors.surfaceContainerHigh) {
             Box(Modifier.verticalScroll(rememberScrollState()), contentAlignment = Alignment.TopCenter) { inPanel(Modifier.fillMaxWidth()) }
         }
