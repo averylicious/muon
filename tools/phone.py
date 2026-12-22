@@ -60,6 +60,17 @@ def shell(serial, command, timeout=30):
     return adb(serial, 'shell', command, timeout=timeout)
 
 
+def device_models(listing):
+    """Serial and model of each phone in `adb devices -l`, read without opening a shell on any of them."""
+    found = []
+    for line in listing.splitlines()[1:]:
+        parts = line.split()
+        if len(parts) >= 2 and parts[1] == 'device':
+            model = next((part.split(':', 1)[1] for part in parts if part.startswith('model:')), '?')
+            found.append((parts[0], model.replace('_', ' ')))
+    return found
+
+
 def pick_serial(requested, online):
     """`-s`, then ANDROID_SERIAL, then the only connected phone; never a guess between several."""
     serial = requested or os.environ.get('ANDROID_SERIAL')
@@ -315,8 +326,9 @@ def main():
     try:
         online = device_settings.connected()
         if args.command == 'devices':
-            for serial in online:
-                print(serial, adb(serial, 'shell', 'getprop ro.product.model').strip())
+            listing = subprocess.run(['adb', 'devices', '-l'], capture_output=True, text=True, timeout=30).stdout
+            for serial, model in device_models(listing):
+                print(serial, model)
             return 0
         serial = pick_serial(args.serial, online)
         if args.command == 'restore':
