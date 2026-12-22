@@ -178,9 +178,9 @@ class LivingBackdropTest {
 
     @Test fun pauseBlurIsNoneWhilePlayingAndSoftAtRest() {
         assertEquals(0f, pauseBlurDp(1f, enabled = true), 0f)
-        assertEquals(1.5f, pauseBlurDp(0.5f, enabled = true), 1e-6f)
-        assertEquals(3f, pauseBlurDp(0f, enabled = true), 0f)
-        assertEquals(3f, pauseBlurDp(-2f, enabled = true), 0f)
+        assertEquals(3f, pauseBlurDp(0.5f, enabled = true), 1e-6f)
+        assertEquals(6f, pauseBlurDp(0f, enabled = true), 0f)
+        assertEquals(6f, pauseBlurDp(-2f, enabled = true), 0f)
         assertEquals(4f, pauseBlurDp(0.5f, enabled = true, maxDp = 8f), 1e-6f)
         assertEquals(8f, pauseBlurDp(0f, enabled = true, maxDp = 8f), 0f)
         for (energy in listOf(0f, 0.5f, 1f)) assertEquals(0f, pauseBlurDp(energy, enabled = false), 0f)
