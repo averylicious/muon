@@ -34,6 +34,7 @@ Each feature file has an H1, one paragraph on what the user sees (ending with th
 - [Library](./library.md): the four views, order menu, artist/album/playlist pages, floating page toolbar and song menu.
 - [Search](./search.md): recent searches, browse shelves, typed search and results.
 - [Now Playing](./now-playing.md): mini player, the player, Lyrics, Up next and playback controls.
+- [Backdrop lab](./backdrop-lab.md): the sheet that tunes the moving Now Playing backdrop.
 - [On this device](./on-this-device.md): saved and cached copies with search, filter, order, Play and Shuffle.
 - [Settings](./settings.md): connection, playback, lyrics, storage, appearance and navigation bar options.
 
@@ -41,4 +42,3 @@ Each feature file has an H1, one paragraph on what the user sees (ending with th
 
 - **Connect and Reconnecting…** (`ConnectScreen.kt`): reaching it needs Disconnect, which forgets the user's server, or a Tauon outage. Map it when the user sets one up.
 - **Dialogs that need a fault:** `Loudness tags missing` (`MuonApp.kt`) and `Playback error details` (`NowPlayingScreen.kt`).
-- **Lab-only rows:** a lab build may show extra Settings rows and a `Backdrop lab` button in Now Playing. Map them on the lab branch, not here.

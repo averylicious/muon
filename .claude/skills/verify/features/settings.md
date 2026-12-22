@@ -9,9 +9,10 @@ Settings shows the version, then the server connection, playback loudness, onlin
 - `settings-playback`: `Even out volume` switch with its status line. While it is on, a `Loudness` choice shows `Quiet`/`Normal`/`Loud`. With no loudness tags found, the switch can't be turned on.
 - `settings-lyrics`: `Find synced lyrics online` switch, with what it sends to LRCLIB.
 - `settings-storage`: `Muon uses <size>` bar (Downloads, Played-song cache, Free), `On this device`, `Played-song cache` with `Clear`, `Cache limit` `1 GB`/`2 GB`/`5 GB`/`10 GB`, `Download quality`. `Store on SD card` shows only on a phone with a card.
-- `settings-appearance`: `Material You` or `Muon` palette, `Pure black`. Light and dark follow the system.
+- `settings-appearance`: `Material You` or `Muon` palette, `Theme` (Auto, Light, Dark), `Pure black`.
 - `settings-nav`: `Navigation bar` `Edge to edge`/`Floating`; with Floating, `Bar width` and `Tab height` sliders and `Tuck in while scrolling`.
 - `settings-blur`: `Blur` switch, `Bar surface` `Frosted`/`Tinted`/`Solid`, `Android 17 backdrop blur` (only on Android 17 QPR2 with `Frosted`).
+- `settings-backdrop`: `Now Playing backdrop` (Static, Breathing, Topo, M3E, Shape), the last row. The [Backdrop lab](./backdrop-lab.md) has the rest.
 
 ## How to get to it (user POV)
 
@@ -36,4 +37,3 @@ Preconditions:
 - Two choices can't be fully undone. Lowering `Cache limit` deletes the oldest cached songs at once, and turning `Find synced lyrics online` off deletes the lyrics it had fetched. Don't change them.
 - Scroll in small steps: `swipe` moves a fifth of the screen. Rows near the top edge report clipped bounds. Scroll until a row is fully on screen before tapping it.
 - `Even out volume` shows `Checking loudness…` while it reads tags, and `Play a song to check loudness` with no song. Wait for its status before judging it.
-- A lab build adds rows, for example `Theme` with `Auto`/`Light`/`Dark`, and `Now Playing backdrop` with `Static`/`Breathing`/`Topo`/`M3E`/`Shape`. They aren't on `main`. Doctor's version tells you which build you have.
