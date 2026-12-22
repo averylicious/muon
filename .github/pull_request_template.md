@@ -37,4 +37,4 @@
 
 ## Handoff
 
-<!-- Remaining work; merge under docs/STATE.md standing permissions or leave open at the user's request. Self-review is not independent review; a merge is not a Stable release. -->
+<!-- Remaining work; merge under the AGENTS.md standing permissions or leave open at the user's request. Self-review is not independent review; a merge is not a Stable release. -->

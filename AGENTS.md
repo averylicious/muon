@@ -1,6 +1,14 @@
 # Muon contributor instructions
 
-For every coding agent in this repository. The user's explicit instructions for the current task take precedence. **Standing permissions** live in [`docs/STATE.md`](docs/STATE.md); query live GitHub (`gh`) for current branches, issues, PRs and releases.
+For every coding agent in this repository. The user's explicit instructions for the current task take precedence. For where things stand (track heads and CI, releases, open PRs and issues), run `python3 tools/status.py`.
+
+## Standing permissions
+
+- **Blocker-free self-merge, 2026-09-27.** The user's words: "You are authorized to merge PRs without any blockers without asking for permission in future sessions". Merge at the CI-verified head with the expected-head SHA, after recording a self-review on the PR.
+- **Default kept, 2026-11-28.** Agents keep self-merging CI-verified, blocker-free PRs **unless the user explicitly asks to leave a PR open**. This retires the 2026-09-30 rule that held every phone-QA PR open.
+- **Parallel tracks, 2026-09-28.** Main and the experiment proceed independently with repository safeguards; forward-sync PRs into `gen-5-living-surfaces` land under the same rule with a regular merge commit (`--merge`, never squash or rebase).
+- **Always per request:** Stable releases, `vMAJOR.MINOR.PATCH` tags, auto-merge, anything with a blocker, and device access (ADB, scrcpy, device settings) need the user's go-ahead in the current conversation. Main and experimental Canary share one package; authorized agent device tests use the Diagnostic or Benchmark app so the user's everyday Canary survives.
+- Earlier state in git history, old PRs and issues is evidence, not current permission; do not replay old gates that were later accepted, completed or deferred.
 
 ## Project boundaries
 
@@ -41,7 +49,7 @@ git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push ht
 4. Push and use the **Android APKs** workflow ([CI](docs/ci.md)). Fork PRs get no signed build; do not broaden secret access for them.
 5. Inspect the run for the **latest PR head**. Fix in-scope failures and push again. Never call an unrun or blocked check a pass.
 6. Fill in [the PR template](.github/pull_request_template.md): attribution, verification, test build, manual QA checklist. Give the user the PR and test-build links.
-7. Merging follows the standing permissions in [`docs/STATE.md`](docs/STATE.md#standing-permissions). Never enable auto-merge, publish Stable or create release tags without the user's explicit request. Do not start review tasks or other agents automatically.
+7. Merging follows the [standing permissions](#standing-permissions). Never enable auto-merge, publish Stable or create release tags without the user's explicit request. Do not start review tasks or other agents automatically.
 
 ## Worktrees and sessions
 
@@ -68,7 +76,7 @@ Name each contributing agent's actual model, role (implementation, review, integ
 
 ## Review and promotion
 
-Review the diff, surrounding code, latest-head CI and the user's QA results, and report specific findings; say what needs retesting if fixes change behaviour. After a `main` merge, verify the Canary prerelease and give its link. Stable tags need an explicit request. While the repository is public, releases and Actions logs are public.
+Review the diff, surrounding code, latest-head CI and the user's QA results, and report specific findings; say what needs retesting if fixes change behaviour. After a `main` merge, verify the Canary prerelease and give its link. Stable tags need an explicit request. A confirmed security, privacy, data-loss or crash regression can block a release; speculative hardening and polish go to maintenance. Keep deferred issues open rather than labelling them fixed. While the repository is public, releases and Actions logs are public.
 
 ## Continuing work
 

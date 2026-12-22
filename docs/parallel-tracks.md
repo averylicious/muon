@@ -1,6 +1,6 @@
 # Parallel tracks
 
-Authorized by the user on 2026-09-28. Main and the experiment proceed independently, without routine live coordination. Standing permissions: [STATE.md](STATE.md); verify live heads on GitHub.
+Authorized by the user on 2026-09-28. Main and the experiment proceed independently, without routine live coordination. Standing permissions: [AGENTS.md](../AGENTS.md#standing-permissions); verify live heads on GitHub.
 
 | Track | Destination | Default owner | Purpose |
 | --- | --- | --- | --- |

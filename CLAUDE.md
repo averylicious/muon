@@ -4,7 +4,7 @@
 
 ## Start here, every session
 
-1. Read [`docs/STATE.md`](docs/STATE.md): the **standing permissions**. Merging follows that section; device access (ADB) and releases need the user's go-ahead in the current conversation.
+1. Run `python3 tools/status.py` for where things stand. The standing permissions are in AGENTS.md above.
 2. Read [parallel tracks](docs/parallel-tracks.md) before any branch, sync or merge.
 
 ## Claude Code notes
