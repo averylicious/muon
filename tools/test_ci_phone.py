@@ -150,9 +150,9 @@ class UntuckTest(unittest.TestCase):
 class InputGuardTest(unittest.TestCase):
     """Touches run in a real shell with a stand-in phone, so the guard itself is what is tested."""
 
-    def act(self, focus, script='input tap 1 2', package=phone.CANARY):
+    def act(self, focus, script='input tap 1 2', package=phone.CANARY, behind='com.example.home/x.Home'):
         with tempfile.TemporaryDirectory() as directory:
-            for name, body in {'dumpsys': f"echo '  mCurrentFocus=Window{{9b5a290 u0 {focus}}}'", 'input': f'echo "$@" >> {directory}/sent'}.items():
+            for name, body in {'dumpsys': f"echo '  mCurrentFocus=Window{{9b5a290 u0 {focus}}}'; echo '  mFocusedApp=ActivityRecord{{2315 u0 {behind} t5203}}'", 'input': f'echo "$@" >> {directory}/sent'}.items():
                 tool = Path(directory, name)
                 tool.write_text(f'#!/bin/sh\n{body}\n')
                 tool.chmod(0o755)
@@ -180,6 +180,13 @@ class InputGuardTest(unittest.TestCase):
                 problem, sent = self.act(focus, 'input swipe 1 2 3 4; sleep 0; input tap 5 6')
                 self.assertIn('not in front', problem)
                 self.assertEqual(sent, [])
+
+    def test_a_menu_counts_as_the_app_behind_it(self):
+        for behind, reaches in ((phone.CANARY + '/dev.avery.muon.MainActivity', True), ('com.example.game/x.Main', False),
+                                ('dev.avery.muon/dev.avery.muon.MainActivity', False)):
+            with self.subTest(behind):
+                problem, sent = self.act('Pop-Up Window', behind=behind)
+                self.assertEqual((problem is None, bool(sent)), (reaches, reaches))
 
     def test_launch_asks_before_covering_another_app(self):
         with mock.patch.object(phone, 'focused_package', return_value='com.example.game'), \
