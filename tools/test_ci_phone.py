@@ -1,4 +1,7 @@
 import os
+import shlex
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -105,6 +108,7 @@ class BaselineTest(unittest.TestCase):
                 mock.patch.object(phone.device_settings, 'restore', return_value=0) as restore, \
                 mock.patch.object(phone, 'dump', return_value=SETTINGS), \
                 mock.patch.object(phone, 'doctor', return_value=0), \
+                mock.patch.object(phone, 'claim'), \
                 mock.patch('builtins.print'):
             status = phone.main()
         return status, save, restore
@@ -128,6 +132,45 @@ class BaselineTest(unittest.TestCase):
         status, _, restore = self.run_phone('restore', known=True)
         self.assertEqual(status, 0)
         restore.assert_called_once_with('pixel')
+
+
+class LeaseTest(unittest.TestCase):
+    """Two scripts on one phone spoil each other's run, and the first is easy to miss once its tool call has timed out."""
+
+    CLAIM = "import sys; sys.path.insert(0, sys.argv[1]); import phone; phone.claim('pixel', wait=0)"
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.env = {**os.environ, 'MUON_DEVICE_SETTINGS_DIR': folder.name}
+
+    def command(self):
+        return [sys.executable, '-c', self.CLAIM, str(Path(phone.__file__).parent)]
+
+    def try_from_another_command(self):
+        return subprocess_run(self.command(), capture_output=True, text=True, env=self.env, start_new_session=True)
+
+    def test_a_second_script_is_refused_until_the_first_ends(self):
+        step = ' '.join(shlex.quote(part) for part in self.command())
+        script = subprocess.Popen(['sh', '-c', f'{step} && {step} && echo twice; sleep 60'], stdout=subprocess.PIPE,
+                                  text=True, env=self.env, start_new_session=True)
+        try:
+            self.assertEqual(script.stdout.readline(), 'twice\n')
+            refused = self.try_from_another_command()
+            self.assertNotEqual(refused.returncode, 0)
+            self.assertIn('still driving this phone', refused.stderr)
+        finally:
+            os.killpg(script.pid, 9)
+            script.wait()
+            script.stdout.close()
+        self.assertEqual(self.try_from_another_command().returncode, 0)
+
+    def test_an_idle_terminal_does_not_hold_the_phone(self):
+        with mock.patch.dict(os.environ, self.env):
+            phone.claim('pixel')
+            with mock.patch.object(phone.time, 'time', return_value=phone.time.time() + phone.LEASE_IDLE + 1), \
+                    mock.patch.object(phone.os, 'getsid', return_value=1):
+                phone.claim('pixel', wait=0)
 
 
 class UntuckTest(unittest.TestCase):

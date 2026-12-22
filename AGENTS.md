@@ -31,8 +31,10 @@ When the user corrects a repeated mistake, fix it here: enforce it with a tool, 
 | PRs target the right track | `tools/check_branch_policy.py` preflight and the branch-policy workflow |
 | A PR names its author, and the review that happened | `tools/check_pr_body.py` in the branch-policy workflow |
 | Doc links resolve; `docs/design/current/` holds screenshots only; `docs/features.md` and the verify map name only controls the app has | `tools/test_ci_docs.py` in CI |
+| A new control or option reaches the verify map in the same change | `tools/test_ci_docs.py` in CI fails on a control the map leaves out, and on a list that names only some of a choice's options |
 | Leave the user's phone as you found it, and silent | `tools/device_settings.py` hooks (Claude Code, Codex, Antigravity) save and mute before the first phone command and restore when the agent finishes; other agents run `save`/`restore` ([device notes](docs/agent-workflow.md#device-testing-notes)) |
 | Touch the phone only while Muon is in front; the user may have picked it up | `tools/phone.py` checks on the phone before every touch, and the same hooks refuse raw `adb shell input` touches |
+| One script drives a phone at a time | `tools/phone.py` keeps a lease per shell command: a second one waits 15 seconds, then fails while the first still runs |
 | Never open or change Muon Stable; no media keys, which can reach the user's desktop | The same hooks refuse the command and name the one to use |
 
 ## Git and GitHub access
