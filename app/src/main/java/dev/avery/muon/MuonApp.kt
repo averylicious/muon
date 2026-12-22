@@ -78,15 +78,17 @@ private enum class Tab { Library, Search, Settings }
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryModel = viewModel(),
-    darkTheme: Boolean = androidx.compose.foundation.isSystemInDarkTheme()) {
-    val appearance = rememberAppearanceSettings()
-    MuonTheme(darkTheme = darkTheme, dynamicColor = appearance.palette == PaletteChoice.MaterialYou,
-        blackSurfaces = useBlackSurfaces(appearance.amoled, darkTheme)) {
+    darkTheme: Boolean = androidx.compose.foundation.isSystemInDarkTheme(),
+    appearance: AppearanceSettings = rememberAppearanceSettings()) {
+    val effectiveDark = resolveDarkTheme(appearance.theme, darkTheme)
+    MuonTheme(darkTheme = effectiveDark, dynamicColor = appearance.palette == PaletteChoice.MaterialYou,
+        blackSurfaces = useBlackSurfaces(appearance.amoled, effectiveDark)) {
         val colors = MaterialTheme.colorScheme
         var tab by rememberSaveable { mutableStateOf(Tab.Library) }
         // A boolean rather than a navigation library: the player sits above whichever tab is showing.
         var playerOpen by rememberSaveable { mutableStateOf(false) }
         var playerView by rememberSaveable { mutableStateOf(PlayerView.Cover) }
+        var backdropLab by remember { mutableStateOf(false) }
         LaunchedEffect(playerOpen) { if (!playerOpen) playerView = PlayerView.Cover }
         // Opened from Settings while Tauon is reachable; offline, the saved copies are the library.
         var savedOpen by rememberSaveable { mutableStateOf(false) }
@@ -472,7 +474,8 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                     toggle = { if (playback.ui.playing) player?.pause() else player?.play() },
                                     next = { player?.seekToNextMediaItem() },
                                     previous = { player?.seekToPreviousMediaItem() }, morph = morph,
-                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = barTint), floating = floating,
+                                    color = miniPlayerTint(MaterialTheme.colorScheme, appearance.vibrantMiniPlayer).copy(alpha = barTint),
+                                    floating = floating,
                                     playing = { playback.ui.playing }, stalled = { playback.ui.stalled },
                                     frozen = { miniPlayerFrozen(playerShown, sheet.position.value) },
                                     modifier = if (floating) Modifier.clip(CAPSULE).frostedBehind(frost, frost?.bars, colors.background)
@@ -903,11 +906,20 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
             ArtworkTheme(song.item) {
             // Captured here, where the cover's scheme is in force, for the mini player's face below.
             val tinted = MaterialTheme.colorScheme
-            PlayerHost(sheet, open = playerShown, backdrop = song.item?.mediaMetadata?.artworkUri?.toString(), morph = morph,
+            PlayerHost(sheet, open = playerShown, backdrop = { modifier ->
+                    NowPlayingBackdrop(song.item?.mediaMetadata?.artworkUri?.toString(), appearance.backdropStyle,
+                        appearance.backdropGround, appearance.backdropOpacity, appearance.backdropTaperSec,
+                        appearance.backdropPlayRiseSec, appearance.backdropTopoVeil, appearance.backdropBeatReactive,
+                        appearance.backdropBeatPulse, appearance.backdropBeatSpeed, appearance.backdropPauseFade,
+                        appearance.backdropPauseBlur, appearance.backdropPauseBlurDp, playback.ui.playing, modifier,
+                        focusZone = appearance.backdropFocusZone, softInk = appearance.backdropSoftInk,
+                        lowerBlur = appearance.backdropLowerBlur, readingView = playerView != PlayerView.Cover,
+                        shapesFilled = appearance.backdropShapesFilled)
+                }, morph = morph,
                 // The mini player as the panel starts, in the cover's colours. Under glass that is its
                 // translucent tint over the same blurred library (frostedPanel), thickening to Now Playing's
                 // colour as the panel grows.
-                miniColor = tinted.surfaceVariant.copy(alpha = barTint), frost = frost, libraryGround = colors.background, face = {
+                miniColor = miniPlayerTint(tinted, appearance.vibrantMiniPlayer).copy(alpha = barTint), frost = frost, libraryGround = colors.background, face = {
                     MaterialTheme(colorScheme = tinted) {
                         CompositionLocalProvider(LocalContentColor provides tinted.onSurfaceVariant) {
                             // Its cover shows until the flying one takes over, which needs Now Playing laid
@@ -931,6 +943,8 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                 NowPlayingOverlay(song, position, revision, player, sheet.takeIf { playerShown },
                     lyricsAvailable = playingLyrics,
                     more = playingTrack?.let { track -> { actionTrack = track; actionList = emptyList(); actionFromPlayer = true } },
+                    tune = { backdropLab = true },
+                    glassControls = appearance.backdropGlassControls,
                     // Guarded, so a drag that ends after the player has gone cannot put away
                     // whatever took its place.
                     collapse = { if (playerShown) playerOpen = false },
@@ -946,6 +960,8 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                     lyricsBody = { LyricsScreen(song.item, embedded = true, position = position, playing = playback.ui.moving, seek = { player?.seekTo(it) }) { playerView = PlayerView.Cover } },
                     queueBody = { QueueScreen(player, revision, playback.ui.moving, embedded = true) { playerView = PlayerView.Cover } })
             }
+            if (backdropLab && playerShown) BackdropLabSheet(appearance, playback.ui.playing,
+                togglePlay = { if (playback.ui.playing) player?.pause() else player?.play() }, dismiss = { backdropLab = false })
             }
             if (playerSheetPresent(playerShown, sheet.onScreen)) MorphingCover(morph, song.item?.mediaMetadata?.artworkUri?.toString())
             // Overlay notices stay above the player instead of resizing artwork or hiding behind it.
@@ -1017,7 +1033,7 @@ private fun PlayerScrim(amount: () -> Float) {
  * touches, so partly visible controls cannot be tapped or focused while they slide away.
  */
 @Composable
-private fun PlayerHost(sheet: PlayerSheet, open: Boolean, backdrop: String?, morph: PlayerMorph,
+private fun PlayerHost(sheet: PlayerSheet, open: Boolean, backdrop: @Composable (Modifier) -> Unit, morph: PlayerMorph,
     miniColor: Color, frost: Frost?, libraryGround: Color, face: @Composable () -> Unit,
     back: @Composable () -> Unit, content: @Composable () -> Unit) {
     if (!playerSheetPresent(open, sheet.onScreen)) return
@@ -1035,8 +1051,7 @@ private fun PlayerHost(sheet: PlayerSheet, open: Boolean, backdrop: String?, mor
         .drawBehind { drawRect(morph.panelColor(miniColor, ground)) },
         color = Color.Transparent, contentColor = colors.onBackground) {
         // Fills the whole sheet, status bar included.
-        if (showCoverBackdrop(Expressive.blur, colors.background))
-            CoverBackdrop(backdrop, Modifier.graphicsLayer { alpha = morph.backdropAlpha() })
+        backdrop(Modifier.graphicsLayer { alpha = morph.backdropAlpha() })
         // A picture of the mini player, where it was, while the panel grows out of it: it takes no touch
         // and says nothing to a screen reader.
         Box(Modifier.fillMaxSize()) {
