@@ -1,17 +1,37 @@
 # Muon contributor instructions
 
-For every coding agent in this repository. The user's explicit instructions for the current task take precedence. **Standing permissions** live in [`docs/STATE.md`](docs/STATE.md); query live GitHub (`gh`) for current branches, issues, PRs and releases.
+For every coding agent in this repository. The user's explicit instructions for the current task take precedence. For where things stand (track heads and CI, releases, open PRs and issues), run `python3 tools/status.py`.
+
+## Standing permissions
+
+- **Blocker-free self-merge, 2026-09-27.** The user's words: "You are authorized to merge PRs without any blockers without asking for permission in future sessions". Merge at the CI-verified head with the expected-head SHA, after recording a self-review on the PR.
+- **Default kept, 2026-11-28.** Agents keep self-merging CI-verified, blocker-free PRs **unless the user explicitly asks to leave a PR open**. This retires the 2026-09-30 rule that held every phone-QA PR open.
+- **Parallel tracks, 2026-09-28.** Main and the experiment proceed independently with repository safeguards; forward-sync PRs into `gen-5-living-surfaces` land under the same rule with a regular merge commit (`--merge`, never squash or rebase).
+- **Always per request:** Stable releases, `vMAJOR.MINOR.PATCH` tags, auto-merge, anything with a blocker, and device access (ADB, scrcpy, device settings) need the user's go-ahead in the current conversation. Authorized agent device tests use the user's Muon Canary. Main and experimental builds share its package, so installing a branch APK replaces whatever Canary the user has, often a lab build. Say which build you will install first. For a debugging trace, build the [Diagnostic app](docs/ci.md#diagnostic-build-opt-in-never-published) ("Muon diag"), a debuggable Canary that installs beside it as its own app and starts unconnected.
+- Git history, old PRs and old issues are evidence, not current permission. Do not reopen decisions that were later accepted, completed or deferred.
 
 ## Project boundaries
 
 - Muon is a Kotlin / Jetpack Compose / Media3 Android client for Tauon. Keep the architecture small and dependencies minimal; follow existing code before adding abstractions.
-- **Load-bearing comments only** (fallback when the `shut-up-and-code` skill is not loaded): comment only where the logic is unique or non-standard and deleting the comment loses something the code cannot say — a why/constraint/tradeoff, landmine, deliberate omission, shape-explaining pointer, or toolchain annotation. Prefer renaming, extracting or a test over explaining. Write KDoc only when callers need units, bounds, failure modes, preconditions, concurrency, or edge cases the signature cannot express. State a shared rule once where it is defined; elsewhere point to it or say nothing. To shorten a comment, delete words; never reword or merge. No narration, restated signatures, issue numbers, dates or incident history (put those in commits, PRs or GitHub issues). Fix or remove any surrounding comment your edit invalidates. Apply to new or changed lines only; do not run unrelated comment sweeps. `python3 tools/check_comments.py --working-tree` (or `--base origin/main`) checks added lines; Claude Code hooks (`.claude/settings.json`), opt-in `.githooks/pre-push` (`git config core.hooksPath .githooks`), and CI run it automatically.
+- **Load-bearing comments only** (fallback when the `shut-up-and-code` skill is not loaded): comment only where the logic is unique or non-standard and deleting the comment loses something the code cannot say. Examples: a reason, constraint or tradeoff, a trap, a deliberate omission, a pointer that explains the code's shape, or a toolchain annotation. Prefer renaming, extracting or a test over explaining. Write KDoc only when callers need units, bounds, failure modes, preconditions, concurrency, or edge cases the signature cannot express. State a shared rule once where it is defined; elsewhere point to it or say nothing. To shorten a comment, delete words; never reword or merge. No narration, restated signatures or incident history (put it in commits, PRs or GitHub issues). Fix or remove any surrounding comment your edit invalidates. Apply to new or changed lines only; do not run unrelated comment sweeps. `python3 tools/check_comments.py --working-tree` (or `--base origin/main`) checks added lines; Claude Code hooks (`.claude/settings.json`), opt-in `.githooks/pre-push` (`git config core.hooksPath .githooks`), and CI run it automatically.
 - Tauon's unauthenticated HTTP API is **trusted-LAN-only**. Never expose Tauon publicly, open tunnels, or change the user's firewall/network configuration. This scope covers Tauon only: opt-in, off-by-default outbound lookups to external metadata or lyrics providers (such as synced lyrics, #797) are allowed behind a clear user toggle that discloses what metadata is sent.
 - Hostile-media container pre-parsers and Media3-internal allocation wrappers are out of scope under that model. Add format-specific parser guards only for bugs reproduced on real user files; prefer Media3's public APIs (extractor filtering, track-selection parameters).
 - Preserve package IDs, signing identities and the Stable/Canary update paths unless explicitly asked ([CI](docs/ci.md), [Obtainium](docs/obtainium.md)).
 - Use the **1Password MCP server** for 1Password developer Environments; if it is unavailable, say so rather than switching methods. Never print or commit secrets or upload signing material.
-- Design generations are named `Gen N` / `Gen N - <descriptor>`. `docs/design/current/` holds only real device screenshots; proposals go in `docs/design/gen-N*/`. Rules and the canonical table: [release naming](docs/release-naming.md).
+- Design generations are named `Gen N` / `Gen N - <descriptor>`: [release naming](docs/release-naming.md).
 - Keep user-facing UI text concise and consistent by following [UI microcopy](docs/microcopy.md).
+
+## Rules and what enforces them
+
+When the user corrects a repeated mistake, fix it here: enforce it with a tool, hook or test, then add the row.
+
+| Rule | Enforced by |
+| --- | --- |
+| Load-bearing comments only (no SHAs, issue numbers or dates) | `tools/check_comments.py`: Claude Code hooks, opt-in pre-push hook, CI |
+| PRs target the right track | `tools/check_branch_policy.py` preflight and the branch-policy workflow |
+| Doc links resolve; `docs/design/current/` holds screenshots only; `docs/features.md` and the verify map name only controls the app has | `tools/test_ci_docs.py` in CI |
+| Leave the user's phone as you found it, and silent | `tools/device_settings.py` hooks (Claude Code, Codex, Antigravity) save and mute before the first phone command and restore when the agent finishes; other agents run `save`/`restore` ([device notes](docs/agent-workflow.md#device-testing-notes)) |
+| Never open or change Muon Stable; no media keys, which can reach the user's desktop | The same hooks refuse the command and name the one to use |
 
 ## Git and GitHub access
 
@@ -27,10 +47,10 @@ git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push ht
 1. Confirm scope and inspect the code. Preserve unrelated changes; do not grow a small fix into a refactor.
 2. Work on a dedicated branch in its own worktree. Main fixes use `codex/<topic>`, `claude/<topic>` or `gemini/<topic>` targeting `main`; experimental work targets `gen-5-living-surfaces`. Follow [parallel tracks](docs/parallel-tracks.md) for destination checks and forward syncs. Never push feature changes directly to `main`.
 3. Add meaningful tests where behaviour warrants them and update relevant docs.
-4. Push and use the **Android APKs** workflow. App/build changes build both signed variants and run unit tests, lint and publication/identity checks. Docs-only branches run lightweight checks with no APK. Manual dispatch always forces a full build. Fork PRs get no signed build; do not broaden secret access for them.
+4. Push and use the **Android APKs** workflow ([CI](docs/ci.md)). Fork PRs get no signed build; do not broaden secret access for them.
 5. Inspect the run for the **latest PR head**. Fix in-scope failures and push again. Never call an unrun or blocked check a pass.
 6. Fill in [the PR template](.github/pull_request_template.md): attribution, verification, test build, manual QA checklist. Give the user the PR and test-build links.
-7. Merging follows the standing permissions in [`docs/STATE.md`](docs/STATE.md#standing-permissions). Never enable auto-merge, publish Stable or create release tags without the user's explicit request. Do not start review tasks or other agents automatically.
+7. Merging follows the [standing permissions](#standing-permissions). Never enable auto-merge, publish Stable or create release tags without the user's explicit request. Do not start review tasks or other agents automatically.
 
 ## Worktrees and sessions
 
@@ -57,7 +77,7 @@ Name each contributing agent's actual model, role (implementation, review, integ
 
 ## Review and promotion
 
-Review the diff, surrounding code, latest-head CI and the user's QA results, and report specific findings; say what needs retesting if fixes change behaviour. After a `main` merge, verify the Canary prerelease and give its link. Stable tags need an explicit request. While the repository is public, releases and Actions logs are public.
+Review the diff, surrounding code, latest-head CI and the user's QA results, and report specific findings; say what needs retesting if fixes change behaviour. After a `main` merge, verify the Canary prerelease and give its link. Stable tags need an explicit request. A confirmed security, privacy, data-loss or crash regression can block a release; speculative hardening and polish go to maintenance. Keep deferred issues open rather than labelling them fixed. While the repository is public, releases and Actions logs are public.
 
 ## Continuing work
 

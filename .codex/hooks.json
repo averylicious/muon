@@ -1,0 +1,28 @@
+{
+  "description": "Muon: save the test phone's settings before the first adb command and keep going until they are restored.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$(git rev-parse --show-toplevel)/tools/device_settings.py\" --hook codex",
+            "timeout": 60
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$(git rev-parse --show-toplevel)/tools/device_settings.py\" --hook codex",
+            "timeout": 60
+          }
+        ]
+      }
+    ]
+  }
+}
