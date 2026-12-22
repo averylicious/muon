@@ -37,7 +37,7 @@ def collect():
         'releases': gh('release', 'list', '-R', REPO, '--limit', '30',
                        '--json', 'tagName,isPrerelease,publishedAt'),
         'prs': gh('pr', 'list', '-R', REPO, '--state', 'open', '--limit', '50',
-                  '--json', 'number,title,baseRefName,headRefName,isDraft,statusCheckRollup,body,labels'),
+                  '--json', 'number,title,baseRefName,headRefName,isDraft,mergeable,statusCheckRollup,body,labels'),
         'issues': gh('issue', 'list', '-R', REPO, '--state', 'open', '--limit', '300',
                      '--json', 'number,title,milestone'),
         'worktrees': worktrees,
@@ -45,8 +45,11 @@ def collect():
 
 
 def checks(rollup):
-    """One word for a PR's checks: passing, failing, running or none."""
-    states = [(check.get('conclusion') or check.get('state') or check.get('status') or '').upper() for check in rollup]
+    """One word for a PR's checks: passing, failing, running or none. A rerun replaces the run before it."""
+    latest = {}
+    for check in sorted(rollup, key=lambda check: check.get('startedAt') or ''):
+        latest[check.get('workflowName'), check.get('name') or check.get('context')] = check
+    states = [(check.get('conclusion') or check.get('state') or check.get('status') or '').upper() for check in latest.values()]
     if not states:
         return 'no checks'
     if any(state in ('FAILURE', 'ERROR', 'CANCELLED', 'TIMED_OUT', 'ACTION_REQUIRED') for state in states):
@@ -96,6 +99,8 @@ def render(data):
     out.append(f'## Open PRs ({len(data["prs"])})')
     for pr in sorted(data['prs'], key=lambda pr: pr['number']):
         notes = [pr['baseRefName'], checks(pr['statusCheckRollup'] or [])]
+        if pr.get('mergeable') == 'CONFLICTING':
+            notes.append('CONFLICTS')
         if pr['isDraft']:
             notes.append('draft')
         held = HOLD.search(pr['title']) or HOLD.search(pr['body'] or '') or any(

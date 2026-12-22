@@ -36,4 +36,3 @@ Preconditions:
 - Scroll in small steps: `swipe` moves a fifth of the screen. Rows near the top edge report clipped bounds; scroll until a row is fully on screen before tapping it.
 - `Even out volume` shows `Checking loudness…` while it reads tags; wait for its status before judging it.
 - A lab build adds rows (for example `Now Playing backdrop` with `Static`/`Breathing`/`Topo`/`M3E`/`Shape`). They aren't on `main`; doctor's version tells you which build you have.
-- `docs/features.md` still describes a **Material 3 Expressive experiment** section with an **Expressive motion** switch. Current builds show only `Blur`, under the Floating bar options.

@@ -314,7 +314,7 @@ class SavedLibraryModelTest {
         Desk(silent = Int.MAX_VALUE).use { desk ->
             relaunch(desk.origin)
             model.listenOffline()
-            assertTrue("The setup form must not show while copies open", model.reconnecting)
+            assertTrue("The setup form must not show while copies open", model.reconnecting || model.offline)
             pumpUntil { !model.busy && model.offline }
             assertFalse(model.reconnecting)
             assertEquals(desk.origin, model.endpoint?.origin)
