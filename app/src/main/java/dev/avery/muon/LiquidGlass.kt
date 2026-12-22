@@ -55,6 +55,14 @@ internal fun liquidRim(glass: LiquidGlass, dark: Boolean): BorderStroke {
 /** One bar in the backdrop node's own pixels, with the [radius] of its corners. */
 internal data class GlassPane(val bounds: Rect, val radius: Float)
 
+/** Bars that touch along their whole width bend as one pane, with no rim where they meet. */
+internal fun List<GlassPane>.joined(): List<GlassPane> {
+    if (size != 2) return this
+    val (upper, lower) = sortedBy { it.bounds.top }
+    val touching = lower.bounds.top - upper.bounds.bottom < 0.5f && upper.bounds.left == lower.bounds.left && upper.bounds.right == lower.bounds.right
+    return if (touching) listOf(GlassPane(Rect(upper.bounds.topLeft, lower.bounds.bottomRight), maxOf(upper.radius, lower.radius))) else this
+}
+
 /** Everything the lens is made from, so an unchanged one is not made again. */
 internal data class LensKey(val glass: LiquidGlass, val panes: List<GlassPane>, val density: Float, val dark: Boolean)
 

@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -99,6 +100,8 @@ internal class PlayerMorph(private val sheet: PlayerSheet) {
     var topInset = 0f
     /** The mini player is a capsule inset from the sides (FloatingNav.kt), and the panel grows from that. */
     var floating by mutableStateOf(false)
+    /** [BarLook.round] of that mini player. */
+    var floatRound by mutableFloatStateOf(1f)
 
     private fun LayoutCoordinates?.live(): LayoutCoordinates? = this?.takeIf { it.isAttached }
 
@@ -234,11 +237,11 @@ internal class RoundRectClip(private val rect: (Size) -> RoundRect) : Shape {
 
 /**
  * [size] is the layer's and [box] the floating mini player's; [height] is the outline's. The top corners
- * are never more than the edge has [dropped], so they flatten as it reaches the top of the screen.
+ * start at [capsule], and are never more than the edge has [dropped], so they flatten as it reaches the top of the screen.
  */
-internal fun capsuleGrowRect(size: Size, box: Rect, open: Float, height: Float, sheetCorner: Float, dropped: Float): RoundRect {
+internal fun capsuleGrowRect(size: Size, box: Rect, open: Float, height: Float, sheetCorner: Float, dropped: Float,
+    capsule: Float = box.height / 2f): RoundRect {
     val bottom = height.coerceIn(0f, size.height)
-    val capsule = box.height / 2f
     val top = CornerRadius(minOf(dropped, lerp(capsule, sheetCorner, open)).coerceIn(0f, bottom / 2f))
     val low = CornerRadius(lerp(capsule, 0f, open).coerceIn(0f, bottom / 2f))
     return RoundRect(lerp(box.left, 0f, open), 0f, lerp(box.right, size.width, open), bottom,

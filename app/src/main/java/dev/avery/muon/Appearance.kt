@@ -66,7 +66,7 @@ internal const val FLOAT_WIDTH_STEP = 0.05f
 internal const val FLOAT_WIDTH_DEFAULT = 0.9f
 
 internal const val FLOAT_TAB_HEIGHT_MIN_DP = 44
-internal const val FLOAT_TAB_HEIGHT_MAX_DP = 60
+internal const val FLOAT_TAB_HEIGHT_MAX_DP = 68
 internal const val FLOAT_TAB_HEIGHT_STEP_DP = 4
 internal const val FLOAT_TAB_HEIGHT_DEFAULT_DP = 60
 
@@ -209,6 +209,8 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
     var barSurface by mutableStateOf(barSurfaceFrom(prefs.getString(KEY_BAR_SURFACE, null)))
         private set
     var liquid by mutableStateOf(prefs.liquidGlass())
+        private set
+    var barLook by mutableStateOf(prefs.barLook())
         private set
     var navBar by mutableStateOf(navBarStyleFrom(prefs.getString(KEY_NAV_BAR, null)))
         private set
@@ -445,6 +447,14 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
     fun changeLiquid(glass: LiquidGlass) {
         previewLiquid(glass)
         prefs.saveLiquidGlass(liquid)
+    }
+
+    /** Follows a finger; [changeBarLook] stores it. */
+    fun previewBarLook(look: BarLook) { barLook = look.bounded() }
+
+    fun changeBarLook(look: BarLook) {
+        previewBarLook(look)
+        prefs.saveBarLook(barLook)
     }
 
     fun chooseBarSurface(choice: BarSurface) {

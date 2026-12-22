@@ -1,9 +1,14 @@
 package dev.avery.muon
 
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.SpringSpec
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -23,7 +28,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -34,21 +44,28 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.layoutId
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
+import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 
-/** Space around the floating capsules at the sides and bottom, and between the mini player and the tabs. */
+/** Space beside the floating bars at full width. */
 internal val FLOAT_MARGIN: Dp = 12.dp
-internal val FLOAT_GAP: Dp = 8.dp
-
-internal val CAPSULE = RoundedCornerShape(50)
 
 /** A see-through capsule over rows of the same colour has nothing else to tell where it ends. */
 @Composable
@@ -104,6 +121,14 @@ internal class TuckScroll(private val tuckPx: Float, private val untuckPx: Float
     }
 }
 
+// Tabs a second.
+private const val DROPLET_FULL_STRETCH = 9f
+
+private fun dropletSpring(bounce: Float): SpringSpec<Float> = spring(dampingRatio = 1f - 0.55f * bounce, stiffness = 380f)
+
+/** The tab under the droplet when it is let go at [place], counted in tabs from the first. */
+internal fun droppedTab(place: Float, tabs: Int): Int = place.roundToInt().coerceIn(0, tabs - 1)
+
 /**
  * [tuck] (0 to 1) shortens the tabs and fades their labels away; [only] (0 to 1) also folds every tab
  * but the selected one away. Folded tabs keep their semantics, so TalkBack can still reach them.
@@ -111,26 +136,41 @@ internal class TuckScroll(private val tuckPx: Float, private val untuckPx: Float
  * so selecting it would do nothing.
  */
 @Composable
-internal fun FloatingTabs(labels: List<String>, selected: Int, color: Color, select: (Int) -> Unit,
-    modifier: Modifier = Modifier, height: Dp = FLOAT_TAB_HEIGHT_DEFAULT_DP.dp, tuck: Float = 0f, only: Float = 0f,
+internal fun FloatingTabs(labels: List<String>, selected: Int, select: (Int) -> Unit,
+    modifier: Modifier = Modifier, look: BarLook = BarLook(), height: Dp = FLOAT_TAB_HEIGHT_DEFAULT_DP.dp, tuck: Float = 0f, only: Float = 0f,
     expand: () -> Unit = {}, icon: @Composable (Int) -> Unit) {
     val colors = MaterialTheme.colorScheme
     val tabHeight = lerp(height, tuckedTabHeight(height), tuck)
     // A weight must stay above zero.
     val folded = (1f - only).coerceAtLeast(0.001f)
-    Surface(color = color, shape = CAPSULE, border = capsuleEdge(), modifier = modifier.fillMaxWidth()) {
-        BoxWithConstraints(Modifier.padding(TABS_PADDING)) {
+    // Counted in tabs, not pixels, so a change of the bar's width moves nothing on its own.
+    val place = remember { Animatable(selected.toFloat()) }
+    var held by remember { mutableStateOf(false) }
+    val settle = dropletSpring(look.bounce)
+    LaunchedEffect(selected) { if (!held) place.animateTo(selected.toFloat(), settle) }
+    val grip by animateFloatAsState(if (held) 1f else 0f, motionSpatial(), label = "grip")
+    val corner = RoundedCornerShape(innerCorner(tabHeight + TABS_PADDING * 2, TABS_PADDING, look.round))
+    Surface(color = Color.Transparent, contentColor = colors.onSurface, modifier = modifier.fillMaxWidth()) {
+        BoxWithConstraints(Modifier.padding(TABS_PADDING).then(if (look.slide && tuck == 0f) Modifier.slideTabs(labels.size, place, settle,
+            hold = { held = it }, select = { if (it != selected) select(it) }) else Modifier)) {
             val width = maxWidth / labels.size
-            val at by animateDpAsState(width * selected, motionSpatial(), label = "droplet")
             // A cell's width only while the tabs share the capsule evenly, so it fades as they fold.
-            Box(Modifier.offset(x = at).width(width).height(tabHeight).graphicsLayer { alpha = 1f - only }
-                .background(colors.primary.copy(alpha = 0.16f), CAPSULE)
-                .then(LocalLiquidGlass.current?.let { Modifier.border(liquidRim(it, colors.background.luminance() < 0.5f), CAPSULE) } ?: Modifier))
+            Box(Modifier.offset { IntOffset((width.toPx() * place.value).roundToInt(), 0) }.width(width).height(tabHeight).graphicsLayer {
+                alpha = 1f - only
+                val stretch = if (place.value == place.targetValue) 0f else (abs(place.velocity) / DROPLET_FULL_STRETCH).coerceAtMost(1f)
+                scaleX = 1f + look.bounce * (0.16f * stretch + 0.1f * grip)
+                scaleY = 1f + look.bounce * (0.1f * grip - 0.2f * stretch)
+            }
+                .background(colors.primary.copy(alpha = 0.16f), corner)
+                .then(LocalLiquidGlass.current?.let { Modifier.border(liquidRim(it, colors.background.luminance() < 0.5f), corner) } ?: Modifier))
             Row(Modifier.fillMaxWidth().selectableGroup()) {
                 labels.forEachIndexed { index, label ->
                     val chosen = index == selected
+                    val labelled = look.labels == TabLabels.All || look.labels == TabLabels.Chosen && chosen
+                    val shown by animateFloatAsState(if (labelled) 1f else 0f, motionSpatialFull(), label = "tab label")
                     Column(Modifier.weight(if (chosen) 1f else folded).height(tabHeight)
-                        .graphicsLayer { alpha = if (chosen) 1f else 1f - only }.clip(CAPSULE)
+                        .graphicsLayer { alpha = if (chosen) 1f else 1f - only }.clip(corner)
+                        .then(if (labelled) Modifier else Modifier.semantics { contentDescription = label })
                         .selectable(selected = chosen, role = Role.Tab) { if (only > 0.5f) expand() else select(index) },
                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                         // Over glass the quieter colour is lost on a busy cover; the droplet still marks the chosen tab.
@@ -138,9 +178,10 @@ internal fun FloatingTabs(labels: List<String>, selected: Int, color: Color, sel
                         CompositionLocalProvider(LocalContentColor provides ink) {
                             icon(index)
                             Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false,
-                                modifier = Modifier.graphicsLayer { alpha = 1f - tuck }.layout { measurable, constraints ->
+                                modifier = (if (labelled) Modifier else Modifier.clearAndSetSemantics {})
+                                    .graphicsLayer { alpha = (1f - tuck) * shown }.layout { measurable, constraints ->
                                     val placeable = measurable.measure(constraints)
-                                    layout(placeable.width, (placeable.height * (1f - tuck)).roundToInt()) { placeable.place(0, 0) }
+                                    layout(placeable.width, (placeable.height * (1f - tuck) * shown).roundToInt()) { placeable.place(0, 0) }
                                 })
                         }
                     }
@@ -150,15 +191,56 @@ internal fun FloatingTabs(labels: List<String>, selected: Int, color: Color, sel
     }
 }
 
+// Only the tab the droplet is let go on is chosen, as opening every tab it passes would stutter.
+@Composable
+private fun Modifier.slideTabs(tabs: Int, place: Animatable<Float, AnimationVector1D>, settle: SpringSpec<Float>,
+    hold: (Boolean) -> Unit, select: (Int) -> Unit): Modifier {
+    val scope = rememberCoroutineScope()
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val holding by rememberUpdatedState(hold)
+    val choose by rememberUpdatedState(select)
+    val spring by rememberUpdatedState(settle)
+    return pointerInput(tabs, rtl) {
+        val tracker = VelocityTracker()
+        var from = 0
+        var at = 0f
+        fun inTabs(pixels: Float) = (if (rtl) -pixels else pixels) * tabs / size.width.coerceAtLeast(1)
+        fun settleOn(tab: Int, speed: Float) {
+            holding(false)
+            scope.launch { place.animateTo(tab.toFloat(), spring, speed) }
+        }
+        detectHorizontalDragGestures(
+            onDragStart = {
+                tracker.resetTracking()
+                from = droppedTab(place.targetValue, tabs)
+                at = place.value
+                holding(true)
+            },
+            onDragEnd = {
+                val tab = droppedTab(at, tabs)
+                settleOn(tab, inTabs(tracker.calculateVelocity().x))
+                choose(tab)
+            },
+            onDragCancel = { settleOn(from, 0f) },
+        ) { change, amount ->
+            tracker.addPosition(change.uptimeMillis, change.position)
+            change.consume()
+            at = (at + inTabs(amount)).coerceIn(0f, tabs - 1f)
+            scope.launch { place.snapTo(at) }
+        }
+    }
+}
+
 /**
  * Tucked without [tuckIn], the tabs narrow under the mini player; with it, they shrink to the current
- * one and the mini player slides down beside them into one row. [tuck] (0 to 1) is read while laying out.
+ * one and the mini player slides down beside them into one row. [tuck] (0 to 1) is read while laying out,
+ * and so is [joined] (0 to 1), which closes the [gap] while they are not tucked.
  *
  * Its height stays the untucked stack's, so the lists' end padding ([LocalUnderBars]) never moves while
  * it tucks; the room left above a tucked row has nothing to touch, so taps there reach the list.
  */
 @Composable
-internal fun FloatingStack(tuck: () -> Float, tuckIn: Boolean, modifier: Modifier = Modifier,
+internal fun FloatingStack(tuck: () -> Float, tuckIn: Boolean, gap: Dp, joined: () -> Float, heights: BarHeights, modifier: Modifier = Modifier,
     widthShare: Float = 1f, tabHeight: Dp = FLOAT_TAB_HEIGHT_DEFAULT_DP.dp, drop: BarsDrop? = null,
     mini: @Composable () -> Unit, tabs: @Composable () -> Unit) {
     Layout({
@@ -169,25 +251,29 @@ internal fun FloatingStack(tuck: () -> Float, tuckIn: Boolean, modifier: Modifie
         val width = (full * widthShare).roundToInt()
         val side = (full - width) / 2
         val t = tuck().coerceIn(0f, 1f)
-        val gap = FLOAT_GAP.roundToPx()
+        val apart = gap.roundToPx()
+        val gapAtRest = androidx.compose.ui.util.lerp(apart, 0, joined())
+        val gapNow = androidx.compose.ui.util.lerp(apart, 0, joinWhile(joined(), t))
         // Square, as it then holds only the current tab's icon.
         val tuckedTabs = tuckedTabHeight(tabHeight) + TABS_PADDING * 2
         val narrowTabs = if (tuckIn) tuckedTabs.toPx() else width * TUCKED_TABS_SHARE
         val tabsWidth = androidx.compose.ui.util.lerp(width.toFloat(), narrowTabs, t).roundToInt()
         val tabsPlaced = measurables.first { it.layoutId == TABS }.measure(Constraints.fixedWidth(tabsWidth))
-        val besideTabs = tuckedTabs.roundToPx() + gap
+        val besideTabs = tuckedTabs.roundToPx() + apart
         val miniWidth = if (tuckIn) androidx.compose.ui.util.lerp(width, width - besideTabs, t) else width
         val miniPlaced = measurables.first { it.layoutId == MINI }.measure(Constraints.fixedWidth(miniWidth))
         val tabsRoom = maxOf(tabsPlaced.height, (tabHeight + TABS_PADDING * 2).roundToPx())
-        val height = (if (miniPlaced.height > 0) miniPlaced.height + gap else 0) + tabsRoom
+        val height = (if (miniPlaced.height > 0) miniPlaced.height + gapAtRest else 0) + tabsRoom
         layout(full, height) {
             val tabsY = height - tabsPlaced.height
             tabsPlaced.placeRelative(side + if (tuckIn) 0 else (width - tabsPlaced.width) / 2, tabsY)
-            val stackY = tabsY - gap - miniPlaced.height
+            heights.upper = miniPlaced.height
+            heights.lower = tabsPlaced.height
+            val stackY = tabsY - gapNow - miniPlaced.height
             val rowY = tabsY + (tabsPlaced.height - miniPlaced.height) / 2
             val miniY = if (tuckIn) androidx.compose.ui.util.lerp(stackY, rowY, t) else stackY
             miniPlaced.placeRelative(side + if (tuckIn) androidx.compose.ui.util.lerp(0, besideTabs, t) else 0, miniY)
-            drop?.px = if (miniPlaced.height > 0) minOf(miniY, tabsY) else tabsY
+            drop?.px = (if (miniPlaced.height > 0) minOf(miniY, tabsY) else tabsY).coerceAtLeast(0)
         }
     }
 }
