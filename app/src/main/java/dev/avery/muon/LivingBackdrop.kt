@@ -352,7 +352,7 @@ internal fun NowPlayingBackdrop(url: String?, style: BackdropStyle, ground: Back
     beatSpeed: Boolean, pauseFade: BackdropPauseFade, pauseBlur: Boolean, pauseBlurDp: Float, playing: Boolean,
     modifier: Modifier = Modifier, focusZone: Boolean = false, softInk: Boolean = false,
     lowerBlur: Boolean = false, readingView: Boolean = false, shape: BackdropShape = BackdropShape.Outline,
-    hills: HillLook = HillLook(), cover: () -> Rect? = { null }) {
+    hills: HillLook = HillLook(), coverPlace: () -> Rect? = { null }) {
     val colors = MaterialTheme.colorScheme
     if (colors.background == Color.Black) return
     val cover = showCoverBackdrop(Expressive.blur, colors.background)
@@ -379,7 +379,7 @@ internal fun NowPlayingBackdrop(url: String?, style: BackdropStyle, ground: Back
                         tide = shape == BackdropShape.Tide)
                 }
                 BackdropStyle.Hills -> HillBackdrop(clock, colors, hills, opacity, overWash = washed, softInk = softInk,
-                    pulsing = beatReactive && beatPulse, reading = readingView, cover = cover)
+                    pulsing = beatReactive && beatPulse, reading = readingView, cover = coverPlace)
                 BackdropStyle.Static -> Unit
             }
         }

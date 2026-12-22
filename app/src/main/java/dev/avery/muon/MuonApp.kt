@@ -991,7 +991,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                         focusZone = appearance.backdropFocusZone, softInk = appearance.backdropSoftInk,
                         lowerBlur = appearance.backdropLowerBlur, readingView = playerView != PlayerView.Cover,
                         shape = appearance.backdropShape, hills = appearance.hillLook,
-                        cover = { if (playerView == PlayerView.Cover) morph.bigCover else morph.smallCover ?: morph.bigCover })
+                        coverPlace = { if (playerView == PlayerView.Cover) morph.bigCover else morph.smallCover ?: morph.bigCover })
                 }, morph = morph,
                 // The mini player as the panel starts, in the cover's colours. Under glass that is its
                 // translucent tint over the same blurred library (frostedPanel), thickening to Now Playing's
