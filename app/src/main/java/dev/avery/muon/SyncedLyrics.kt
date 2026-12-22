@@ -42,6 +42,8 @@ private val VOICE_PREFIX = Regex("""^v\d+:\s*""")
 private val WORD_STAMP = Regex("""<\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?>""")
 private val INSTRUMENTAL_TAG = Regex("""^\[instrumental:\s*true\s*]$""", RegexOption.IGNORE_CASE)
 private val META_TAG = Regex("""^\[[^\]]+]$""")
+// Named keys only, so a section marker such as [Verse 1: Name] stays.
+private val FILE_TAGS = Regex("""^(?:\s*\[(?:ti|ar|al|au|lr|by|re|ve|tool|length|offset|la):[^\]]*])+\s*$""", RegexOption.IGNORE_CASE)
 
 /**
  * Parses LRC. Each line starts with `[mm:ss.xx]` stamps; `[offset:±ms]` shifts every line (positive
@@ -80,6 +82,11 @@ internal fun isInstrumentalLrc(text: String): Boolean {
     }
     return tagged
 }
+
+/** [text] without the LRC file tags an untimed file can still carry, such as `[ti:Song]`; blank when nothing else is left. */
+internal fun withoutFileTags(text: String): String =
+    if (text.lineSequence().none(FILE_TAGS::matches)) text
+    else text.lineSequence().filterNot(FILE_TAGS::matches).dropWhile(String::isBlank).joinToString("\n")
 
 internal enum class LyricsSource { Lrclib, Tauon }
 
@@ -134,7 +141,7 @@ internal suspend fun resolveLiveLyrics(
     catch (e: Exception) { return LiveLyricsView.Error(tauonError(e)) }
     parseLrc(text)?.let { return LiveLyricsView.Synced(it, LyricsSource.Tauon, fallback) }
     if (isInstrumentalLrc(text)) return LiveLyricsView.Message("Instrumental")
-    if (text.isNotBlank()) return LiveLyricsView.Plain(text, fallback)
+    withoutFileTags(text).takeIf(String::isNotBlank)?.let { return LiveLyricsView.Plain(it, fallback) }
     if (lrclibInstrumental) return LiveLyricsView.Message("Instrumental")
     lrclibFailure?.let {
         val message = if (it is LrclibBusy) "LRCLIB asked Muon to wait. No lyrics in Tauon."

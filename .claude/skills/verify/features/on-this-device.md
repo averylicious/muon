@@ -4,18 +4,19 @@ On this device lists every saved copy and played-song cache entry on the phone i
 
 ## Sub-features
 
-- `saved-summary`: `<n> songs · <size> · this phone`, `Downloads · <n>` with `kept until deleted`, `Played-song cache` with `<used> of <limit> · oldest removed when full`.
-- `saved-why`: `Offline only · Why?` explains why lossless songs play offline only.
+- `saved-summary`: `<n> songs · <size> · this phone` (or `phone and SD card`), `Downloads · <n>` with `kept until deleted`, `Played-song cache` with `<used> of <limit> · oldest removed when full`.
+- `saved-why`: `Offline only · Why?` explains that Tauon can reuse track numbers, so Muon can't confirm a copy still matches the live song. `Got it` closes it.
 - `saved-search`: `Search saved songs` field with `Clear search`.
 - `saved-filter`: `All`, `Downloads`, `Cached` chips; one is `checked`.
 - `saved-play`: `Play` and `Shuffle` for the copies shown.
 - `saved-order`: `Order: A–Z` menu (A–Z, Artist, Recently added).
-- `saved-rows`: each copy as `title, artists, m:ss`; a tap plays the shown list from it; details and `Delete` per copy.
+- `saved-rows`: each copy as `title, artists, m:ss`; a tap plays the shown list from it. A long press opens its details (`Kept as`, `Stored on`, `Plays from`) with `Play` and `Delete`. Delete asks first.
 - `saved-retry`: `Retry save` per interrupted or failed copy, `Retry all` with two or more.
 
 ## How to get to it (user POV)
 
 - Settings → Storage → `On this device`.
+- The Library tab, while Tauon is unreachable.
 - Tap **View** on the floating `Saving 3 of 12 · View` pill while a save runs.
 
 ## Driving it with phone.py
@@ -25,15 +26,16 @@ Preconditions:
 - Baseline state (README). At least one saved copy and one cached song exist (Settings shows `<n> downloads` and a used cache).
 
 - **Open it.** From Settings, tap the row. Run `untuck`, `tap Settings --exact`, then `tap "On this device"`. The header `On this device` and the summary line `<n> songs · <size> · this phone`.
-- **Filter.** Run `tap Downloads --exact`, then `ui --grep "songs"`. `Downloads  clickable checked`, `All  … unchecked`, and the count line drops to the download count. Tap `Cached` and check its count; tap `All` to return.
+- **Filter.** Run `tap Downloads --exact`, then `ui`. `Downloads  clickable checked`, `All  … unchecked`, and the count line reads `<shown> of <total> songs`. Tap `Cached` and check its count; tap `All` to return.
 - **Search.** Run `tap "Search saved songs"`, `type blame`. Only matching copies remain. Run `tap "Clear search"`.
-- **Leave.** Run `back`. Settings returns.
+- **Details.** Run `tap <title> --hold`. The sheet shows `Kept as`, `Stored on` and `Plays from`. Run `back`.
+- **Leave.** Run `back`. Settings returns. After a search, the first `back` only closes the keyboard.
 - **Proof.** `shot <run>/saved-all`, `shot <run>/saved-downloads` after filtering, and the counts in each `.ui.txt`.
 
 ## Gotchas
 
 - Two nodes read `Downloads`: the summary line `Downloads · 49` and the filter chip. `tap Downloads --exact` hits the chip.
-- The filter and order are not saved settings. Still, leave `All` and `A–Z` showing.
+- The filter, order and search text reset when you leave the screen. They survive rotation.
 - `Play`, `Shuffle` and row taps replace the queue. Tap them only when the task is about playing offline copies.
 - `Delete` removes a copy the user saved. Only delete copies the run itself saved.
-- `Retry save` downloads again from Tauon and needs the library loaded.
+- `Retry save` downloads again. It needs the same Tauon server and the library loaded, and it skips songs that changed on the desktop.

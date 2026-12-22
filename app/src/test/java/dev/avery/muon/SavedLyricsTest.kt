@@ -107,6 +107,8 @@ class SavedLyricsTest {
         )
         assertEquals(SavedLyricsView.Message("Instrumental"), view(null, "[instrumental:true]\n"))
         assertEquals(SavedLyricsView.Plain("Plain"), view(null, "Plain"))
+        assertEquals(SavedLyricsView.Plain("Plain"), view(null, "[ti:Myself]\n[by:Someone]\n\nPlain"))
+        assertEquals(SavedLyricsView.Message("No saved lyrics"), view(null, "[ti:Myself]\n"))
         assertEquals(SavedLyricsView.Plain("Plain"), view(SyncedLookup.Instrumental, "Plain"))
         assertEquals(SavedLyricsView.Plain("Plain"), view(SyncedLookup.Missing, "Plain"))
         assertEquals(SavedLyricsView.Message("Instrumental"), view(SyncedLookup.Instrumental, null))

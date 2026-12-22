@@ -45,3 +45,23 @@ jobs:
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
           PR_SOURCE: ${{ github.event.pull_request.head.ref }}
         run: python3 -I "$GITHUB_WORKSPACE/policy/tools/check_branch_policy.py" --base "$PR_BASE" --head "$PR_HEAD" --source "$PR_SOURCE"
+
+  description:
+    name: PR description
+    if: github.event.pull_request.state == 'open'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check out destination policy
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Check who wrote and reviewed it
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_SOURCE: ${{ github.event.pull_request.head.ref }}
+        run: |
+          if [ ! -f tools/check_pr_body.py ]; then echo "The destination branch does not have this check yet."; exit 0; fi
+          python3 -I tools/check_pr_body.py

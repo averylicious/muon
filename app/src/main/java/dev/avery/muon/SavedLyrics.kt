@@ -119,7 +119,7 @@ internal suspend fun savedLyricsView(cached: suspend () -> SyncedLookup?, stored
     stored()?.let { text ->
         parseLrc(text)?.let { return SavedLyricsView.Synced(it, LyricsSource.Tauon) }
         if (isInstrumentalLrc(text)) return SavedLyricsView.Message("Instrumental")
-        return SavedLyricsView.Plain(text)
+        withoutFileTags(text).takeIf(String::isNotBlank)?.let { return SavedLyricsView.Plain(it) }
     }
     return SavedLyricsView.Message(if (synced == SyncedLookup.Instrumental) "Instrumental" else "No saved lyrics")
 }

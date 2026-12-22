@@ -47,6 +47,12 @@ class ParseNodesTest(unittest.TestCase):
     def test_exact_refuses_substrings(self):
         self.assertIsNone(phone.find(self.nodes, 'Frost', exact=True))
 
+    def test_a_switch_no_label_belongs_to_is_still_listed_with_its_state(self):
+        nodes = phone.parse_nodes('<hierarchy>' + node(text='Beat reactive') + node(checkable='true', checked='true')
+                                  + '</hierarchy>')
+        self.assertIn('(switch with no label)  checked', phone.describe(1, nodes[1]))
+        self.assertEqual(sum('no label' in phone.describe(0, each) for each in self.nodes), 0)
+
     def test_scroll_area_is_listed_without_a_label(self):
         self.assertIn('(scroll area)', phone.describe(0, self.nodes[0]))
 
@@ -119,6 +125,23 @@ class BaselineTest(unittest.TestCase):
         status, _, restore = self.run_phone('restore', known=True)
         self.assertEqual(status, 0)
         restore.assert_called_once_with('pixel')
+
+
+class UntuckTest(unittest.TestCase):
+    def untuck(self, *labels):
+        tree = ('<hierarchy rotation="0">' + ''.join(node(text=label) for label in labels)
+                + node(content_desc='Mini-player, Myself', bounds='[272,2134][997,2307]') + '</hierarchy>')
+        with mock.patch.object(phone, 'dump', return_value=tree), mock.patch.object(phone, 'shell') as shell, \
+                mock.patch('builtins.print'):
+            phone.untuck('pixel')
+        return shell.called
+
+    def test_a_page_title_is_not_mistaken_for_the_tabs(self):
+        self.assertTrue(self.untuck('Library', 'Songs'))
+        self.assertTrue(self.untuck('Settings', 'Connection'))
+
+    def test_visible_tabs_are_left_alone(self):
+        self.assertFalse(self.untuck('Library', 'Library', 'Search', 'Settings'))
 
 
 class MediaTest(unittest.TestCase):

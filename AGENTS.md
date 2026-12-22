@@ -29,6 +29,7 @@ When the user corrects a repeated mistake, fix it here: enforce it with a tool, 
 | --- | --- |
 | Load-bearing comments only (no SHAs, issue numbers or dates) | `tools/check_comments.py`: Claude Code hooks, opt-in pre-push hook, CI |
 | PRs target the right track | `tools/check_branch_policy.py` preflight and the branch-policy workflow |
+| A PR names its author, and the review that happened | `tools/check_pr_body.py` in the branch-policy workflow |
 | Doc links resolve; `docs/design/current/` holds screenshots only; `docs/features.md` and the verify map name only controls the app has | `tools/test_ci_docs.py` in CI |
 | Leave the user's phone as you found it, and silent | `tools/device_settings.py` hooks (Claude Code, Codex, Antigravity) save and mute before the first phone command and restore when the agent finishes; other agents run `save`/`restore` ([device notes](docs/agent-workflow.md#device-testing-notes)) |
 | Never open or change Muon Stable; no media keys, which can reach the user's desktop | The same hooks refuse the command and name the one to use |
@@ -49,7 +50,7 @@ git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push ht
 3. Add meaningful tests where behaviour warrants them and update relevant docs.
 4. Push and use the **Android APKs** workflow ([CI](docs/ci.md)). Fork PRs get no signed build; do not broaden secret access for them.
 5. Inspect the run for the **latest PR head**. Fix in-scope failures and push again. Never call an unrun or blocked check a pass.
-6. Fill in [the PR template](.github/pull_request_template.md): attribution, verification, test build, manual QA checklist. Give the user the PR and test-build links.
+6. Fill in [the PR template](.github/pull_request_template.md). Give the user the PR and test-build links.
 7. Merging follows the [standing permissions](#standing-permissions). Never enable auto-merge, publish Stable or create release tags without the user's explicit request. Do not start review tasks or other agents automatically.
 
 ## Worktrees and sessions
@@ -73,7 +74,13 @@ git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push ht
 
 ## Attribution on every PR
 
-Name each contributing agent's actual model, role (implementation, review, integration), tool/client and effort if known; write `not reported` rather than guess. Use `Pending user-requested Astra review` until a review has happened; an author's self-check is not independent review. Keep attribution current when others fix or review.
+Name each contributing agent's actual model, role (implementation, review, integration), tool/client and effort if known. Write `not reported` rather than guess. The Review line says which review happened, who did it and what it found:
+
+- **Self-review:** the author read the whole diff. Every PR needs at least this before merging.
+- **Subagent review:** a reviewer the author started, only when the user asked for one.
+- **Independent review:** the user, or a session that did not write the change.
+
+Never call a self-review independent. Update the lines when others fix or review.
 
 ## Review and promotion
 

@@ -59,10 +59,11 @@ At rest, Search shows your recent searches, top artists and recent albums. Typin
 - **Appearance:**
   - **Material You** takes colours from your wallpaper (Android 12 and later). **Muon** uses the app's own palette.
   - **Pure black** makes dark mode backgrounds true black for OLED screens.
-  - Light and dark follow the system.
+  - **Theme** is **Auto**, **Light** or **Dark**. Auto follows the system.
   - **Navigation bar** is **Edge to edge** or **Floating**. Floating adds **Bar width**, **Tab height** and **Tuck in while scrolling**, which folds the mini player beside the current tab.
   - **Blur** puts Now Playing on its blurred cover, blurs the library behind the player and the song menu, and frosts the mini player and navigation bar in portrait. Turn it off if the app stutters. The library blur and frosted bars need Android 12 or newer.
   - **Bar surface** makes the bars **Frosted**, **Tinted** or **Solid**. Frosted uses more battery.
+  - **Now Playing backdrop** picks what moves behind Now Playing: **Static**, **Breathing**, **Topo**, **M3E** or **Shape**. The sliders icon in Now Playing opens the **Backdrop lab**, which tunes it while a song plays.
 
 ## Even out volume
 
