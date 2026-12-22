@@ -68,6 +68,16 @@ class AppearanceSettingsTest {
         assertEquals(44, restarted.floatTabHeight)
     }
 
+    @Test fun theBarsLookIsStoredOnlyWhenChanged() {
+        val settings = AppearanceSettings(prefs)
+        assertEquals(BarLook(), settings.barLook)
+        val look = BarLook(round = 0.5f, edgeDp = 20, gapDp = 4, labels = TabLabels.None, joined = true, slide = false, bounce = 0f)
+        settings.previewBarLook(look)
+        assertEquals(BarLook(), AppearanceSettings(prefs).barLook)
+        settings.changeBarLook(look)
+        assertEquals(look, AppearanceSettings(prefs).barLook)
+    }
+
     @Test fun theBackdropIsOnForFloatingBarsAndOffEdgeToEdgeByDefault() {
         val settings = AppearanceSettings(prefs)
         assertEquals(false, settings.backdropBars)

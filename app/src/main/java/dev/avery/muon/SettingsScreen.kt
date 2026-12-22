@@ -462,6 +462,29 @@ private fun LiquidRows(appearance: AppearanceSettings, first: Int, rows: Int) {
 }
 
 @Composable
+private fun BarLookRows(appearance: AppearanceSettings, first: Int, rows: Int) {
+    val look = appearance.barLook
+    @Composable
+    fun dial(row: Int, headline: String, shown: String, value: Float, range: ClosedFloatingPointRange<Float>, stops: Int, next: (Float) -> BarLook) =
+        SliderRow(index = first + row, count = rows, headline = headline, supporting = shown, value = value, range = range, steps = stops,
+            change = { appearance.previewBarLook(next(it)) }, done = { appearance.changeBarLook(appearance.barLook) })
+    fun span(dp: IntRange) = dp.first.toFloat()..dp.last.toFloat()
+    dial(0, "Corners", if (look.round == 1f) "Full" else "${(look.round * 100).roundToInt()}%", look.round, 0f..1f, 0) { look.copy(round = it) }
+    dial(1, "Distance from edge", "${look.edgeDp} dp", look.edgeDp.toFloat(), span(BAR_EDGE_DP),
+        (BAR_EDGE_DP.last - BAR_EDGE_DP.first) / BAR_EDGE_STEP_DP - 1) { look.copy(edgeDp = it.roundToInt()) }
+    ChoiceRow(index = first + 2, count = rows, headline = "Bars", options = listOf(false, true), chosen = look.joined,
+        label = { if (it) "Joined" else "Separate" }) { appearance.changeBarLook(look.copy(joined = it)) }
+    dial(3, "Gap", if (look.joined) "${look.gapDp} dp while tucked" else "${look.gapDp} dp", look.gapDp.toFloat(), span(BAR_GAP_DP), 0) { look.copy(gapDp = it.roundToInt()) }
+    ChoiceRow(index = first + 4, count = rows, headline = "Tab labels", options = TabLabels.entries, chosen = look.labels,
+        label = { it.label }) { appearance.changeBarLook(look.copy(labels = it)) }
+    SettingsRow(index = first + 5, count = rows, headline = "Slide between tabs", leading = rowIcon("motion"),
+        supporting = "Drag along the tabs to switch",
+        trailing = { Switch(checked = look.slide, onCheckedChange = null) },
+        toggled = look.slide, onToggle = { appearance.changeBarLook(look.copy(slide = it)) })
+    dial(6, "Bounce", if (look.bounce == 0f) "Off" else "${(look.bounce * 100).roundToInt()}%", look.bounce, 0f..1f, 0) { look.copy(bounce = it) }
+}
+
+@Composable
 private fun AppearanceGroup(appearance: AppearanceSettings) {
     val sdk = Build.VERSION.SDK_INT
     val dynamicAvailable = dynamicColorAvailable(sdk)
@@ -476,7 +499,7 @@ private fun AppearanceGroup(appearance: AppearanceSettings) {
     val surface = effectiveBarSurface(appearance.barSurface, Expressive.blur, sdk, liquidOffered)
     val systemBlurOffered = backdropOnThisPhone && surface == BarSurface.Frosted
     val liquid = surface == BarSurface.Liquid
-    val rows = PaletteChoice.entries.size + (if (floating) 9 else 6) + (if (systemBlurOffered) 1 else 0) + (if (liquid) 5 else 0)
+    val rows = PaletteChoice.entries.size + (if (floating) 16 else 6) + (if (systemBlurOffered) 1 else 0) + (if (liquid) 5 else 0)
     SettingsGroup {
         PaletteChoice.entries.forEachIndexed { index, choice ->
             val enabled = choice != PaletteChoice.MaterialYou || dynamicAvailable
@@ -489,7 +512,7 @@ private fun AppearanceGroup(appearance: AppearanceSettings) {
         }
         val after = PaletteChoice.entries.size
         // Blur and Bar surface move down while Floating's own rows show under Navigation bar.
-        val below = after + if (floating) 6 else 3
+        val below = after + if (floating) 13 else 3
         ChoiceRow(index = after, count = rows, headline = "Theme",
             options = ThemeChoice.entries, chosen = appearance.theme, label = ::themeChoiceLabel) { appearance.chooseTheme(it) }
         SettingsRow(index = after + 1, count = rows,
@@ -513,7 +536,8 @@ private fun AppearanceGroup(appearance: AppearanceSettings) {
                 range = FLOAT_TAB_HEIGHT_MIN_DP.toFloat()..FLOAT_TAB_HEIGHT_MAX_DP.toFloat(), steps = heightSteps,
                 change = { appearance.previewFloatTabHeight(it.roundToInt()) }, done = { appearance.saveFloatSize() })
         }
-        if (floating) SettingsRow(index = after + 5, count = rows, headline = "Tuck in while scrolling", leading = rowIcon("motion"),
+        if (floating) BarLookRows(appearance, after + 5, rows)
+        if (floating) SettingsRow(index = after + 12, count = rows, headline = "Tuck in while scrolling", leading = rowIcon("motion"),
             supporting = "Folds mini player beside the tab",
             trailing = { Switch(checked = appearance.tuckIn, onCheckedChange = null) },
             toggled = appearance.tuckIn, onToggle = { appearance.chooseTuckIn(it) })

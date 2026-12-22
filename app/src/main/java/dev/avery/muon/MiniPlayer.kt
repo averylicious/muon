@@ -16,6 +16,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
@@ -45,12 +46,14 @@ internal val MINI_SWIPE_FLICK_DP_PER_SECOND = 700.dp
 internal fun miniPlayerFrozen(playerShown: Boolean, sheetPosition: Float): Boolean =
     playerShown && sheetPosition <= 0f
 
+/** Floating, [modifier] clips it to its shape and [face] ([barFace]) draws its colour and rim. */
 @Composable
 internal fun MiniPlayer(p: PlaybackUi, position: () -> Long, ready: Boolean, active: Boolean,
     sheet: PlayerSheet?, open: () -> Unit, toggle: () -> Unit, next: () -> Unit, previous: () -> Unit,
     morph: PlayerMorph? = null, color: Color = MaterialTheme.colorScheme.surfaceVariant,
-    floating: Boolean = false, playing: () -> Boolean = { p.playing }, stalled: () -> Boolean = { p.stalled },
+    face: Modifier? = null, playing: () -> Boolean = { p.playing }, stalled: () -> Boolean = { p.stalled },
     frozen: () -> Boolean = { false }, modifier: Modifier = Modifier) {
+    val floating = face != null
     val canOpen by rememberUpdatedState(active)
     // Read when a gesture ends, which can be a long time after its detector was set up.
     val current by rememberUpdatedState(open)
@@ -61,12 +64,13 @@ internal fun MiniPlayer(p: PlaybackUi, position: () -> Long, ready: Boolean, act
     val scope = rememberCoroutineScope()
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     // Edge to edge, it shares its bottom edge with the navigation bar, so only its top corners are round.
-    Surface(color = color, shape = if (floating) CAPSULE else RoundedCornerShape(topStart = MINI_PLAYER_CORNER, topEnd = MINI_PLAYER_CORNER),
-        border = if (floating) capsuleEdge() else null,
+    Surface(color = if (floating) Color.Transparent else color, contentColor = contentColorFor(color),
+        shape = if (floating) RectangleShape else RoundedCornerShape(topStart = MINI_PLAYER_CORNER, topEnd = MINI_PLAYER_CORNER),
         modifier = modifier.fillMaxWidth()
             // While the panel that grew out of it is on screen (PlayerMorph), the panel is the mini player.
             .then(if (morph != null) Modifier.onGloballyPositioned { morph.mini = it }
                 .graphicsLayer { alpha = if (morph.covering()) 0f else 1f } else Modifier)
+            .then(face ?: Modifier)
             .clickable(enabled = active, onClickLabel = "Open Now Playing", onClick = open)
             .semantics {
                 contentDescription = listOfNotNull("Mini-player",
@@ -232,7 +236,7 @@ internal fun MiniPlayerFace(p: PlaybackUi, position: () -> Long, ready: Boolean,
             else Spacer(Modifier.size(48.dp))
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                 Text(p.item?.mediaMetadata?.title?.toString().orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.titleSmall)
+                    style = MaterialTheme.typography.titleSmall.overGlass())
                 MiniSubtitle(p.error != null, p.item?.mediaMetadata?.artist?.toString().orEmpty(), stalled, frozen)
             }
             }
@@ -253,8 +257,8 @@ private fun MiniSubtitle(hasError: Boolean, artist: String, stalled: () -> Boole
     }
     Text(
         if (hasError) "Playback interrupted · open player to retry" else if (shownStalled) "Buffering…" else artist,
-        maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall.overGlass(),
+        color = if (LocalLiquidGlass.current != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
     )
 }
 

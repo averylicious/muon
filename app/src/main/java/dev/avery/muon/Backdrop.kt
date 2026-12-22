@@ -141,7 +141,15 @@ internal class BackdropGroup {
     }
 }
 
-internal fun Modifier.backdropMember(group: BackdropGroup?, shape: Shape): Modifier =
+internal fun Modifier.backdropMember(group: BackdropGroup?, shape: Shape): Modifier = backdropMember(group, FixedShape(shape))
+
+// A lambda would never equal the last one, so every recomposition would redraw the group.
+private data class FixedShape(val shape: Shape) : () -> Shape {
+    override fun invoke() = shape
+}
+
+/** [shape] is read while drawing. */
+internal fun Modifier.backdropMember(group: BackdropGroup?, shape: () -> Shape): Modifier =
     if (group == null || !backdropOnThisPhone) this else then(BackdropMemberElement(group, shape))
 
 /** With [glass] its lens replaces the plain blur of [radius]; [dark] is for the lens only. */
@@ -153,12 +161,12 @@ internal fun Modifier.backdropGroup(group: BackdropGroup?, radius: Dp, saturatio
 internal fun unionOf(rects: List<Rect>): Rect? = rects.filter { it.width > 0f && it.height > 0f }
     .reduceOrNull { a, b -> Rect(minOf(a.left, b.left), minOf(a.top, b.top), maxOf(a.right, b.right), maxOf(a.bottom, b.bottom)) }
 
-private data class BackdropMemberElement(val group: BackdropGroup, val shape: Shape) : ModifierNodeElement<BackdropMemberNode>() {
+private data class BackdropMemberElement(val group: BackdropGroup, val shape: () -> Shape) : ModifierNodeElement<BackdropMemberNode>() {
     override fun create() = BackdropMemberNode(group, shape)
     override fun update(node: BackdropMemberNode) = node.update(group, shape)
 }
 
-internal class BackdropMemberNode(private var group: BackdropGroup, shape: Shape) : Modifier.Node(), GlobalPositionAwareModifierNode {
+internal class BackdropMemberNode(private var group: BackdropGroup, shape: () -> Shape) : Modifier.Node(), GlobalPositionAwareModifierNode {
     var shape = shape
         private set
     var coordinates: LayoutCoordinates? = null
@@ -179,7 +187,7 @@ internal class BackdropMemberNode(private var group: BackdropGroup, shape: Shape
         group.invalidate()
     }
 
-    fun update(group: BackdropGroup, shape: Shape) {
+    fun update(group: BackdropGroup, shape: () -> Shape) {
         if (group !== this.group) {
             this.group.members -= this
             this.group.invalidate()
@@ -249,7 +257,7 @@ private class BackdropGroupNode(private var group: BackdropGroup, private var ra
         val placed = if (host == null) emptyList() else group.members.mapNotNull { member ->
             member.coordinates?.takeIf { it.isAttached }?.let { coords ->
                 val rect = host.localBoundingBoxOf(coords, clipBounds = false)
-                if (rect.width > 0f && rect.height > 0f) rect to member.shape else null
+                if (rect.width > 0f && rect.height > 0f) rect to member.shape() else null
             }
         }
         val union = unionOf(placed.map { it.first })
@@ -265,8 +273,8 @@ private class BackdropGroupNode(private var group: BackdropGroup, private var ra
             shape.offset(-union.left, -union.top)
             val liquid = glass
             if (liquid != null) {
-                val key = LensKey(liquid, placed.map { (rect, shape) -> GlassPane(rect.translate(-union.topLeft), cornerRadius(rect, shape)) },
-                    density, dark)
+                val panes = placed.map { (rect, shape) -> GlassPane(rect.translate(-union.topLeft), cornerRadius(rect, shape)) }
+                val key = LensKey(liquid, panes.joined(), density, dark)
                 if (backdrop == null || key != lensKey) {
                     val effect = (lens ?: LiquidLens().also { lens = it }).effect(key)
                     backdrop?.replace(effect) ?: run { backdrop = Backdrop(effect, 1f) }
@@ -282,7 +290,8 @@ private class BackdropGroupNode(private var group: BackdropGroup, private var ra
     }
 
     private fun ContentDrawScope.cornerRadius(rect: Rect, shape: Shape): Float =
-        ((shape.createOutline(rect.size, layoutDirection, this) as? Outline.Rounded)?.roundRect?.topLeftCornerRadius?.x ?: 0f)
+        ((shape.createOutline(rect.size, layoutDirection, this) as? Outline.Rounded)?.roundRect
+            ?.let { maxOf(it.topLeftCornerRadius.x, it.bottomLeftCornerRadius.x) } ?: 0f)
             .coerceAtMost(rect.minDimension / 2f)
 }
 

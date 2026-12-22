@@ -314,7 +314,8 @@ internal fun Modifier.playerSheet(state: PlayerSheet, insets: WindowInsets, edge
                 // not something fading in over it.
                 val box = morph?.takeIf { it.floating }?.miniBox()
                 val sheetCorner = PLAYER_SHEET_CORNER.toPx()
-                shape = if (box != null) RoundRectClip { capsuleGrowRect(it, box, open, bottom - dropped, sheetCorner, dropped) }
+                val capsule = if (box == null) 0f else barRadius(box.height, morph?.floatRound ?: 1f, LEAST_BAR_CORNER.toPx())
+                shape = if (box != null) RoundRectClip { capsuleGrowRect(it, box, open, bottom - dropped, sheetCorner, dropped, capsule) }
                     else TopRoundedClip(minOf(dropped, lerp(MINI_PLAYER_CORNER.toPx(), sheetCorner, open)), bottom - dropped)
             } else {
                 val corner = minOf(dropped, PLAYER_SHEET_CORNER.toPx())

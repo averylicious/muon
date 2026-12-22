@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -39,6 +40,7 @@ internal val NOW_PLAYING_COVER_CORNER: Dp = 24.dp
 
 /** Like the others here, a fraction of the way open. */
 private const val MORPH_COLOR_SPAN = 0.35f
+private const val MORPH_SOLID_SPAN = 0.05f
 private const val MORPH_FACE_FADE = 0.25f
 private const val MORPH_CONTENT_FROM = 0.2f
 private const val MORPH_CONTENT_SPAN = 0.5f
@@ -48,6 +50,9 @@ internal fun morphColorProgress(open: Float): Float {
     val x = (open / MORPH_COLOR_SPAN).coerceIn(0f, 1f)
     return x * x * (3f - 2f * x)
 }
+
+/** Glass that shows the page sharp behind it, not blurred, is solid before the panel has left the bar it grew from. */
+internal fun morphSolidAlpha(tint: Float, open: Float): Float = lerp(tint, 1f, (open / MORPH_SOLID_SPAN).coerceIn(0f, 1f))
 
 internal fun morphFaceAlpha(open: Float): Float = (1f - open / MORPH_FACE_FADE).coerceIn(0f, 1f)
 
@@ -99,6 +104,8 @@ internal class PlayerMorph(private val sheet: PlayerSheet) {
     var topInset = 0f
     /** The mini player is a capsule inset from the sides (FloatingNav.kt), and the panel grows from that. */
     var floating by mutableStateOf(false)
+    /** [BarLook.round] of that mini player. */
+    var floatRound by mutableFloatStateOf(1f)
 
     private fun LayoutCoordinates?.live(): LayoutCoordinates? = this?.takeIf { it.isAttached }
 
@@ -134,9 +141,11 @@ internal class PlayerMorph(private val sheet: PlayerSheet) {
     /** Only once the panel has been laid out, so there is never a frame with neither it nor the mini player. */
     fun covering(): Boolean = sheet.position.value < 1f && travel() != null && body.live() != null
 
-    fun panelColor(from: Color, to: Color): Color {
+    /** [blurred] is whether the page behind the panel is ([frostedPanel]). */
+    fun panelColor(from: Color, to: Color, blurred: Boolean): Color {
         val open = growth() ?: return to
-        return androidx.compose.ui.graphics.lerp(from, to, morphColorProgress(open))
+        val start = if (blurred) from else from.copy(alpha = morphSolidAlpha(from.alpha, open))
+        return androidx.compose.ui.graphics.lerp(start, to, morphColorProgress(open))
     }
 
     fun growing(): Boolean = growth() != null
@@ -234,11 +243,11 @@ internal class RoundRectClip(private val rect: (Size) -> RoundRect) : Shape {
 
 /**
  * [size] is the layer's and [box] the floating mini player's; [height] is the outline's. The top corners
- * are never more than the edge has [dropped], so they flatten as it reaches the top of the screen.
+ * start at [capsule], and are never more than the edge has [dropped], so they flatten as it reaches the top of the screen.
  */
-internal fun capsuleGrowRect(size: Size, box: Rect, open: Float, height: Float, sheetCorner: Float, dropped: Float): RoundRect {
+internal fun capsuleGrowRect(size: Size, box: Rect, open: Float, height: Float, sheetCorner: Float, dropped: Float,
+    capsule: Float = box.height / 2f): RoundRect {
     val bottom = height.coerceIn(0f, size.height)
-    val capsule = box.height / 2f
     val top = CornerRadius(minOf(dropped, lerp(capsule, sheetCorner, open)).coerceIn(0f, bottom / 2f))
     val low = CornerRadius(lerp(capsule, 0f, open).coerceIn(0f, bottom / 2f))
     return RoundRect(lerp(box.left, 0f, open), 0f, lerp(box.right, size.width, open), bottom,

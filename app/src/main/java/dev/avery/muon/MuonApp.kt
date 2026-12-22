@@ -45,7 +45,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.blur.BlurRadiusSpec
@@ -401,7 +400,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
             val glassGroup = remember { BackdropGroup() }
             val barsDrop = remember { BarsDrop() }
             SideEffect { if (!floating) barsDrop.px = 0 }
-            SideEffect { morph.floating = floating }
+            SideEffect { morph.floating = floating; morph.floatRound = appearance.barLook.round }
             // Floating, a list scrolled down tucks the capsules (FloatingStack); scrolled up, or on
             // another tab, they come back.
             var tucked by remember { mutableStateOf(false) }
@@ -411,6 +410,11 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
             }
             LaunchedEffect(tab, floating) { tucked = false; tuckScroll.reset() }
             val tuck by animateFloatAsState(if (floating && tucked) 1f else 0f, motionSpatialFull(), label = "tuck")
+            val look = appearance.barLook
+            val joined by animateFloatAsState(if (floating && look.joined && song.item != null) 1f else 0f, motionSpatialFull(), label = "joined")
+            val barHeights = remember { BarHeights() }
+            val miniShape = remember(look.round) { { BarShape(look.round, BarPart.Upper, joinWhile(joined, tuck)) } }
+            val tabsShape = remember(look.round) { { BarShape(look.round, BarPart.Lower, joinWhile(joined, tuck)) } }
             val tuckOnScroll = remember(tuckScroll) {
                 object : NestedScrollConnection {
                     override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
@@ -483,6 +487,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                     // bars itself; the bottom one, and the end one where three-button navigation sits.
                     val sides = if (rail) Modifier.windowInsetsPadding(
                         WindowInsets.systemBars.only(WindowInsetsSides.End + WindowInsetsSides.Bottom)) else Modifier
+                    val tabsColor = colors.surfaceContainer.copy(alpha = barTint)
                     val miniBar: @Composable () -> Unit = {
                         // Sideways, the player is a panel beside the list instead. Kept while the player is open, which
                         // grows out of it and shrinks back into it (PlayerMorph).
@@ -494,6 +499,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                             // In the song cover's colours, as Now Playing is, so the player grows out of a
                             // mini player already wearing them; the navigation bar keeps the library's.
                             ArtworkTheme(song.item) {
+                                val miniColor = miniPlayerTint(MaterialTheme.colorScheme, appearance.vibrantMiniPlayer).copy(alpha = barTint)
                                 MiniPlayer(song, position, player != null,
                                     active = connected && player != null && song.item != null && !overlayOpen,
                                     sheet = sheet,
@@ -504,12 +510,12 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                     toggle = { if (playback.ui.playing) player?.pause() else player?.play() },
                                     next = { player?.seekToNextMediaItem() },
                                     previous = { player?.seekToPreviousMediaItem() }, morph = morph,
-                                    color = miniPlayerTint(MaterialTheme.colorScheme, appearance.vibrantMiniPlayer).copy(alpha = barTint),
-                                    floating = floating,
+                                    color = miniColor,
+                                    face = if (floating) Modifier.barFace(miniShape, barHeights, miniColor, tabsColor, capsuleEdge()) else null,
                                     playing = { playback.ui.playing }, stalled = { playback.ui.stalled },
                                     frozen = { miniPlayerFrozen(playerShown, sheet.position.value) },
-                                    modifier = if (floating) Modifier.clip(CAPSULE).frostedBehind(frost, frost?.bars, colors.background)
-                                        .backdropMember(glassGroup.takeIf { mergedGlass }, CAPSULE) else Modifier)
+                                    modifier = if (floating) Modifier.barClip(miniShape).frostedBehind(frost, frost?.bars, colors.background)
+                                        .backdropMember(glassGroup.takeIf { mergedGlass }, miniShape) else Modifier)
                             }
                         }
                     }
@@ -520,11 +526,12 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                             // More room above the pill than the flexible bar's own: with no edge to the glass, its tight
                             // top looks cut short. Added as an inset, so the bar's tint covers it.
                             // Floating, a container colour: the page's own would vanish into the list as Solid.
-                            if (floating) FloatingTabs(Tab.entries.map { it.name }, tab.ordinal, colors.surfaceContainer.copy(alpha = barTint),
-                                select = { tab = Tab.entries[it]; openedFromSearch = false }, height = appearance.floatTabHeight.dp,
+                            if (floating) FloatingTabs(Tab.entries.map { it.name }, tab.ordinal,
+                                look = look, select = { tab = Tab.entries[it]; openedFromSearch = false }, height = appearance.floatTabHeight.dp,
                                 tuck = tuck, only = if (appearance.tuckIn) tuck else 0f, expand = { tucked = false; tuckScroll.reset() },
-                                modifier = Modifier.clip(CAPSULE).frostedBehind(frost, frost?.tabs, colors.background)
-                                    .backdropMember(glassGroup.takeIf { mergedGlass }, CAPSULE)) { TabIcon(Tab.entries[it]) }
+                                modifier = Modifier.barClip(tabsShape).frostedBehind(frost, frost?.tabs, colors.background)
+                                    .backdropMember(glassGroup.takeIf { mergedGlass }, tabsShape)
+                                    .barFace(tabsShape, barHeights, tabsColor, tabsColor, capsuleEdge())) { TabIcon(Tab.entries[it]) }
                             else ShortNavigationBar(containerColor = colors.background.copy(alpha = barTint),
                                 windowInsets = ShortNavigationBarDefaults.windowInsets.add(WindowInsets(top = NAV_BAR_TOP_ROOM))) {
                                 Tab.entries.forEach { destination ->
@@ -536,8 +543,8 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                         }
                     }
                     CompositionLocalProvider(LocalLiquidGlass provides liquid) {
-                    if (floating) FloatingStack({ tuck }, appearance.tuckIn, sides.windowInsetsPadding(WindowInsets.navigationBars)
-                        .padding(start = FLOAT_MARGIN, end = FLOAT_MARGIN, bottom = FLOAT_MARGIN)
+                    if (floating) FloatingStack({ tuck }, appearance.tuckIn, look.gapDp.dp, { joined }, barHeights, sides.windowInsetsPadding(WindowInsets.navigationBars)
+                        .padding(start = FLOAT_MARGIN, end = FLOAT_MARGIN, bottom = look.edgeDp.dp)
                         .backdropGroup(glassGroup.takeIf { mergedGlass }, GLASS_BLUR, glass = liquid, dark = effectiveDark),
                         appearance.floatWidth, appearance.floatTabHeight.dp, barsDrop, miniBar, navBar)
                     else Column(sides.frostedBehind(frost, frost?.bars, colors.background)
@@ -1093,7 +1100,7 @@ private fun PlayerHost(sheet: PlayerSheet, open: Boolean, backdrop: @Composable 
     Surface(Modifier.fillMaxSize()
         .playerSheet(sheet, WindowInsets.safeDrawing, edge, morph)
         .frostedPanel(frost, libraryGround) { morph.growing() }
-        .drawBehind { drawRect(morph.panelColor(miniColor, ground)) },
+        .drawBehind { drawRect(morph.panelColor(miniColor, ground, blurred = frost != null)) },
         color = Color.Transparent, contentColor = colors.onBackground) {
         // Fills the whole sheet, status bar included.
         backdrop(Modifier.graphicsLayer { alpha = morph.backdropAlpha() })
