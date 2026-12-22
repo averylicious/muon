@@ -30,6 +30,7 @@ import androidx.compose.ui.util.lerp
 import kotlinx.coroutines.flow.first
 import kotlin.math.abs
 import kotlin.math.exp
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 
@@ -163,20 +164,20 @@ internal class HillMotion {
     private companion object { const val HILL_SUBSTEPS = 4 }
 }
 
-// Most kicks reach 0.2 to 0.35 of the detector's range, so those get most of the movement and a big one only a little more.
-private const val KICK_GAIN = 2.2f
-// In contour levels, about 17 dp apart on a slope. A swell moves every line at once, so more than this reads as a
-// twitch; a ripple moves only the ones it passes.
-private const val SWELL_LEVELS = 0.17f
-private const val RIPPLE_LEVELS = 0.42f
-private const val HILL_SWELL = 0.008f
+// In contour levels, about 17 dp apart on a slope.
+private const val KICK_LEVELS = 0.23f
+private const val HILL_SWELL = 0.012f
 internal const val RIPPLE_SLOTS = 12
-internal const val RIPPLE_SLOT_SEC = 0.06f
-private const val RIPPLE_DP_PER_SEC = 720f
-private const val RIPPLE_FADE_DP = 460f
+/**
+ * A ripple crosses the whole screen in this time. Much slower, and far from the hill each kick arrives during the
+ * next one, which reads as late rather than as a wave.
+ */
+internal const val RIPPLE_SEC = 0.09f
+internal const val RIPPLE_SLOT_SEC = RIPPLE_SEC / (RIPPLE_SLOTS - 1)
 
-/** [punch] is [BackdropClock.beat]; [strength] 1 is the lab's 100%. */
-internal fun hillKick(punch: Float, strength: Float): Float = strength.coerceAtLeast(0f) * (1f - exp(-KICK_GAIN * punch.coerceIn(0f, 1f)))
+/** From the edge of [hill] to the furthest corner of a [width] by [height] screen. */
+internal fun rippleReach(hill: HillTop, width: Float, height: Float): Float =
+    max(1f, hypot(max(hill.x, width - hill.x), max(hill.y, height - hill.y)) - hill.radius)
 
 private const val RISE_QUIET = 0.74f
 private const val RISE_LOUD = 0.34f
@@ -217,7 +218,7 @@ internal class KickTrail {
     }
 
     // A whole ripple at 120 frames a second, with room to spare.
-    private companion object { const val SLOTS = 128 }
+    private companion object { const val SLOTS = 32 }
 }
 
 /**
@@ -292,7 +293,7 @@ private fun Hills(clock: BackdropClock, colors: ColorScheme, look: HillLook, opa
             screen = dp
             if (!animate) motion.settle(tops(), open)
             val t = clock.phase
-            val kick = hillKick(clock.beat, look.kick)
+            val kick = clock.accent * look.kick
             trail.add(clock.frameNanos, kick)
             if (look.ripple) trail.read(clock.frameNanos, kicks) else kicks.fill(kick)
             shader.setFloatUniform("uDrift", t * LAND_DP_PER_SEC, -0.4f * t * LAND_DP_PER_SEC)
@@ -300,7 +301,7 @@ private fun Hills(clock: BackdropClock, colors: ColorScheme, look: HillLook, opa
             shader.setFloatUniform("uRise", LAND_LEVELS * hillRise(clock.macro, pulsing) * (1f - 0.35f * motion.reading))
             shader.setFloatUniform("uLines", strength * (1f - 0.3f * motion.reading))
             shader.setFloatUniform("uKicks", kicks)
-            shader.setFloatUniform("uKickLevels", if (look.ripple) RIPPLE_LEVELS else SWELL_LEVELS)
+            shader.setFloatUniform("uKickLevels", KICK_LEVELS)
             val a = motion[0]
             val b = motion[1]
             val swell = 1f + HILL_SWELL * kick
@@ -308,7 +309,7 @@ private fun Hills(clock: BackdropClock, colors: ColorScheme, look: HillLook, opa
             shader.setFloatUniform("uHillB", b.x, b.y, b.radius * swell, -0.09f * t)
             val from = if (a.radius > 0f) a else coverDp()?.let { HillTop(it.center.x, it.center.y, 0.5f * it.width) } ?: NO_HILL
             shader.setFloatUniform("uFrom", from.x, from.y, from.radius)
-            shader.setFloatUniform("uRipple", if (look.ripple) 1f / (RIPPLE_DP_PER_SEC * RIPPLE_SLOT_SEC) else 0f, if (look.ripple) RIPPLE_FADE_DP else 1e6f)
+            shader.setFloatUniform("uRipple", if (look.ripple) (RIPPLE_SLOTS - 1) / rippleReach(from, dp.width, dp.height) else 0f)
             drawRect(brush)
         }
     })
@@ -334,7 +335,7 @@ uniform float2 uDim;
 uniform float uMarks;
 uniform float uKicks[12];
 uniform float uKickLevels;
-uniform float2 uRipple;
+uniform float uRipple;
 uniform float3 uFrom;
 uniform float4 uHillA;
 uniform float4 uHillB;
@@ -419,7 +420,7 @@ half4 main(float2 fragCoord) {
 
     // A kick lifts the ground, so its lines move away from the tops and come back.
     float away = max(0.0, length(p - uFrom.xy) - uFrom.z);
-    float kick = kickAt(away * uRipple.x) * exp(-away / uRipple.y);
+    float kick = kickAt(min(away * uRipple, 11.0));
     float v = base + uKickLevels * kick * clamp(near / 18.0, 0.0, 1.0);
 
     float up = clamp((v + 5.5) / 12.0, 0.0, 1.0);
@@ -432,9 +433,9 @@ half4 main(float2 fragCoord) {
 
     float k = floor(v + 0.5);
     float bold = 1.0 - step(0.5, k - 4.0 * floor(k / 4.0));
-    float width = mix(1.1, 1.9 + 0.5 * kick, bold) * uDensity;
+    float width = mix(1.1, 1.9 + 0.8 * kick, bold) * uDensity;
     float line = 1.0 - smoothstep(0.5 * width - 0.5, 0.5 * width + 0.5, abs(v - k) / slope);
-    line *= mix(0.26, 0.50 + 0.14 * kick, bold) * (0.5 + 0.7 * up);
+    line *= mix(0.26, 0.50 + 0.20 * kick, bold) * (0.5 + 0.7 * up);
 
     float2 m = q / 96.0;
     float2 tick = abs(fract(m) - 0.5) * 96.0;
