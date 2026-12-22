@@ -34,7 +34,9 @@ MainActivity ──binds──▶ PlaybackService (Media3 MediaSessionService)
 | `Artwork.kt`, `ArtworkCache.kt`, `LiveArtwork.kt`, `NotificationArtwork.kt` | Cover fetch, decode at the drawn size, memory `LruCache` and disk cache, and session/notification artwork |
 | `TrackIdentity.kt`, `TrackSearch.kt`, `TrackCredits.kt`, `TrackTitle.kt`, `MediaVolume.kt` | Pure helpers, unit-tested |
 
-### Screens and Gen 3 UI
+### Screens and shared UI
+
+Each screen's controls, labels and drawing files are in the [verify feature map](../.claude/skills/verify/features/README.md), which is checked against the phone. This table covers the files shared across screens.
 
 | Files | Hold |
 |---|---|
@@ -42,13 +44,13 @@ MainActivity ──binds──▶ PlaybackService (Media3 MediaSessionService)
 | `TrackList.kt`, `MiniPlayer.kt`, `PlayerPanel.kt`, `Components.kt`, `SongActions.kt`, `SheetAction.kt` | The track list and row, the mini player, the landscape side panel, shared controls, and the song panel (long press or ⋮) |
 | `PlayerMorph.kt`, `MiniPlayerDrag.kt`, `PlayerDismissDrag.kt`, `PlayerBack.kt` | Material's container transform from mini player to Now Playing, the drags that open and close it, and its predictive Back |
 | `PageBackPeek.kt`, `PageToolbar.kt`, `SharedMotion.kt` | Predictive Back on Library pages (#658), the floating Play/Shuffle toolbar on album and artist pages, and shared cover transitions |
+| `FloatingNav.kt` | The floating navigation bar, its tabs and tuck while scrolling |
 | `FrostedGlass.kt`, `BlurBehind.kt`, `CoverBackdrop.kt`, `ArtworkTheme.kt` | Frosted mini player and navigation bar, the library blurred behind the player, Now Playing on its blurred cover, and cover-derived colours |
 | `JoinedGroup.kt`, `ExpressiveShapes.kt`, `WavySeek.kt`, `SwipeToQueue.kt`, `NowPlayingBars.kt` | Joined row groups with the current row as a pill, shape morphs, the wavy seek bar, swipe-to-queue, and the playing-bars indicator |
 | `RecentAlbums.kt`, `RecentSearches.kt` | Jump back in (last ten albums, per server) and Search's recent searches (at most eight) |
 | `AlphabetScroller.kt`, `ScrollIndicator.kt`, `ArtworkSwipe.kt`, `MediaVolumeSlider.kt` | The draggable A–Z scroller, the passive indicator, swipe-to-skip and the volume slider |
-| `Appearance.kt`, `MuonTheme.kt`, `MuonTypography.kt`, `MuonIcons.kt` + `res/drawable/ic_*.xml`, `Motion.kt`, `WindowLayout.kt` | Palette, Pure black and the **Expressive motion** / **Blur** switches; colour schemes; type ([fonts](fonts.md)); icons ([generator](design/icons/README.md)); motion tokens; the sideways rail and two-pane layout |
+| `Appearance.kt`, `MuonTheme.kt`, `MuonTypography.kt`, `MuonIcons.kt` + `res/drawable/ic_*.xml`, `Motion.kt`, `WindowLayout.kt` | Palette, Pure black, navigation bar style and the **Blur** switch; colour schemes; type ([fonts](fonts.md)); icons ([generator](design/icons/README.md)); motion tokens; the sideways rail and two-pane layout |
 
-Most Gen 3 behaviour sits behind Settings → **Material 3 Expressive experiment**, two switches that default on so each part can be compared off on the same phone: **Expressive motion** (springs, the player morph, connected button groups, joined lists, wavy progress) and **Blur** (Now Playing's cover backdrop on every version; the library blur behind the player and the frosted bars need Android 12+, and the bars are frosted in portrait only). The cookie cover placeholder, the A–Z tick and the time-of-day greeting are not behind either switch. The branch history is in the [archived experiment notes](archive/expressive-experiment.md).
 
 ### Offline storage
 
