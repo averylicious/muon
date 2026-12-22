@@ -116,6 +116,21 @@ class SyncedLyricsTest {
         assertFalse(isInstrumentalLrc("[ti:Track]\n"))
     }
 
+    @Test fun untimedLyricsLoseTheirFileTagsButKeepSectionMarkers() {
+        assertEquals("The sun\nThe world", withoutFileTags(
+            "[ti:Myself]\n[ar:Hurshel]\r\n[by:Mornye via Paxsenix API (source: Apple Music)]\n\nThe sun\nThe world"))
+        assertEquals("Line", withoutFileTags("[TI:Myself] [offset:+200]\nLine"))
+        val sections = "[Chorus]\nLa la\n\n[Verse 1: Name]\n[by: the river] we sat"
+        assertEquals(sections, withoutFileTags(sections))
+        assertEquals("", withoutFileTags("[ti:Myself]\n[al:Myself]\n"))
+    }
+
+    @Test fun liveLyricsWithOnlyFileTagsCountAsNone() = runBlocking {
+        suspend fun live(stored: String) = resolveLiveLyrics(online = false, lrclib = { null }, tauon = { stored })
+        assertEquals(LiveLyricsView.Plain("The sun"), live("[ti:Myself]\n\nThe sun"))
+        assertEquals(LiveLyricsView.Message("No lyrics in Tauon"), live("[ti:Myself]\n"))
+    }
+
     @Test fun liveResolutionPrefersLrclibWhenOnlineAndMarksFallback() {
         runBlocking {
         var tauonCalls = 0
