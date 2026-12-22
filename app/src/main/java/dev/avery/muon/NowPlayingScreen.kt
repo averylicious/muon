@@ -1,5 +1,6 @@
 package dev.avery.muon
 
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -295,7 +296,7 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
                                     glassGroup = bottomGlass, new = lab.new) {
                                     if (!lab.new) ViewCapsule(view, setView, lyricsAvailable, shared, glassGroup = bottomGlass)
                                     else {
-                                        val lyric = synced.takeIf { lab.lyricsInTray(coverTapped) }
+                                        val lyric = synced.takeIf { lab.lyricsInTray(coverTapped) && !rememberSungOut(it, position, moving) }
                                         val opens = if (lyric != null) PlayerView.Lyrics else PlayerView.Queue
                                         PlayerTray(p, position, player, revision, lyric, moving, setView, Modifier.onGloballyPositioned { places.closed = ground.topOf(it) },
                                             Modifier.viewPull(scrub, PlayerView.Cover, opens, dragHeight * TRAY_TRAVEL, setView))
@@ -462,6 +463,15 @@ private fun TrayGround(places: TrayPlaces, layouts: SeekableTransitionState<Play
     })
 }
 
+// Whether the words are over, so the tray can turn to the next song.
+@Composable
+private fun rememberSungOut(lines: List<LyricLine>?, position: () -> Long, moving: () -> Boolean): Boolean {
+    if (lines == null) return false
+    val now = rememberCurrentLine(lines, position, moving())
+    val over by remember(lines, now) { derivedStateOf { now.value > lastWords(lines) } }
+    return over
+}
+
 private fun nextSong(player: MediaController): MediaItem? =
     if (!player.isCommandAvailable(Player.COMMAND_GET_TIMELINE)) null
     else player.nextMediaItemIndex.takeIf { it in 0 until player.mediaItemCount }?.let(player::getMediaItemAt)
@@ -491,8 +501,8 @@ private fun PlayerTray(p: PlaybackUi, position: () -> Long, player: MediaControl
                         val now by rememberCurrentLine(lines, position, moving())
                         LyricStack(lines, now, count = 2, style = MaterialTheme.typography.titleLarge.copy(fontSize = 19.sp, lineHeight = 26.sp,
                             fontWeight = FontWeight.SemiBold), nextScale = 0.8f, gap = 2.dp, color = colors.primary,
-                            nextColor = colors.onSurfaceVariant, maxLines = 1,
-                            modifier = Modifier.fillMaxSize().padding(start = 4.dp, bottom = 4.dp))
+                            nextColor = colors.onSurfaceVariant, maxLines = 1, centred = true,
+                            modifier = Modifier.fillMaxSize().padding(start = 4.dp))
                     } else AnimatedContent(next, transitionSpec = {
                         (slideInVertically(motionSpatialFull()) { it / 2 } + fadeIn(motionMedium())) togetherWith
                             (slideOutVertically(motionSpatialFull()) { -it / 2 } + fadeOut(motionMedium())) using null

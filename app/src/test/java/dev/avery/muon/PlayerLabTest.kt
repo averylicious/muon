@@ -90,4 +90,11 @@ class PlayerLabTest {
         assertEquals(0.5f, sungShare(0.875f, rows, 1), 1e-4f)
         assertEquals(listOf(1f, 1f), rows.indices.map { sungShare(2f, rows, it) })
     }
+
+    @Test fun aClosingEmptyLineIsPastTheLastWords() {
+        fun song(vararg text: String) = text.mapIndexed { i, t -> LyricLine(i * 1000L, t) }
+        assertEquals(2, lastWords(song("One", "", "Two", "")))
+        assertEquals(1, lastWords(song("One", "Two")))
+        assertEquals(-1, lastWords(song("", "")))
+    }
 }

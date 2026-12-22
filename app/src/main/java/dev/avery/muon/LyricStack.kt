@@ -14,7 +14,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,17 +57,20 @@ internal fun lyricRises(heights: List<Float>, gap: Float): List<Float> {
     return rises
 }
 
+/** The last line with words. A song often ends on an empty line that only marks where the singing stops. */
+internal fun lastWords(lines: List<LyricLine>): Int = lines.indexOfLast { it.text.isNotBlank() }
+
 /** Lyrics on the cover are gone by the distance that commits a swipe, so what is left never belongs to another song. */
 internal fun coverLyricsAlpha(swiped: Float): Float = (1f - abs(swiped) / SWIPE_FRACTION).coerceIn(0f, 1f)
 
 /**
- * The line being sung with the next ones under it, [count] in all, resting on the bottom. A change of line is
+ * The line being sung with the next ones under it, [count] in all, resting on the bottom unless [centred]. A change of line is
  * one move: the next grows into the current one's place while the old one leaves above.
  */
 @Composable
 internal fun LyricStack(lines: List<LyricLine>, now: Int, count: Int, style: TextStyle, nextScale: Float, gap: Dp,
     color: Color, nextColor: Color, modifier: Modifier = Modifier, maxLines: Int = Int.MAX_VALUE, restBlur: Dp = 0.dp,
-    halo: Shadow? = null) {
+    halo: Shadow? = null, centred: Boolean = false) {
     val heights = remember(lines) { mutableStateMapOf<Int, Int>() }
     val density = LocalDensity.current
     val travel = with(density) { LyricTravel.toPx() }
@@ -73,12 +78,18 @@ internal fun LyricStack(lines: List<LyricLine>, now: Int, count: Int, style: Tex
     val first = now.coerceAtLeast(0)
     val last = (first + count - 1).coerceAtMost(lines.lastIndex)
     fun scale(i: Int) = if (i == now) 1f else nextScale
-    val rises = lyricRises((first..last).map { (heights[it] ?: 0) * scale(it) }, with(density) { gap.toPx() })
-    Box(modifier.clearAndSetSemantics {}, contentAlignment = Alignment.BottomStart) {
+    val shownHeights = (first..last).map { (heights[it] ?: 0) * scale(it) }
+    var room by remember { mutableIntStateOf(0) }
+    val lift = if (centred && shownHeights.isNotEmpty())
+        ((room - lyricRises(shownHeights, with(density) { gap.toPx() }).first() - shownHeights.first()) / 2f).coerceAtLeast(0f) else 0f
+    val rises = lyricRises(shownHeights, with(density) { gap.toPx() }).map { it + lift }
+    val words = remember(lines) { lastWords(lines) }
+    Box(modifier.onSizeChanged { room = it.height }.clearAndSetSemantics {}, contentAlignment = Alignment.BottomStart) {
         for (i in first - 1..last + 1) if (i in lines.indices) key(i) {
             val shown = i in first..last
             val rise by animateFloatAsState(when {
                 shown -> rises[i - first]
+                rises.isEmpty() -> 0f
                 i < first -> rises.first() + (heights[first] ?: 0) * scale(first) + travel
                 else -> -travel
             }, tween(LYRIC_MOVE_MILLIS, easing = LyricEasing), label = "lyric place")
@@ -98,7 +109,7 @@ internal fun LyricStack(lines: List<LyricLine>, now: Int, count: Int, style: Tex
                     scaleX = size; scaleY = size
                     alpha = visible
                 }.then(if (i != now && restBlur > 0.dp && Expressive.blur) Modifier.blur(restBlur, BlurredEdgeTreatment.Unbounded) else Modifier)) {
-                val text = lines[i].text.ifBlank { "♪" }
+                val text = lines[i].text.ifBlank { if (i > words) "" else "♪" }
                 // A text style holds one shadow, and white words on a white cover need a wide one and a tight one.
                 if (halo != null) Text(text, color = Color.Transparent, style = style.copy(shadow = halo), maxLines = maxLines, overflow = TextOverflow.Ellipsis)
                 Text(text, color = ink, style = style, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
