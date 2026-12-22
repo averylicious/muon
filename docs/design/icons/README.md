@@ -9,4 +9,10 @@ Approved by the user on 2026-09-25 (#116). This set replaces the flat-terminal i
 
 `muon_icons.py` is the source of truth. It writes every `app/src/main/res/drawable/ic_<kind>.xml` for the kinds in `MuonIcons.kt`, and `--preview` renders `muon-icons.png` (needs `rsvg-convert`). Edit the script rather than the XML, then regenerate.
 
-The launcher and notification icons are separate and unchanged.
+Twelve icons were redrawn on 2026-12-23, approved by the user: `queue`, `loudness`, `blur`, `palette`, `history`, `refresh`, `repeat-one`, `lyrics`, `play-next`, `add-queue`, `music` and `volume-low`.
+
+## App and status bar icons
+
+**Hills**, chosen by the user on 2026-12-23: the big wavy shape of the Library's header with contour lines around it. It replaces the three bars Muon had since its first version. Canary has its own colours and a dot in the corner, so the two differ in themed icons and in the status bar as well.
+
+`launcher_icon.py` is the source of truth. It writes the `ic_launcher_*` layers and `ic_notification` for both channels, and `--preview` renders `muon-launcher.png`. The other ideas are kept on the Gen 5 redesign canvas.
