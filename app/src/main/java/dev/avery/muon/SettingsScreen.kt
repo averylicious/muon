@@ -442,6 +442,25 @@ private fun PlaybackGroup() {
     }
 }
 
+private enum class LiquidStart(val label: String, val glass: LiquidGlass) {
+    Clear("Clear", LiquidGlass.Clear), Soft("Soft", LiquidGlass.Soft), Deep("Deep", LiquidGlass.Deep)
+}
+
+@Composable
+private fun LiquidRows(appearance: AppearanceSettings, first: Int, rows: Int) {
+    val glass = appearance.liquid
+    @Composable
+    fun dial(row: Int, headline: String, shown: String, value: Float, range: ClosedFloatingPointRange<Float>, next: (Float) -> LiquidGlass) =
+        SliderRow(index = first + row, count = rows, headline = headline, supporting = shown, value = value, range = range, steps = 0,
+            change = { appearance.previewLiquid(next(it)) }, done = { appearance.changeLiquid(appearance.liquid) })
+    ChoiceRow(index = first, count = rows, headline = "Start from", options = LiquidStart.entries,
+        chosen = LiquidStart.entries.firstOrNull { it.glass == glass }, label = { it?.label.orEmpty() }) { start -> start?.let { appearance.changeLiquid(it.glass) } }
+    dial(1, "Bend", "${glass.bendDp.roundToInt()} dp", glass.bendDp, LIQUID_BEND_DP) { glass.copy(bendDp = it) }
+    dial(2, "Glass blur", "${glass.blurDp.roundToInt()} dp", glass.blurDp, LIQUID_BLUR_DP) { glass.copy(blurDp = it) }
+    dial(3, "Tint", "${(glass.tint * 100).roundToInt()}%", glass.tint, LIQUID_TINT) { glass.copy(tint = it) }
+    dial(4, "Shine", "${(glass.shine * 100).roundToInt()}%", glass.shine, LIQUID_SHINE) { glass.copy(shine = it) }
+}
+
 @Composable
 private fun AppearanceGroup(appearance: AppearanceSettings) {
     val sdk = Build.VERSION.SDK_INT
@@ -453,8 +472,11 @@ private fun AppearanceGroup(appearance: AppearanceSettings) {
     val frosted = frostedAvailable(Expressive.blur, sdk)
     val floating = appearance.navBar == NavBarStyle.Floating
     // Offered only where it does something: Frosted bars on Android 17 QPR2.
-    val systemBlurOffered = backdropOnThisPhone && effectiveBarSurface(appearance.barSurface, Expressive.blur, sdk) == BarSurface.Frosted
-    val rows = PaletteChoice.entries.size + (if (floating) 9 else 6) + (if (systemBlurOffered) 1 else 0)
+    val liquidOffered = liquidAvailable(appearance.navBar, backdropOnThisPhone)
+    val surface = effectiveBarSurface(appearance.barSurface, Expressive.blur, sdk, liquidOffered)
+    val systemBlurOffered = backdropOnThisPhone && surface == BarSurface.Frosted
+    val liquid = surface == BarSurface.Liquid
+    val rows = PaletteChoice.entries.size + (if (floating) 9 else 6) + (if (systemBlurOffered) 1 else 0) + (if (liquid) 5 else 0)
     SettingsGroup {
         PaletteChoice.entries.forEachIndexed { index, choice ->
             val enabled = choice != PaletteChoice.MaterialYou || dynamicAvailable
@@ -505,12 +527,13 @@ private fun AppearanceGroup(appearance: AppearanceSettings) {
         // Right under Blur, so Frosted greying out when Blur goes off is seen happening.
         ChoiceRow(index = below + 1, count = rows, headline = "Bar surface",
             supporting = when {
-                frosted -> "Frosted uses more battery"
+                frosted -> if (liquidOffered) "Liquid and Frosted use more battery" else "Frosted uses more battery"
                 !blurAvailable -> "Frosted needs Android 12+"
                 else -> "Frosted needs Blur"
             },
-            options = BarSurface.entries, chosen = effectiveBarSurface(appearance.barSurface, Expressive.blur, sdk),
-            label = ::barSurfaceLabel, enabled = { it != BarSurface.Frosted || frosted }) { appearance.chooseBarSurface(it) }
+            options = BarSurface.entries.filter { it != BarSurface.Liquid || liquidOffered }, chosen = surface,
+            label = ::barSurfaceLabel, enabled = { it != BarSurface.Frosted && it != BarSurface.Liquid || frosted }) { appearance.chooseBarSurface(it) }
+        if (liquid) LiquidRows(appearance, below + 2, rows)
         if (systemBlurOffered) SettingsRow(index = below + 2, count = rows, headline = "Android 17 backdrop blur", leading = rowIcon("blur"),
             supporting = "System blur for bars; player stays solid while opening",
             trailing = { Switch(checked = appearance.backdropBars, onCheckedChange = null) },

@@ -63,14 +63,15 @@ internal fun navBarStyleFrom(stored: String?): NavBarStyle =
 /** A share of the width inside [FLOAT_MARGIN]. */
 internal const val FLOAT_WIDTH_MIN = 0.6f
 internal const val FLOAT_WIDTH_STEP = 0.05f
+internal const val FLOAT_WIDTH_DEFAULT = 0.9f
 
 internal const val FLOAT_TAB_HEIGHT_MIN_DP = 44
 internal const val FLOAT_TAB_HEIGHT_MAX_DP = 60
 internal const val FLOAT_TAB_HEIGHT_STEP_DP = 4
-internal const val FLOAT_TAB_HEIGHT_DEFAULT_DP = 52
+internal const val FLOAT_TAB_HEIGHT_DEFAULT_DP = 60
 
 /** A stored width outside the range, or unreadable, must not draw a sliver. */
-internal fun floatWidthFrom(stored: Float): Float = if (stored.isNaN()) 1f else stored.coerceIn(FLOAT_WIDTH_MIN, 1f)
+internal fun floatWidthFrom(stored: Float): Float = if (stored.isNaN()) FLOAT_WIDTH_DEFAULT else stored.coerceIn(FLOAT_WIDTH_MIN, 1f)
 
 internal fun floatTabHeightFrom(stored: Int): Int = stored.coerceIn(FLOAT_TAB_HEIGHT_MIN_DP, FLOAT_TAB_HEIGHT_MAX_DP)
 
@@ -79,8 +80,8 @@ internal fun navBarStyleLabel(style: NavBarStyle): String = when (style) {
     NavBarStyle.Floating -> "Floating"
 }
 
-/** Edge to edge, the content scrolls on under Frosted and Tinted; Floating, under all three. */
-enum class BarSurface { Frosted, Tinted, Solid }
+/** Edge to edge, the content scrolls on under Frosted and Tinted; Floating, under all four. */
+enum class BarSurface { Liquid, Frosted, Tinted, Solid }
 
 internal fun barSurfaceFrom(stored: String?): BarSurface =
     BarSurface.entries.firstOrNull { it.name == stored } ?: BarSurface.Frosted
@@ -91,10 +92,17 @@ internal fun barSurfaceFrom(stored: String?): BarSurface =
  */
 internal fun frostedAvailable(blur: Boolean, sdkInt: Int): Boolean = blur && sdkInt >= Build.VERSION_CODES.S
 
-internal fun effectiveBarSurface(choice: BarSurface, blur: Boolean, sdkInt: Int): BarSurface =
-    if (choice == BarSurface.Frosted && !frostedAvailable(blur, sdkInt)) BarSurface.Solid else choice
+/** [liquid] is whether the bars could be liquid glass here ([liquidAvailable]); where not, they are Frosted. */
+internal fun effectiveBarSurface(choice: BarSurface, blur: Boolean, sdkInt: Int, liquid: Boolean = false): BarSurface {
+    val possible = if (choice == BarSurface.Liquid && !(liquid && blur)) BarSurface.Frosted else choice
+    return if (possible == BarSurface.Frosted && !frostedAvailable(blur, sdkInt)) BarSurface.Solid else possible
+}
+
+/** The lens needs the system's backdrop, and bends round the ends of floating bars only. */
+internal fun liquidAvailable(style: NavBarStyle, backdrop: Boolean): Boolean = backdrop && style == NavBarStyle.Floating
 
 internal fun barSurfaceLabel(choice: BarSurface): String = when (choice) {
+    BarSurface.Liquid -> "Liquid"
     BarSurface.Frosted -> "Frosted"
     BarSurface.Tinted -> "Tinted"
     BarSurface.Solid -> "Solid"
@@ -200,6 +208,8 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
         private set
     var barSurface by mutableStateOf(barSurfaceFrom(prefs.getString(KEY_BAR_SURFACE, null)))
         private set
+    var liquid by mutableStateOf(prefs.liquidGlass())
+        private set
     var navBar by mutableStateOf(navBarStyleFrom(prefs.getString(KEY_NAV_BAR, null)))
         private set
     /** Floating only: scrolling down folds the tabs to the current one, with the mini player beside it. */
@@ -211,7 +221,7 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
     private var backdropEdge by mutableStateOf(prefs.getBoolean(KEY_BACKDROP_EDGE, prefs.getBoolean(KEY_BACKDROP_BARS, false)))
     /** [backdropOnThisPhone] only: Frosted bars of the current [navBar] style blurred by the system's backdrop, not [Frost]. */
     val backdropBars: Boolean get() = if (navBar == NavBarStyle.Floating) backdropFloating else backdropEdge
-    var floatWidth by mutableStateOf(floatWidthFrom(prefs.getFloat(KEY_FLOAT_WIDTH, 1f)))
+    var floatWidth by mutableStateOf(floatWidthFrom(prefs.getFloat(KEY_FLOAT_WIDTH, FLOAT_WIDTH_DEFAULT)))
         private set
     var floatTabHeight by mutableStateOf(floatTabHeightFrom(prefs.getInt(KEY_FLOAT_TAB_HEIGHT, FLOAT_TAB_HEIGHT_DEFAULT_DP)))
         private set
@@ -427,6 +437,14 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
             .remove(KEY_VIBRANT_MINI_PLAYER).remove(KEY_BACKDROP_GLASS_CONTROLS).remove(KEY_BACKDROP_FOCUS_ZONE)
             .remove(KEY_BACKDROP_SOFT_INK).remove(KEY_BACKDROP_LOWER_BLUR)
             .remove(KEY_BACKDROP_SHAPE).apply()
+    }
+
+    /** Follows a finger; [changeLiquid] stores it. */
+    fun previewLiquid(glass: LiquidGlass) { liquid = glass.bounded() }
+
+    fun changeLiquid(glass: LiquidGlass) {
+        previewLiquid(glass)
+        prefs.saveLiquidGlass(liquid)
     }
 
     fun chooseBarSurface(choice: BarSurface) {

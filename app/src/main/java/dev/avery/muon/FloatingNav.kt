@@ -3,6 +3,7 @@ package dev.avery.muon
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -31,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
@@ -50,7 +52,8 @@ internal val CAPSULE = RoundedCornerShape(50)
 
 /** A see-through capsule over rows of the same colour has nothing else to tell where it ends. */
 @Composable
-internal fun capsuleEdge(): BorderStroke = BorderStroke(0.5.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f))
+internal fun capsuleEdge(): BorderStroke = LocalLiquidGlass.current?.let { liquidRim(it, MaterialTheme.colorScheme.background.luminance() < 0.5f) }
+    ?: BorderStroke(0.5.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f))
 
 /** The capsule's rounded ends would otherwise cut the progress line off. */
 internal val FLOAT_PROGRESS_INSET: Dp = 36.dp
@@ -121,7 +124,8 @@ internal fun FloatingTabs(labels: List<String>, selected: Int, color: Color, sel
             val at by animateDpAsState(width * selected, motionSpatial(), label = "droplet")
             // A cell's width only while the tabs share the capsule evenly, so it fades as they fold.
             Box(Modifier.offset(x = at).width(width).height(tabHeight).graphicsLayer { alpha = 1f - only }
-                .background(colors.primary.copy(alpha = 0.16f), CAPSULE))
+                .background(colors.primary.copy(alpha = 0.16f), CAPSULE)
+                .then(LocalLiquidGlass.current?.let { Modifier.border(liquidRim(it, colors.background.luminance() < 0.5f), CAPSULE) } ?: Modifier))
             Row(Modifier.fillMaxWidth().selectableGroup()) {
                 labels.forEachIndexed { index, label ->
                     val chosen = index == selected
@@ -129,7 +133,9 @@ internal fun FloatingTabs(labels: List<String>, selected: Int, color: Color, sel
                         .graphicsLayer { alpha = if (chosen) 1f else 1f - only }.clip(CAPSULE)
                         .selectable(selected = chosen, role = Role.Tab) { if (only > 0.5f) expand() else select(index) },
                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                        CompositionLocalProvider(LocalContentColor provides if (chosen) colors.onSurface else colors.onSurfaceVariant) {
+                        // Over glass the quieter colour is lost on a busy cover; the droplet still marks the chosen tab.
+                        val ink = if (chosen || LocalLiquidGlass.current != null) colors.onSurface else colors.onSurfaceVariant
+                        CompositionLocalProvider(LocalContentColor provides ink) {
                             icon(index)
                             Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false,
                                 modifier = Modifier.graphicsLayer { alpha = 1f - tuck }.layout { measurable, constraints ->
