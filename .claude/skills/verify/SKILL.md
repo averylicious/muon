@@ -51,14 +51,15 @@ python3 tools/phone.py -s $S wait "Next up" [--gone] [--timeout 10]
 python3 tools/phone.py -s $S swipe up|down|left|right
 python3 tools/phone.py -s $S back
 python3 tools/phone.py -s $S untuck                  # brings back tabs a scroll tucked away
-python3 tools/phone.py -s $S mute                    # media volume 0 before anything plays
+python3 tools/phone.py -s $S play|pause|next|previous  # Muon's own session; play needs media muted
+python3 tools/phone.py -s $S mute                    # mute again and read it back
 ```
 
 - `ui` lines read `[i] text | desc=description  flags  @left,top-right,bottom`. Flags: `clickable`, `checked`/`unchecked` (switches, segmented buttons and chips), `selected`, `scrollable`, `disabled`. Song rows are one description: `title, artists, album, m:ss`.
 - Prefer labels from the feature map. Coordinates are a last resort, and the only one needed today is inside `untuck`.
 - `tap` fails with the list of labels on screen when nothing matches. Read it rather than retrying.
-- Every `ui`, `tap`, `wait` and `shot` runs UiAutomator, which switches the Accessibility Menu off. `restore` turns it back on, and the Stop hook won't let you finish until it is.
-- **Sound:** run `mute` before any action that can start playback (Play, Shuffle, a song row, the play button). Never unmute; `restore` puts the user's volume back.
+- Every `ui`, `tap`, `wait` and `shot` runs UiAutomator, which switches the Accessibility Menu off. `restore` turns it back on, and the Stop hook runs it when you finish.
+- **Sound:** your first phone command mutes media, and `restore` unmutes it. Never unmute yourself. Play and pause with `phone.py play` and `pause`, or tap Muon's button; media key events are refused because KDE Connect can pass them to the user's desktop.
 - **Rotation, dark mode, font size:** change them with `adb shell settings put …` only when the feature under test needs it; `restore` reverts them.
 - Predictive Back mid-hold, and other gestures `input` can't express as a tap, use the raw `input motionevent` recipe in [agent workflow](../../../docs/agent-workflow.md#device-testing-notes).
 

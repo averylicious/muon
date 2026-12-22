@@ -30,7 +30,8 @@ When the user corrects a repeated mistake, fix it here: enforce it with a tool, 
 | Load-bearing comments only (no SHAs, issue numbers or dates) | `tools/check_comments.py`: Claude Code hooks, opt-in pre-push hook, CI |
 | PRs target the right track | `tools/check_branch_policy.py` preflight and the branch-policy workflow |
 | Doc links resolve; `docs/design/current/` holds screenshots only; `docs/features.md` bolds only text the app shows | `tools/test_ci_docs.py` in CI |
-| Leave the user's phone as you found it | `tools/device_settings.py`: Claude Code, Codex and Antigravity hooks save before the first `adb` command and block stopping until restored; other agents run `save`/`restore` ([device notes](docs/agent-workflow.md#device-testing-notes)) |
+| Leave the user's phone as you found it, and silent | `tools/device_settings.py` hooks (Claude Code, Codex, Antigravity) save and mute before the first phone command and restore when the agent finishes; other agents run `save`/`restore` ([device notes](docs/agent-workflow.md#device-testing-notes)) |
+| Never open or change Muon Stable; no media keys, which can reach the user's desktop | The same hooks refuse the command and name the one to use |
 
 ## Git and GitHub access
 

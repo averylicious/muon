@@ -35,6 +35,17 @@
           }
         ]
       }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/tools/device_settings.py\" --hook claude",
+            "timeout": 60
+          }
+        ]
+      }
     ]
   }
 }
