@@ -4,7 +4,7 @@ Orientation for agents working on this repository: where behaviour lives, what m
 
 ## Shape
 
-A single-module Android app (`app/`, package `dev.avery.muon`, flat). One activity, one Compose tree, one media session. No DI framework, no navigation library, no repository layer — deliberately, per AGENTS.md. Composables called from another file are `internal`; the rest stay `private`. `baselineprofile/` generates the Baseline Profile ([notes](baseline-profile.md)).
+A single-module Android app (`app/`, package `dev.avery.muon`, flat). One activity, one Compose tree, one media session. It has no DI framework, navigation library or repository layer, because AGENTS.md asks for a small architecture. Composables called from another file are `internal`. The rest stay `private`. `baselineprofile/` generates the Baseline Profile ([notes](baseline-profile.md)).
 
 ```
 MainActivity ──binds──▶ PlaybackService (Media3 MediaSessionService)
@@ -34,7 +34,9 @@ MainActivity ──binds──▶ PlaybackService (Media3 MediaSessionService)
 | `Artwork.kt`, `ArtworkCache.kt`, `LiveArtwork.kt`, `NotificationArtwork.kt` | Cover fetch, decode at the drawn size, memory `LruCache` and disk cache, and session/notification artwork |
 | `TrackIdentity.kt`, `TrackSearch.kt`, `TrackCredits.kt`, `TrackTitle.kt`, `MediaVolume.kt` | Pure helpers, unit-tested |
 
-### Screens and Gen 3 UI
+### Screens and shared UI
+
+Each screen's controls, labels and drawing files are in the [verify feature map](../.claude/skills/verify/features/README.md), which is checked against the phone. This table covers the files shared across screens.
 
 | Files | Hold |
 |---|---|
@@ -42,24 +44,24 @@ MainActivity ──binds──▶ PlaybackService (Media3 MediaSessionService)
 | `TrackList.kt`, `MiniPlayer.kt`, `PlayerPanel.kt`, `Components.kt`, `SongActions.kt`, `SheetAction.kt` | The track list and row, the mini player, the landscape side panel, shared controls, and the song panel (long press or ⋮) |
 | `PlayerMorph.kt`, `MiniPlayerDrag.kt`, `PlayerDismissDrag.kt`, `PlayerBack.kt` | Material's container transform from mini player to Now Playing, the drags that open and close it, and its predictive Back |
 | `PageBackPeek.kt`, `PageToolbar.kt`, `SharedMotion.kt` | Predictive Back on Library pages (#658), the floating Play/Shuffle toolbar on album and artist pages, and shared cover transitions |
+| `FloatingNav.kt` | The floating navigation bar, its tabs and tuck while scrolling |
 | `FrostedGlass.kt`, `BlurBehind.kt`, `CoverBackdrop.kt`, `ArtworkTheme.kt` | Frosted mini player and navigation bar, the library blurred behind the player, Now Playing on its blurred cover, and cover-derived colours |
 | `JoinedGroup.kt`, `ExpressiveShapes.kt`, `WavySeek.kt`, `SwipeToQueue.kt`, `NowPlayingBars.kt` | Joined row groups with the current row as a pill, shape morphs, the wavy seek bar, swipe-to-queue, and the playing-bars indicator |
 | `RecentAlbums.kt`, `RecentSearches.kt` | Jump back in (last ten albums, per server) and Search's recent searches (at most eight) |
 | `AlphabetScroller.kt`, `ScrollIndicator.kt`, `ArtworkSwipe.kt`, `MediaVolumeSlider.kt` | The draggable A–Z scroller, the passive indicator, swipe-to-skip and the volume slider |
-| `Appearance.kt`, `MuonTheme.kt`, `MuonTypography.kt`, `MuonIcons.kt` + `res/drawable/ic_*.xml`, `Motion.kt`, `WindowLayout.kt` | Palette, Pure black and the **Expressive motion** / **Blur** switches; colour schemes; type ([fonts](fonts.md)); icons ([generator](design/icons/README.md)); motion tokens; the sideways rail and two-pane layout |
+| `Appearance.kt`, `MuonTheme.kt`, `MuonTypography.kt`, `MuonIcons.kt` + `res/drawable/ic_*.xml`, `Motion.kt`, `WindowLayout.kt` | Palette, Pure black, navigation bar style and the **Blur** switch; colour schemes; type ([fonts](fonts.md)); icons ([generator](design/icons/README.md)); motion tokens; the sideways rail and two-pane layout |
 
-Most Gen 3 behaviour sits behind Settings → **Material 3 Expressive experiment**, two switches that default on so each part can be compared off on the same phone: **Expressive motion** (springs, the player morph, connected button groups, joined lists, wavy progress) and **Blur** (Now Playing's cover backdrop on every version; the library blur behind the player and the frosted bars need Android 12+, and the bars are frosted in portrait only). The cookie cover placeholder, the A–Z tick and the time-of-day greeting are not behind either switch. The branch history is in the [archived experiment notes](archive/expressive-experiment.md).
 
 ### Offline storage
 
 Saved copies (#112, #213): downloads, the played-song cache and SD card shelves. The SD card is a save-only target: **Store on SD card** picks where new downloads go, and existing copies are never moved between shelves.
 
 - **Entry points:** `OfflineStore.kt` (shelves per volume, each with its own `SimpleCache`, download index and service), `OfflineDataSource.kt` / `OfflineRoute.kt` (play a request from the shelf it names, or stream), `MuonDownloadService.kt`, `PlayedCache.kt` / `PlayedCopy*.kt`, `CardAvailability.kt` and `OfflineUi.kt`.
-- **Saved copies:** `Saved*.kt` — `SavedLibrary.kt` keeps every copy in memory as a `StateFlow` (read on a worker through each shelf's manager index, reloaded after copies change and settle) with the pure search, filter and sort On this device uses; presentation, saved queue order (always the rows shown, in screen order) and cover I/O. On this device polls `OfflineStore.activeDownloadProgress()` (Media3's current downloads) about once a second while a copy may be saving, for each row's wavy ring.
+- **Saved copies:** `Saved*.kt`. `SavedLibrary.kt` keeps every copy in memory as a `StateFlow` (read on a worker through each shelf's manager index, reloaded after copies change and settle) with the pure search, filter and sort On this device uses; presentation, saved queue order (always the rows shown, in screen order) and cover I/O. On this device polls `OfflineStore.activeDownloadProgress()` (Media3's current downloads) about once a second while a copy may be saving, for each row's wavy ring.
 - **Retry save:** `SavedRetry.kt` decides which copies can retry (interrupted at a restart, or failed) and matches each strictly to the live library: same server, same track ID, same tags and length. `OfflineStore.retry` saves a match as a fresh `add` and removes the old row by checked removal only after the new request was accepted. It never clears a stop reason or re-adds an old ID: that would append to the old partial bytes under a key Tauon may have reassigned.
 - **Save copies progress:** `SaveBatchState.kt` counts the request IDs accepted for one page's Save copies in this process (never by live track ID) until each settles, from `OfflineStore`'s download listener. `PlayAllButtons` shows it as a ring and reports whether it is on screen; `MuonApp` shows the floating Saving pill (`OfflineUi.kt`) only while it isn't, and never on On this device.
 - **Covers and lyrics kept with copies:** each new save keeps its own cover (`DownloadArt.kt`, `filesDir/downloads-art/`) and, when Tauon says the song has lyrics, Tauon's plain lyrics (`SavedLyrics.kt`, `downloads-lyrics/`), fetched by `DownloadArtworkWork` after the save is accepted and deleted with the last row of its request ID. A played copy keeps the same pair (`PlayedExtras.kt`, `played-art/` and `played-lyrics/`), named by a hash of its played-copy key; the cover is taken from the artwork disk cache when it is there, otherwise from Tauon. Their bytes count towards the played-song limit: the evictor reads and drops in-memory counts under the cache's lock, and the files are deleted later on the storage worker. Startup preparation sweeps files no download row or played copy owns. Covers load through `muon-saved-art:` / `muon-played-art:` addresses that are only ever read from these files. Neither Save copies nor a played copy asks LRCLIB; a saved copy's Lyrics view shows cached LRCLIB timing, then the stored Tauon text (`savedLyricsView`).
-- **Media3 storage helpers:** `Download*.kt`, `StorageStartup.kt`, `StorageInitialization.kt`, `ManagerStartupIndex.kt`, `RetainedDownloadIndex.kt` — single-`SimpleCache`-per-shelf ownership, startup initialization and service command delivery. Downloads use Media3's stock `DefaultDownloaderFactory`; download totals, played-copy claims and ownership checks are in-memory scans of the download index. A card cache that cannot open leaves Muon with no card shelf rather than no storage. `RetiredStorageFiles.kt` deletes derived stores older versions kept in `noBackupFilesDir`. `SavedOrphanSweep.kt` runs once per shelf during startup preparation, before any manager exists, and removes cache keys no download row names (played copies on the phone are spared). (The opt-in `PartitionV1` backend from `#253` was retired in `#836`.)
+- **Media3 storage helpers:** `Download*.kt`, `StorageStartup.kt`, `StorageInitialization.kt`, `ManagerStartupIndex.kt`, `RetainedDownloadIndex.kt`. They keep one `SimpleCache` per shelf, initialize storage at startup and deliver service commands. Downloads use Media3's stock `DefaultDownloaderFactory`; download totals, played-copy claims and ownership checks are in-memory scans of the download index. A card cache that cannot open leaves Muon with no card shelf rather than no storage. `RetiredStorageFiles.kt` deletes derived stores older versions kept in `noBackupFilesDir`. `SavedOrphanSweep.kt` runs once per shelf during startup preparation, before any manager exists, and removes cache keys no download row names (played copies on the phone are spared). (The opt-in `PartitionV1` backend from `#253` was retired in `#836`.)
 
 These files carry ownership, journal and cancellation contracts in their doc comments; read them before editing, and check live GitHub issues for current storage work.
 
@@ -71,7 +73,7 @@ These files carry ownership, journal and cancellation contracts in their doc com
 - **`PlaybackState`** splits event-driven state (`PlaybackUi`) from the moving position (`MutableLongState`) on purpose: putting the position back into `PlaybackUi` makes every tick recompose the tree (PR #4).
 - Muon's preferences and saved data are excluded from backup and device transfer (checked in CI).
 
-## Invariants — do not break these
+## Invariants
 
 1. **`ServerEndpoint.parse` is the only way an address becomes a URL.** It rejects public, multicast and ambiguous addresses; discovery results pass through it too. Its tests are the contract.
 2. **Tauon's API is unauthenticated and LAN-only.** Never expose it, tunnel it, or add a code path that reaches a non-private host.
@@ -88,7 +90,7 @@ These files carry ownership, journal and cancellation contracts in their doc com
 - **Track list keys** are track identity (`TrackIdentity.kt`), not list index.
 - **Blur** costs a GPU pass per frame while the player or frosted bars are shown; the cover backdrop is blurred once per song.
 
-## What tests actually cover
+## What tests cover
 
 Unit tests are JVM JUnit under `app/src/test`; there are no Compose UI tests, and `DirectPlaybackTest` (instrumentation) does not run in CI.
 
@@ -98,8 +100,8 @@ Unit tests are JVM JUnit under `app/src/test`; there are no Compose UI tests, an
 
 ## Suggested order for a deeper audit
 
-1. `ServerEndpoint.kt` and `TauonApi.kt` — the security boundary and the only untrusted input.
+1. `ServerEndpoint.kt` and `TauonApi.kt`: the security boundary and the only untrusted input.
 2. `PlaybackService.kt`, `LiveQueue.kt` and queue construction in `MuonApp`.
-3. `LibraryModel.connect()` — cancellation, partial loads and failed refreshes after a good load.
-4. `OfflineStore.kt` and the storage owners — the largest and most stateful subsystem.
+3. `LibraryModel.connect()`: cancellation, partial loads and failed refreshes after a good load.
+4. `OfflineStore.kt` and the storage owners: the largest and most stateful subsystem.
 5. The screen files, which are presentation and best judged on a device.
