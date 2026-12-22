@@ -35,7 +35,7 @@ At rest, Search shows your recent searches, top artists and recent albums. Typin
   - It takes its colours from the song's cover and, with **Blur** on, sits on a blurred copy of it.
   - Swipe the cover sideways to skip; drag the top down, or use Back, to put the player away.
   - A tray at the bottom shows the line being sung, or the next song when there are no timed lyrics. Tap it or pull it up for Lyrics or Up next. Tap the cover to move the lyrics onto it. Upright phones only; sideways, the lyrics still show on the cover.
-  - The sliders icon opens the **Now Playing lab**: **Layout** switches back to the older design (**Today**) and picks what stays under open lyrics and Up next; **Lyrics** tunes the size, dimming and blur of lyrics on the cover and open, with five looks for open ones; **Backdrop** tunes what moves behind it.
+  - The sliders icon opens the **Now Playing lab**: **Layout** switches back to the older design (**Today**) and picks what stays under open lyrics and Up next; **Lyrics** tunes the size, dimming and blur of lyrics on the cover and open, with five looks for open ones; **Backdrop** tunes what moves behind it. Its **Hills** are map lines around the big shape, which can sit under the cover, in the corner or twice, and kicks ripple out from it (Android 13 and up).
   - It has a seek bar, previous, play/pause, next, shuffle and repeat, a media volume slider and a ⋮ for the song menu. The played part of the seek bar is a wave that rolls while the song plays, and it turns wavy in place while a track buffers.
   - Previous restarts the song; pressed again within three seconds, or in a song's first three seconds, it goes to the song before.
   - **Lyrics** shows the lyrics Tauon has stored. With **Find synced lyrics online** on, timed lyrics from LRCLIB show first. The button stands out when the song has lyrics.
@@ -70,7 +70,7 @@ At rest, Search shows your recent searches, top artists and recent albums. Typin
   - **Navigation bar** is **Floating**, the default, or **Edge to edge**. Floating adds **Bar width**, **Tab height**, **Corners**, **Distance from edge**, **Gap** and **Tab labels** (**All**, **Current** or **None**). **Bars** are **Separate** or **Joined** into one pane. **Slide between tabs** lets you drag along the tabs, and **Bounce** sets how springy that is, and how the big shape lands in the Library's header. **Tuck in while scrolling** folds the mini player beside the current tab.
   - **Blur** puts Now Playing on its blurred cover, blurs the library behind the player and the song menu, and frosts the mini player and navigation bar in portrait. Turn it off if the app stutters. The library blur and frosted bars need Android 12 or newer.
   - **Bar surface** makes the bars **Frosted**, **Tinted** or **Solid**. Frosted uses more battery. Floating bars on Android 17 QPR2 can also be **Liquid**, the default there: glass that bends what is behind its edges. Other phones start with Frosted. For Liquid, start from **Clear**, **Soft** or **Deep**, then set **Bend**, **Glass blur**, **Tint** and **Shine**.
-  - **Now Playing backdrop** picks what moves behind Now Playing: **Static**, **Topo** or **Shapes**. The sliders icon in Now Playing opens the **Now Playing lab**, which tunes it while a song plays.
+  - **Now Playing backdrop** picks what moves behind Now Playing: **Static**, **Topo**, **Shapes** or **Hills**. The sliders icon in Now Playing opens the **Now Playing lab**, which tunes it while a song plays.
 
 ## Even out volume
 

@@ -137,6 +137,7 @@ private fun BackdropLab(appearance: AppearanceSettings, playing: Boolean) {
     LabChoice("Style", BackdropStyle.entries, style, ::backdropStyleLabel) { appearance.chooseBackdropStyle(it) }
     if (style == BackdropStyle.Shapes)
         LabChoice("Shape", BackdropShape.entries, shape, ::backdropShapeLabel) { appearance.chooseBackdropShape(it) }
+    if (style == BackdropStyle.Hills) HillLab(appearance)
     if (moving)
         LabChoice("Ground", BackdropGround.entries, appearance.backdropGround, ::backdropGroundLabel) {
             appearance.chooseBackdropGround(it)
@@ -161,7 +162,7 @@ private fun BackdropLab(appearance: AppearanceSettings, playing: Boolean) {
     if (moving && appearance.backdropBeatReactive) Column(Modifier.padding(start = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         LabSwitch("Beat pulse", appearance.backdropBeatPulse,
-            supporting = "Contour swell and ridge glow on kicks") { appearance.chooseBackdropBeatPulse(it) }
+            supporting = if (style == BackdropStyle.Hills) "Kicks move the lines, loud parts raise the hills" else "Contour swell and ridge glow on kicks") { appearance.chooseBackdropBeatPulse(it) }
         LabSwitch("Beat speed", appearance.backdropBeatSpeed,
             supporting = "Pace tracks song energy, kicks add groove") { appearance.chooseBackdropBeatSpeed(it) }
     }
@@ -181,7 +182,7 @@ private fun BackdropLab(appearance: AppearanceSettings, playing: Boolean) {
     }
     val glassSupported = backdropOnThisPhone && Expressive.blur
     if (moving && !giant) {
-        LabSwitch("Focus zone", appearance.backdropFocusZone,
+        if (style != BackdropStyle.Hills) LabSwitch("Focus zone", appearance.backdropFocusZone,
             supporting = "Softens lines behind text and seekbar") { appearance.chooseBackdropFocusZone(it) }
         LabSwitch("Soft line ink", appearance.backdropSoftInk,
             supporting = "Shifts line colour off primary controls") { appearance.chooseBackdropSoftInk(it) }
@@ -200,6 +201,23 @@ private fun BackdropLab(appearance: AppearanceSettings, playing: Boolean) {
             !Expressive.blur -> "Needs Blur"
             else -> "Frosted backdrop blur behind player controls"
         }) { appearance.chooseBackdropGlassControls(it) }
+}
+
+@Composable
+private fun HillLab(appearance: AppearanceSettings) {
+    val look = appearance.hillLook
+    val change = appearance::changeHillLook
+    // Before Android 13 there are no lines to tune, only the shape.
+    LabChoice("Hill", HillSpot.entries, look.spot, ::hillSpotLabel) { change(look.copy(spot = it)) }
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+    @Composable
+    fun dial(headline: String, current: Float, range: ClosedFloatingPointRange<Float>, next: (Float) -> HillLook) =
+        LabSlider(headline, "${(current * 100).roundToInt()}%", current, range, { appearance.previewHillLook(next(it)) }, { change(appearance.hillLook) })
+    dial("Light on high ground", look.light, HILL_LIGHT) { look.copy(light = it) }
+    LabSwitch("Map crosses", look.marks) { change(look.copy(marks = it)) }
+    if (!appearance.backdropBeatReactive || !appearance.backdropBeatPulse) return
+    LabChoice("Kicks", listOf(true, false), look.ripple, { if (it) "Ripple out" else "Swell" }) { change(look.copy(ripple = it)) }
+    dial("Kick strength", look.kick, HILL_KICK) { look.copy(kick = it) }
 }
 
 @Composable

@@ -220,7 +220,7 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
                 when {
                     sideways && shown == PlayerView.Cover -> Row(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.CenterVertically) {
-                        SwipeableArtwork(p, player, revision, sharedPart("cover", shared).size(sidewaysCoverSize),
+                        SwipeableArtwork(p, player, revision, sharedPart("cover", shared).size(sidewaysCoverSize).then(morph?.placed(big = true) ?: Modifier),
                             overlay = coverLyrics, tap = coverTap)
                         BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
                             val tight = maxWidth < 360.dp
@@ -248,7 +248,7 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
                         PlayerBar(dismiss, dragHeight, collapse, actions = menu, glass = glass, modifier = sharedPart("bar", shared)) { away() }
                         Box(Modifier.weight(1f).fillMaxWidth().softEdges()) { body() }
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                            SongRow(p, Modifier.weight(0.4f), shared)
+                            SongRow(p, Modifier.weight(0.4f), shared, morph)
                             FullControls(p, position, player, view, setView, playing, moving, Modifier.weight(0.6f))
                         }
                     }
@@ -257,7 +257,7 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
                             // In half the width its icons reach the middle, where the handle would be.
                             PlayerBar(dismiss, dragHeight, collapse, actions = sideActions, glass = glass,
                                 modifier = sharedPart("bar", shared), handle = false) { away() }
-                            SongRow(p, Modifier, shared)
+                            SongRow(p, Modifier, shared, morph)
                             Spacer(Modifier.weight(1f))
                             Column(Modifier.fillMaxWidth().backdropGroup(bottomGlass, GlassControlBlur, GLASS_CONTROL_SATURATION),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -283,7 +283,7 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
                                 contentAlignment = Alignment.Center) {
                                 // The cover the mini player's flies to while the player grows (PlayerMorph).
                                 SwipeableArtwork(p, player, revision, sharedPart("cover", shared)
-                                    .widthIn(max = 400.dp).aspectRatio(1f).then(morph?.coverModifier() ?: Modifier),
+                                    .widthIn(max = 400.dp).aspectRatio(1f).then(morph?.run { placed(big = true).then(coverModifier()) } ?: Modifier),
                                     overlay = coverLyrics, tap = coverTap)
                             }
                             PlayerTitles(p, shared)
@@ -309,7 +309,7 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
                         Box(Modifier.padding(horizontal = 16.dp)) {
                             PlayerBar(dismiss, dragHeight, collapse, actions = menu, glass = glass, modifier = sharedPart("bar", shared)) { away() }
                         }
-                        SongRow(p, Modifier.padding(horizontal = 16.dp), shared)
+                        SongRow(p, Modifier.padding(horizontal = 16.dp), shared, morph)
                         Box(Modifier.weight(1f).fillMaxWidth().onGloballyPositioned { places.open = ground.topOf(it) }) {
                             // The view rides up inside the tray, so nothing of it shows above the tray's edge.
                             val ride = Modifier.graphicsLayer { translationY = places.top(layouts.openness()).minus(places.open).takeUnless(Float::isNaN) ?: 0f }
@@ -336,7 +336,7 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
                             PlayerBar(dismiss, dragHeight, collapse, actions = menu, glass = glass,
                                 modifier = sharedPart("bar", shared)) { away() }
                         }
-                        SongRow(p, Modifier.padding(horizontal = 16.dp), shared)
+                        SongRow(p, Modifier.padding(horizontal = 16.dp), shared, morph)
                         Box(Modifier.weight(1f).fillMaxWidth().softEdges()) { body() }
                         Column(Modifier.padding(horizontal = 16.dp)
                             .backdropGroup(bottomGlass, GlassControlBlur, GLASS_CONTROL_SATURATION),
@@ -783,10 +783,11 @@ private fun PlaybackErrorCard(
 }
 
 @Composable
-private fun SongRow(p: PlaybackUi, modifier: Modifier, shared: PlayerShared?) {
+private fun SongRow(p: PlaybackUi, modifier: Modifier, shared: PlayerShared?, morph: PlayerMorph?) {
     val item = p.item ?: return
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Artwork(item.mediaMetadata.artworkUri?.toString(), sharedPart("cover", shared).size(52.dp).clip(CoverShape), item.coverSeed())
+        Artwork(item.mediaMetadata.artworkUri?.toString(), sharedPart("cover", shared).size(52.dp)
+            .then(morph?.placed(big = false) ?: Modifier).clip(CoverShape), item.coverSeed())
         Column(Modifier.weight(1f).padding(start = 14.dp)) {
             Text(item.mediaMetadata.title?.toString().orEmpty(), sharedText("title", shared),
                 style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)

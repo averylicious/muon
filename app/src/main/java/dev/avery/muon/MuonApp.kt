@@ -990,7 +990,8 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                         appearance.backdropPauseBlur, appearance.backdropPauseBlurDp, playback.ui.playing, modifier,
                         focusZone = appearance.backdropFocusZone, softInk = appearance.backdropSoftInk,
                         lowerBlur = appearance.backdropLowerBlur, readingView = playerView != PlayerView.Cover,
-                        shape = appearance.backdropShape)
+                        shape = appearance.backdropShape, hills = appearance.hillLook,
+                        coverPlace = { if (playerView == PlayerView.Cover) morph.bigCover else morph.smallCover ?: morph.bigCover })
                 }, morph = morph,
                 // The mini player as the panel starts, in the cover's colours. Under glass that is its
                 // translucent tint over the same blurred library (frostedPanel), thickening to Now Playing's
@@ -1149,7 +1150,7 @@ private fun PlayerHost(sheet: PlayerSheet, open: Boolean, backdrop: @Composable 
         }
         // Measured at the sheet's own top left, before the top inset is given back, so the flying cover can
         // find Now Playing's cover inside it.
-        Box(Modifier.onGloballyPositioned { morph.body = it }.graphicsLayer { alpha = morph.contentAlpha() }
+        Box(Modifier.onGloballyPositioned { morph.body = it; morph.placeCovers() }.graphicsLayer { alpha = morph.contentAlpha() }
             .reclaimTopInset(sheet, WindowInsets.safeDrawing).safeDrawingPadding()) {
             Box(if (open) Modifier else Modifier.clearAndSetSemantics {}) { content() }
             if (!open) Box(Modifier.matchParentSize().pointerInput(Unit) {})
