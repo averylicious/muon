@@ -2,7 +2,6 @@ package dev.avery.muon
 
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.SeekableTransitionState
 import androidx.compose.animation.core.rememberTransition
 import android.os.Build
@@ -405,6 +404,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
             SideEffect {
                 art.at = if (!connected) ArtAt.Connect else if (onLibraryTop && art.headerFits) ArtAt.Library else ArtAt.Nowhere
                 art.fold = libraryFold
+                art.bounce = appearance.barLook.bounce
                 art.away = model.offline && !asking
                 art.covered = overlayOpen
             }
@@ -625,8 +625,8 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                         screenTransition.AnimatedContent(transitionSpec = {
                             if (tabPeek.active) peekStepTransform(forward = targetState != Tab.Library)
                             // From Connect, the page comes up around the shape on its way to the header.
-                            else if (initialState == null) (fadeIn(tween(LIBRARY_ARRIVES_MS, delayMillis = 60)) +
-                                slideInVertically(tween(LIBRARY_ARRIVES_MS, delayMillis = 60, easing = PageBackEasing)) { it / 16 })
+                            else if (initialState == null) (fadeIn(motionMedium()) +
+                                slideInVertically(motionBounce(appearance.barLook.bounce)) { it / 16 })
                                 // Sideways the rail and the player take their room at once, which would squash it.
                                 .togetherWith(if (rail) fadeOut(snap()) else fadeOut(motionShort()))
                             else (fadeIn(motionMedium()) + slideInVertically(motionSpatial()) { it / 24 })
@@ -1081,8 +1081,6 @@ internal fun playerGestureCommits(target: BackTarget): Boolean =
 
 /** Material's modal-sheet scrim opacity, `ScrimTokens.ContainerOpacity`, which it keeps internal. */
 private const val PLAYER_SCRIM_ALPHA = 0.32f
-
-private const val LIBRARY_ARRIVES_MS = 340
 
 // Until Connect has faded out.
 private const val CONNECT_LEAVES_MS = 400L

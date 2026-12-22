@@ -6,6 +6,10 @@ import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.spring
+import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.sin
+import kotlin.math.sqrt
 
 /**
  * Predictive Back differs by surface on purpose: the player ([PlayerBackPull]) and its views follow the
@@ -77,6 +81,28 @@ internal fun <T> motionAmbient(): FiniteAnimationSpec<T> = spring(dampingRatio =
  * from Material's `ExpressiveMotionTokens`, which are internal.
  */
 internal fun <T> motionSpatial(): FiniteAnimationSpec<T> = spring(dampingRatio = 0.8f, stiffness = 380f)
+
+private const val BOUNCE_STIFFNESS = 380f
+
+private fun bounceDamping(bounce: Float) = 1f - 0.55f * bounce
+
+/** The spring [BarLook.bounce] sets: at 0 it settles straight, at 1 it swings well past. */
+internal fun <T> motionBounce(bounce: Float): SpringSpec<T> = spring(dampingRatio = bounceDamping(bounce), stiffness = BOUNCE_STIFFNESS)
+
+/** How far [motionBounce] has come after [seconds], from 0 to its rest at 1, for what is drawn by its own clock. */
+internal fun bounceTravel(seconds: Float, bounce: Float): Float {
+    val damping = bounceDamping(bounce)
+    val rate = sqrt(BOUNCE_STIFFNESS)
+    val decay = damping * rate
+    val left = if (damping >= 1f) 1f + rate * seconds else {
+        val swing = rate * sqrt(1f - damping * damping)
+        cos(swing * seconds) + decay / swing * sin(swing * seconds)
+    }
+    return 1f - exp(-decay * seconds) * left
+}
+
+/** When [bounceTravel] is within a thousandth of its rest for good. */
+internal fun bounceSeconds(bounce: Float): Float = 9.5f / (bounceDamping(bounce) * sqrt(BOUNCE_STIFFNESS))
 
 /**
  * [motionSpatial] without the overshoot, for motion that must not pass its target: a surface that covers

@@ -4,7 +4,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -124,8 +123,6 @@ internal class TuckScroll(private val tuckPx: Float, private val untuckPx: Float
 // Tabs a second.
 private const val DROPLET_FULL_STRETCH = 9f
 
-private fun dropletSpring(bounce: Float): SpringSpec<Float> = spring(dampingRatio = 1f - 0.55f * bounce, stiffness = 380f)
-
 /** The tab under the droplet when it is let go at [place], counted in tabs from the first. */
 internal fun droppedTab(place: Float, tabs: Int): Int = place.roundToInt().coerceIn(0, tabs - 1)
 
@@ -146,7 +143,7 @@ internal fun FloatingTabs(labels: List<String>, selected: Int, select: (Int) -> 
     // Counted in tabs, not pixels, so a change of the bar's width moves nothing on its own.
     val place = remember { Animatable(selected.toFloat()) }
     var held by remember { mutableStateOf(false) }
-    val settle = dropletSpring(look.bounce)
+    val settle = motionBounce<Float>(look.bounce)
     LaunchedEffect(selected) { if (!held) place.animateTo(selected.toFloat(), settle) }
     val grip by animateFloatAsState(if (held) 1f else 0f, motionSpatial(), label = "grip")
     val cornerSize = innerCorner(tabHeight + TABS_PADDING * 2, TABS_PADDING, look.round)
