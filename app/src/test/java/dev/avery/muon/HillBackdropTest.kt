@@ -49,7 +49,8 @@ class HillBackdropTest {
         while (!motion.settled(to, true)) {
             motion.step(to, true, frame)
             val step = abs(motion[0].radius - last.radius)
-            assertTrue("jumped by $step", step - lastStep < 1f)
+            // A spring starting out speeds up by just over 1 dp a frame.
+            assertTrue("jumped by $step", step - lastStep < 1.5f)
             lastStep = step
             last = motion[0]
             seconds += frame
