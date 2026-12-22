@@ -130,6 +130,8 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
         var albumKey by rememberSaveable { mutableStateOf<String?>(null) }
         // Its title only names the page while it waits.
         var albumTitle by rememberSaveable { mutableStateOf<String?>(null) }
+        // The album or artist open in the offline library ([SavedGroup]).
+        var offlineGroup by rememberSaveable { mutableStateOf<String?>(null) }
         // Where each library list was, and how far the greeting had folded, held here so they outlive an
         // open page and a trip to another tab. The views share one fold, so every list is kept: keeping only
         // some would leave one back at its top under a folded greeting. Disconnecting starts them afresh, so
@@ -148,6 +150,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
         LaunchedEffect(model, model.offline) {
             if (browsingOffline == model.offline) return@LaunchedEffect
             browsingOffline = model.offline
+            offlineGroup = null
             songList = LazyListState(); artistList = LazyListState(); playlistList = LazyListState()
             albumGrid = LazyGridState()
             libraryBar = TopAppBarState(-Float.MAX_VALUE, 0f, 0f)
@@ -249,13 +252,13 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
         // Only a detail that is actually on screen takes a Back press. Both handlers read this one
         // decision, so they cannot disagree about where Back goes.
         val target = backTarget(connected, overlayOpen,
-            onLibraryTab = tab == Tab.Library, playlistOpen = openList != null || artistPage || albumPage,
+            onLibraryTab = tab == Tab.Library, playlistOpen = openList != null || artistPage || albumPage || (model.offline && offlineGroup != null),
             playerViewShown = playerView != PlayerView.Cover)
         // Leaves the library page on show: an album opened from an artist's page goes back to that
         // page; anything else goes to the top, or back to Search if it was opened from there.
         fun closePage() {
             if (albumPage && artistPage) { closeAlbum(); return }
-            openOrigin = null; openId = null; closeArtist(); closeAlbum()
+            openOrigin = null; openId = null; closeArtist(); closeAlbum(); offlineGroup = null
             if (openedFromSearch) { openedFromSearch = false; tab = Tab.Search }
         }
         // Open a page over a fresh Library. Only Search supplies a Search return destination;
@@ -386,11 +389,23 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
             val floating = connected && !rail && appearance.navBar == NavBarStyle.Floating
             var connectGone by remember { mutableStateOf(connected) }
             LaunchedEffect(connected) { if (connected) delay(CONNECT_LEAVES_MS); connectGone = connected }
+            // A computer that is on without Tauon refuses at once, which would make Retry look like it did nothing.
+            var asks by remember { mutableIntStateOf(0) }
+            var askedJustNow by remember { mutableStateOf(false) }
+            LaunchedEffect(asks) {
+                if (asks == 0) return@LaunchedEffect
+                askedJustNow = true
+                delay(ASK_SHOWN_MS)
+                askedJustNow = false
+            }
+            val asking = model.busy || askedJustNow
+            val askTauon = { asks++; model.connect() }
             val libraryFold = remember { { libraryBar.collapsedFraction } }
-            val onLibraryTop = tab == Tab.Library && !model.offline && !rail && openList == null && !artistPage && !albumPage
+            val onLibraryTop = tab == Tab.Library && !rail && openList == null && !artistPage && !albumPage && (!model.offline || offlineGroup == null)
             SideEffect {
                 art.at = if (!connected) ArtAt.Connect else if (onLibraryTop && art.headerFits) ArtAt.Library else ArtAt.Nowhere
                 art.fold = libraryFold
+                art.away = model.offline && !asking
                 art.covered = overlayOpen
             }
             // Connect's panel runs on under the gesture area, and stays put as the bars come in over it.
@@ -564,19 +579,21 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                             top = padding.calculateTopPadding(), end = padding.calculateEndPadding(direction))
                             else Modifier.padding(padding))
                         .fillMaxSize()) {
+                        // It says so itself, in its lists, and shows when Tauon is being asked.
+                        val offlineLibrary = model.offline && tab == Tab.Library
                         AnimatedVisibility(controllerError != null,
                             enter = expandVertically(motionSpatialFull()) + fadeIn(motionShort()),
                             exit = shrinkVertically(motionSpatialFull()) + fadeOut(motionShort())) {
                             ErrorCard(controllerError.orEmpty())
                         }
-                        AnimatedVisibility(connected && model.error != null && tab != Tab.Settings,
+                        AnimatedVisibility(connected && model.error != null && tab != Tab.Settings && !offlineLibrary,
                             enter = expandVertically(motionSpatialFull()) + fadeIn(motionShort()),
                             exit = shrinkVertically(motionSpatialFull()) + fadeOut(motionShort())) {
                             // Without Android 17's local network access, Retry cannot help: the card asks for it instead.
                             if (!LocalNetworkState.granted) ErrorCard(model.error.orEmpty(), "Allow", quiet = true) { allowLocalNetwork() }
                             else ErrorCard(model.error.orEmpty(), "Retry", quiet = model.offline) { model.connect() }
                         }
-                        BusyStrip(model.busy && connected)
+                        BusyStrip(model.busy && connected && !offlineLibrary)
                         // Tabs are siblings, so tapping one fades with a small lift; Back from Settings or Search
                         // plays the same predictive step back to Library as a page does.
                         val screen = if (connected) tab else null
@@ -676,9 +693,17 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                     }
                                 }
                                 Tab.Library -> if (model.offline) {
-                                    SavedCopies(savedLibrary, song.item?.mediaId, listPlaying, player != null, model.offline, savedCardUnavailable,
-                                        playbackActions.playSaved, playbackActions.playAllSaved, playbackActions.removeSaved, model::refreshSaved,
-                                        retryBlocker = playbackActions.retryBlockerFor, retry = playbackActions.retrySaved)
+                                    val note = when {
+                                        asking -> OfflineNote("Asking Tauon…", asking = true, "Stop") { askedJustNow = false; model.cancelLoad() }
+                                        !LocalNetworkState.granted -> OfflineNote(model.error ?: OFFLINE_NOTE, asking = false, "Allow") { allowLocalNetwork() }
+                                        else -> OfflineNote(model.error ?: OFFLINE_NOTE, asking = false, "Retry", askTauon)
+                                    }
+                                    OfflineLibrary(savedLibrary, library, OfflinePlaces(songList, albumGrid, artistList, libraryBar), art, titled = !rail,
+                                        note, song.item?.mediaId, listPlaying, player != null, savedCardUnavailable,
+                                        SavedActions(playbackActions.playSaved, playbackActions.playAllSaved, playbackActions.removeSaved,
+                                            playbackActions.retryBlockerFor, playbackActions.retrySaved),
+                                        model::refreshSaved, askTauon, offlineGroup, { offlineGroup = it },
+                                        backEnabled = target == BackTarget.Playlist && !sheet.previewing)
                                 } else {
                                     val page = libraryPage(openList?.id, artistPage, artistKey, albumPage, albumKey)
                                     val shift = with(LocalDensity.current) { LIBRARY_PAGE_SHIFT.roundToPx() }
@@ -785,7 +810,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                                 }
                                                 LibraryPage.Top ->
                                                     LibraryTop(all.size, library.view, library::choose,
-                                                        model.busy, { model.connect() }, libraryBar, titled = !rail, offline = model.offline, art = art) {
+                                                        model.busy, { model.connect() }, libraryBar, titled = !rail, art = art) {
                                                         when (library.view) {
                                                             // A new order starts from its top, rather than
                                                             // wherever the previous first row now sits.
@@ -1061,6 +1086,7 @@ private const val LIBRARY_ARRIVES_MS = 340
 
 // Until Connect has faded out.
 private const val CONNECT_LEAVES_MS = 400L
+private const val ASK_SHOWN_MS = 1_200L
 
 /**
  * Blocks touches to the library it dims, the same way Material's own `Surface` does, and adds

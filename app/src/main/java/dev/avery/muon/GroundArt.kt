@@ -29,6 +29,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
@@ -161,6 +163,8 @@ internal class GroundArt {
     var fold by mutableStateOf({ 0f })
     /** Something covers the art, so it need not move. */
     var covered by mutableStateOf(false)
+    /** Tauon can't be reached: the shape is only a dashed outline, and still. */
+    var away by mutableStateOf(false)
     /** Someone is there to see it. [doze] ends this once the screen has not been touched for a while. */
     var awake by mutableStateOf(true)
         private set
@@ -181,6 +185,8 @@ private class ArtMotion {
     /** 0 on Connect, 1 in Library's header, and on the way between them. */
     var header = 0f
     var shown = 0f
+    /** 0 is the filled shape and 1 its dashed outline. */
+    var hollow = 0f
     /** How fast it turns, 1 at full speed. */
     var energy = 1f
     private var at = ArtAt.Connect
@@ -196,13 +202,16 @@ private class ArtMotion {
         ArtAt.Nowhere -> place
     }
 
+    private fun hollowTarget(art: GroundArt) = if (art.away && art.at != ArtAt.Connect) 1f else 0f
+
     // Off Connect, down past the bottom edge.
     private fun waveTarget(art: GroundArt) = if (art.at == ArtAt.Connect) art.titleTop else size.height * 1.1f
 
     fun step(dt: Float, art: GroundArt) {
-        energy = stepBackdropEnergy(energy, art.at != ArtAt.Library || art.awake, dt, REST_TAPER_SEC, REST_WAKE_SEC)
+        energy = stepBackdropEnergy(energy, art.at != ArtAt.Library || art.awake && !art.away, dt, REST_TAPER_SEC, REST_WAKE_SEC)
         seconds += dt * energy
         lines = stepLines(lines, art.at == ArtAt.Connect && art.step.waiting && art.loaded == null, dt)
+        hollow = artGlide(hollow, hollowTarget(art), dt * ART_FADE_SPEED, near = 0.004f)
         val to = target(art) ?: return
         if (at == ArtAt.Connect && art.at == ArtAt.Library && shown > 0f && header < 1f) { flick = 0f; flickPlace = place; flickWave = wave }
         at = art.at
@@ -228,10 +237,11 @@ private class ArtMotion {
         place = target(art)
         if (art.at != ArtAt.Nowhere) header = if (art.at == ArtAt.Library) 1f else 0f
         shown = if (art.at == ArtAt.Nowhere) 0f else 1f
+        hollow = hollowTarget(art)
         wave = waveTarget(art)
     }
 
-    fun settled(art: GroundArt): Boolean = size == Size.Zero || place == target(art) && lines == 0f &&
+    fun settled(art: GroundArt): Boolean = size == Size.Zero || place == target(art) && lines == 0f && hollow == hollowTarget(art) &&
         header == (if (art.at == ArtAt.Library) 1f else if (art.at == ArtAt.Connect) 0f else header) && shown == (if (art.at == ArtAt.Nowhere) 0f else 1f) && (wave.isNaN() || wave == waveTarget(art))
 }
 
@@ -260,7 +270,7 @@ internal fun GroundArtLayer(art: GroundArt, modifier: Modifier = Modifier) {
         // Library is where Muon is left open, so there it turns only while it can be seen, and not on battery saver.
         fun resting() = art.at != ArtAt.Connect && motion.settled(art) &&
             (art.at == ArtAt.Nowhere || art.covered || art.fold() >= 1f || power?.isPowerSaveMode == true ||
-                !art.awake && motion.energy == 0f)
+                (!art.awake || art.away) && motion.energy == 0f)
         while (true) {
             snapshotFlow { resting() }.first { !it }
             var last = withFrameNanos { it }
@@ -289,7 +299,7 @@ internal fun GroundArtLayer(art: GroundArt, modifier: Modifier = Modifier) {
             if (ink > 0f) {
                 for (n in 0 until ART_LINES) {
                     val at = n + motion.lines
-                    val alpha = lineAlpha(at) * ink
+                    val alpha = lineAlpha(at) * ink * (1f - 0.55f * motion.hollow)
                     if (alpha <= 0f) continue
                     val across = 2f * place.radius * lineRadius(at)
                     // Each a little further round than the last, as contours of one hill never quite repeat.
@@ -305,7 +315,13 @@ internal fun GroundArtLayer(art: GroundArt, modifier: Modifier = Modifier) {
                     drawRect(ground, Offset(0f, top + band), Size(size.width, size.height - top - band), alpha = motion.header)
                 }
                 placed(place, 2f * place.radius, motion.seconds * SHAPE_TURN_DEG_PER_SEC + 50f * folded) {
-                    drawPath(drawn.shape(artLobes(motion.seconds)), fill, alpha = ink)
+                    val shape = drawn.shape(artLobes(motion.seconds))
+                    if (motion.hollow < 1f) drawPath(shape, fill, alpha = ink * (1f - motion.hollow))
+                    if (motion.hollow > 0f) {
+                        val dp = 1.dp.toPx() / (2f * place.radius)
+                        drawPath(shape, colors.primary, alpha = 0.55f * ink * motion.hollow, style = Stroke(2f * dp, cap = StrokeCap.Round,
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(7f * dp, 7f * dp))))
+                    }
                 }
             }
             if (!motion.wave.isNaN())
