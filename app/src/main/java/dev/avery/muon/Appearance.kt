@@ -101,24 +101,38 @@ internal fun barSurfaceLabel(choice: BarSurface): String = when (choice) {
 }
 
 /** What fills Now Playing behind its controls. Static is the blurred cover alone. */
-enum class BackdropStyle { Static, Breathing, Topographic, M3eShapes, BigShape }
+enum class BackdropStyle { Static, Topographic, Shapes }
 
 internal fun backdropStyleFrom(stored: String?): BackdropStyle =
-    BackdropStyle.entries.firstOrNull { it.name == stored } ?: BackdropStyle.Topographic
+    BackdropStyle.entries.firstOrNull { it.name == stored } ?: BackdropStyle.Shapes
 
 internal fun backdropStyleLabel(style: BackdropStyle): String = when (style) {
     BackdropStyle.Static -> "Static"
-    BackdropStyle.Breathing -> "Breathing"
     BackdropStyle.Topographic -> "Topo"
-    BackdropStyle.M3eShapes -> "M3E"
-    BackdropStyle.BigShape -> "Shape"
+    BackdropStyle.Shapes -> "Shapes"
 }
 
-/** Not under Static or Breathing. */
+/**
+ * Under [BackdropStyle.Shapes]: four that drift and bump, solid or as outlines, or one giant shape in the
+ * top corner. Tide adds two slow swells behind the lower controls.
+ */
+enum class BackdropShape { Filled, Outline, Big, Tide }
+
+internal fun backdropShapeFrom(stored: String?): BackdropShape =
+    BackdropShape.entries.firstOrNull { it.name == stored } ?: BackdropShape.Outline
+
+internal fun backdropShapeLabel(shape: BackdropShape): String = when (shape) {
+    BackdropShape.Filled -> "Filled"
+    BackdropShape.Outline -> "Outline"
+    BackdropShape.Big -> "Big"
+    BackdropShape.Tide -> "Tide"
+}
+
+/** Not under Static. */
 enum class BackdropGround { Auto, CleanTonal, VibrantCover }
 
 internal fun backdropGroundFrom(stored: String?): BackdropGround =
-    BackdropGround.entries.firstOrNull { it.name == stored } ?: BackdropGround.Auto
+    BackdropGround.entries.firstOrNull { it.name == stored } ?: BackdropGround.VibrantCover
 
 internal fun backdropGroundLabel(ground: BackdropGround): String = when (ground) {
     BackdropGround.Auto -> "Auto"
@@ -140,16 +154,16 @@ internal fun backdropPauseFadeLabel(fade: BackdropPauseFade): String = when (fad
 
 internal const val BACKDROP_OPACITY_MIN = 0.02f
 internal const val BACKDROP_OPACITY_MAX = 0.30f
-internal const val BACKDROP_OPACITY_DEFAULT = 0.08f
+internal const val BACKDROP_OPACITY_DEFAULT = 0.30f
 internal const val BACKDROP_TAPER_MIN_SEC = 1f
 internal const val BACKDROP_TAPER_MAX_SEC = 8f
-internal const val BACKDROP_TAPER_DEFAULT_SEC = 2.8f
+internal const val BACKDROP_TAPER_DEFAULT_SEC = 3f
 internal const val BACKDROP_PLAY_RISE_MIN_SEC = 0.15f
 internal const val BACKDROP_PLAY_RISE_MAX_SEC = 2.0f
-internal const val BACKDROP_PLAY_RISE_DEFAULT_SEC = 0.35f
+internal const val BACKDROP_PLAY_RISE_DEFAULT_SEC = 0.15f
 internal const val BACKDROP_PAUSE_BLUR_MIN_DP = 1f
 internal const val BACKDROP_PAUSE_BLUR_MAX_DP = 8f
-internal const val BACKDROP_PAUSE_BLUR_DEFAULT_DP = 3f
+internal const val BACKDROP_PAUSE_BLUR_DEFAULT_DP = 6f
 
 internal fun backdropOpacityFrom(stored: Float): Float =
     if (stored.isNaN()) BACKDROP_OPACITY_DEFAULT else stored.coerceIn(BACKDROP_OPACITY_MIN, BACKDROP_OPACITY_MAX)
@@ -213,9 +227,6 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
     /** Seconds Play takes to clear pause blur/dim and return to full pace. */
     var backdropPlayRiseSec by mutableStateOf(backdropPlayRiseFrom(prefs.getFloat(KEY_BACKDROP_PLAY_RISE, BACKDROP_PLAY_RISE_DEFAULT_SEC)))
         private set
-    /** Breathing only: contour lines over the moving cover. */
-    var backdropTopoVeil by mutableStateOf(prefs.getBoolean(KEY_BACKDROP_TOPO_VEIL, true))
-        private set
     /** Moving styles pulse with the song's bass, read from the player's own audio. */
     var backdropBeatReactive by mutableStateOf(prefs.getBoolean(KEY_BACKDROP_BEAT_REACTIVE, true))
         private set
@@ -246,10 +257,9 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
     var backdropSoftInk by mutableStateOf(prefs.getBoolean(KEY_BACKDROP_SOFT_INK, false))
         private set
     /** Visual separation lab toggle C (Android 17 QPR2): progressive blur behind the lower controls. */
-    var backdropLowerBlur by mutableStateOf(prefs.getBoolean(KEY_BACKDROP_LOWER_BLUR, false))
+    var backdropLowerBlur by mutableStateOf(prefs.getBoolean(KEY_BACKDROP_LOWER_BLUR, true))
         private set
-    /** M3eShapes only: solid shapes in the container colours instead of outlines. */
-    var backdropShapesFilled by mutableStateOf(prefs.getBoolean(KEY_BACKDROP_SHAPES_FILLED, false))
+    var backdropShape by mutableStateOf(backdropShapeFrom(prefs.getString(KEY_BACKDROP_SHAPE, null)))
         private set
 
     init {
@@ -315,12 +325,6 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
             .putFloat(KEY_BACKDROP_PLAY_RISE, backdropPlayRiseSec).putFloat(KEY_BACKDROP_PAUSE_BLUR_DP, backdropPauseBlurDp).apply()
     }
 
-    fun chooseBackdropTopoVeil(enabled: Boolean) {
-        if (enabled == backdropTopoVeil) return
-        backdropTopoVeil = enabled
-        prefs.edit().putBoolean(KEY_BACKDROP_TOPO_VEIL, enabled).apply()
-    }
-
     fun chooseBackdropBeatReactive(enabled: Boolean) {
         if (enabled == backdropBeatReactive) return
         backdropBeatReactive = enabled
@@ -381,10 +385,10 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
         prefs.edit().putBoolean(KEY_BACKDROP_LOWER_BLUR, enabled).apply()
     }
 
-    fun chooseBackdropShapesFilled(enabled: Boolean) {
-        if (enabled == backdropShapesFilled) return
-        backdropShapesFilled = enabled
-        prefs.edit().putBoolean(KEY_BACKDROP_SHAPES_FILLED, enabled).apply()
+    fun chooseBackdropShape(shape: BackdropShape) {
+        if (shape == backdropShape) return
+        backdropShape = shape
+        prefs.edit().putString(KEY_BACKDROP_SHAPE, shape.name).apply()
     }
 
     /** Every backdrop choice back to its default; the rest of Appearance is left alone. */
@@ -394,7 +398,6 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
         backdropOpacity = BACKDROP_OPACITY_DEFAULT
         backdropTaperSec = BACKDROP_TAPER_DEFAULT_SEC
         backdropPlayRiseSec = BACKDROP_PLAY_RISE_DEFAULT_SEC
-        backdropTopoVeil = true
         backdropBeatReactive = true
         backdropBeatPulse = true
         backdropBeatSpeed = true
@@ -405,15 +408,15 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
         backdropGlassControls = false
         backdropFocusZone = false
         backdropSoftInk = false
-        backdropLowerBlur = false
-        backdropShapesFilled = false
+        backdropLowerBlur = true
+        backdropShape = backdropShapeFrom(null)
         prefs.edit().remove(KEY_BACKDROP_STYLE).remove(KEY_BACKDROP_GROUND).remove(KEY_BACKDROP_OPACITY)
-            .remove(KEY_BACKDROP_TAPER).remove(KEY_BACKDROP_PLAY_RISE).remove(KEY_BACKDROP_TOPO_VEIL)
+            .remove(KEY_BACKDROP_TAPER).remove(KEY_BACKDROP_PLAY_RISE)
             .remove(KEY_BACKDROP_BEAT_REACTIVE).remove(KEY_BACKDROP_BEAT_PULSE).remove(KEY_BACKDROP_BEAT_SPEED)
             .remove(KEY_BACKDROP_PAUSE_FADE).remove(KEY_BACKDROP_PAUSE_BLUR).remove(KEY_BACKDROP_PAUSE_BLUR_DP)
             .remove(KEY_VIBRANT_MINI_PLAYER).remove(KEY_BACKDROP_GLASS_CONTROLS).remove(KEY_BACKDROP_FOCUS_ZONE)
             .remove(KEY_BACKDROP_SOFT_INK).remove(KEY_BACKDROP_LOWER_BLUR)
-            .remove(KEY_BACKDROP_SHAPES_FILLED).apply()
+            .remove(KEY_BACKDROP_SHAPE).apply()
     }
 
     fun chooseBarSurface(choice: BarSurface) {
@@ -463,7 +466,6 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
         const val KEY_BACKDROP_OPACITY = "backdrop_opacity"
         const val KEY_BACKDROP_TAPER = "backdrop_taper"
         const val KEY_BACKDROP_PLAY_RISE = "backdrop_play_rise"
-        const val KEY_BACKDROP_TOPO_VEIL = "backdrop_topo_veil"
         const val KEY_BACKDROP_BEAT_REACTIVE = "backdrop_beat_reactive"
         const val KEY_BACKDROP_BEAT_PULSE = "backdrop_beat_pulse"
         const val KEY_BACKDROP_BEAT_SPEED = "backdrop_beat_speed"
@@ -475,7 +477,7 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
         const val KEY_BACKDROP_FOCUS_ZONE = "backdrop_focus_zone"
         const val KEY_BACKDROP_SOFT_INK = "backdrop_soft_ink"
         const val KEY_BACKDROP_LOWER_BLUR = "backdrop_lower_blur"
-        const val KEY_BACKDROP_SHAPES_FILLED = "backdrop_shapes_filled"
+        const val KEY_BACKDROP_SHAPE = "backdrop_shape"
     }
 }
 

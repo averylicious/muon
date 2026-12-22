@@ -79,7 +79,7 @@ A sheet over the blurred screen: cover, title, artists and album, then a `Play`,
 
 `Lyrics` and `Up next` replace the cover and the volume slider, and shrink the title into a small header. Behind everything is the moving backdrop, in the cover's colours.
 
-**Backdrop lab** has 19 controls with the Topo style: 4 choices, 4 sliders, 9 switches, `Play` and `Reset`. Whether it stays is still open ([#923](https://github.com/averylicious/muon/issues/923)).
+**Backdrop lab** has 20 controls with drifting shapes: 5 choices, 4 sliders, 9 switches, `Play` and `Reset`. The picture shows the older `Style` row, which is now Static, Topo and Shapes. Whether it stays is still open ([#923](https://github.com/averylicious/muon/issues/923)).
 
 ## On this device
 
@@ -139,8 +139,6 @@ On this device shows the least music: with the bars in place, about two songs fi
 - Eight of the 12 `Appearance` rows are about the bars, blur or the backdrop.
 - The song menu's `Play` does what a tap on the song does.
 - Artists and albums appear as Library views, as Search shelves, and again when the search field opens.
-
-**Cut-off text:** `Breathing` loses its last letters in Settings and in the lab, because five choices share one row.
 
 ## Ideas to mark up
 

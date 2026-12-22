@@ -909,12 +909,12 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
             PlayerHost(sheet, open = playerShown, backdrop = { modifier ->
                     NowPlayingBackdrop(song.item?.mediaMetadata?.artworkUri?.toString(), appearance.backdropStyle,
                         appearance.backdropGround, appearance.backdropOpacity, appearance.backdropTaperSec,
-                        appearance.backdropPlayRiseSec, appearance.backdropTopoVeil, appearance.backdropBeatReactive,
+                        appearance.backdropPlayRiseSec, appearance.backdropBeatReactive,
                         appearance.backdropBeatPulse, appearance.backdropBeatSpeed, appearance.backdropPauseFade,
                         appearance.backdropPauseBlur, appearance.backdropPauseBlurDp, playback.ui.playing, modifier,
                         focusZone = appearance.backdropFocusZone, softInk = appearance.backdropSoftInk,
                         lowerBlur = appearance.backdropLowerBlur, readingView = playerView != PlayerView.Cover,
-                        shapesFilled = appearance.backdropShapesFilled)
+                        shape = appearance.backdropShape)
                 }, morph = morph,
                 // The mini player as the panel starts, in the cover's colours. Under glass that is its
                 // translucent tint over the same blurred library (frostedPanel), thickening to Now Playing's
