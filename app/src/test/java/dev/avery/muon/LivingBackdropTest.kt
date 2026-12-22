@@ -81,8 +81,8 @@ class LivingBackdropTest {
             previous = e
         }
         assertEquals("clear at the 0.35 s play ramp even with an 8 s pause taper", 1f, e, 0f)
-        assertTrue("first frame of Play eases in: ${stepBackdropEnergy(0f, playing = true, frame, 8f)}",
-            stepBackdropEnergy(0f, playing = true, frame, 8f) < 0.03f)
+        assertTrue("first frame of Play eases in: ${stepBackdropEnergy(0f, playing = true, frame, 8f, playRiseSec = 0.35f)}",
+            stepBackdropEnergy(0f, playing = true, frame, 8f, playRiseSec = 0.35f) < 0.03f)
         assertEquals("ramp-up does not depend on pause taper",
             stepBackdropEnergy(0f, playing = true, frame, 1f),
             stepBackdropEnergy(0f, playing = true, frame, 8f), 0f)
@@ -178,9 +178,9 @@ class LivingBackdropTest {
 
     @Test fun pauseBlurIsNoneWhilePlayingAndSoftAtRest() {
         assertEquals(0f, pauseBlurDp(1f, enabled = true), 0f)
-        assertEquals(1.5f, pauseBlurDp(0.5f, enabled = true), 1e-6f)
-        assertEquals(3f, pauseBlurDp(0f, enabled = true), 0f)
-        assertEquals(3f, pauseBlurDp(-2f, enabled = true), 0f)
+        assertEquals(3f, pauseBlurDp(0.5f, enabled = true), 1e-6f)
+        assertEquals(6f, pauseBlurDp(0f, enabled = true), 0f)
+        assertEquals(6f, pauseBlurDp(-2f, enabled = true), 0f)
         assertEquals(4f, pauseBlurDp(0.5f, enabled = true, maxDp = 8f), 1e-6f)
         assertEquals(8f, pauseBlurDp(0f, enabled = true, maxDp = 8f), 0f)
         for (energy in listOf(0f, 0.5f, 1f)) assertEquals(0f, pauseBlurDp(energy, enabled = false), 0f)
@@ -197,17 +197,30 @@ class LivingBackdropTest {
     @Test fun shapeLinesScaleAcrossTheFullSliderAndKeepHeadroomForBeats() {
         for (wash in listOf(false, true)) {
             val low = shapeLineAlpha(0.03f, wash, 0f, 0f)
-            val mid = shapeLineAlpha(BACKDROP_OPACITY_DEFAULT, wash, 0f, 0f)
+            val mid = shapeLineAlpha(0.08f, wash, 0f, 0f)
             val fifteen = shapeLineAlpha(0.15f, wash, 0f, 0f)
             val max = shapeLineAlpha(BACKDROP_OPACITY_MAX, wash, 0f, 0f)
             assertTrue("3% stays a whisper: $low", low < 0.25f)
-            assertTrue("8% default legible: $mid", mid in 0.40f..0.50f)
+            assertTrue("8% legible: $mid", mid in 0.40f..0.50f)
             assertTrue("15% still well below 1.0: $fifteen", fifteen in 0.60f..0.75f)
             assertTrue("30% visibly deeper than 15% and not hard-clipped: $max", max > fifteen + 0.15f && max < 0.94f)
             assertTrue("beat still visibly lifts even at 30%", shapeLineAlpha(BACKDROP_OPACITY_MAX, wash, 1f, 0f) > max + 0.03f)
             assertTrue("bump glow visibly lifts", shapeLineAlpha(0.08f, wash, 0f, 1f) > mid)
         }
-        assertTrue(shapeLineAlpha(BACKDROP_OPACITY_DEFAULT, true, 0f, 0f) > shapeLineAlpha(BACKDROP_OPACITY_DEFAULT, false, 0f, 0f))
+        assertTrue(shapeLineAlpha(0.08f, true, 0f, 0f) > shapeLineAlpha(0.08f, false, 0f, 0f))
+    }
+
+    @Test fun theTideStaysBelowTheSeekBarsTimesAndNeverStandsStill() {
+        val timesEnd = 1731f / 2400f
+        for (swell in Swell.entries) {
+            val edges = (0..600).flatMap { t -> (0..20).map { tideEdge(swell, it / 20f, t * 0.5f, macro = 1f, punch = 1f) } }
+            assertTrue("$swell reaches ${edges.min()}", edges.min() > timesEnd)
+            assertTrue("$swell sinks to ${edges.max()}", edges.max() < 0.85f)
+            assertTrue("a loud part makes $swell taller",
+                abs(tideEdge(swell, 0.1f, 0f, 1f, 0f) - swell.rest) > abs(tideEdge(swell, 0.1f, 0f, 0f, 0f) - swell.rest))
+            assertTrue("a kick lifts $swell", tideEdge(swell, 0.5f, 3f, 0.5f, 1f) < tideEdge(swell, 0.5f, 3f, 0.5f, 0f))
+            assertNotEquals(tideEdge(swell, 0.5f, 0f, 0f, 0f), tideEdge(swell, 0.5f, 2f, 0f, 0f), 1e-4f)
+        }
     }
 
     @Test fun autoGroundFollowsTheTheme() {
@@ -299,11 +312,13 @@ class LivingBackdropTest {
     }
 
     @Test fun unknownStoredStylesFallBackToTheLabDefaults() {
-        assertEquals(BackdropStyle.Topographic, backdropStyleFrom(null))
-        assertEquals(BackdropStyle.Topographic, backdropStyleFrom("Sparkles"))
-        assertEquals(BackdropStyle.M3eShapes, backdropStyleFrom("M3eShapes"))
-        assertEquals(BackdropStyle.BigShape, backdropStyleFrom("BigShape"))
-        assertEquals(BackdropGround.Auto, backdropGroundFrom(null))
+        assertEquals(BackdropStyle.Shapes, backdropStyleFrom(null))
+        for (retired in listOf("Breathing", "M3eShapes", "BigShape")) assertEquals(BackdropStyle.Shapes, backdropStyleFrom(retired))
+        assertEquals(BackdropStyle.Topographic, backdropStyleFrom("Topographic"))
+        assertEquals(BackdropShape.Outline, backdropShapeFrom(null))
+        assertEquals(BackdropShape.Tide, backdropShapeFrom("Tide"))
+        assertEquals(BackdropGround.VibrantCover, backdropGroundFrom(null))
+        assertEquals(BackdropGround.Auto, backdropGroundFrom("Auto"))
         assertEquals(BackdropGround.VibrantCover, backdropGroundFrom("VibrantCover"))
         assertEquals(BackdropPauseFade.Dim, backdropPauseFadeFrom(null))
         assertEquals(BackdropPauseFade.Dim, backdropPauseFadeFrom("Hide"))

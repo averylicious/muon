@@ -8,10 +8,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonGroupDefaults
@@ -53,9 +55,9 @@ internal fun BackdropLabSheet(appearance: AppearanceSettings, playing: Boolean, 
     dismiss: () -> Unit) {
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val style = appearance.backdropStyle
-    val veiled = style == BackdropStyle.Breathing && appearance.backdropTopoVeil
-    val lined = style == BackdropStyle.Topographic || style == BackdropStyle.M3eShapes ||
-        style == BackdropStyle.BigShape || veiled
+    val shape = appearance.backdropShape
+    val moving = style != BackdropStyle.Static
+    val giant = style == BackdropStyle.Shapes && (shape == BackdropShape.Big || shape == BackdropShape.Tide)
     ModalBottomSheet(onDismissRequest = dismiss, sheetState = sheet, scrimColor = Color.Black.copy(alpha = 0.08f)) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
             .padding(start = 20.dp, end = 20.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -70,15 +72,17 @@ internal fun BackdropLabSheet(appearance: AppearanceSettings, playing: Boolean, 
             }
             LabChoice("Theme", ThemeChoice.entries, appearance.theme, ::themeChoiceLabel) { appearance.chooseTheme(it) }
             LabChoice("Style", BackdropStyle.entries, style, ::backdropStyleLabel) { appearance.chooseBackdropStyle(it) }
-            if (style == BackdropStyle.Topographic || style == BackdropStyle.M3eShapes || style == BackdropStyle.BigShape)
+            if (style == BackdropStyle.Shapes)
+                LabChoice("Shape", BackdropShape.entries, shape, ::backdropShapeLabel) { appearance.chooseBackdropShape(it) }
+            if (moving)
                 LabChoice("Ground", BackdropGround.entries, appearance.backdropGround, ::backdropGroundLabel) {
                     appearance.chooseBackdropGround(it)
                 }
-            if (lined)
+            if (moving)
                 LabSlider("Opacity", "${(appearance.backdropOpacity * 100).roundToInt()}%", appearance.backdropOpacity,
                     BACKDROP_OPACITY_MIN..BACKDROP_OPACITY_MAX, { appearance.previewBackdropOpacity(it) },
                     { appearance.saveBackdropTuning() })
-            if (style != BackdropStyle.Static) {
+            if (moving) {
                 LabSlider("Pause taper", "%.1f s".format(appearance.backdropTaperSec), appearance.backdropTaperSec,
                     BACKDROP_TAPER_MIN_SEC..BACKDROP_TAPER_MAX_SEC, { appearance.previewBackdropTaper(it) },
                     { appearance.saveBackdropTuning() })
@@ -86,24 +90,19 @@ internal fun BackdropLabSheet(appearance: AppearanceSettings, playing: Boolean, 
                     BACKDROP_PLAY_RISE_MIN_SEC..BACKDROP_PLAY_RISE_MAX_SEC, { appearance.previewBackdropPlayRise(it) },
                     { appearance.saveBackdropTuning() })
             }
-            if (style == BackdropStyle.Breathing)
-                LabSwitch("Topo veil", appearance.backdropTopoVeil) { appearance.chooseBackdropTopoVeil(it) }
-            if (style == BackdropStyle.M3eShapes)
-                LabSwitch("Filled", appearance.backdropShapesFilled,
-                    supporting = "Solid shapes instead of outlines") { appearance.chooseBackdropShapesFilled(it) }
-            if (style != BackdropStyle.Static)
+            if (moving)
                 LabSwitch("Beat reactive", appearance.backdropBeatReactive,
                     indicator = { if (appearance.backdropBeatReactive && playing) BeatMeter() }) {
                     appearance.chooseBackdropBeatReactive(it)
                 }
-            if (style != BackdropStyle.Static && appearance.backdropBeatReactive) Column(Modifier.padding(start = 16.dp),
+            if (moving && appearance.backdropBeatReactive) Column(Modifier.padding(start = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 LabSwitch("Beat pulse", appearance.backdropBeatPulse,
                     supporting = "Contour swell and ridge glow on kicks") { appearance.chooseBackdropBeatPulse(it) }
                 LabSwitch("Beat speed", appearance.backdropBeatSpeed,
                     supporting = "Pace tracks song energy, kicks add groove") { appearance.chooseBackdropBeatSpeed(it) }
             }
-            if (lined) {
+            if (moving) {
                 LabChoice("On pause", BackdropPauseFade.entries, appearance.backdropPauseFade,
                     ::backdropPauseFadeLabel) { appearance.chooseBackdropPauseFade(it) }
                 // Compose blurs from Android 12.
@@ -118,18 +117,19 @@ internal fun BackdropLabSheet(appearance: AppearanceSettings, playing: Boolean, 
                 }
             }
             val glassSupported = backdropOnThisPhone && Expressive.blur
-            if (lined) {
+            if (moving && !giant) {
                 LabSwitch("Focus zone", appearance.backdropFocusZone,
                     supporting = "Softens lines behind text and seekbar") { appearance.chooseBackdropFocusZone(it) }
                 LabSwitch("Soft line ink", appearance.backdropSoftInk,
                     supporting = "Shifts line colour off primary controls") { appearance.chooseBackdropSoftInk(it) }
+            }
+            if (moving && !hasTide(style, shape))
                 LabSwitch("Lower blur", appearance.backdropLowerBlur && glassSupported, enabled = glassSupported,
                     supporting = when {
                         !backdropOnThisPhone -> "Needs Android 17 QPR2"
                         !Expressive.blur -> "Needs Blur"
                         else -> "Progressive blur behind lower controls"
                     }) { appearance.chooseBackdropLowerBlur(it) }
-            }
             LabSwitch("Vibrant mini player", appearance.vibrantMiniPlayer) { appearance.chooseVibrantMiniPlayer(it) }
             LabSwitch("Glass controls", appearance.backdropGlassControls && glassSupported, enabled = glassSupported,
                 supporting = when {
@@ -181,7 +181,10 @@ private fun LabSlider(headline: String, value: String, current: Float, range: Cl
 @Composable
 private fun LabSwitch(headline: String, checked: Boolean, enabled: Boolean = true, supporting: String? = null,
     indicator: @Composable () -> Unit = {}, toggle: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    // The row is the switch, so TalkBack reads it with its label.
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+        .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = toggle),
+        verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(headline, style = MaterialTheme.typography.bodyLarge)
@@ -190,7 +193,7 @@ private fun LabSwitch(headline: String, checked: Boolean, enabled: Boolean = tru
             if (supporting != null) Text(supporting, style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Switch(checked = checked, onCheckedChange = toggle, enabled = enabled)
+        Switch(checked = checked, onCheckedChange = null, enabled = enabled)
     }
 }
 

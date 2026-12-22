@@ -199,6 +199,10 @@ internal fun shapeLineAlpha(opacity: Float, overWash: Boolean, beat: Float, glow
     return (1f - exp(-k * x.coerceAtLeast(0f))).coerceIn(0f, 1f)
 }
 
+/** The tide is already a calm ground for the lower controls, and the lower blur would smear its edge. */
+internal fun hasTide(style: BackdropStyle, shape: BackdropShape): Boolean =
+    style == BackdropStyle.Shapes && shape == BackdropShape.Tide
+
 /** Never [BackdropGround.Auto]: a clean tonal ground in dark mode, the cover's wash in light mode. */
 internal fun resolveBackdropGround(ground: BackdropGround, dark: Boolean): BackdropGround = when (ground) {
     BackdropGround.Auto -> if (dark) BackdropGround.CleanTonal else BackdropGround.VibrantCover
@@ -339,14 +343,14 @@ internal fun ObserveBeatWhileStarted() {
 
 /**
  * Full-screen Now Playing's ground. Pure black stays still and bare; with Blur off no cover is drawn,
- * so Static shows nothing, Breathing only its contour veil, and the other styles the tonal ground.
+ * so Static shows nothing and the other styles the tonal ground.
  */
 @Composable
 internal fun NowPlayingBackdrop(url: String?, style: BackdropStyle, ground: BackdropGround, opacity: Float,
-    taperSec: Float, playRiseSec: Float, topoVeil: Boolean, beatReactive: Boolean, beatPulse: Boolean,
+    taperSec: Float, playRiseSec: Float, beatReactive: Boolean, beatPulse: Boolean,
     beatSpeed: Boolean, pauseFade: BackdropPauseFade, pauseBlur: Boolean, pauseBlurDp: Float, playing: Boolean,
     modifier: Modifier = Modifier, focusZone: Boolean = false, softInk: Boolean = false,
-    lowerBlur: Boolean = false, readingView: Boolean = false, shapesFilled: Boolean = false) {
+    lowerBlur: Boolean = false, readingView: Boolean = false, shape: BackdropShape = BackdropShape.Outline) {
     val colors = MaterialTheme.colorScheme
     if (colors.background == Color.Black) return
     val cover = showCoverBackdrop(Expressive.blur, colors.background)
@@ -354,28 +358,27 @@ internal fun NowPlayingBackdrop(url: String?, style: BackdropStyle, ground: Back
         if (cover) CoverBackdrop(url, modifier)
         return
     }
-    if (style == BackdropStyle.Breathing && !cover && !topoVeil) return
     val dark = colors.background.luminance() < 0.5f
     val clock = rememberBackdropClock(playing, taperSec, playRiseSec, beatReactive, beatPulse, beatSpeed)
-    val washed = cover && when (style) {
-        BackdropStyle.Breathing -> true
-        else -> resolveBackdropGround(ground, dark) == BackdropGround.VibrantCover
-    }
+    val washed = cover && resolveBackdropGround(ground, dark) == BackdropGround.VibrantCover
     val lineInk = backdropLineInk(colors, softInk)
     Box(modifier.fillMaxSize().clearAndSetSemantics {}) {
-        if (washed) CoverWash(url, dark, clock, layers = if (style == BackdropStyle.Breathing) 2 else 1)
+        if (washed) CoverWash(url, dark, clock)
         else TonalGround(colors)
         PauseLayer(clock, pauseFade, pauseBlur, pauseBlurDp) {
             when (style) {
-                BackdropStyle.Breathing -> if (topoVeil) Contours(clock, lineInk, opacity, focusZone, readingView)
                 BackdropStyle.Topographic -> Contours(clock, lineInk, opacity, focusZone, readingView)
-                BackdropStyle.M3eShapes -> LivingShapes(clock, colors, opacity, overWash = washed,
-                    focusZone = focusZone, softInk = softInk, readingView = readingView, filled = shapesFilled)
-                BackdropStyle.BigShape -> BigShape(clock, colors, opacity, overWash = washed)
+                BackdropStyle.Shapes -> when (shape) {
+                    BackdropShape.Filled, BackdropShape.Outline -> LivingShapes(clock, colors, opacity, overWash = washed,
+                        focusZone = focusZone, softInk = softInk, readingView = readingView,
+                        filled = shape == BackdropShape.Filled)
+                    BackdropShape.Big, BackdropShape.Tide -> BigShape(clock, colors, opacity, overWash = washed,
+                        tide = shape == BackdropShape.Tide)
+                }
                 BackdropStyle.Static -> Unit
             }
         }
-        if (lowerBlur && backdropOnThisPhone && Expressive.blur) {
+        if (lowerBlur && !hasTide(style, shape) && backdropOnThisPhone && Expressive.blur) {
             Spacer(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.46f)
                 .fadedBackdropBlur(8.dp, holdUntil = 0.55f, enabled = true, fromBottom = true))
         }
@@ -405,9 +408,8 @@ private fun TonalGround(colors: ColorScheme) {
 }
 
 // Moved by layer properties alone, so nothing is blurred again and nothing recomposes as it moves.
-// Breathing adds a second, mirrored layer counter-rotating over the first.
 @Composable
-private fun CoverWash(url: String?, dark: Boolean, clock: BackdropClock, layers: Int) {
+private fun CoverWash(url: String?, dark: Boolean, clock: BackdropClock) {
     val image = rememberCoverWash(url, vibrant = true, dark = dark)
     val scrim = MaterialTheme.colorScheme.background.copy(alpha = vibrantScrimAlpha(dark))
     Crossfade(image, animationSpec = motionAmbient(), label = "cover wash") { shown ->
@@ -417,22 +419,11 @@ private fun CoverWash(url: String?, dark: Boolean, clock: BackdropClock, layers:
             WashLayer(shown, side) {
                 val t = clock.phase
                 val drift = size.width * 0.04f
-                rotationZ = t * if (layers > 1) 2.4f else 1.2f
+                rotationZ = t * 1.2f
                 translationX = cos(t * 0.21f) * drift
                 translationY = sin(t * 0.17f) * drift
                 val breathe = 1f + (0.025f + 0.03f * clock.macro) * sin(t * 0.3f) + 0.012f * clock.beat
                 scaleX = breathe
-                scaleY = breathe
-            }
-            if (layers > 1) WashLayer(shown, side) {
-                val t = clock.phase
-                val drift = size.width * 0.05f
-                alpha = 0.5f
-                rotationZ = 40f - t * 3.1f
-                translationX = sin(t * 0.19f + 1.3f) * drift
-                translationY = cos(t * 0.23f + 0.6f) * drift
-                val breathe = 1.05f + (0.035f + 0.03f * clock.macro) * sin(t * 0.26f + 2f) + 0.01f * clock.beat
-                scaleX = -breathe
                 scaleY = breathe
             }
         }
@@ -664,9 +655,30 @@ private const val BIG_SHAPE_MORPH_CYCLE_SEC = 18f
 private const val BIG_SHAPE_KICK_MORPH = 0.22f
 private const val BIG_SHAPE_KICK_SWELL = 0.03f
 
+/** One of Tide's two edges: [rest] and [height] are shares of the screen's height, [driftSec] a crest's trip across. */
+internal enum class Swell(val rest: Float, val height: Float, val driftSec: Float, val offset: Float) {
+    Back(0.775f, 0.022f, 13f, 0f),
+    Front(0.805f, 0.020f, -17f, 2.1f),
+}
+
+private const val TIDE_KICK_LIFT = 0.010f
+private const val TIDE_ALPHA = 0.32f
+private const val TIDE_STEPS = 48
+
+/**
+ * Where [swell]'s edge is at [x], 0..1 across, as a share of the screen's height from the top. Loud parts
+ * make it taller and a kick lifts it, but it stays below the seek bar's times.
+ */
+internal fun tideEdge(swell: Swell, x: Float, phase: Float, macro: Float, punch: Float): Float {
+    val turn = 2f * PI.toFloat()
+    val wave = 0.65f * sin(turn * (0.8f * x + phase / swell.driftSec) + swell.offset) +
+        0.35f * sin(turn * (1.5f * x - phase / (0.7f * swell.driftSec)) + 2f * swell.offset)
+    return swell.rest - swell.height * (0.75f + 0.5f * macro.coerceIn(0f, 1f)) * wave - TIDE_KICK_LIFT * punch.coerceIn(0f, 1f)
+}
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun BigShape(clock: BackdropClock, colors: ColorScheme, opacity: Float, overWash: Boolean) {
+private fun BigShape(clock: BackdropClock, colors: ColorScheme, opacity: Float, overWash: Boolean, tide: Boolean) {
     val morph by produceState<Morph?>(null) {
         value = withContext(Dispatchers.Default) { Morph(MaterialShapes.Cookie9Sided, MaterialShapes.SoftBurst) }
     }
@@ -675,6 +687,7 @@ private fun BigShape(clock: BackdropClock, colors: ColorScheme, opacity: Float, 
     val placed = remember { Path() }
     val matrix = remember { Matrix() }
     val built = remember { FloatArray(1) { -1f } }
+    val swell = remember { Path() }
     val fill = colors.primaryContainer
     Spacer(Modifier.fillMaxSize().drawBehind {
         val phase = clock.phase
@@ -691,6 +704,19 @@ private fun BigShape(clock: BackdropClock, colors: ColorScheme, opacity: Float, 
         matrix.postRotate(phase * BIG_SHAPE_TURN_DEG_PER_SEC)
         matrix.postTranslate(size.width * 0.92f, size.height * 0.12f)
         outline.asAndroidPath().transform(matrix, placed.asAndroidPath())
-        drawPath(placed, fill, alpha = shapeLineAlpha(opacity, overWash, punch, 0f, clock.macro))
+        val alpha = shapeLineAlpha(opacity, overWash, punch, 0f, clock.macro)
+        drawPath(placed, fill, alpha = alpha)
+        if (tide) for (edge in Swell.entries) {
+            swell.rewind()
+            swell.moveTo(0f, size.height)
+            for (step in 0..TIDE_STEPS) {
+                val x = step.toFloat() / TIDE_STEPS
+                swell.lineTo(x * size.width, tideEdge(edge, x, phase, clock.macro, punch) * size.height)
+            }
+            swell.lineTo(size.width, size.height)
+            swell.close()
+            // Fainter than the buttons that sit on it.
+            drawPath(swell, fill, alpha = alpha * TIDE_ALPHA)
+        }
     })
 }
