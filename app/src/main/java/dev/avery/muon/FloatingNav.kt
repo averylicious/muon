@@ -133,7 +133,9 @@ internal fun FloatingTabs(labels: List<String>, selected: Int, color: Color, sel
                         .graphicsLayer { alpha = if (chosen) 1f else 1f - only }.clip(CAPSULE)
                         .selectable(selected = chosen, role = Role.Tab) { if (only > 0.5f) expand() else select(index) },
                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                        CompositionLocalProvider(LocalContentColor provides if (chosen) colors.onSurface else colors.onSurfaceVariant) {
+                        // Over glass the quieter colour is lost on a busy cover; the droplet still marks the chosen tab.
+                        val ink = if (chosen || LocalLiquidGlass.current != null) colors.onSurface else colors.onSurfaceVariant
+                        CompositionLocalProvider(LocalContentColor provides ink) {
                             icon(index)
                             Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false,
                                 modifier = Modifier.graphicsLayer { alpha = 1f - tuck }.layout { measurable, constraints ->
