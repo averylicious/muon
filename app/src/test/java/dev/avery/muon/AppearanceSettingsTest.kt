@@ -280,13 +280,13 @@ class AppearanceSettingsTest {
 
     @Test fun liquidGlassIsKeptOnlyOnceLetGo() {
         val settings = AppearanceSettings(prefs)
-        assertEquals(LiquidGlass.Soft, settings.liquid)
-        settings.previewLiquid(LiquidGlass.Clear)
         assertEquals(LiquidGlass.Clear, settings.liquid)
-        assertEquals(LiquidGlass.Soft, AppearanceSettings(prefs).liquid)
+        settings.previewLiquid(LiquidGlass.Soft)
+        assertEquals(LiquidGlass.Soft, settings.liquid)
+        assertEquals(LiquidGlass.Clear, AppearanceSettings(prefs).liquid)
         settings.changeLiquid(LiquidGlass.Deep)
         assertEquals(LiquidGlass.Deep, AppearanceSettings(prefs).liquid)
         settings.changeLiquid(LiquidGlass(500f, -4f, Float.NaN, 2f))
-        assertEquals(LiquidGlass(LIQUID_BEND_DP.endInclusive, 0f, LiquidGlass.Soft.tint, 1f), AppearanceSettings(prefs).liquid)
+        assertEquals(LiquidGlass(LIQUID_BEND_DP.endInclusive, 0f, LiquidGlass.Clear.tint, 1f), AppearanceSettings(prefs).liquid)
     }
 }
