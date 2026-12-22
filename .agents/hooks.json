@@ -1,0 +1,23 @@
+{
+  "muon-device-settings": {
+    "PreToolUse": [
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$(git rev-parse --show-toplevel)/tools/device_settings.py\" --hook agy",
+            "timeout": 60
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "python3 \"$(git rev-parse --show-toplevel)/tools/device_settings.py\" --hook agy",
+        "timeout": 60
+      }
+    ]
+  }
+}
