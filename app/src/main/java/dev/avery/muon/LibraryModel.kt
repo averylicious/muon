@@ -63,7 +63,6 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
     /** Stops reconnecting, so the fallback to saved copies can't close the form while it is in use. */
     fun chooseServer() {
         cancelLoad()
-        address = ""
         choosingServer = true
     }
 

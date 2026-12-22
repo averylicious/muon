@@ -36,6 +36,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
@@ -148,12 +149,17 @@ internal fun ConnectScreen(model: LibraryModel, art: ConnectArt, sideways: Boole
     val kept = remember { arrayOf(now) }
     if (!leaving) kept[0] = now
     val step = kept[0]
+    val loadedShare = if (leaving) 1f else model.loadedShare
     SideEffect {
-        if (leaving) return@SideEffect
         art.step = step
-        art.loaded = model.loadedShare
         art.sideways = sideways
+        // Leaving for saved copies, nothing was loaded and the shape stays where it is.
+        if (!leaving || model.endpoint != null && !model.offline) art.loaded = loadedShare
     }
+    // The bars come in as this leaves, and must not push the panel up.
+    val barsUnder = LocalUnderBars.current
+    val under = remember { arrayOf(barsUnder) }
+    if (!leaving) under[0] = barsUnder
     fun connect(server: DiscoveredServer) {
         if (scanOwner !== activeRound || scanOwner?.isCurrent() != true) return
         model.address = server.origin
@@ -163,7 +169,7 @@ internal fun ConnectScreen(model: LibraryModel, art: ConnectArt, sideways: Boole
     AnimatedContent(step, Modifier.fillMaxSize(), transitionSpec = {
         (fadeIn(motionMedium()) + slideInVertically(motionSpatial()) { it / 24 }).togetherWith(fadeOut(motionShort()))
     }, label = "connect step") { shown ->
-        ConnectPage(sideways, onTitlePlaced = { if (shown == step) art.titleTop = it }, title = {
+        ConnectPage(sideways, under[0], onTitlePlaced = { if (shown == step) art.titleTop = it }, title = {
             if (shown == ConnectStep.AnotherServer) IconButton(onClick = { model.reconnect() },
                 modifier = Modifier.padding(bottom = 4.dp).offset(x = (-12).dp)
                     .semantics { contentDescription = "Back to reconnecting" }) { MuonIcon("back") }
@@ -187,16 +193,17 @@ internal fun ConnectScreen(model: LibraryModel, art: ConnectArt, sideways: Boole
                     TextButton(onClick = {
                         autoTried = true // The only server found may be the one being left.
                         model.chooseServer()
+                        model.address = "" // Back brings the saved one again.
                     }, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Use another server") }
                 }
                 ConnectStep.Connecting -> {
                     Status(model.address.removePrefix("http://"), model.progress) { ConnectLoader() }
-                    val loaded by animateFloatAsState(model.loadedShare ?: 0f, WavyProgressIndicatorDefaults.ProgressAnimationSpec, label = "loaded")
+                    val loaded by animateFloatAsState(loadedShare ?: 0f, WavyProgressIndicatorDefaults.ProgressAnimationSpec, label = "loaded")
                     LinearWavyProgressIndicator(progress = { loaded }, modifier = Modifier.fillMaxWidth())
                     FilledTonalButton(onClick = {
                         autoTried = true // A discovery result must not immediately restart a cancelled load.
                         model.cancelLoad()
-                    }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Cancel") }
+                    }, enabled = !leaving, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Cancel") }
                 }
                 // Android 17 asks before apps reach devices on the local network; say why before it does.
                 ConnectStep.Allow -> {
@@ -247,10 +254,9 @@ internal fun ConnectScreen(model: LibraryModel, art: ConnectArt, sideways: Boole
 // The title over the art and the panel under it, both resting on the bottom of the screen where a thumb is,
 // or side by side when [sideways]. [onTitlePlaced] takes the title's top in the root, in pixels.
 @Composable
-private fun ConnectPage(sideways: Boolean, onTitlePlaced: (Float) -> Unit, title: @Composable ColumnScope.() -> Unit,
+private fun ConnectPage(sideways: Boolean, under: Dp, onTitlePlaced: (Float) -> Unit, title: @Composable ColumnScope.() -> Unit,
     panel: @Composable ColumnScope.() -> Unit) {
     val colors = MaterialTheme.colorScheme
-    val under = LocalUnderBars.current
     // The keyboard covers the bars, so only what it adds to them counts.
     val keyboard = Modifier.windowInsetsPadding(WindowInsets.ime.exclude(WindowInsets(bottom = under)))
     val heading = Modifier.onGloballyPositioned { onTitlePlaced(it.positionInRoot().y) }
@@ -393,7 +399,7 @@ private fun groupShape(index: Int, count: Int) = RoundedCornerShape(
 @Composable
 private fun GroupRow(shape: RoundedCornerShape, onClick: () -> Unit, enabled: Boolean, label: String,
     content: @Composable RowScope.() -> Unit) {
-    Surface(shape = shape, color = MaterialTheme.colorScheme.surfaceContainerLowest,
+    Surface(shape = shape, color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp)) {
         Row(Modifier.clickable(enabled = enabled, onClickLabel = label, onClick = onClick)
             .heightIn(min = 64.dp).padding(horizontal = 20.dp, vertical = 12.dp),

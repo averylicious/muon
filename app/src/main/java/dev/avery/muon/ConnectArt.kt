@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.graphics.shapes.Morph
@@ -45,11 +46,14 @@ private const val LINES_TURN_DEG_PER_SEC = 4f
 private const val SHAPE_CYCLE_SEC = 26f
 private const val LINE_STEP_SEC = 2.4f
 private const val WAVE_CROSS_SEC = 19f
+private const val SHAPE_INK = 0.65f
 // How quickly the shape and the wave close in on a new place: most of the way in half a second.
 private const val ART_GLIDE_PER_SEC = 5f
 // A frame after a long stall moves things as far as this, rather than by the whole stall.
 private const val ART_MAX_FRAME_SEC = 0.05f
 internal const val ART_LINES = 9
+/** Long enough to see the shape reach the middle and its full size. */
+internal const val CONNECT_ARRIVAL_MS = 1_100L
 /** Where a line growing out from under the shape is clear of it all round, and starts to show. */
 internal const val LINE_CLEAR = 0.8f
 
@@ -151,6 +155,8 @@ internal fun ConnectBackdrop(art: ConnectArt, modifier: Modifier = Modifier) {
     val animate = remember(context) { systemAnimationsOn(context) }
     val shapes by produceState<ArtShapes?>(null) { value = withContext(Dispatchers.Default) { ArtShapes() } }
     val motion = remember { ArtMotion() }
+    // A wallpaper's container colour can be as strong as a button's, too much for a shape this big.
+    val fill = lerp(colors.background, colors.primaryContainer, SHAPE_INK)
     LaunchedEffect(animate) {
         if (!animate) return@LaunchedEffect
         var last = withFrameNanos { it }
@@ -180,9 +186,9 @@ internal fun ConnectBackdrop(art: ConnectArt, modifier: Modifier = Modifier) {
                 }
             }
             placed(place, 2f * place.radius, motion.seconds * SHAPE_TURN_DEG_PER_SEC) {
-                drawPath(drawn.shape(artLobes(motion.seconds)), colors.primaryContainer)
+                drawPath(drawn.shape(artLobes(motion.seconds)), fill)
             }
-            if (!art.sideways && !motion.wave.isNaN())
+            if (!motion.wave.isNaN())
                 drawWave(drawn.wave, motion.wave - WAVE_ABOVE_TITLE.toPx(), motion.seconds, colors.surfaceContainerLow)
         })
     }

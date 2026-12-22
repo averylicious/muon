@@ -70,6 +70,7 @@ import androidx.media3.session.MediaController
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -164,7 +165,16 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
         // waiting for a recomposition to carry the new value down.
         val revision = remember(playback) { { playback.revision } }
         // Offline, the saved copies show with or without a known server.
-        val connected = model.endpoint != null || model.offline
+        val reached = model.endpoint != null || model.offline
+        // A first connection waits for Connect's shape to finish growing, which a fast network would skip. Not
+        // reconnecting at launch, which would then be slower every time.
+        val connectArt = remember { ConnectArt() }
+        var arrived by remember { mutableStateOf(reached) }
+        LaunchedEffect(reached) {
+            if (reached && !model.offline && connectArt.step == ConnectStep.Connecting && systemAnimationsOn(context)) delay(CONNECT_ARRIVAL_MS)
+            arrived = reached
+        }
+        val connected = reached && arrived
         val origin = model.endpoint?.origin
         val browse = rememberLibraryBrowseState(model, library, song.item?.mediaId, query)
         val all = browse.all
@@ -370,8 +380,10 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
             val barTint = if (seeThrough) barTint(surface) else 1f
             // Capsules over the list, which runs on under and around them whatever their surface.
             val floating = connected && !rail && appearance.navBar == NavBarStyle.Floating
-            // Connect has no bars, and its panel runs on under the gesture area.
-            val underBars = seeThrough || floating || !connected
+            val artVisible = remember { MutableTransitionState(!connected) }.apply { targetState = !connected }
+            val artOnShow = artVisible.currentState || artVisible.targetState
+            // Connect's panel runs on under the gesture area, and stays put as the bars come in over it.
+            val underBars = seeThrough || floating || artOnShow
             // One backdrop node for both capsules: the backdrop's cost is mostly per node.
             val mergedGlass = floating && systemBlur
             val glassGroup = remember { BackdropGroup() }
@@ -420,12 +432,9 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
             val listPlaying = remember(backgroundPlaying) { { backgroundPlaying.value } }
             // Behind everything, as Connect's art reaches the edges the scaffold keeps its content clear of. The
             // row paints the ground again only once the art has faded.
-            val connectArt = remember { ConnectArt() }
-            val artVisible = remember { MutableTransitionState(!connected) }.apply { targetState = !connected }
             AnimatedVisibility(artVisible, enter = fadeIn(motionMedium()), exit = fadeOut(motionMedium())) {
                 ConnectBackdrop(connectArt, Modifier.fillMaxSize())
             }
-            val artOnShow = artVisible.currentState || artVisible.targetState
             Row(Modifier.fillMaxSize().then(behind).background(if (artOnShow) Color.Transparent else colors.background).then(if (overlayOpen || sheet.previewing) Modifier.clearAndSetSemantics {} else Modifier)) {
                 AnimatedVisibility(visible = connected && rail,
                     enter = slideInHorizontally(motionSpatial()) { -it } + fadeIn(motionShort()),
