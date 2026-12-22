@@ -2,7 +2,6 @@ package dev.avery.muon
 
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.SeekableTransitionState
 import androidx.compose.animation.core.rememberTransition
 import android.os.Build
@@ -43,6 +42,7 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.geometry.Offset
@@ -376,7 +376,10 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
             // lists scroll on under the mini player and navigation bar, blurred or sharp; Solid covers them.
             val surface = effectiveBarSurface(appearance.barSurface, Expressive.blur, Build.VERSION.SDK_INT,
                 liquidAvailable(appearance.navBar, backdropOnThisPhone))
-            val seeThrough = connected && barsSeeThrough(surface, rail)
+            // Capsules over the list, which runs on under and around them whatever their surface. Connect's mini player
+            // is one already, so arriving brings the tabs in under it instead of swapping one bar for another.
+            val floating = !rail && appearance.navBar == NavBarStyle.Floating
+            val seeThrough = (connected || floating) && barsSeeThrough(surface, rail)
             val glass = rememberFrost()
             val frosted = seeThrough && frostedGlassOn(surface, rail)
             // Android 17 QPR2's backdrop blurs behind the bars instead of Frost, which then records nothing.
@@ -385,8 +388,6 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
             val systemBlur = frosted && (liquid != null || appearance.backdropBars) && backdropOnThisPhone
             val frost = if (frosted && !systemBlur) glass else null
             val barTint = if (seeThrough) barTint(surface, appearance.liquid) else 1f
-            // Capsules over the list, which runs on under and around them whatever their surface.
-            val floating = connected && !rail && appearance.navBar == NavBarStyle.Floating
             var connectGone by remember { mutableStateOf(connected) }
             LaunchedEffect(connected) { if (connected) delay(CONNECT_LEAVES_MS); connectGone = connected }
             // A computer that is on without Tauon refuses at once, which would make Retry look like it did nothing.
@@ -405,6 +406,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
             SideEffect {
                 art.at = if (!connected) ArtAt.Connect else if (onLibraryTop && art.headerFits) ArtAt.Library else ArtAt.Nowhere
                 art.fold = libraryFold
+                art.bounce = appearance.barLook.bounce
                 art.away = model.offline && !asking
                 art.covered = overlayOpen
             }
@@ -423,10 +425,10 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
             val tuckScroll = remember(navDensity) {
                 with(navDensity) { TuckScroll(TUCK_DISTANCE.toPx(), UNTUCK_DISTANCE.toPx()) }
             }
-            LaunchedEffect(tab, floating) { tucked = false; tuckScroll.reset() }
-            val tuck by animateFloatAsState(if (floating && tucked) 1f else 0f, motionSpatialFull(), label = "tuck")
+            LaunchedEffect(tab, floating, connected) { tucked = false; tuckScroll.reset() }
+            val tuck by animateFloatAsState(if (floating && connected && tucked) 1f else 0f, motionSpatialFull(), label = "tuck")
             val look = appearance.barLook
-            val joined by animateFloatAsState(if (floating && look.joined && song.item != null) 1f else 0f, motionSpatialFull(), label = "joined")
+            val joined by animateFloatAsState(if (floating && connected && look.joined && song.item != null) 1f else 0f, motionSpatialFull(), label = "joined")
             val barHeights = remember { BarHeights() }
             val miniShape = remember(look.round) { { BarShape(look.round, BarPart.Upper, joinWhile(joined, tuck)) } }
             val tabsShape = remember(look.round) { { BarShape(look.round, BarPart.Lower, joinWhile(joined, tuck)) } }
@@ -535,9 +537,13 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                         }
                     }
                     val navBar: @Composable () -> Unit = {
+                        // Floating, whole and unfaded, as glass can be neither cut nor faded: up from below the screen,
+                        // lifting the mini player (FloatingStack) as their room grows.
                         AnimatedVisibility(visible = connected && !rail,
-                            enter = slideInVertically(motionSpatial()) { it } + fadeIn(motionShort()),
-                            exit = slideOutVertically(motionSpatial()) { it } + fadeOut(motionShort())) {
+                            enter = if (floating) expandVertically(motionSpatialFull(), expandFrom = Alignment.Top, clip = false) + slideInVertically(motionSpatial()) { it }
+                                else slideInVertically(motionSpatial()) { it } + fadeIn(motionShort()),
+                            exit = if (floating) shrinkVertically(motionSpatialFull(), shrinkTowards = Alignment.Top, clip = false) + slideOutVertically(motionSpatial()) { it }
+                                else slideOutVertically(motionSpatial()) { it } + fadeOut(motionShort())) {
                             // More room above the pill than the flexible bar's own: with no edge to the glass, its tight
                             // top looks cut short. Added as an inset, so the bar's tint covers it.
                             // Floating, a container colour: the page's own would vanish into the list as Solid.
@@ -625,8 +631,8 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                         screenTransition.AnimatedContent(transitionSpec = {
                             if (tabPeek.active) peekStepTransform(forward = targetState != Tab.Library)
                             // From Connect, the page comes up around the shape on its way to the header.
-                            else if (initialState == null) (fadeIn(tween(LIBRARY_ARRIVES_MS, delayMillis = 60)) +
-                                slideInVertically(tween(LIBRARY_ARRIVES_MS, delayMillis = 60, easing = PageBackEasing)) { it / 16 })
+                            else if (initialState == null) (fadeIn(motionMedium()) +
+                                slideInVertically(motionBounce(appearance.barLook.bounce)) { it / 16 })
                                 // Sideways the rail and the player take their room at once, which would squash it.
                                 .togetherWith(if (rail) fadeOut(snap()) else fadeOut(motionShort()))
                             else (fadeIn(motionMedium()) + slideInVertically(motionSpatial()) { it / 24 })
@@ -1081,8 +1087,6 @@ internal fun playerGestureCommits(target: BackTarget): Boolean =
 
 /** Material's modal-sheet scrim opacity, `ScrimTokens.ContainerOpacity`, which it keeps internal. */
 private const val PLAYER_SCRIM_ALPHA = 0.32f
-
-private const val LIBRARY_ARRIVES_MS = 340
 
 // Until Connect has faded out.
 private const val CONNECT_LEAVES_MS = 400L

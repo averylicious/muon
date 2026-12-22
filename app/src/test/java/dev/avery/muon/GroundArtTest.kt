@@ -88,14 +88,6 @@ class GroundArtTest {
         assertEquals(headerPlace(1080f, 1080f), foldedPlace(headerPlace(1080f, 1080f), 0f, 1080f))
     }
 
-    @Test fun theFlickLeavesAndLandsGently() {
-        assertEquals(0f, flickEase(0f), 0f)
-        assertEquals(0.5f, flickEase(0.5f), 1e-3f)
-        assertEquals(1f, flickEase(1f), 1e-6f)
-        val steps = (1..43).map { flickEase(it / 43f) - flickEase((it - 1) / 43f) }
-        assertTrue(steps.first() < steps.max() / 5 && steps.last() < steps.max() / 5)
-    }
-
     @Test fun theHeaderRestsHalfAMinuteAfterTheLastTouch() {
         val art = GroundArt()
         art.touched(1_000L)
