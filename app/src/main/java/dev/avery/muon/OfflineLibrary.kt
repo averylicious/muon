@@ -131,7 +131,9 @@ internal fun OfflineLibrary(library: SavedLibraryState, settings: LibrarySetting
                 LibraryTop(items.size, view, { chosen ->
                     if (chosen != LibraryView.Songs) { finding = false; query = "" }
                     settings.choose(chosen)
-                }, refreshing = note.asking, refresh = reconnect, bar = places.bar, titled = titled,
+                },
+                    // The note shows the asking; the pull's own spinner would sit on top of it.
+                    refreshing = false, refresh = reconnect, bar = places.bar, titled = titled,
                     subtitle = offlineSubtitle(items.size, onCard = OfflineStore.current()?.card != null), offline = true, art = art, views = OFFLINE_VIEWS,
                     beside = {
                         FilledTonalIconToggleButton(checked = finding, onCheckedChange = {
