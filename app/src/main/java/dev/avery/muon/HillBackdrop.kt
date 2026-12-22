@@ -52,6 +52,8 @@ data class HillLook(
     val light: Float = 1f,
     val kick: Float = 1f,
     val marks: Boolean = true,
+    /** Snares, claps and hats light up the thin lines; kicks alone move the land. */
+    val snaps: Boolean = true,
 ) {
     internal fun bounded() = copy(light = light.within(HILL_LIGHT, 1f), kick = kick.within(HILL_KICK, 1f))
 }
@@ -64,12 +66,14 @@ private fun Float.within(range: ClosedFloatingPointRange<Float>, fallback: Float
 internal fun SharedPreferences.hillLook(): HillLook = HillLook().let { d ->
     HillLook(HillSpot.entries.firstOrNull { it.name == getString("backdrop_hill_spot", null) } ?: d.spot,
         getBoolean("backdrop_hill_ripple", d.ripple), getFloat("backdrop_hill_light", d.light),
-        getFloat("backdrop_hill_kick", d.kick), getBoolean("backdrop_hill_marks", d.marks)).bounded()
+        getFloat("backdrop_hill_kick", d.kick), getBoolean("backdrop_hill_marks", d.marks),
+        getBoolean("backdrop_hill_snaps", d.snaps)).bounded()
 }
 
 internal fun SharedPreferences.saveHillLook(look: HillLook) = edit().putString("backdrop_hill_spot", look.spot.name)
     .putBoolean("backdrop_hill_ripple", look.ripple).putFloat("backdrop_hill_light", look.light)
-    .putFloat("backdrop_hill_kick", look.kick).putBoolean("backdrop_hill_marks", look.marks).apply()
+    .putFloat("backdrop_hill_kick", look.kick).putBoolean("backdrop_hill_marks", look.marks)
+    .putBoolean("backdrop_hill_snaps", look.snaps).apply()
 
 /** A hilltop in dp: its centre and its radius at the crests. A radius of 0 is no hill. */
 internal data class HillTop(val x: Float, val y: Float, val radius: Float)
@@ -172,7 +176,7 @@ internal const val RIPPLE_SLOTS = 12
  * A ripple crosses the whole screen in this time. Much slower, and far from the hill each kick arrives during the
  * next one, which reads as late rather than as a wave.
  */
-internal const val RIPPLE_SEC = 0.09f
+internal const val RIPPLE_SEC = 0.08f
 internal const val RIPPLE_SLOT_SEC = RIPPLE_SEC / (RIPPLE_SLOTS - 1)
 
 /** From the edge of [hill] to the furthest corner of a [width] by [height] screen. */
@@ -301,6 +305,7 @@ private fun Hills(clock: BackdropClock, colors: ColorScheme, look: HillLook, opa
             shader.setFloatUniform("uRise", LAND_LEVELS * hillRise(clock.macro, pulsing) * (1f - 0.35f * motion.reading))
             shader.setFloatUniform("uLines", strength * (1f - 0.3f * motion.reading))
             shader.setFloatUniform("uKicks", kicks)
+            shader.setFloatUniform("uSnap", if (look.snaps) (clock.snap * look.kick).coerceAtMost(1f) else 0f)
             shader.setFloatUniform("uKickLevels", KICK_LEVELS)
             val a = motion[0]
             val b = motion[1]
@@ -335,6 +340,7 @@ uniform float2 uDim;
 uniform float uMarks;
 uniform float uKicks[12];
 uniform float uKickLevels;
+uniform float uSnap;
 uniform float uRipple;
 uniform float3 uFrom;
 uniform float4 uHillA;
@@ -433,9 +439,9 @@ half4 main(float2 fragCoord) {
 
     float k = floor(v + 0.5);
     float bold = 1.0 - step(0.5, k - 4.0 * floor(k / 4.0));
-    float width = mix(1.1, 1.9 + 0.8 * kick, bold) * uDensity;
+    float width = mix(1.1 + 0.3 * uSnap, 1.9 + 0.8 * kick, bold) * uDensity;
     float line = 1.0 - smoothstep(0.5 * width - 0.5, 0.5 * width + 0.5, abs(v - k) / slope);
-    line *= mix(0.26, 0.50 + 0.20 * kick, bold) * (0.5 + 0.7 * up);
+    line *= mix(0.26 + 0.42 * uSnap, 0.50 + 0.20 * kick, bold) * (0.5 + 0.7 * up);
 
     float2 m = q / 96.0;
     float2 tick = abs(fract(m) - 0.5) * 96.0;
@@ -445,7 +451,7 @@ half4 main(float2 fragCoord) {
         float2 r = tick * uDensity;
         float arms = (1.0 - smoothstep(0.6 * uDensity - 0.5, 0.6 * uDensity + 0.5, min(r.x, r.y)))
             * (1.0 - smoothstep(4.5 * uDensity - 0.5, 4.5 * uDensity + 0.5, max(r.x, r.y)));
-        line = max(line, 0.31 * arms * smoothstep(12.0, 20.0, room));
+        line = max(line, (0.31 + 0.45 * uSnap) * arms * smoothstep(12.0, 20.0, room));
     }
     line = clamp(line * uLines, 0.0, 1.0);
     color = mix(color, uInk, line);

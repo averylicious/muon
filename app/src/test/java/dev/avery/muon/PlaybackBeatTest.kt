@@ -190,6 +190,49 @@ class PlaybackBeatTest {
         assertTrue("bass $bass, treble $treble", treble < bass * 0.1f)
     }
 
+    // The snap level at each millisecond, as [trace] reads the pulse. Its newest windows are not known yet.
+    private fun snapTrace(signal: FloatArray): FloatArray {
+        val tracker = tracker()
+        val ms = FloatArray((signal.size.toLong() * 1000 / rate).toInt())
+        var next = 0
+        var frame = 0
+        while (frame < signal.size) {
+            val count = minOf(chunk, signal.size - frame)
+            tracker.process(pcm(signal, frame, count, channels = 2))
+            frame += count
+            val settled = frame.toLong() * 1000 / rate - 20 - 10 * SNAP_REACH
+            while (next < ms.size && next <= settled) ms[next] = tracker.snapAtUs(startUs + next++ * 1000L)
+        }
+        return ms
+    }
+
+    private fun plus(a: FloatArray, b: FloatArray, delaySec: Float = 0f): FloatArray {
+        val delay = (delaySec * rate).toInt()
+        return FloatArray(a.size) { a[it] + if (it >= delay && it - delay < b.size) b[it - delay] else 0f }
+    }
+
+    @Test fun aQuietSnareOverALoudBassLineSnapsOnTime() {
+        val snaps = snapTrace(plus(tone(5f, 60f, 0.5f), kicks(8, 3000f, 0.06f), delaySec = 0.75f))
+        for (hit in 1..7) {
+            val at = 750 + hit * 500
+            val peak = (at - 60..at + 60).maxBy { snaps[it] }
+            assertTrue("hit $hit reached only ${snaps[peak]}", snaps[peak] > 0.3f)
+            assertEquals(at.toFloat(), peak.toFloat(), 20f)
+            assertTrue(snaps[at + 350] < 0.05f)
+        }
+    }
+
+    @Test fun aKicksOwnClickIsNotASnare() {
+        val bed = tone(5f, 60f, 0.05f)
+        val click = snapTrace(plus(plus(bed, kicks(8, 100f, 0.6f), delaySec = 0.75f), kicks(8, 3000f, 0.06f), delaySec = 0.75f))
+        assertTrue("reached ${click.max()}", click.drop(1100).max() < 0.05f)
+    }
+
+    @Test fun steadySoundsAndSilenceNeverSnap() {
+        assertTrue(snapTrace(plus(tone(4f, 60f, 0.4f), tone(4f, 3000f, 0.1f))).drop(500).max() < 0.05f)
+        assertTrue(snapTrace(silence(2f)).max() == 0f)
+    }
+
     @Test fun whisperIntrosStayCalmWhileLoudDropsLiftMacroAndPunch() {
         val t = tracker()
         // 2 s whisper intro (-31 dBFS) stays hushed.
