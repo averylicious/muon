@@ -1,6 +1,7 @@
 package dev.avery.muon
 
 import android.os.PowerManager
+import android.os.SystemClock
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
@@ -36,7 +37,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
 import androidx.graphics.shapes.Morph
+import androidx.lifecycle.compose.LifecycleStartEffect
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -55,6 +58,10 @@ private const val SHAPE_INK = 0.65f
 // How quickly the shape and the wave close in on a new place: most of the way in half a second.
 private const val ART_GLIDE_PER_SEC = 5f
 private const val ART_FADE_SPEED = 2.5f
+private const val FLICK_SEC = 0.36f
+private const val REST_AFTER_MS = 30_000L
+private const val REST_TAPER_SEC = 2.5f
+private const val REST_WAKE_SEC = 0.5f
 private const val HEADER_FRAME_NANOS = 15_000_000L
 // A frame after a long stall moves things as far as this, rather than by the whole stall.
 private const val ART_MAX_FRAME_SEC = 0.05f
@@ -131,6 +138,9 @@ internal fun headerPlace(width: Float, unit: Float): ArtPlace = ArtPlace(width -
 internal fun foldedPlace(place: ArtPlace, folded: Float, unit: Float): ArtPlace =
     ArtPlace(place.x + 0.10f * unit * folded, place.y - 0.28f * unit * folded, place.radius * (1f - 0.35f * folded))
 
+/** The way from Connect into the header, 0 to 1 in time and in distance: the half-cosine the backdrop's energy runs on. */
+internal fun flickEase(along: Float): Float = (1f - cos(PI.toFloat() * along.coerceIn(0f, 1f))) / 2f
+
 internal enum class ArtAt { Connect, Library, Nowhere }
 
 /**
@@ -151,6 +161,14 @@ internal class GroundArt {
     var fold by mutableStateOf({ 0f })
     /** Something covers the art, so it need not move. */
     var covered by mutableStateOf(false)
+    /** Someone is there to see it. [doze] ends this once the screen has not been touched for a while. */
+    var awake by mutableStateOf(true)
+        private set
+    private var touchedAt = 0L
+
+    fun touched(nowMs: Long) { touchedAt = nowMs; awake = true }
+
+    fun doze(nowMs: Long) { if (nowMs - touchedAt >= REST_AFTER_MS) awake = false }
 }
 
 // Plain fields, all read while drawing; [frame] alone is state, and one write a frame redraws once.
@@ -163,6 +181,12 @@ private class ArtMotion {
     /** 0 on Connect, 1 in Library's header, and on the way between them. */
     var header = 0f
     var shown = 0f
+    /** How fast it turns, 1 at full speed. */
+    var energy = 1f
+    private var at = ArtAt.Connect
+    private var flick = 1f
+    private var flickPlace: ArtPlace? = null
+    private var flickWave = 0f
     var size = Size.Zero
     var unit = 0f
 
@@ -176,9 +200,22 @@ private class ArtMotion {
     private fun waveTarget(art: GroundArt) = if (art.at == ArtAt.Connect) art.titleTop else size.height * 1.1f
 
     fun step(dt: Float, art: GroundArt) {
-        seconds += dt
+        energy = stepBackdropEnergy(energy, art.at != ArtAt.Library || art.awake, dt, REST_TAPER_SEC, REST_WAKE_SEC)
+        seconds += dt * energy
         lines = stepLines(lines, art.at == ArtAt.Connect && art.step.waiting && art.loaded == null, dt)
         val to = target(art) ?: return
+        if (at == ArtAt.Connect && art.at == ArtAt.Library && shown > 0f && header < 1f) { flick = 0f; flickPlace = place; flickWave = wave }
+        at = art.at
+        val left = flickPlace
+        if (flick < 1f && at == ArtAt.Library && left != null) {
+            flick = (flick + dt / FLICK_SEC).coerceAtMost(1f)
+            val e = flickEase(flick)
+            place = if (flick == 1f) to else ArtPlace(lerp(left.x, to.x, e), lerp(left.y, to.y, e), lerp(left.radius, to.radius, e))
+            header = e
+            wave = if (flick == 1f) waveTarget(art) else lerp(flickWave, waveTarget(art), e)
+            return
+        }
+        flick = 1f
         // Out of sight it goes straight there, rather than flying in from where it was last seen.
         val from = place.takeIf { shown > 0f } ?: to
         place = ArtPlace(artGlide(from.x, to.x, dt), artGlide(from.y, to.y, dt), artGlide(from.radius, to.radius, dt))
@@ -212,11 +249,18 @@ internal fun GroundArtLayer(art: GroundArt, modifier: Modifier = Modifier) {
     // A wallpaper's container colour can be as strong as a button's, too much for a shape this big.
     val fill = lerp(ground, colors.primaryContainer, SHAPE_INK)
     val fade = remember(ground) { Brush.verticalGradient(listOf(ground.copy(alpha = 0f), ground)) }
+    LifecycleStartEffect(art) {
+        art.touched(SystemClock.uptimeMillis())
+        onStopOrDispose { }
+    }
+    // Arriving counts as someone being there, however long Connect took.
+    LaunchedEffect(art.at) { art.touched(SystemClock.uptimeMillis()) }
     LaunchedEffect(animate) {
         if (!animate) return@LaunchedEffect
         // Library is where Muon is left open, so there it turns only while it can be seen, and not on battery saver.
         fun resting() = art.at != ArtAt.Connect && motion.settled(art) &&
-            (art.at == ArtAt.Nowhere || art.covered || art.fold() >= 1f || power?.isPowerSaveMode == true)
+            (art.at == ArtAt.Nowhere || art.covered || art.fold() >= 1f || power?.isPowerSaveMode == true ||
+                !art.awake && motion.energy == 0f)
         while (true) {
             snapshotFlow { resting() }.first { !it }
             var last = withFrameNanos { it }
@@ -226,6 +270,7 @@ internal fun GroundArtLayer(art: GroundArt, modifier: Modifier = Modifier) {
                 if (art.at == ArtAt.Library && now - last < HEADER_FRAME_NANOS && motion.settled(art)) continue
                 if (motion.size != Size.Zero) motion.step(((now - last) / 1e9f).coerceAtMost(ART_MAX_FRAME_SEC), art)
                 last = now
+                art.doze(SystemClock.uptimeMillis())
                 motion.frame = now
             }
         }

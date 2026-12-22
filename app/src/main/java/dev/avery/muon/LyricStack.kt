@@ -85,7 +85,8 @@ internal fun LyricStack(lines: List<LyricLine>, now: Int, count: Int, style: Tex
     val rises = lyricRises(shownHeights, with(density) { gap.toPx() }).map { it + lift }
     val words = remember(lines) { lastWords(lines) }
     Box(modifier.onSizeChanged { room = it.height }.clearAndSetSemantics {}, contentAlignment = Alignment.BottomStart) {
-        for (i in first - 1..last + 1) if (i in lines.indices) key(i) {
+        // The key straight in the loop: with a condition between them each line is new at every change, and nothing moves.
+        for (i in (first - 1).coerceAtLeast(0)..(last + 1).coerceAtMost(lines.lastIndex)) key(i) {
             val shown = i in first..last
             val rise by animateFloatAsState(when {
                 shown -> rises[i - first]
