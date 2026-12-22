@@ -34,6 +34,7 @@ import device_settings
 
 
 CANARY = 'dev.avery.muon.canary'
+TABS = ('Library', 'Search', 'Settings')
 MEDIA_ACTIONS = ('play', 'pause', 'next', 'previous')
 BOUNDS = re.compile(r'\[(\d+),(\d+)\]\[(\d+),(\d+)\]')
 STATES = ('checked', 'selected', 'focused')
@@ -110,7 +111,8 @@ def parse_nodes(xml):
             if labelled and owner and not (node['clickable'] or node['checkable']):
                 for name in ('clickable', 'checkable', 'checked', 'selected'):
                     node[name] = node[name] or owner[name]
-            if labelled or node['scrollable']:
+            named = labelled or any(child.get('text') or child.get('content-desc') for child in element.iter('node'))
+            if labelled or node['scrollable'] or node['checkable'] and not named:
                 nodes.append(node)
             if not labelled and (node['clickable'] or node['checkable']):
                 owner = node
@@ -129,7 +131,8 @@ def describe(index, node):
     if not node['enabled']:
         flags.append('disabled')
     left, top, right, bottom = node['bounds']
-    return f'[{index}] {label or "(scroll area)"}  {" ".join(flags)}  @{left},{top}-{right},{bottom}'
+    unnamed = '(scroll area)' if node['scrollable'] else '(switch with no label)'
+    return f'[{index}] {label or unnamed}  {" ".join(flags)}  @{left},{top}-{right},{bottom}'
 
 
 def matches(node, label, exact):
@@ -249,7 +252,8 @@ def type_text(serial, text):
 def untuck(serial):
     """The tucked nav capsule is missing from the UI tree; it sits left of the mini player, so tap there."""
     nodes = parse_nodes(dump(serial))
-    if find(nodes, 'Library', exact=True):
+    # One match can be the page's own title.
+    if sum(find(nodes, tab, exact=True) is not None for tab in TABS) > 1:
         print('tabs already showing')
         return 0
     player = find(nodes, 'Mini-player')
