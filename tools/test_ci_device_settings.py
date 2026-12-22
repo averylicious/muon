@@ -242,6 +242,16 @@ class DeviceSettingsTest(unittest.TestCase):
         self.assertEqual(self.hook('Stop')[0], 0)
         self.assertEqual((self.pixel.speaker, self.pixel.muted), (11, False))
 
+    def test_forget_keeps_the_settings_but_not_the_mute(self):
+        self.hook('PreToolUse', f'adb -s {PIXEL} shell input tap 1 1')
+        self.pixel.night = 'yes'
+        self.pixel.play(CANARY)
+
+        self.assertEqual(device_settings.forget(PIXEL, out=io.StringIO()), 0)
+
+        self.assertEqual((self.pixel.night, self.pixel.muted, self.pixel.heard), ('yes', False, []))
+        self.assertEqual(list(Path(self.dir.name).iterdir()), [])
+
     def test_a_phone_the_user_had_muted_stays_muted(self):
         self.pixel.muted = True
         self.hook('PreToolUse', f'adb -s {PIXEL} shell input tap 1 1')

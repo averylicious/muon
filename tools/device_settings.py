@@ -302,6 +302,23 @@ def restore(serial=None, out=sys.stdout):
     return status
 
 
+def forget(serial=None, out=sys.stdout):
+    """Keep the phone's settings as they are now, except the mute that `save` added."""
+    status = 0
+    online = connected()
+    for path, baseline in selected(serial):
+        target = reachable(baseline, online)
+        if target and baseline['values'].get(MUTED) != 'true':
+            if pause_started_playback(target, baseline):
+                print('Muon is still playing, so the phone stays muted. Tap Pause in it, then forget again.', file=out)
+                status = 1
+                continue
+            run_adb(['-s', target, 'shell', restore_command(MUTED, 'false')])
+        path.unlink()
+        print(f'Forgot the baseline for {baseline["model"]}; the phone stays as it is.', file=out)
+    return status
+
+
 def expand(token, command):
     """`$S` or `${S}` from an assignment earlier in the same command, else the environment; None if unknown."""
     name = re.fullmatch(r'\$\{?(\w+)\}?', token)
@@ -510,9 +527,7 @@ def main():
     elif args.action == 'restore':
         sys.exit(restore(args.serial))
     elif args.action == 'forget':
-        for path, baseline in selected(args.serial):
-            path.unlink()
-            print(f'Forgot the baseline for {baseline["model"]}; the phone stays as it is.')
+        sys.exit(forget(args.serial))
     else:
         parser.error('pass an action or --hook')
 
