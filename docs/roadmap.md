@@ -2,8 +2,7 @@
 
 What "1.0" should mean for Muon, and what has to be true before the version number claims it.
 
-**1.0 means: a person installs it, connects once, and it behaves — on their device, without an agent standing behind it.**
-
+**1.0 means a person installs Muon, connects once, and it works on their device with no agent helping.**
 
 ## Done
 
@@ -35,4 +34,4 @@ What "1.0" should mean for Muon, and what has to be true before the version numb
 - Play Store distribution. Obtainium is the channel.
 - New gesture language the user has not asked for.
 
-Verification cannot be parallelised across agents: it depends on the user's device time, so it is the honest risk to the schedule.
+Agents cannot verify in parallel, because they share the user's phone. That makes verification the main risk to the schedule.

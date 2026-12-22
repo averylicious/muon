@@ -1,6 +1,6 @@
 # Search
 
-Search at rest shows the user's recent searches as chips, then top artists and recent albums. Typing searches titles, artists and albums across the whole library and groups matches into Artists, Albums and Songs. Drawn by `SearchScreen.kt`, with `RecentSearches.kt` (the remembered list) and `TrackSearch.kt` (matching); `MuonApp.kt` decides when a search is remembered.
+Search at rest shows the user's recent searches as chips, then top artists and recent albums. Typing searches titles, artists and albums across the whole library and groups matches into Artists, Albums and Songs. It is drawn by `SearchScreen.kt`, with `RecentSearches.kt` (the remembered list) and `TrackSearch.kt` (matching). `MuonApp.kt` decides when a search is remembered.
 
 ## Sub-features
 
@@ -30,7 +30,7 @@ Preconditions:
 
 ## Gotchas
 
-- Typing alone doesn't add a recent search. Submitting with the keyboard's search key, opening an artist or album result, or playing a song result does, and moves it to the front. That changes the user's list; avoid it unless the task needs it, and say so in the proof.
+- Typing alone doesn't add a recent search. Submitting with the keyboard's search key, opening an artist or album result, or playing a song result does, and moves it to the front. That changes the user's list. Avoid it unless the task needs it, and say so in the proof.
 - `Clear` (`Clear recent searches`) wipes the user's history with no undo. Never tap it during verification.
 - The field has two nodes: the editable text and a `desc=Search` container. Tap by the hint text or the typed text, not `Search`, which also matches the tab.
-- `type` needs the field focused first; text sent while nothing is focused is lost.
+- `type` needs the field focused first. Text sent while nothing is focused is lost.

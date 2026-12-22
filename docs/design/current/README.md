@@ -1,4 +1,4 @@
-# Muon as it is: reference screens (Gen 4 — Progressive Blur)
+# Muon reference screens (Gen 4 - Progressive Blur)
 
 These are real screenshots of **Gen 4 - Progressive Blur** (`dev.avery.muon.canary`, `0.3.2-canary.2030`, `versionCode=2030`) on the user's Pixel 8 (Android 17 QPR2, 1080 × 2400, 420 dpi), captured on 2026-12-16 against their 959-song Tauon library. Every screen is shown in light and dark, plus two landscape views. They exist so an agent without phone access can see exactly what the app draws today.
 
@@ -40,4 +40,4 @@ Not shown separately: the Connect screen (first run / after Disconnect), offline
 
 ## Retaking them
 
-Over ADB, and only with the user's explicit go-ahead for device access in that session. Run `python3 tools/device_settings.py save -s <serial>` before the first change and `restore -s <serial>` afterwards; it puts back dark mode, rotation and volume ([device notes](../../agent-workflow.md#device-testing-notes)). `save` also mutes media. Toggle dark/light with `cmd uimode night yes|no`, and capture landscape with `wm user-rotation lock 1`. Never undo landscape with `wm user-rotation free`: it turns auto-rotate on. Save portrait screens at 540 × 1200 JPEG, landscape at 1200 × 540 JPEG, blur copyrighted lyrics, and regenerate `overview-light.jpg`, `overview-dark.jpg`, `hero.jpg`/`hero-dark.jpg`, and `features-bento.jpg`/`features-bento-dark.jpg`.
+Over ADB, and only with the user's explicit go-ahead for device access in that session. Run `python3 tools/device_settings.py save -s <serial>` before the first change and `restore -s <serial>` afterwards; `restore` puts back dark mode, rotation and volume ([device notes](../../agent-workflow.md#device-testing-notes)). `save` also mutes media. Toggle dark/light with `cmd uimode night yes|no`, and capture landscape with `wm user-rotation lock 1`. Never undo landscape with `wm user-rotation free`, because it turns auto-rotate on. Save portrait screens at 540 × 1200 JPEG, landscape at 1200 × 540 JPEG, blur copyrighted lyrics, and regenerate `overview-light.jpg`, `overview-dark.jpg`, `hero.jpg`/`hero-dark.jpg`, and `features-bento.jpg`/`features-bento-dark.jpg`.

@@ -1,6 +1,6 @@
 # Now Playing
 
-The mini player sits above the tabs with the current song, a play button and Next. Tapping it grows it into Now Playing: cover art, title, a seek bar, transport, shuffle and repeat, a media volume slider, and a capsule that switches between Lyrics and Up next. Drawn by `MiniPlayer.kt`, `NowPlayingScreen.kt`, `PlayerMorph.kt` and `MiniPlayerDrag.kt`/`PlayerDismissDrag.kt` (open and close), `WavySeek.kt`, `MediaVolumeSlider.kt`, `LyricsScreen.kt`, `QueueScreen.kt` (Up next), `CoverBackdrop.kt` and `ArtworkTheme.kt` (backdrop and colours).
+The mini player sits above the tabs with the current song, a play button and Next. Tapping it grows it into Now Playing: cover art, title, a seek bar, transport, shuffle and repeat, a media volume slider, and a capsule that switches between Lyrics and Up next. It is drawn by `MiniPlayer.kt`, `NowPlayingScreen.kt`, `PlayerMorph.kt` and `MiniPlayerDrag.kt`/`PlayerDismissDrag.kt` (open and close), `WavySeek.kt`, `MediaVolumeSlider.kt`, `LyricsScreen.kt`, `QueueScreen.kt` (Up next), `CoverBackdrop.kt` and `ArtworkTheme.kt` (backdrop and colours).
 
 ## Sub-features
 
@@ -28,15 +28,15 @@ Preconditions:
 - **Open the player.** Tap the mini player. Run `tap Mini-player`. `desc=Collapse the player`, the title, `Playback position`, `Shuffle`, `Previous`, `Play`, `Next track`, `Repeat`, `Media volume`, `Lyrics`, `Up next`.
 - **Lyrics.** Run `tap Lyrics --exact`. The title moves to the top and lyric lines fill a scroll area. Run `back` to return to the player.
 - **Up next.** Run `tap "Up next"`. `Next up` and a count line; the next songs with ⋮ buttons. Run `back`.
-- **Playback moves (muted).** Run `tap Play --exact`, then `ui --grep ":"` twice a few seconds apart. The elapsed time grows and the button reads `Pause`. Tap `Pause` to stop. When the button is not what you are proving, `phone.py play` and `pause` do the same. This changes what the user hears next time; leave it paused as you found it.
+- **Playback moves (muted).** Run `tap Play --exact`, then `ui --grep ":"` twice a few seconds apart. The elapsed time grows and the button reads `Pause`. Tap `Pause` to stop. When the button is not what you are proving, `phone.py play` and `pause` do the same. This moves the user's place in the song. Leave it paused as you found it.
 - **Close.** Run `back`. The mini player returns above the tabs.
 - **Proof.** `shot <run>/np-player`, `shot <run>/np-lyrics`, `shot <run>/np-up-next`, and for playback two `.ui.txt` reads with different elapsed times.
 
 ## Gotchas
 
 - After a restart, the queue is restored paused with `0:00` and a `disabled` seek bar until Play is tapped. That is not a bug.
-- Lyrics need the song to have them (from Tauon, or from LRCLIB when **Find synced lyrics online** is on). Without them the view says so; report the step as not verified for that song.
+- Lyrics need the song to have them (from Tauon, or from LRCLIB when **Find synced lyrics online** is on). Without them the view says so. Report the step as not verified for that song.
 - Shuffle and Repeat are remembered settings. Toggle them back to their starting state.
-- Reordering or removing in Up next changes the user's queue. Removing offers Undo; use it.
-- The `Media volume` slider is the phone's media volume. Don't drag it; `mute` and `restore` handle volume.
+- Reordering or removing in Up next changes the user's queue. Removing offers Undo. Use it.
+- The `Media volume` slider is the phone's media volume. Don't drag it. The hooks mute media and restore the volume.
 - In landscape the mini player becomes a side panel and Lyrics/Up next join the bar.
