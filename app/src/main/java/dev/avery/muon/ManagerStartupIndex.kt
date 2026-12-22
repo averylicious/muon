@@ -18,7 +18,7 @@ import androidx.media3.exoplayer.offline.WritableDownloadIndex
  * Media3's own retention rather than omitting more. Media3's addDownload and removeDownload still read an
  * omitted row from the index (loadFromIndex = true). The commands that would treat it differently,
  * setStopReason and removeAllDownloads, are refused before Media3 by [OfflineStore.admitCommand]; see
- * docs/archive/handoffs/2026-10-08-manager-startup-view.md.
+ * docs-archive-2026-12:docs/archive/handoffs/2026-10-08-manager-startup-view.md.
  */
 @androidx.annotation.OptIn(UnstableApi::class)
 internal class ManagerStartupIndex(private val actual: WritableDownloadIndex) : WritableDownloadIndex by actual {

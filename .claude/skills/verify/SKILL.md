@@ -32,7 +32,7 @@ gh run download <run id> -R averylicious/muon -n app-debug-<full SHA> -D <scratc
 adb -s $S install -r <scratch dir>/app-debug.apk
 ```
 
-`versionCode` is the run number, so an older run cannot replace a newer install; rerun that branch's build instead of uninstalling. Doctor's `versionName` (`0.4.1-canary.<run>`) tells you which build you are driving. Stable (`dev.avery.muon`) is the user's daily player: pass `--package dev.avery.muon` only when the user asks.
+`versionCode` is the run number, so an older run cannot replace a newer install; rerun that branch's build instead of uninstalling. Doctor's `versionName` (`0.4.1-canary.<run>`) tells you which build you are driving. Stable (`dev.avery.muon`) is the user's daily player: pass `--package dev.avery.muon` only when the user asks. For a debugging trace, drive the Diagnostic app ("Muon diag", [CI](../../../docs/ci.md#diagnostic-build-opt-in-never-published)) with `--package dev.avery.muon.diagnostic`; it installs beside Canary and must be connected to Tauon first.
 
 ## Doctor
 

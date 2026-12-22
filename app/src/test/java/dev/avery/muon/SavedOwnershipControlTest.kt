@@ -27,7 +27,7 @@ import java.io.IOException
 import java.security.MessageDigest
 
 /**
- * A prospective key/cover/alias ownership rule (docs/archive/audits/2026-10-05-saved-production-boundary.md,
+ * A prospective key/cover/alias ownership rule (docs-archive-2026-12:docs/archive/audits/2026-10-05-saved-production-boundary.md,
  * "Next bounded task"), exercised against real disposable Media3 index and cache records and cover files.
  * Test-local; not an app API, schema or migration.
  * An opaque key or a matching tag is never identity, authentication or proof of the right artwork.
