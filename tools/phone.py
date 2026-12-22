@@ -22,6 +22,8 @@ services such as the Accessibility Menu off; `restore` turns them back on and dr
 command saves a fresh one.
 """
 import argparse
+import fcntl
+import json
 import os
 import re
 import shlex
@@ -43,6 +45,49 @@ STATES = ('checked', 'selected', 'focused')
 
 class PhoneError(Exception):
     pass
+
+
+LEASE_IDLE = 180
+LEASE_WAIT = 15
+
+
+def started(pid):
+    """When a process started, to tell it from a later one with its number; None once it is gone, or without /proc."""
+    try:
+        return Path(f'/proc/{pid}/stat').read_text().rsplit(')', 1)[1].split()[19]
+    except OSError:
+        return None
+
+
+def claim(serial, wait=LEASE_WAIT):
+    """
+    One script drives a phone at a time. Each shell command an agent runs is a process session of its own, so a
+    script's own steps pass, and a second script waits, then fails, until the first one ends. A terminal
+    left open stops counting after LEASE_IDLE seconds without a phone command.
+    """
+    path = device_settings.state_dir() / f'{re.sub(r"[^A-Za-z0-9_.-]", "_", serial)}.lease'
+    path.parent.mkdir(parents=True, exist_ok=True)
+    session = os.getsid(0)
+    deadline = time.monotonic() + wait
+    while True:
+        with open(path, 'a+') as file:
+            fcntl.flock(file, fcntl.LOCK_EX)
+            file.seek(0)
+            try:
+                holder = json.loads(file.read())
+            except ValueError:
+                holder = None
+            if holder is None or holder['session'] == session or time.time() - holder['seen'] > LEASE_IDLE \
+                    or started(holder['session']) != holder['started']:
+                file.seek(0)
+                file.truncate()
+                json.dump({'session': session, 'started': started(session), 'seen': time.time()}, file)
+                return
+        if time.monotonic() >= deadline:
+            raise PhoneError(f'another command (process {holder["session"]}) is still driving this phone, and would spoil '
+                             'both. A tool call that timed out keeps running in the background: wait for it to '
+                             'finish, or stop it, then run this again')
+        time.sleep(0.5)
 
 
 def evidence_dir():
@@ -389,6 +434,8 @@ def main():
                 print(serial, model)
             return 0
         serial = pick_serial(args.serial, online)
+        if args.command != 'doctor':
+            claim(serial)
         if args.command == 'restore':
             if not device_settings.known_serial(serial):
                 print('no settings baseline is saved for this phone, so there is nothing to put back; '

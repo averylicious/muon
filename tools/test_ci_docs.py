@@ -16,6 +16,12 @@ MAP_ENTRY = re.compile(r'- `[a-z-]+`: ')
 MAP_LABEL = re.compile(r"`(?:desc=)?([A-Z][A-Za-z' ]+)`")
 BOLD = re.compile(r'\*\*([^*]+)\*\*')
 STRING_LITERAL = re.compile(r'"((?:[^"\\\n]|\\.)*)"')
+# How the app names a control: its lab rows, settings rows and menu items.
+CONTROL = re.compile(r'(?:LabSwitch|LabSlider|LabChoice|dial)\(\s*"([^"$]+)"|headline = "([^"$]+)"'
+                     r'|DropdownMenuItem\(text = \{ Text\("([^"$]+)"\)')
+# A choice's options, from the function that labels them.
+CHOICE = re.compile(r'fun (\w+)Label\([^)]*\)[^=\n]*= when \(\w+\) \{(.*?)\n\}', re.DOTALL)
+OPTION = re.compile(r'-> "([^"$]+)"')
 XML_TEXT = re.compile(r'>([^<]+)<')
 # Bold spans in features.md that are not a label the app draws: lead-ins, gestures, and example text.
 NOT_LABELS = {
@@ -52,6 +58,32 @@ def unknown_map_labels(doc, shipped, every_line=False):
     return [f'{doc.relative_to(ROOT)}:{number}: `{label}` is not text in the app'
             for number, line in enumerate(doc.read_text().splitlines(), 1) if every_line or MAP_ENTRY.match(line)
             for label in MAP_LABEL.findall(line) if label.lower() not in shipped]
+
+
+def kotlin():
+    return '\n'.join(path.read_text() for path in sorted((ROOT / 'app' / 'src' / 'main' / 'java').rglob('*.kt')))
+
+
+def unmapped_controls(source, guide):
+    names = {name for found in CONTROL.findall(source) for name in found if name}
+    return sorted(name for name in names if name.lower() not in guide.lower())
+
+
+def names_option(line, option):
+    """In backticks or bold, or in a list such as (Auto, Light, Dark)."""
+    return re.search(r'(?:[`(]|\*\*|, )' + re.escape(option) + r'(?:[`,)]|\*\*)', line) is not None
+
+
+def partial_choices(source, lines):
+    """(line number, choice, options it leaves out) where a line lists some of a choice's options but not all."""
+    choices = [(name, OPTION.findall(body)) for name, body in CHOICE.findall(source)]
+    found = []
+    for number, line in lines:
+        for name, options in choices:
+            left_out = [option for option in options if not names_option(line, option)]
+            if left_out and len(options) - len(left_out) >= 2:
+                found.append((number, name, left_out))
+    return found
 
 
 def live_docs():
@@ -104,6 +136,22 @@ class DocsTest(unittest.TestCase):
         self.assertEqual(missing, [], 'The verify map lists only controls this branch ships. A phone may run a lab '
                                       'build with more: leave those out, or rename the label to the app\'s current '
                                       'text:\n' + '\n'.join(missing))
+
+    def test_feature_map_names_every_control(self):
+        guide = '\n'.join(doc.read_text() for doc in FEATURE_MAP.glob('*.md'))
+        missing = unmapped_controls(kotlin(), guide)
+        self.assertEqual(missing, [], 'The verify map leaves out controls the app has. Add each to its screen in '
+                                      '.claude/skills/verify/features/: ' + ', '.join(missing))
+
+    def test_choices_are_listed_whole(self):
+        source = kotlin()
+        partial = []
+        for doc in (UI_DOC, *sorted(FEATURE_MAP.glob('*.md'))):
+            lines = [(number, line) for number, line in enumerate(doc.read_text().splitlines(), 1)
+                     if doc == UI_DOC or MAP_ENTRY.match(line)]
+            partial += [f'{doc.relative_to(ROOT)}:{number}: {name} also has {", ".join(left_out)}'
+                        for number, name, left_out in partial_choices(source, lines)]
+        self.assertEqual(partial, [], 'A list of options names them all. Add the ones the app has gained:\n' + '\n'.join(partial))
 
     def test_current_designs_are_screenshots_only(self):
         current = ROOT / 'docs' / 'design' / 'current'
