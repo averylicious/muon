@@ -39,6 +39,8 @@ Preconditions:
 
 - Never tap `Reset`. It wipes the user's tuning with no undo.
 - `swipe down` closes the sheet instead of scrolling it up.
+- With Hills, the `Hill` choice sits just below the sheet's edge, and `--scroll` jumps past it. Run `script 'input swipe 540 2150 540 1850 400'` first.
+- Before you compare a song, check its title. `phone.py previous` restarts a song only after its first three seconds, and otherwise goes to the song before.
 - Don't drag sliders. `phone.py` can't put a slider back to an exact value.
 - Controls appear and disappear with the style. Static hides everything but the header, `Theme`, `Style` and the two surface switches. Big and Tide hide `Focus zone` and `Soft line ink`, Hills hides `Focus zone`, and Tide also hides `Lower blur`.
 - `Lower blur` and `Glass controls` work only on Android 17 QPR2 with **Blur** on.

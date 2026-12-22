@@ -1,6 +1,6 @@
 # Library
 
-The Library tab greets the user by time of day and shows the desktop library in four views. Songs, Albums and Artists each have a count and an order. With Tauon unreachable, this tab shows [On this device](./on-this-device.md) instead. Tapping into an artist, album or playlist opens a page with Play, Shuffle and Save copies above its songs. A long press on any song opens the song menu. It is drawn by `LibraryScreen.kt` (header, views, order menu), `GroundArt.kt` (the shape and lines beside the greeting, which fold away with it), `TrackList.kt` (song rows), `MuonApp.kt` (playlist pages), `AlbumScreens.kt` and `ArtistPage.kt` (pages), `PageToolbar.kt` (floating toolbar), `SongActions.kt` (song menu), `SwipeToQueue.kt` and `RecentAlbums.kt` (Jump back in).
+The Library tab greets the user by time of day and shows the desktop library in four views. Songs, Albums and Artists each have a count and an order. With Tauon unreachable, it shows the copies on this phone instead (`library-offline`). Tapping into an artist, album or playlist opens a page with Play, Shuffle and Save copies above its songs. A long press on any song opens the song menu. It is drawn by `LibraryScreen.kt` (header, views, order menu), `GroundArt.kt` (the shape and lines beside the greeting, which fold away with it), `TrackList.kt` (song rows), `MuonApp.kt` (playlist pages), `AlbumScreens.kt` and `ArtistPage.kt` (pages), `PageToolbar.kt` (floating toolbar), `SongActions.kt` (song menu), `SwipeToQueue.kt` and `RecentAlbums.kt` (Jump back in).
 
 ## Sub-features
 

@@ -23,7 +23,7 @@ python3 tools/phone.py -s $S launch                  # saves the settings baseli
 python3 tools/phone.py -s $S wait Playlists --exact --timeout 20
 ```
 
-`launch` prints `ready: dev.avery.muon.canary has focus`. The wait line finds the Library's view buttons, which show only when the library loaded from Tauon. If Muon reopened on another tab, run `untuck` and tap `Library` first. A **Reconnecting…** screen, or a Library tab that shows On this device, means the desktop is unreachable. Report that and stop.
+`launch` prints `ready: dev.avery.muon.canary has focus`. The wait line finds the Library's view buttons, which show only when the library loaded from Tauon. If Muon reopened on another tab, run `untuck` and tap `Library` first. A **Reconnecting…** screen, or a Library that reads `Offline · <n> songs on this phone`, means the desktop is unreachable. Report that and stop.
 
 **Testing a specific build:** the APK comes from the PR's Android APKs run (artifact `app-debug-<full SHA>`). Installing replaces whatever Canary the user is running, often a lab build, so ask first:
 
