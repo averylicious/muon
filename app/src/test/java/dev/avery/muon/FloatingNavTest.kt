@@ -100,4 +100,11 @@ class FloatingNavTest {
         assertFalse(scroll(untuckPx = -5f).after(true, 0.1f, 0f))
         assertFalse(scroll(tuckPx = 0f).after(false, 0f, 0f))
     }
+
+    @Test fun theGapOpensWithTheTabsAndStaysOpenWhileTheyTuck() {
+        assertEquals(0f, tabsGapShare(0, 189), 0f)
+        assertEquals(0.5f, tabsGapShare(47, 188), 0f)
+        assertEquals(1f, tabsGapShare(168, 189), 0f)
+        assertEquals(0f, tabsGapShare(0, 0), 0f)
+    }
 }

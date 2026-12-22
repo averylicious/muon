@@ -123,6 +123,9 @@ internal class TuckScroll(private val tuckPx: Float, private val untuckPx: Float
 // Tabs a second.
 private const val DROPLET_FULL_STRETCH = 9f
 
+/** How much of the gap above the tabs is open while they come in: all of it from halfway, so tucking never closes it. */
+internal fun tabsGapShare(height: Int, full: Int): Float = if (full <= 0) 0f else (2f * height / full).coerceIn(0f, 1f)
+
 /** The tab under the droplet when it is let go at [place], counted in tabs from the first. */
 internal fun droppedTab(place: Float, tabs: Int): Int = place.roundToInt().coerceIn(0, tabs - 1)
 
@@ -262,14 +265,18 @@ internal fun FloatingStack(tuck: () -> Float, tuckIn: Boolean, gap: Dp, joined: 
         val besideTabs = tuckedTabs.roundToPx() + apart
         val miniWidth = if (tuckIn) androidx.compose.ui.util.lerp(width, width - besideTabs, t) else width
         val miniPlaced = measurables.first { it.layoutId == MINI }.measure(Constraints.fixedWidth(miniWidth))
-        val tabsRoom = maxOf(tabsPlaced.height, (tabHeight + TABS_PADDING * 2).roundToPx())
-        val height = (if (miniPlaced.height > 0) miniPlaced.height + gapAtRest else 0) + tabsRoom
+        // No tabs, as on Connect, take no room. Coming in, they take all of it at once, so the lists' end padding settles
+        // before they do, while the mini player rides up on the height they have so far.
+        val tabsFull = maxOf(tabsPlaced.height, (tabHeight + TABS_PADDING * 2).roundToPx())
+        val tabsRoom = if (tabsPlaced.height == 0) 0 else tabsFull
+        val gapShare = tabsGapShare(tabsPlaced.height, tabsFull)
+        val height = (if (miniPlaced.height > 0) miniPlaced.height + (if (tabsRoom > 0) gapAtRest else 0) else 0) + tabsRoom
         layout(full, height) {
             val tabsY = height - tabsPlaced.height
             tabsPlaced.placeRelative(side + if (tuckIn) 0 else (width - tabsPlaced.width) / 2, tabsY)
             heights.upper = miniPlaced.height
             heights.lower = tabsPlaced.height
-            val stackY = tabsY - gapNow - miniPlaced.height
+            val stackY = tabsY - (gapNow * gapShare).roundToInt() - miniPlaced.height
             val rowY = tabsY + (tabsPlaced.height - miniPlaced.height) / 2
             val miniY = if (tuckIn) androidx.compose.ui.util.lerp(stackY, rowY, t) else stackY
             miniPlaced.placeRelative(side + if (tuckIn) androidx.compose.ui.util.lerp(0, besideTabs, t) else 0, miniY)
