@@ -51,6 +51,26 @@ class ParseNodesTest(unittest.TestCase):
         self.assertIn('(scroll area)', phone.describe(0, self.nodes[0]))
 
 
+class DeviceModelsTest(unittest.TestCase):
+    def test_models_come_from_the_listing(self):
+        listing = ('List of devices attached\n'
+                   'adb-3922-x._adb-tls-connect._tcp device product:shiba model:Pixel_8 device:shiba transport_id:1\n'
+                   '192.168.1.5:5555 offline\n'
+                   '192.168.1.7:41263 device product:surya model:M2007J20CG transport_id:9\n')
+        self.assertEqual(phone.device_models(listing),
+                         [('adb-3922-x._adb-tls-connect._tcp', 'Pixel 8'), ('192.168.1.7:41263', 'M2007J20CG')])
+
+    def test_devices_never_opens_a_shell(self):
+        listing = 'List of devices attached\npixel device model:Pixel_8\npoco device model:M2007J20CG\n'
+        with mock.patch('sys.argv', ['phone.py', 'devices']), \
+                mock.patch.object(phone.device_settings, 'connected', return_value=['pixel', 'poco']), \
+                mock.patch.object(phone.subprocess, 'run', return_value=mock.Mock(stdout=listing)) as run, \
+                mock.patch.object(phone, 'adb') as adb, mock.patch('builtins.print'):
+            self.assertEqual(phone.main(), 0)
+        adb.assert_not_called()
+        self.assertEqual(run.call_args[0][0], ['adb', 'devices', '-l'])
+
+
 @mock.patch.dict(os.environ, {'ANDROID_SERIAL': ''})
 class PickSerialTest(unittest.TestCase):
     def test_never_guesses_between_two_phones(self):
