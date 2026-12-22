@@ -59,6 +59,7 @@ LOOKUP = re.compile(r'\s*(?:dumpsys|pidof|ps|grep|pm\s+(?:list|path|dump)|cmd\s+
 STABLE_ALLOWED = re.compile(r'\bMUON_STABLE_OK=1\b')
 KEYEVENT = re.compile(r'\bkeyevent\b([^;|&\n]*)')
 MEDIA_KEYS = {'79', '85', '86', '87', '88', '89', '90', '126', '127'}
+RAW_INPUT = re.compile(r'\binput\s+(?:\w+\s+)?(?:tap|swipe|draganddrop|motionevent|text|roll|press)\b')
 MEDIA_DISPATCH = re.compile(r'\bmedia(?:_session)?\s+dispatch\b')
 MUON_PACKAGE = 'dev.avery.muon'
 SESSION_IDLE = 30 * 60
@@ -421,6 +422,9 @@ def refusal(command):
         if MEDIA_DISPATCH.search(text) or any(key in MEDIA_KEYS or 'MEDIA_' in key or 'HEADSETHOOK' in key for key in keys):
             return ('Media keys go to whichever app Android picks, which can be KDE Connect and so the user\'s desktop. '
                     'Use `python3 tools/phone.py -s SERIAL play|pause|next|previous`, which reaches Muon Canary only.')
+        if 'script' not in args and 'shell' in args and RAW_INPUT.search(text):
+            return ('Raw touches land on whatever is in front, which can be the user\'s own apps. '
+                    'Use `python3 tools/phone.py -s SERIAL script \'input tap X Y; ...\'`, which checks before each one that Muon is.')
     return None
 
 

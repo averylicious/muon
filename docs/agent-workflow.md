@@ -70,9 +70,9 @@ Only with the user's go-ahead in the current task ([standing permissions](../AGE
 - **Holding predictive Back works over ADB.** Inject the edge swipe yourself and screenshot mid-hold:
 
   ```sh
-  adb shell "input motionevent DOWN 1078 1100; input motionevent MOVE 900 1100; input motionevent MOVE 600 1100; sleep 0.8"
+  python3 tools/phone.py script "input motionevent DOWN 1078 1100; input motionevent MOVE 900 1100; input motionevent MOVE 600 1100; sleep 0.8"
   adb exec-out screencap -p > held.png
-  adb shell "input motionevent MOVE 1070 1100; input motionevent UP 1078 1100"   # cancel; UP further in commits
+  python3 tools/phone.py script "input motionevent MOVE 1070 1100; input motionevent UP 1078 1100"   # cancel; UP further in commits
   ```
 
   Start at x≈1078 for the right edge or x≈3 for the left. Injected swipes have even timing, so they show how the held, cancelled and committed states look. The user judges how the gesture feels.
