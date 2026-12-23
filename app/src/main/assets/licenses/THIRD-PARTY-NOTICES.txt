@@ -1,0 +1,70 @@
+Third-party notices
+
+Muon's own code is MIT licensed. The app also contains the works below. The full text of every license named here is packaged beside this file, in assets/licenses/.
+
+
+Apache License 2.0 (Apache-2.0.txt)
+
+AndroidX libraries, including Jetpack Compose, Material 3 and Media3 (androidx.*)
+Copyright The Android Open Source Project
+https://github.com/androidx
+
+Material Symbols Rounded, the Settings icon
+Copyright Google LLC
+https://github.com/google/material-design-icons
+
+OkHttp and Okio (com.squareup.okhttp3, com.squareup.okio)
+Copyright Square, Inc.
+https://github.com/square/okhttp
+
+Guava, with failureaccess and listenablefuture (com.google.guava)
+Copyright The Guava Authors
+https://github.com/google/guava
+
+Kotlin standard library (org.jetbrains.kotlin)
+Copyright 2010-2024 JetBrains s.r.o and respective authors and developers
+https://github.com/JetBrains/kotlin
+
+kotlinx.coroutines library (org.jetbrains.kotlinx)
+Copyright 2016-2025 JetBrains s.r.o and contributors
+https://github.com/Kotlin/kotlinx.coroutines
+
+kotlinx.serialization library (org.jetbrains.kotlinx)
+Copyright 2017-2019 JetBrains s.r.o and respective authors and developers
+https://github.com/Kotlin/kotlinx.serialization
+
+JetBrains Annotations (org.jetbrains)
+Copyright JetBrains s.r.o.
+https://github.com/JetBrains/java-annotations
+
+JSpecify (org.jspecify)
+Copyright The JSpecify Authors
+https://github.com/jspecify/jspecify
+
+
+Mozilla Public License 2.0 (MPL-2.0.txt)
+
+Public Suffix List, compiled into OkHttp (okhttp3/internal/publicsuffix/publicsuffixes.gz) and Guava (com.google.thirdparty.publicsuffix)
+Source: https://publicsuffix.org/list/public_suffix_list.dat
+https://mozilla.org/MPL/2.0/
+
+
+SIL Open Font License 1.1 (GoogleSansFlex-OFL.txt)
+
+Google Sans Flex, reduced to its weight and optical size axes
+Copyright 2015 Google LLC. All Rights Reserved.
+https://github.com/googlefonts/googlesans-flex
+
+
+BSD 3-Clause License (ThreeTenBP-BSD-3-Clause.txt)
+
+ThreeTenBP, from which part of the Kotlin standard library's kotlin.time derives
+Copyright (c) 2007-present, Stephen Colebourne & Michael Nascimento Santos
+https://github.com/ThreeTen/threetenbp
+
+
+Boost Software License 1.0 (Boost-1.0.txt)
+
+Boost special math functions, from which part of the Kotlin standard library's kotlin.math derives
+Copyright Eric Ford & Hubert Holin 2001
+https://www.boost.org

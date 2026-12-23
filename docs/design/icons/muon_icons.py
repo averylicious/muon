@@ -7,7 +7,7 @@ Muon's in-app icon set: writes app/src/main/res/drawable/ic_<kind>.xml and a pre
 The set (approved 2026-09-25, #116): a 24 dp grid with 2 dp strokes and round caps and joins, to match
 Google Sans Flex at full roundness. Transport glyphs are filled, their corners softened by a round-join
 stroke. "settings" is Material Symbols Rounded "tune" (Apache-2.0; see
-app/src/main/assets/licenses/MaterialSymbols-Apache-2.0.txt). Every other icon is drawn here.
+app/src/main/assets/licenses/Apache-2.0.txt). Every other icon is drawn here.
 The preview needs rsvg-convert.
 """
 import os, subprocess, sys
