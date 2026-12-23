@@ -100,18 +100,18 @@ class PlaybackErrorTest {
 
     @Test fun savedCopySwitchReplacesWholeQueueAndRestoresStreamsOnlyAtSongBoundary() {
         val origin = "http://192.168.100.69:7814"
-        val live0 = queueOccurrence(MediaItem.Builder().setMediaId("$origin/1").setUri("$origin/api1/file/1").build())
-        val live1 = queueOccurrence(MediaItem.Builder().setMediaId("$origin/2").setUri("$origin/api1/file/2").build())
-        val live2 = queueOccurrence(MediaItem.Builder().setMediaId("$origin/3").setUri("$origin/api1/file/3").build())
+        val endpoint = ServerEndpoint.parse(origin)
+        val (live0, live1, live2) = List(3) { track(it + 1L).mediaItem(endpoint) }
 
-        val dlEntry = savedEntry("saved/dl-1", "$origin/1", SavedSource.Download, complete = true, addedMs = 100L)
-        val playedDuplicate = savedEntry("played:1", "$origin/1", SavedSource.Played, complete = true, addedMs = 200L)
-        val partialEntry = savedEntry("saved/p-2", "$origin/2", SavedSource.Download, complete = false, addedMs = 300L)
-        val playedEntry3 = savedEntry("played:3", "$origin/3", SavedSource.Played, complete = true, addedMs = 400L)
+        val dlEntry = savedEntry("saved/dl-1", origin, track(1), SavedSource.Download, complete = true, addedMs = 100L)
+        val playedDuplicate = savedEntry("played:1", origin, track(1), SavedSource.Played, complete = true, addedMs = 200L)
+        val partialEntry = savedEntry("saved/p-2", origin, track(2), SavedSource.Download, complete = false, addedMs = 300L)
+        val playedEntry3 = savedEntry("played:3", origin, track(3), SavedSource.Played, complete = true, addedMs = 400L)
 
-        val byOrigin = completeSavedByOrigin(listOf(playedDuplicate, dlEntry, partialEntry, playedEntry3))
-        assertEquals(setOf("$origin/1", "$origin/3"), byOrigin.keys)
-        assertEquals(SavedSource.Download, byOrigin["$origin/1"]?.ref?.source)
+        val byOrigin = completeSavedByLiveId(listOf(playedDuplicate, dlEntry, partialEntry, playedEntry3))
+        assertEquals(setOf(live0.mediaId, live2.mediaId), byOrigin.keys)
+        assertEquals(dlEntry, byOrigin.copyOf(live0))
+        assertNull(byOrigin.copyOf(live1))
 
         val switchPlan = planQueueSwitchToSaved(listOf(live0, live1, live2), byOrigin)
         assertEquals(setOf(0, 2), switchPlan.replacements.keys)
@@ -129,6 +129,16 @@ class PlaybackErrorTest {
         val restoreAfterBoundary = planQueueRestoreToStreams(queueAfterFirstRestore, currentIndex = 1, restoreWhilePlaying0.remainingOriginals)
         assertEquals(mapOf(0 to live0), restoreAfterBoundary.replacements)
         assertTrue(restoreAfterBoundary.remainingOriginals.isEmpty())
+    }
+
+    @Test fun aSavedCopyNeverStandsInForAnotherSongUnderItsReusedNumber() {
+        val origin = "http://192.168.100.69:7814"
+        val live = track(1).copy(title = "Another song").mediaItem(ServerEndpoint.parse(origin))
+        val old = savedEntry("saved/old", origin, track(1), SavedSource.Download, complete = true, addedMs = 900L)
+        assertNull(completeSavedByLiveId(listOf(old)).copyOf(live))
+        val right = savedEntry("played:new", origin, track(1).copy(title = "Another song"), SavedSource.Played, complete = true, addedMs = 1L)
+        assertEquals(right, completeSavedByLiveId(listOf(old, right)).copyOf(live))
+        assertNull("another server", completeSavedByLiveId(listOf(right.copy(from = "http://192.168.100.70:7814"))).copyOf(live))
     }
 
     @Test fun reachabilityProbeVerifiesVersion1AndBackoffIsBounded() {
@@ -167,16 +177,18 @@ class PlaybackErrorTest {
             .body(body.toResponseBody("application/json".toMediaType())).build()
     }.build()
 
-    private fun savedEntry(id: String, from: String, source: SavedSource, complete: Boolean, addedMs: Long): SavedEntry {
+    private fun track(id: Long) = TauonTrack(id, "Track $id", "Artist", "Album", 180_000L, playable = true, hasLyrics = false)
+
+    // [SavedEntry.from] as the inventory gives it, from the address the copy was fetched from.
+    private fun savedEntry(id: String, origin: String, track: TauonTrack, source: SavedSource, complete: Boolean, addedMs: Long): SavedEntry {
         val ref = requireNotNull(
             if (source == SavedSource.Download) SavedRef.download(SavedShelf.Phone, id, id)
             else SavedRef.played(id)
         )
-        val track = TauonTrack(1L, "Track", "Artist", "Album", 180_000L, playable = true, hasLyrics = false)
         return SavedEntry(
             ref = ref,
             song = track,
-            from = from,
+            from = savedOrigin("$origin/api1/fileopus/${track.id}"),
             state = if (source == SavedSource.Download) Download.STATE_COMPLETED else null,
             coverage = if (complete) SavedCoverage.Full else SavedCoverage.Partial,
             bytes = 1024L,

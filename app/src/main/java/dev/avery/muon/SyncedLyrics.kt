@@ -38,6 +38,7 @@ data class LyricLine(val atMs: Long, val text: String)
 
 private val STAMP = Regex("""^\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?]""")
 private val OFFSET = Regex("""^\[offset:\s*([+-]?\d+)\s*]""", RegexOption.IGNORE_CASE)
+private const val OFFSET_MAX_MS = 600_000L
 private val VOICE_PREFIX = Regex("""^v\d+:\s*""")
 private val WORD_STAMP = Regex("""<\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?>""")
 private val INSTRUMENTAL_TAG = Regex("""^\[instrumental:\s*true\s*]$""", RegexOption.IGNORE_CASE)
@@ -55,7 +56,7 @@ internal fun parseLrc(text: String): List<LyricLine>? {
     val lines = mutableListOf<LyricLine>()
     for (raw in text.lineSequence()) {
         val line = raw.trim()
-        OFFSET.find(line)?.let { offset = it.groupValues[1].toLong(); continue }
+        OFFSET.find(line)?.let { offset = it.groupValues[1].toLongOrNull()?.coerceIn(-OFFSET_MAX_MS, OFFSET_MAX_MS) ?: 0L; continue }
         var rest = line
         val starts = mutableListOf<Long>()
         while (true) {
