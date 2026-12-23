@@ -736,7 +736,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                                             }
                                                         }
                                                     }
-                                                    val loan = BarsLoan(arrived = !entering && !leaving, barsTaken) { barsTaken = it }
+                                                    val loan = BarsLoan(tab.ordinal, arrived = !entering && !leaving, barsTaken) { barsTaken = it }
                                                     BarsEditor(appearance, Tab.entries.map { it.name }, { TabIcon(Tab.entries[it]) }, face.takeIf { song.item != null }, loan.takeIf { !rail }) { settingsPage = null }
                                                 }
                                                 null -> SettingsScreen(model, appearance, settingsPlace, open = { settingsPage = it }, offlineNote.takeIf { model.offline }) {

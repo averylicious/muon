@@ -49,7 +49,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
 
 /** The bars as they are being tried out. Nothing is stored until [AppearanceSettings.keepBars]. */
@@ -134,8 +136,8 @@ private enum class EditorPage(val label: String) { Style("Style"), Shape("Shape"
 /** The mini player with the song in it. It fills itself, seen through as much as [tint], and wears what [dress] makes for that colour. */
 internal typealias EditedMini = @Composable (tint: Float, floating: Boolean, dress: @Composable (Color) -> Modifier) -> Unit
 
-/** How the editor comes by the app's bars. They are [taken] from the bottom of the screen once the page has [arrived], and given back before it closes. */
-internal class BarsLoan(val arrived: Boolean, val taken: Boolean, val take: (Boolean) -> Unit)
+/** How the editor comes by the app's bars, with their [tab] chosen. They are [taken] from the bottom of the screen about when the page has [arrived], and given back before it closes. */
+internal class BarsLoan(val tab: Int, val arrived: Boolean, val taken: Boolean, val take: (Boolean) -> Unit)
 
 /**
  * The bars at their real size, over a stand-in for the library, with their controls. They are the app's own
@@ -149,11 +151,16 @@ internal fun BarsEditor(appearance: AppearanceSettings, labels: List<String>, ic
     var page by remember { mutableStateOf(EditorPage.Style) }
     var dial by remember { mutableStateOf(BarDial.Width) }
     val flight = remember { Animatable(if (loan == null) 1f else 0f) }
+    val grounded by remember { derivedStateOf { flight.value == 0f } }
     val scope = rememberCoroutineScope()
     var leaving by remember { mutableStateOf(false) }
     val lender by rememberUpdatedState(loan)
-    LaunchedEffect(loan?.arrived) {
-        if (loan?.arrived == true && !leaving) { loan.take(true); flight.animateTo(1f, motionBounce(draft.look.bounce)) }
+    LaunchedEffect(Unit) {
+        if (loan == null) return@LaunchedEffect
+        // The page is opaque by then, which the glass needs, though its slide may still be settling.
+        withTimeoutOrNull(LIFT_AFTER_MS) { snapshotFlow { lender?.arrived }.first { it == true } }
+        lender?.take(true)
+        flight.animateTo(1f, motionBounce(draft.look.bounce))
     }
     DisposableEffect(Unit) { onDispose { lender?.take(false) } }
     fun leave(keep: Boolean) {
@@ -180,7 +187,7 @@ internal fun BarsEditor(appearance: AppearanceSettings, labels: List<String>, ic
     }
     val stage: @Composable (Modifier) -> Unit = {
         BarsStage(draft, { draft = it }, dial.takeIf { page == EditorPage.Shape && draft.floating && !leaving }, page == EditorPage.Behavior && !leaving, labels, mini,
-            here = loan == null || loan.taken, { flight.value }, it, icon)
+            here = loan == null || loan.taken, home = (loan?.tab ?: 0).takeIf { grounded || leaving }, { flight.value }, it, icon)
     }
     val controls: @Composable (Modifier) -> Unit = { BarsControls(draft, { draft = it }, page, { page = it }, dial, { dial = it }, it) }
     // Without the bars' own room, which comes and goes with them.
@@ -271,7 +278,7 @@ internal fun PreviewCard(modifier: Modifier, body: @Composable ColumnScope.() ->
 }
 
 // The tallest page's at the usual text size, so the bars above stay where they are from page to page.
-private val CONTROLS_HEIGHT = 268.dp
+private val CONTROLS_HEIGHT = 300.dp
 
 /** Shares the width evenly, up to where wide screens would leave the labels lost. */
 @Composable
@@ -326,9 +333,9 @@ private fun ToggleTile(label: String, on: Boolean, modifier: Modifier, toggle: (
         }
     }
 
-// [dial] can be dragged on the bars; with [acts] they play what they do on their own.
+// [dial] can be dragged on the bars; with [acts] they play what they do on their own. [home] is the tab to have chosen while they come and go.
 @Composable
-private fun BarsStage(draft: BarsDraft, change: (BarsDraft) -> Unit, dial: BarDial?, acts: Boolean, labels: List<String>, mini: EditedMini?, here: Boolean, flight: () -> Float,
+private fun BarsStage(draft: BarsDraft, change: (BarsDraft) -> Unit, dial: BarDial?, acts: Boolean, labels: List<String>, mini: EditedMini?, here: Boolean, home: Int?, flight: () -> Float,
     modifier: Modifier, icon: @Composable (Int) -> Unit) {
     val colors = MaterialTheme.colorScheme
     val dark = colors.background.luminance() < 0.5f
@@ -341,7 +348,8 @@ private fun BarsStage(draft: BarsDraft, change: (BarsDraft) -> Unit, dial: BarDi
     val tint = barTint(surface, draft.glass)
     val group = remember { BackdropGroup() }
     val merged = group.takeIf { draft.floating && systemBlur }
-    var selected by remember { mutableIntStateOf(0) }
+    var selected by remember { mutableIntStateOf(home ?: 0) }
+    LaunchedEffect(home) { if (home != null) selected = home }
     var tucked by remember { mutableStateOf(false) }
     LaunchedEffect(acts, draft.floating, draft.look.bounce, draft.tuckIn) {
         tucked = false
@@ -403,6 +411,7 @@ private fun BarsStage(draft: BarsDraft, change: (BarsDraft) -> Unit, dial: BarDi
 }
 
 private const val ACT_MS = 900L
+private const val LIFT_AFTER_MS = 260L
 
 // How far a Back gesture held to its end lowers the bars towards their place.
 private const val BACK_LOWERS = 0.3f
@@ -424,7 +433,7 @@ private fun BoxScope.BarHandle(dial: BarDial, draft: BarsDraft, change: (BarsDra
             val (x, up) = when (dial) {
                 BarDial.Width -> half to edge + heights.lower / 2
                 BarDial.Height -> 0 to edge + heights.lower
-                BarDial.Corners -> 18.dp.roundToPx() - half to edge + heights.lower - 12.dp.roundToPx()
+                BarDial.Corners -> 18.dp.roundToPx() - half to edge + heights.lower + (if (draft.look.joined) heights.upper else 0) - 12.dp.roundToPx()
                 BarDial.Edge -> 0 to edge
                 BarDial.Gap -> 0 to edge + heights.lower + gap
             }

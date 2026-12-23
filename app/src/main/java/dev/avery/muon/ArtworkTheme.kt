@@ -1,5 +1,6 @@
 package dev.avery.muon
 
+import android.util.LruCache
 import androidx.compose.animation.core.Animatable
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
@@ -29,18 +30,21 @@ import kotlin.math.abs
 @Composable
 internal fun ArtworkTheme(item: MediaItem?, content: @Composable () -> Unit) = CoverTheme(item?.mediaMetadata?.artworkUri?.toString(), content)
 
+// So a cover shown in a second place, or again, wears its colours from the first frame.
+private object KnownSeeds : LruCache<ArtworkRequest, Int>(16)
+
 @Composable
 internal fun CoverTheme(url: String?, content: @Composable () -> Unit) {
     val base = MaterialTheme.colorScheme
     val request = url?.let { ArtworkIdentities.request(it) }
     val context = LocalContext.current
     // Kept while the next cover's colour is worked out, so a skip fades rather than flashing the default.
-    var seed by remember { mutableStateOf<Int?>(null) }
-    var seededRequest by remember { mutableStateOf<ArtworkRequest?>(null) }
+    var seed by remember { mutableStateOf(request?.let { KnownSeeds[it] }) }
+    var seededRequest by remember { mutableStateOf(request.takeIf { seed != null }) }
     LaunchedEffect(request) {
         if (request == null) { seed = null; seededRequest = null; return@LaunchedEffect }
         artworkSeed(context, request)?.let { colour ->
-            ArtworkIdentities.ifCurrent(request) { seed = colour; seededRequest = request }
+            ArtworkIdentities.ifCurrent(request) { KnownSeeds.put(request, colour); seed = colour; seededRequest = request }
         }
     }
     // Between URLs the old colour fades; a URL reused for another song must not keep the last song's.
