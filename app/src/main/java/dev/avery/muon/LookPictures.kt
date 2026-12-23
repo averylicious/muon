@@ -15,13 +15,19 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -58,23 +64,34 @@ internal fun BarSurfacePictures(appearance: AppearanceSettings, options: List<Ba
     val floating = appearance.navBar == NavBarStyle.Floating
     PictureChoices(options, shown, ::barSurfaceLabel, enabled = { it != BarSurface.Frosted && it != BarSurface.Liquid || frosted },
         choose = appearance::chooseBarSurface) { surface ->
-        drawRect(colors.surfaceContainerLowest)
-        val stripe = size.height / 4f
-        listOf(colors.primary, colors.tertiaryContainer, colors.secondary, colors.primaryContainer).forEachIndexed { i, color ->
-            drawRoundRect(color, Offset(0f, stripe * i), Size(size.width, stripe - 2.dp.toPx()), CornerRadius(4.dp.toPx()))
-        }
+        val rows = listOf(colors.primary, colors.tertiaryContainer, colors.secondary, lerp(colors.primary, colors.surface, 0.45f))
         val inset = if (floating) 6.dp.toPx() else 0f
-        val at = Offset(inset, size.height - inset - BAR_PICTURE.toPx())
-        val bar = Size(size.width - 2 * inset, BAR_PICTURE.toPx())
+        val bar = Rect(inset, size.height - inset - BAR_PICTURE.toPx(), size.width - inset, size.height - inset)
         val corner = CornerRadius(if (floating) bar.height / 2f else 0f)
-        drawRoundRect(colors.surface, at, bar, corner, alpha = when (surface) {
-            BarSurface.Liquid -> 0.35f
-            BarSurface.Frosted -> 0.62f
-            BarSurface.Tinted -> 0.86f
-            BarSurface.Solid -> 1f
-        })
-        if (surface == BarSurface.Liquid) drawRoundRect(Color.White, at, bar, corner, alpha = 0.9f, style = Stroke(1.5.dp.toPx()))
+        val edge = Path().apply { addRoundRect(RoundRect(bar, corner)) }
+        drawPage(colors.surfaceContainerLowest, rows)
+        when (surface) {
+            BarSurface.Liquid -> {
+                // More of the page fits in than lies behind, as at the rim of a lens.
+                clipPath(edge) { scale(0.86f, 0.55f, bar.center) { drawPage(colors.surfaceContainerLowest, rows) } }
+                drawPath(edge, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.45f), Color.White.copy(alpha = 0.04f), Color.White.copy(alpha = 0.22f)), bar.top, bar.bottom))
+                drawPath(edge, Brush.verticalGradient(listOf(Color.White, Color.White.copy(alpha = 0.35f)), bar.top, bar.bottom), style = Stroke(1.5.dp.toPx()))
+            }
+            // Rows blurred run into each other, which is a gradient from one to the next.
+            BarSurface.Frosted -> {
+                drawPath(edge, Brush.verticalGradient(rows.takeLast(2), bar.top, bar.bottom))
+                drawPath(edge, colors.surfaceContainerHigh, alpha = 0.45f)
+            }
+            BarSurface.Tinted -> drawPath(edge, colors.surfaceContainerHigh, alpha = 0.8f)
+            BarSurface.Solid -> drawPath(edge, colors.surfaceContainerHigh)
+        }
     }
+}
+
+private fun DrawScope.drawPage(ground: Color, rows: List<Color>) {
+    drawRect(ground)
+    val row = size.height / rows.size
+    rows.forEachIndexed { i, color -> drawRoundRect(color, Offset(0f, row * i), Size(size.width, row - 3.dp.toPx()), CornerRadius(4.dp.toPx())) }
 }
 
 private val BAR_PICTURE = 26.dp
