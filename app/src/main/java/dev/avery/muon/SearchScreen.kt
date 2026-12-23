@@ -124,7 +124,7 @@ private fun ArtistAvatarRow(artists: List<LibraryArtist>, endpoint: ServerEndpoi
             Column(Modifier.width(96.dp).clip(RoundedCornerShape(16.dp))
                 .clickable(onClickLabel = "Open artist") { openArtist(artist) }.padding(vertical = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
-                ArtistAvatar(artist, side = 80.dp, endpoint = endpoint)
+                ArtistAvatar(artist, side = 80.dp, endpoint = endpoint, shape = artistShape(artist.key), covers = 1)
                 Text(artistLabel(artist.name), style = MaterialTheme.typography.labelLarge, maxLines = 1,
                     overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
                     modifier = Modifier.padding(top = 6.dp, start = 4.dp, end = 4.dp))
@@ -185,7 +185,7 @@ private fun SearchSuggestions(artists: List<LibraryArtist>, albums: List<Library
             contentType = { it.fold({ "artist" }, { "album" }) }) { suggestion ->
             suggestion.fold({ artist ->
                 ListItem(onClick = { openArtist(artist) },
-                    supportingContent = { Text("Artist") }, leadingContent = { ArtistAvatar(artist, side = 48.dp, endpoint = endpoint) },
+                    supportingContent = { Text("Artist") }, leadingContent = { ArtistAvatar(artist, side = 48.dp, endpoint = endpoint, shape = artistShape(artist.key), covers = 1) },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.padding(horizontal = 8.dp)

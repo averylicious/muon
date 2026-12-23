@@ -10,11 +10,13 @@ internal data class SavedGroup(val key: String, val name: String, val artist: St
     fun albumFace() = AlbumFace(key, name, artist, copies.firstNotNullOfOrNull { it.coverUrl() })
 
     /** An artist's newest covers, one from each album, as [artistCoverTracks] picks them. */
-    fun covers(count: Int): List<String> = copies.asReversed().filter { it.coverUrl() != null }
-        .distinctBy { copy -> copy.displaySong?.let(::albumKey) ?: copy.ref.handle }.take(count).mapNotNull { it.coverUrl() }
+    fun covers(count: Int): List<String> = savedCovers(copies.asReversed(), count)
 
     val playable: Boolean get() = copies.any { it.complete }
 }
+
+internal fun savedCovers(copies: List<SavedEntry>, count: Int): List<String> = copies.filter { it.coverUrl() != null }
+    .distinctBy { copy -> copy.displaySong?.let(::albumKey) ?: copy.ref.handle }.take(count).mapNotNull { it.coverUrl() }
 
 /** [groupArtists]' keys start so, and [groupAlbums]' never do. */
 internal fun isArtistGroup(key: String): Boolean = key.startsWith("artist:")

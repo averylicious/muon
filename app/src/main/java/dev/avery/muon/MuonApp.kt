@@ -99,6 +99,8 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
         LaunchedEffect(playerOpen) { if (!playerOpen) playerView = PlayerView.Cover }
         // Opened from Settings while Tauon is reachable; offline, the saved copies are the library.
         var savedOpen by rememberSaveable { mutableStateOf(false) }
+        // On this device was opened from Search, so closing it goes back there.
+        var savedFromSearch by rememberSaveable { mutableStateOf(false) }
         val library = rememberLibrarySettings()
         val context = LocalContext.current
         // Saved storage opens at launch; saves left unfinished by an earlier process stay stopped (RetainedDownloadIndex).
@@ -282,6 +284,12 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
         BackHandler(target != BackTarget.None) { goBack() }
         // Saved copies over Settings: Back closes them first, unless the player is over them.
         BackHandler(savedOpen && tab == Tab.Settings && !overlayOpen) { savedOpen = false }
+        LaunchedEffect(savedOpen, tab) {
+            if (savedFromSearch && (tab != Tab.Settings || !savedOpen)) {
+                if (tab == Tab.Settings) tab = Tab.Search
+                savedFromSearch = false
+            }
+        }
         // While the finger is carrying a closed player up, Back cancels that and nothing else: the
         // library underneath is hidden by the rising player and must not be navigated. Registered
         // after the app's own handler, so the dispatcher gives it the press while it is enabled.
@@ -951,8 +959,8 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                         songs?.takeIf { it.isNotEmpty() }?.let { SearchShortcut("Surprise me", "Shuffle everything", covers(it)) { playbackActions.playAll(it, true, songsSource) } },
                                         withLyrics.takeIf { it.isNotEmpty() }?.let { SearchShortcut("With lyrics", "Shuffle ${artistSongCount(it.size)}", covers(it)) { playbackActions.playAll(it, true, "lyrics") } },
                                         remixes.takeIf { it.isNotEmpty() }?.let { SearchShortcut("Remixes", artistSongCount(it.size), covers(it)) { query = REMIXES; searchOpen = true } },
-                                        saved.takeIf { it.isNotEmpty() }?.let { SearchShortcut("On this phone", artistSongCount(it.size), it.mapNotNull { copy -> copy.coverUrl() }.distinct().take(3)) {
-                                            tab = Tab.Settings; savedOpen = true; openedFromSearch = false
+                                        saved.takeIf { it.isNotEmpty() }?.let { SearchShortcut("On this phone", artistSongCount(it.size), savedCovers(it, 3)) {
+                                            tab = Tab.Settings; savedOpen = true; savedFromSearch = true; openedFromSearch = false
                                         } },
                                     ) }
                                     SearchScreen(query, { query = it }, searchOpen, { searchOpen = it }, search.searching,

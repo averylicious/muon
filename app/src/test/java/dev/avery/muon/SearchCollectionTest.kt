@@ -47,6 +47,13 @@ class SearchCollectionTest {
         assertEquals(SearchMatch.Album(long), bestMatch("faded", emptyList(), listOf(long), listOf(song("Faded"))))
     }
 
+    @Test fun aLaterWordLeadsOnlyWhenItIsTheOnlyOne() {
+        assertNull(bestMatch("remix", emptyList(), emptyList(), listOf(song("Stay (Remix)"), song("Hydroplane (Remix)"))))
+        assertEquals(SearchMatch.Song(song("Stay (Remix)")), bestMatch("remix", emptyList(), emptyList(), listOf(song("Stay (Remix)"), song("Other"))))
+        val garrix = artist("Martin Garrix", 42)
+        assertEquals(SearchMatch.Artist(garrix), bestMatch("garrix", listOf(garrix), emptyList(), listOf(song("Animals (Garrix Edit)"), song("Lions (Garrix Edit)"))))
+    }
+
     @Test fun nothingLeadsWhenNoWordStartsWithTheQuery() {
         assertNull(bestMatch("ade", listOf(artist("Fader", 1)), emptyList(), listOf(song("Faded"))))
         assertNull(bestMatch("", emptyList(), emptyList(), emptyList()))

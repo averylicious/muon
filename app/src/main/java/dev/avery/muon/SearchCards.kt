@@ -44,8 +44,8 @@ internal fun searchCloseness(name: String, query: String): Int {
  */
 internal fun bestMatch(query: String, artists: List<LibraryArtist>, albums: List<LibraryAlbum>, tracks: List<TauonTrack>): SearchMatch? {
     val artist = artists.maxByOrNull { searchCloseness(it.name, query) }
-    val album = albums.maxByOrNull { searchCloseness(it.title, query) }
-    val song = tracks.maxByOrNull { searchCloseness(it.title, query) }
+    val album = albums.closest(query) { it.title }
+    val song = tracks.closest(query) { it.title }
     val ranked = listOfNotNull(
         artist?.let { SearchMatch.Artist(it) to searchCloseness(it.name, query) },
         album?.takeIf { it.tracks.size > 1 }?.let { SearchMatch.Album(it) to searchCloseness(it.title, query) },
@@ -53,6 +53,13 @@ internal fun bestMatch(query: String, artists: List<LibraryArtist>, albums: List
         album?.takeIf { it.tracks.size <= 1 }?.let { SearchMatch.Album(it) to searchCloseness(it.title, query) },
     )
     return ranked.maxByOrNull { it.second }?.takeIf { it.second > 0 }?.first
+}
+
+// A match at a later word leads only when it is the only one: "remix" is in a great many titles.
+private inline fun <T> List<T>.closest(query: String, title: (T) -> String): T? {
+    val near = map { it to searchCloseness(title(it), query) }
+    val best = near.maxByOrNull { it.second } ?: return null
+    return best.first.takeIf { best.second > 1 || near.count { it.second == 1 } == 1 }
 }
 
 /** In its cover's colours, with the cover running off the end. */
