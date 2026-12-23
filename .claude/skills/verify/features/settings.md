@@ -1,6 +1,6 @@
 # Settings
 
-Settings shows the version, then the server connection, playback loudness, online lyrics, storage, appearance and navigation bar options, and ends with a note about Tauon's trusted-network API. It is drawn by `SettingsScreen.kt`. The stored choices are in `Appearance.kt` (appearance, bars, blur), `LibraryModel.kt` (connection), `ReplayGain.kt` (loudness), `SyncedLyrics.kt` (online lyrics) and `OfflineStore.kt` (cache limit and SD card).
+Settings shows the version, then the server connection, playback loudness, online lyrics, storage, appearance and navigation bar options, open-source licenses, and ends with a note about Tauon's trusted-network API. It is drawn by `SettingsScreen.kt`. The stored choices are in `Appearance.kt` (appearance, bars, blur), `LibraryModel.kt` (connection), `ReplayGain.kt` (loudness), `SyncedLyrics.kt` (online lyrics) and `OfflineStore.kt` (cache limit and SD card).
 
 ## Sub-features
 
@@ -12,7 +12,8 @@ Settings shows the version, then the server connection, playback loudness, onlin
 - `settings-appearance`: `Material You` or `Muon` palette, `Theme` (Auto, Light, Dark), `Pure black`.
 - `settings-nav`: `Navigation bar` `Edge to edge`/`Floating`; with Floating, sliders `Bar width`, `Tab height`, `Corners`, `Distance from edge`, `Gap` and `Bounce`, `Bars` `Separate`/`Joined`, `Tab labels` `All`/`Current`/`None`, and switches `Slide between tabs` and `Tuck in while scrolling`.
 - `settings-blur`: `Blur` switch, `Bar surface` `Liquid` (Android 17 QPR2 with `Floating` only)/`Frosted`/`Tinted`/`Solid`; with `Liquid`, `Start from` `Clear`/`Soft`/`Deep` and sliders `Bend`, `Glass blur`, `Tint` and `Shine`; `Android 17 backdrop blur` (only on Android 17 QPR2 with `Frosted`).
-- `settings-backdrop`: `Now Playing backdrop` (Static, Topo, Shapes, Hills), the last row. The [Now Playing lab](./backdrop-lab.md) has the rest.
+- `settings-backdrop`: `Now Playing backdrop` (Static, Topo, Shapes, Hills), the last Appearance row. The [Now Playing lab](./backdrop-lab.md) has the rest.
+- `settings-about`: `Open-source licenses` opens a sheet with a line about Tauon and LRCLIB, then `Third-party notices` and one row a license. A tap opens or closes its text in place, and its state reads `Open` or `Closed`.
 
 ## How to get to it (user POV)
 

@@ -29,10 +29,12 @@ Get **Muon Stable** from [Releases](https://github.com/averylicious/muon/release
 
 **Trusted home networks only.** Tauon's remote API has no authentication or encryption. Never expose port 7814 to the internet.
 
+Synced lyrics can also come from [LRCLIB](https://lrclib.net), if you turn that on in Settings.
+
 Setup help, features and contributor guides are in the [documentation](docs/README.md).
 
 ## About
 
 A personal, **vibe-coded hobby project**, made with AI coding assistants and human testing. Provided **as-is, without warranty or guaranteed support**; bugs and security issues may remain. Original code is [MIT licensed](LICENSE).
 
-[Third-party licenses](docs/licenses/README.md) apply to dependencies, fonts and icons. Music, artwork and lyrics belong to their owners. Muon is an independent client, not an official Tauon or Google product.
+[Third-party licenses](docs/licenses/README.md) apply to dependencies, fonts and icons, and are in the app under Settings. Music, artwork and lyrics belong to their owners. Muon is an independent client, not an official Tauon or Google product.

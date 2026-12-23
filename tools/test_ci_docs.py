@@ -14,6 +14,7 @@ UI_DOC = ROOT / 'docs' / 'features.md'
 FEATURE_MAP = ROOT / '.claude' / 'skills' / 'verify' / 'features'
 MAP_ENTRY = re.compile(r'- `[a-z-]+`: ')
 MAP_LABEL = re.compile(r"`(?:desc=)?([A-Z][A-Za-z' ]+)`")
+PACKAGED_LICENSES = ROOT / 'app' / 'src' / 'main' / 'assets' / 'licenses'
 BOLD = re.compile(r'\*\*([^*]+)\*\*')
 STRING_LITERAL = re.compile(r'"((?:[^"\\\n]|\\.)*)"')
 # How the app names a control: its lab rows, settings rows and menu items.
@@ -30,6 +31,14 @@ NOT_LABELS = {
     'all \u00b7 downloads \u00b7 cached', 'saving \u00b7 42%', 'when tauon can\'t be reached',
     'lossless streams', 'muon \u03b2',
 }
+
+
+
+def unlisted_libraries(build, notices):
+    """Maven groups the app is built with that the notices leave out. Libraries they bring along need a look by hand."""
+    groups = set(re.findall(r'^\s*implementation\((?:platform\()?"([^":]+):', build, re.M))
+    return sorted(group for group in groups
+                  if group not in notices and not (group.startswith('androidx.') and 'androidx.*' in notices))
 
 
 def app_text():
@@ -159,6 +168,22 @@ class DocsTest(unittest.TestCase):
                  and path.name != 'README.md']
         self.assertEqual(other, [], 'docs/design/current/ holds real device screenshots only; put proposals '
                                     'and mockups in docs/design/gen-N-<descriptor>/.')
+
+    def test_app_packages_the_same_licenses(self):
+        read = lambda folder: {path.name: path.read_bytes() for path in folder.glob('*.txt')}
+        packaged = read(PACKAGED_LICENSES)
+        self.assertEqual(read(ROOT / 'docs' / 'licenses'), packaged,
+                         'Copy docs/licenses/*.txt to app/src/main/assets/licenses/, so the app shows the same licenses.')
+        self.assertEqual(packaged['Muon-MIT.txt'], (ROOT / 'LICENSE').read_bytes(), 'Muon-MIT.txt is a copy of LICENSE.')
+
+    def test_every_library_is_in_the_notices(self):
+        self.assertEqual(unlisted_libraries((ROOT / 'app' / 'build.gradle.kts').read_text(),
+                                            (PACKAGED_LICENSES / 'THIRD-PARTY-NOTICES.txt').read_text()), [],
+                         'Add each library, its owner and its license to both copies of THIRD-PARTY-NOTICES.txt.')
+
+    def test_a_new_library_is_noticed(self):
+        build = 'implementation("androidx.media3:media3-session:1")\n    implementation("io.example:thing:2")\n    testImplementation("junit:junit:4")'
+        self.assertEqual(unlisted_libraries(build, 'Media3 (androidx.*)'), ['io.example'])
 
 
 if __name__ == '__main__':
