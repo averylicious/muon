@@ -9,7 +9,7 @@ The mini player sits above the tabs with the current song, a play button and Nex
 - `np-transport`: `Playback position` seek bar with elapsed and total time, `Shuffle` and `Repeat` toggles (`checked`/`unchecked`), `Previous`, `Play`/`Pause`, `Next track`.
 - `np-volume`: `Media volume` slider (the phone's media volume).
 - `np-tray`: with timed lyrics, the tray shows the line being sung as `desc=Lyrics`, and its round button is `desc=Up next`. Without them it shows the next song as `desc=Up next`, and the button is `desc=Lyrics`.
-- `np-cover-lyrics`: with timed lyrics, a tap on the cover moves them onto it, and another tap moves them back. Upright this needs `Tap cover` in the lab; sideways it also works with `Tray`, the default.
+- `np-cover-lyrics`: with timed lyrics, a tap on the cover moves them onto it, and another tap moves them back. Upright this needs the first `Lyrics while closed` choice in the [lab](./backdrop-lab.md); sideways it works by default.
 - `np-lyrics`: `Lyrics` view. Timed lyrics are one tappable row per line, and a tap seeks there. Plain lyrics are one block of text under a line that names their source.
 - `np-up-next`: `Up next` view: `Next up`, `<n> songs, <h> hours <m> min`, rows with `More options for <title>`. A tap on a row plays it. Its ⋮ offers `Play next` and `Remove from queue`.
 - `np-close`: `Collapse the player`, or dragging the top bar down, returns to the mini player. Back does too, but from Lyrics or Up next it returns to the cover first.
