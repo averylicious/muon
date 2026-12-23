@@ -63,6 +63,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -832,7 +834,12 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                                                         song.occurrenceKey, songsSource, model.activeQueueOrigin)
                                                                 }
                                                                 if (!songs.isNullOrEmpty()) SortBar("${songs.size} ${if (songs.size == 1) "song" else "songs"}",
-                                                                    SongOrder.entries, library.songOrder, { it.label }) {
+                                                                    SongOrder.entries, library.songOrder, { it.label }, beside = {
+                                                                        FilledIconButton(onClick = { playbackActions.playAll(songs, true, songsSource) },
+                                                                            enabled = player != null && songs.any { it.playable },
+                                                                            modifier = Modifier.size(width = 44.dp, height = 40.dp)
+                                                                                .semantics { contentDescription = "Shuffle all" }) { MuonIcon("shuffle", Modifier.size(20.dp)) }
+                                                                    }) {
                                                                     library.chooseSongOrder(it); songList = LazyListState()
                                                                 }
                                                                 // Plays on in the order shown; an order still being sorted is
@@ -868,8 +875,9 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                                                     artistOrigin = origin; artistKey = it.key; artistName = it.name
                                                                 }
                                                             }
-                                                            LibraryView.Playlists -> PlaylistRows(model.playlists, model.busy, playlistList,
-                                                                model.tracksByPlaylist, model.endpoint) {
+                                                            LibraryView.Playlists -> PlaylistsView(model.playlists, model.busy, playlistList,
+                                                                model.tracksByPlaylist, model.endpoint, canPlay = player != null,
+                                                                play = { list, tracks -> playbackActions.playAll(tracks, false, "playlist:${list.id}") }) {
                                                                 openOrigin = origin; openId = it
                                                             }
                                                         }

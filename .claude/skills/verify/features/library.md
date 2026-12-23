@@ -7,6 +7,8 @@ The Library tab greets the user by time of day and shows the desktop library in 
 - `library-views`: `Songs`, `Albums`, `Artists`, `Playlists` segmented buttons; the chosen one is `checked`.
 - `library-count`: a count line in Songs, Albums and Artists (`959 songs`, `890 albums`, `1141 artists`). Playlists shows a count per playlist instead.
 - `library-order`: the `Order: <label>` menu (Songs and Albums: Recently added, A–Z; Artists: Most songs, A–Z), remembered per view. Playlists has none. Songs in A–Z order adds a letter scroller at the edge.
+- `library-shuffle-all`: the round button beside the order in Songs, `desc=Shuffle all`. It replaces the queue.
+- `library-playlist-tile`: a playlist's cover tile opens it, and `desc=Play <playlist>` on the cover plays it from the top. It replaces the queue.
 - `library-jump-back-in`: `Jump back in` shelf atop Albums once three or more albums were played.
 - `library-page`: artist page (their picture in the top corner, `<n> albums, <n> songs`, `Albums` shelf, `Songs`), album page and playlist page, each with `Play`, `Shuffle`, `Save copies` and a size line (`Saves 42 songs, about 98 MB on this device.`).
 - `library-page-toolbar`: on artist and album pages, once Play scrolls away, a floating bar with Back, `Back to top`, `Shuffle`, `Play`. The Back label names where it goes: `Back to artists`, `Back to albums`, `Back to artist` or `Back to search`. A playlist page keeps `Back to playlists` at the top and has no floating bar.
