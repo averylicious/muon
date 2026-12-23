@@ -5,6 +5,7 @@ package dev.avery.muon
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import androidx.media3.exoplayer.offline.Download
 import androidx.media3.exoplayer.offline.DownloadManager
 import java.util.UUID
 
@@ -45,9 +46,8 @@ internal fun removalCost(id: String): Long = 2L * id.length + 128L
 
 /**
  * One process-owned, bounded batch of checked removals awaiting the real service's acknowledgement.
- * The services' command budget admits only [DOWNLOAD_REMOVAL_COUNT] removals per manager until it is idle,
- * so the batch sends at most that many at once and sends the next window only after the manager that ran
- * the last one reports idle. Each send carries a fresh single-use token bound to its exact shelf and ID.
+ * The services' command budget admits only [DOWNLOAD_REMOVAL_COUNT] removals per manager at a time, so the
+ * batch never has more than that many under way. Each send carries a fresh single-use token bound to its exact shelf and ID.
  * A timeout, process restart or replay grants nothing: a retired token's command becomes INIT. A window in
  * which nothing was accepted ends the batch, so a lasting refusal (a wrong card binding) does not spin.
  */
@@ -73,9 +73,13 @@ internal class DownloadRemovalDelivery(
         var windowShelf: Shelf? = null
         var windowSent = 0
         var windowAccepted = 0
+        /** Removals Media3 has accepted and not finished, on the watched shelf. */
+        var running = 0
+        /** Whether one has finished since the window was sent. */
+        var progressed = false
         var windowStarted = 0L
         val deadline = Runnable { expire(this) }
-        var idle: DownloadManager.Listener? = null
+        var watching: Pair<DownloadManager, DownloadManager.Listener>? = null
     }
     private var batch: Batch? = null
 
@@ -116,7 +120,7 @@ internal class DownloadRemovalDelivery(
         val current = batch ?: return
         val item = current.inFlight.remove(token) ?: return
         when {
-            accepted && item.claimed -> { current.accepted++; current.windowAccepted++ }
+            accepted && item.claimed -> { current.accepted++; current.windowAccepted++; current.running++ }
             unconfirmed -> current.unconfirmed++
             // Refused before Media3: unchanged. Retried in a later window only while others make progress.
             item.attempts < REMOVAL_ATTEMPTS -> current.waiting.addLast(item)
@@ -134,16 +138,19 @@ internal class DownloadRemovalDelivery(
         if (batch !== current) return
         if (current.waiting.isEmpty()) { finish(current); return }
         val shelf = current.waiting.first().target.shelf
+        watch(current, shelf)
+        val room = window - current.running
         val chosen = ArrayList<Item>(window)
         val rest = ArrayDeque<Item>()
         while (current.waiting.isNotEmpty()) {
             val item = current.waiting.removeFirst()
-            if (chosen.size < window && item.target.shelf === shelf) chosen += item else rest.addLast(item)
+            if (chosen.size < room && item.target.shelf === shelf) chosen += item else rest.addLast(item)
         }
         current.waiting.addAll(rest)
         current.windowShelf = shelf
         current.windowSent = 0
         current.windowAccepted = 0
+        current.progressed = false
         current.windowStarted = clock()
         main.removeCallbacks(current.deadline)
         if (!runCatching { main.postDelayed(current.deadline, timeout) }.getOrDefault(false)) {
@@ -175,25 +182,38 @@ internal class DownloadRemovalDelivery(
         // Nothing accepted although something was sent: a lasting refusal or an uncertain service. Stop.
         if (current.windowSent > 0 && current.windowAccepted == 0) { finish(current); return }
         if (current.waiting.isEmpty()) { finish(current); return }
-        val manager = current.windowShelf?.manager
-        // The next window waits until the manager that ran this one is idle, when its removal budget resets.
-        main.post {
-            synchronized(this) {
-                if (batch !== current) return@synchronized
-                if (manager == null || manager.isIdle) { sendWindow(current); return@synchronized }
-                val listener = object : DownloadManager.Listener {
-                    override fun onIdle(downloadManager: DownloadManager) {
-                        downloadManager.removeListener(this)
-                        synchronized(this@DownloadRemovalDelivery) {
-                            if (current.idle === this) current.idle = null
-                            sendWindow(current)
-                        }
-                    }
+        main.post { advance(current) }
+    }
+
+    // Main thread. The next window goes while the last removal of this one still runs: an idle manager stops its
+    // service, and Android refuses to start another once Muon is in the background.
+    @Synchronized private fun advance(current: Batch) {
+        if (batch !== current || current.inFlight.isNotEmpty() || current.waiting.isEmpty()) return
+        if (current.windowShelf?.manager?.isIdle != false) current.running = 0
+        if (current.running == 0 || current.running == 1 && current.progressed) sendWindow(current)
+    }
+
+    private fun watch(current: Batch, shelf: Shelf) {
+        if (current.watching?.first === shelf.manager) return
+        unwatch(current)
+        current.running = 0
+        val listener = object : DownloadManager.Listener {
+            override fun onDownloadRemoved(downloadManager: DownloadManager, download: Download) {
+                synchronized(this@DownloadRemovalDelivery) {
+                    if (current.watching?.first === downloadManager) current.running--
+                    current.progressed = true
                 }
-                current.idle = listener
-                manager.addListener(listener)
+                advance(current)
             }
+            override fun onIdle(downloadManager: DownloadManager) = advance(current)
         }
+        current.watching = shelf.manager to listener
+        main.post { shelf.manager.addListener(listener) }
+    }
+
+    private fun unwatch(current: Batch) {
+        current.watching?.let { (manager, listener) -> main.post { manager.removeListener(listener) } }
+        current.watching = null
     }
 
     @Synchronized private fun expire(expected: Batch) {
@@ -204,7 +224,7 @@ internal class DownloadRemovalDelivery(
         if (batch !== current) return
         batch = null
         main.removeCallbacks(current.deadline)
-        current.idle?.let { listener -> current.windowShelf?.manager?.let { m -> main.post { m.removeListener(listener) } } }
+        unwatch(current)
         // Sent without a confirmation: Media3 may have queued it. Never reported as unchanged.
         val unconfirmed = current.unconfirmed + current.inFlight.size
         current.inFlight.clear()

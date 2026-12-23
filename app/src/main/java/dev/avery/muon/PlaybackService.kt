@@ -29,9 +29,10 @@ import androidx.media3.extractor.text.SubtitleParser
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import java.nio.ByteBuffer
+import kotlinx.coroutines.runBlocking
 
 @androidx.annotation.OptIn(UnstableApi::class)
-class PlaybackService : MediaSessionService() {
+open class PlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
     // SharedPreferences keeps its listeners only weakly.
     private var loudnessListener: SharedPreferences.OnSharedPreferenceChangeListener? = null
@@ -58,13 +59,22 @@ class PlaybackService : MediaSessionService() {
         player.setShuffleOrder(QueueShuffleOrder())
         if ((applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0) player.addAnalyticsListener(EventLogger("MuonPlayer"))
         player.addListener(object : Player.Listener {
-            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                PlaybackBeat.onTrackChanged(mediaItem?.mediaId)
-                if (mediaItem == null || OfflineStore.phoneOnlyView || isSavedHandle(mediaItem.mediaId)) return
-                val extras = mediaItem.mediaMetadata.extras
-                OfflineStore.copyPlayed(this@PlaybackService, mediaItem.mediaId, extras?.getByteArray(SONG_EXTRA),
+            private var kept = false
+            // Only once it is asked to play: a queue restored paused must not download anything.
+            private fun keepPlayedCopy() {
+                val item = player.currentMediaItem ?: return
+                if (kept || !player.playWhenReady || OfflineStore.phoneOnlyView || isSavedHandle(item.mediaId)) return
+                kept = true
+                val extras = item.mediaMetadata.extras
+                OfflineStore.copyPlayed(this@PlaybackService, item.mediaId, extras?.getByteArray(SONG_EXTRA),
                     lyrics = extras?.getBoolean(LYRICS_EXTRA) == true)
             }
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                PlaybackBeat.onTrackChanged(mediaItem?.mediaId)
+                kept = false
+                keepPlayedCopy()
+            }
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) = keepPlayedCopy()
             override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
                 // From the playing song, so everything else is still to come.
                 if (shuffleModeEnabled && player.mediaItemCount > 0)
@@ -119,6 +129,7 @@ class PlaybackService : MediaSessionService() {
             })
         fun persistQueueNow() {
             val snapshot = capturePersistedQueue(player)
+            if (snapshot != null) awaitingRestore = false else if (awaitingRestore) return
             runCatching { queueWriter.execute { queueStore.write(snapshot) } }
         }
         // Restore paused before the session exists (no prepare/network until Play). Saved items are
@@ -128,14 +139,16 @@ class PlaybackService : MediaSessionService() {
                 player.setMediaItems(restored.items, restored.index, restored.positionMs)
             } else {
                 val handler = Handler(player.applicationLooper)
-                runCatching {
-                    admission.execute {
-                        val admitted = filterAdmittedQueue(restored) { OfflineStore.admitsSaved(this, it) } ?: return@execute
-                        handler.post {
-                            if (player.mediaItemCount == 0) {
-                                player.setMediaItems(admitted.items, admitted.index, admitted.positionMs)
-                            }
-                        }
+                awaitingRestore = true
+                admission.execute {
+                    // Storage that failed to open says nothing about the copies: the stored queue stays for the next start.
+                    val checked = runCatching { filterAdmittedQueue(restored, ::admitsSaved) }
+                    if (checked.isSuccess) handler.post {
+                        if (session == null) return@post
+                        awaitingRestore = false
+                        val admitted = checked.getOrNull()
+                        if (admitted != null && player.mediaItemCount == 0)
+                            player.setMediaItems(admitted.items, admitted.index, admitted.positionMs)
                     }
                 }
             }
@@ -159,17 +172,25 @@ class PlaybackService : MediaSessionService() {
                 OkHttpDataSource.Factory(Transport.metadataClient))))
             .setSessionActivity(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
-            .setCallback(PlaybackSessionCallback({ OfflineStore.admitsSaved(this, it) },
+            .setCallback(PlaybackSessionCallback(::admitsSaved,
                 admission, player, restoreQueue = { queueStore.read() })).build()
     }
     // Admission reads an index row, so it stays off the session's main thread.
     private val admission = java.util.concurrent.Executors.newSingleThreadExecutor()
+    // Main thread only. Until the stored queue's saved copies are checked, an empty player is not an empty queue.
+    private var awaitingRestore = false
+    protected open suspend fun awaitStorage() { OfflineStore.await(this) }
+    // Worker thread only. A start by Bluetooth or the system has no screen to open saved storage first.
+    private fun admitsSaved(ref: SavedRef): Boolean {
+        runBlocking { awaitStorage() }
+        return OfflineStore.admitsSaved(this, ref)
+    }
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session
     override fun onDestroy() {
         loudnessListener?.let { getSharedPreferences(ReplayGainSettings.FILE, MODE_PRIVATE)
             .unregisterOnSharedPreferenceChangeListener(it) }; loudnessListener = null
         val finalQueue = session?.player?.let(::capturePersistedQueue)
-        runCatching { queueWriter.execute { queueStore.write(finalQueue) } }
+        if (finalQueue != null || !awaitingRestore) runCatching { queueWriter.execute { queueStore.write(finalQueue) } }
         queueWriter.shutdown()
         runCatching { queueWriter.awaitTermination(1_500, java.util.concurrent.TimeUnit.MILLISECONDS) }
         session?.run { player.release(); release() }; session = null
@@ -183,7 +204,7 @@ fun TauonTrack.mediaItem(endpoint: ServerEndpoint): MediaItem = MediaItem.Builde
     .setUri(endpoint.url("/api1/file/$id"))
     .setMediaMetadata(MediaMetadata.Builder().setTitle(title).setArtist(displayCredits(artist)).setAlbumTitle(album)
         .setAlbumArtist(displayCredits(albumArtist))
-        // Queue display only. Seek/Now Playing must keep using the player's stream duration.
+        // Shown until the stream's own length is known.
         .setDurationMs(durationMs.takeIf { it > 0 })
         .setArtworkUri(android.net.Uri.parse(liveArtworkUrl(endpoint)))
         // Lets the service keep a played copy the offline library can list.

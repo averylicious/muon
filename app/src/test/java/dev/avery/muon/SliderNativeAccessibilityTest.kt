@@ -99,6 +99,18 @@ class SliderNativeAccessibilityTest {
         assertFalse(waiting.info.actionList.any { it.id == SET_PROGRESS })
     }
 
+    @Test fun aSongOfUnknownLengthHasAnEmptyBarAndItsRealTime() {
+        val item = MediaItem.Builder().setMediaId("accessibility-fixture")
+            .setMediaMetadata(MediaMetadata.Builder().setTitle("Fixture song").build()).build()
+        show {
+            NowPlayingOverlay(PlaybackUi(item = item, duration = 0L), position = { 47_000L }, revision = { 0 },
+                player = null, dismiss = null, collapse = {})
+        }
+        val seek = nativeSlider("Playback position")
+        assertEquals("0:47 of 0:00", seek.info.stateDescription?.toString())
+        assertRange(seek.info, 0f, 1f, 0f)
+    }
+
     @Test fun mediaVolumePurposeAndProgressActionBelongToTheSameNativeSeekBar() {
         var changed: Int? = null
         show { MediaVolumeSlider(MediaVolumeState(2, 12, 7, false), { changed = it }) }

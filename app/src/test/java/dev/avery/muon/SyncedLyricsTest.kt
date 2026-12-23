@@ -12,6 +12,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SyncedLyricsTest {
+    @Test fun anAbsurdOffsetNeitherCrashesNorMovesTheWordsOutOfReach() {
+        assertEquals(1_000L, parseLrc("[offset:99999999999999999999]\n[00:01.00]a")!!.single().atMs)
+        assertEquals(700_000L, parseLrc("[offset:-9000000000]\n[01:40.00]a")!!.single().atMs)
+    }
+
     @Test fun parsesStampsInTimeOrder() {
         val lines = parseLrc("[00:12.50]Second\n[00:01.00]First\n[01:02.345]Third")!!
         assertEquals(listOf(LyricLine(1_000, "First"), LyricLine(12_500, "Second"), LyricLine(62_345, "Third")), lines)

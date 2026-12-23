@@ -57,6 +57,7 @@ class DownloadRemovalDeliveryTest {
     private val services = mutableListOf<ServiceController<*>>()
     private val storeField = OfflineStore::class.java.getDeclaredField("store").apply { isAccessible = true }
     private var previousStore: Any? = null
+    @Volatile private var holdRemoval: Pair<String, java.util.concurrent.CountDownLatch>? = null
     private val app get() = RuntimeEnvironment.getApplication()
     private val payload = ByteArray(4096) { (it % 251).toByte() }
     private val unconfirmedSingle = "Muon couldn't confirm that copy's removal. Check Saved copies before trying again."
@@ -119,6 +120,39 @@ class DownloadRemovalDeliveryTest {
         assertEquals("Removing 7 saved copies.", ShadowToast.getTextOfLatestToast())
         onPhone.forEach { assertNull(phone.manager.downloadIndex.getDownload(it)); assertTrue(phone.cache.getCachedSpans(it).isEmpty()) }
         onCard.forEach { assertNull(card.manager.downloadIndex.getDownload(it)); assertTrue(card.cache.getCachedSpans(it).isEmpty()) }
+    }
+
+    @Test fun theNextWindowGoesWhileTheServiceIsStillKeptAliveByTheLastRemoval() {
+        // As [watchShelf] does: each finished removal makes room for another.
+        phone.manager.addListener(object : DownloadManager.Listener {
+            override fun onDownloadRemoved(downloadManager: DownloadManager, download: Download) =
+                phone.serviceCommandBudget.onDownloadRemoved(downloadManager, download)
+        })
+        val ids = (1..6).map { "saved/kept-alive-$it" }.onEach { complete(phone, it) }
+        val service = phoneService()
+        drain()
+        assertEquals(OfflineStore.RemoveAllPlan(6, 0), OfflineStore.removeAllNow(app))
+        val first = drain()
+        val slow = first.last().getStringExtra(DownloadService.KEY_CONTENT_ID)!!
+        val release = java.util.concurrent.CountDownLatch(1)
+        holdRemoval = slow to release
+        try {
+            first.forEachIndexed { i, intent -> service.get().onStartCommand(intent, 0, i + 1) }
+            var next = emptyList<Intent>()
+            val deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(10)
+            while (next.isEmpty() && System.nanoTime() < deadline) {
+                shadowOf(Looper.getMainLooper()).idle()
+                next = drain()
+                Thread.sleep(2)
+            }
+            assertFalse("The slow removal still runs", phone.manager.isIdle)
+            assertEquals(2, next.size)
+            next.forEachIndexed { i, intent -> service.get().onStartCommand(intent, 0, 10 + i) }
+        } finally { release.countDown() }
+        awaitSettledAndDrain(phone.manager)
+        ids.forEach { assertNull(phone.manager.downloadIndex.getDownload(it)) }
+        assertFalse(store.removalDelivery.busy)
+        assertEquals("Removing 6 saved copies.", ShadowToast.getTextOfLatestToast())
     }
 
     @Test fun aLastingRefusalEndsAfterOneWindowKeepsEveryOriginalAndALaterRetryRemovesThem() {
@@ -327,7 +361,10 @@ class DownloadRemovalDeliveryTest {
             object : Downloader {
                 override fun download(progressListener: Downloader.ProgressListener?) = error("No downloading in this fixture")
                 override fun cancel() = Unit
-                override fun remove() { cache.removeResource(request.customCacheKey ?: request.id) }
+                override fun remove() {
+                    holdRemoval?.let { (id, release) -> if (id == request.id) release.await(10, java.util.concurrent.TimeUnit.SECONDS) }
+                    cache.removeResource(request.customCacheKey ?: request.id)
+                }
             }
         }
         return Shelf(cache, DownloadManager(app, DefaultDownloadIndex(database, name), downloaders), service).also(shelves::add)
