@@ -71,6 +71,7 @@ At rest, Search shows your recent searches, top artists and recent albums. Typin
   - **Blur** puts Now Playing on its blurred cover, blurs the library behind the player and the song menu, and frosts the mini player and navigation bar in portrait. Turn it off if the app stutters. The library blur and frosted bars need Android 12 or newer.
   - **Bar surface** makes the bars **Frosted**, **Tinted** or **Solid**. Frosted uses more battery. Floating bars on Android 17 QPR2 can also be **Liquid**, the default there: glass that bends what is behind its edges. Other phones start with Frosted. For Liquid, start from **Clear**, **Soft** or **Deep**, then set **Bend**, **Glass blur**, **Tint** and **Shine**.
   - **Now Playing backdrop** picks what moves behind Now Playing: **Static**, **Topo**, **Shapes** or **Hills**. The sliders icon in Now Playing opens the **Now Playing lab**, which tunes it while a song plays.
+- **About:** **Open-source licenses** lists the projects Muon is built on, with the full text of each license.
 
 ## Even out volume
 

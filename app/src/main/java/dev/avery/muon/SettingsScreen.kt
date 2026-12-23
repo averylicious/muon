@@ -44,6 +44,7 @@ internal fun SettingsScreen(model: LibraryModel, appearance: AppearanceSettings,
     var confirmDisconnect by rememberSaveable { mutableStateOf(false) }
     var confirmClear by rememberSaveable { mutableStateOf(false) }
     var confirmClearPlayed by rememberSaveable { mutableStateOf(false) }
+    var showLicenses by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
     // Flattening every playlist is O(library). Do it when the library changes, never while scrolling.
     val trackCount = remember(model.playlists, model.tracksByPlaylist) { model.allTracks.size }
@@ -98,6 +99,12 @@ internal fun SettingsScreen(model: LibraryModel, appearance: AppearanceSettings,
             GroupLabel("Appearance")
             AppearanceGroup(appearance)
 
+            GroupLabel("About")
+            SettingsGroup {
+                SettingsRow(index = 0, count = 1, headline = "Open-source licenses", leading = rowIcon("info"),
+                    trailing = { MuonIcon("forward") }, onClick = { showLicenses = true })
+            }
+
             PrivacyNote()
         }
     }
@@ -111,6 +118,7 @@ internal fun SettingsScreen(model: LibraryModel, appearance: AppearanceSettings,
         text = { Text("Deletes ${formatBytes(PlayedCacheState.used)} of songs cached while listening. Your Tauon library isn't changed.") },
         confirmButton = { TextButton(onClick = { confirmClearPlayed = false; OfflineStore.clearPlayed(context) }) { Text("Clear") } },
         dismissButton = { TextButton(onClick = { confirmClearPlayed = false }) { Text("Cancel") } })
+    if (showLicenses) LicensesSheet { showLicenses = false }
     if (confirmDisconnect) DisconnectDialog(model.address, dismiss = { confirmDisconnect = false }) {
         confirmDisconnect = false
         disconnect()
