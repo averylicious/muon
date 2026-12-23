@@ -982,6 +982,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
             ArtworkTheme(song.item) {
             // Captured here, where the cover's scheme is in force, for the mini player's face below.
             val tinted = MaterialTheme.colorScheme
+            SideEffect { PlaybackBeat.tellDrums = appearance.backdropTellDrums }
             PlayerHost(sheet, open = playerShown, backdrop = { modifier ->
                     NowPlayingBackdrop(song.item?.mediaMetadata?.artworkUri?.toString(), appearance.backdropStyle,
                         appearance.backdropGround, appearance.backdropOpacity, appearance.backdropTaperSec,

@@ -5,6 +5,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.audio.TeeAudioProcessor
 import java.nio.ByteBuffer
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.exp
@@ -53,6 +54,25 @@ private const val SNAP_KICK_CLICK_US = 60_000L
 /** A snap is the highest rise of this many windows on either side, so it is known that much later. */
 internal const val SNAP_REACH = 3
 internal const val SNAP_RELEASE_SEC = 0.07f
+// What the bands hear at once is a guess: bass notes, voices and synths rise as sharply as drums. [DrumEar] settles
+// each hit a moment later, still well before it is heard. How sure it has to be of a kick, a snare and a hat:
+private val DRUM_SURE = floatArrayOf(0.45f, 0.4f, 0.4f)
+private const val DRUM_REACH = 2
+private const val DRUM_GAP_FRAMES = 7
+// The bands and the ear date the same hit this far apart at most.
+private const val DRUM_SAME_US = 45_000L
+private const val DRUM_MEMORY_SEC = 4f
+// While drums play, any other note moves the backdrop this much as it would alone, and a snare this much as a kick.
+private const val NOTE_SHARE = 0.35f
+private const val SNARE_SHARE = 0.55f
+// The faintest drum's share of the strongest, so each one shows.
+private const val DRUM_LEAST = 0.6f
+private const val KICK_LEAST = 0.8f
+private const val HAT_SHARE = 0.45f
+private const val HIT_SLOTS = 64
+// More than sound in the output's buffer and in any release, at the closest two hits come.
+private const val HIT_LOOK_BACK = 24
+private const val HIT_RISE_US = 10_000L
 // Macro intensity: 400 ms RMS compared in dB against a slowly adapting track peak ceiling.
 private const val MACRO_RMS_SEC = 0.40f
 private const val MACRO_ATTACK_SEC = 0.65f
@@ -73,6 +93,56 @@ internal const val BEAT_HEARD_COAST_US = 100_000L
 internal const val BEAT_DISPLAY_LEAD_US = 35_000L
 
 private fun toDb(rms: Float): Float = 20f * log10(max(rms, 1e-6f))
+
+// Hits by when they sound, each fading over [releaseSec]. One thread writes; any may read.
+private class BeatHits(private val releaseSec: Float) {
+    private val stamps = LongArray(HIT_SLOTS)
+    private val strengths = FloatArray(HIT_SLOTS)
+    // Every change to a hit is published by setting this again.
+    private val written = AtomicLong()
+
+    fun add(us: Long, strength: Float) {
+        val n = written.get()
+        val i = (n % HIT_SLOTS).toInt()
+        stamps[i] = us
+        strengths[i] = strength
+        written.set(n + 1)
+    }
+
+    /** Makes the hit nearest [us] at least [strength] strong, or adds one where none is near. */
+    fun settle(us: Long, strength: Float) {
+        val n = written.get()
+        var near = -1
+        for (k in n - 1 downTo max(0L, n - HIT_LOOK_BACK)) {
+            val i = (k % HIT_SLOTS).toInt()
+            if (abs(stamps[i] - us) <= DRUM_SAME_US && (near < 0 || abs(stamps[i] - us) < abs(stamps[near] - us))) near = i
+        }
+        if (near < 0) add(us, strength) else {
+            strengths[near] = max(strengths[near], strength)
+            written.set(n)
+        }
+    }
+
+    /** The strongest of the hits fading at [us]. They need not have been added in the order they sound. */
+    fun at(us: Long): Float {
+        val n = written.get()
+        var level = 0f
+        for (k in n - 1 downTo max(0L, n - HIT_LOOK_BACK)) {
+            val i = (k % HIT_SLOTS).toInt()
+            val since = us - stamps[i]
+            level = max(level, strengths[i] * when {
+                since >= 0L -> exp(-since / 1e6f / releaseSec)
+                since > -HIT_RISE_US -> 1f + since.toFloat() / HIT_RISE_US
+                else -> 0f
+            })
+        }
+        return level
+    }
+
+    fun clear() {
+        written.set(0L)
+    }
+}
 
 /**
  * Proportional kick onsets ([pulseAtUs]) and slow dB intensity ([macroAtUs]), 0..1, from little-endian PCM.
@@ -112,7 +182,6 @@ internal class BassBeatTracker(private val slots: Int = 256) {
     private val snapSums = FloatArray(3)
     private val snapPrev = FloatArray(3)
     private var snapAverage = 0f
-    private var snapEnvelope = 0f
     private var sinceSnap = SNAP_GAP_WINDOWS
     // The last windows' rises, what each had to beat, and how present the song was, newest last.
     private val rises = FloatArray(2 * SNAP_REACH + 1)
@@ -146,14 +215,27 @@ internal class BassBeatTracker(private val slots: Int = 256) {
     private var frames = 0L
     @Volatile private var gainOffsetDb = 0f
     private val stamps = LongArray(slots)
-    private val pulses = FloatArray(slots)
-    private val snaps = FloatArray(slots)
+    private val pulses = BeatHits(BEAT_RELEASE_SEC)
+    private val snaps = BeatHits(SNAP_RELEASE_SEC)
+    // Writer only: how sharply the kick's bands rose in each window, and how present the song was.
+    private val punches = FloatArray(slots)
+    private val presences = FloatArray(slots)
+    private val ear by lazy(LazyThreadSafetyMode.NONE) { DrumEar() }
+    private var earRate = 0
+    // The last frames of what the ear made of each kind, newest last.
+    private val drums = Array(DrumEar.KINDS) { FloatArray(2 * DRUM_REACH + 1) }
+    private val sinceDrum = IntArray(DrumEar.KINDS)
+    private var lastKickUs = Long.MIN_VALUE / 2
+    private var drumsHeard = 0f
     private val macros = FloatArray(slots)
     private val activities = FloatArray(slots)
     // Publishes the ring: entries below it are complete.
     @Volatile private var written = 0L
 
     val started get() = startUs != C.TIME_UNSET
+
+    /** Off, every sharp rise counts as it did before the ear. Any thread. */
+    @Volatile var tellDrums = true
 
     fun setGainOffsetDb(db: Float) {
         gainOffsetDb = if (db.isFinite()) db.coerceIn(-24f, 24f) else 0f
@@ -213,6 +295,8 @@ internal class BassBeatTracker(private val slots: Int = 256) {
         forgetFastLevels()
         if (resetMacro) resetMacroState()
         written = 0L
+        pulses.clear()
+        snaps.clear()
     }
 
     /** Resets the adaptive dB reference and macro intensity for a new track (including gapless transitions). */
@@ -237,7 +321,6 @@ internal class BassBeatTracker(private val slots: Int = 256) {
         snapHigh1 = 0f
         snapHigh2 = 0f
         snapSums.fill(0f)
-        snapEnvelope = 0f
         snapAverage = 0f
         sinceSnap = SNAP_GAP_WINDOWS
         risesHeard = 0
@@ -258,6 +341,15 @@ internal class BassBeatTracker(private val slots: Int = 256) {
         warmedUp = false
         envelope = 0f
         lastHitUs = Long.MIN_VALUE / 2
+        earRate = 0
+        forgetDrums()
+    }
+
+    private fun forgetDrums() {
+        drums.forEach { it.fill(0f) }
+        sinceDrum.fill(DRUM_GAP_FRAMES)
+        lastKickUs = Long.MIN_VALUE / 2
+        drumsHeard = 0f
     }
 
     /** Counts [buffer]'s frames without reading a sample, so the stream clock stays exact. */
@@ -274,6 +366,14 @@ internal class BassBeatTracker(private val slots: Int = 256) {
         val frameBytes = size * channels
         val start = buffer.position()
         val count = (buffer.limit() - start) / frameBytes
+        val listen = tellDrums
+        if (!listen) {
+            earRate = 0
+            drumsHeard = 0f
+        } else if (earRate != rate) {
+            ear.configure(rate)
+            earRate = rate
+        }
         for (f in 0 until count) {
             val base = start + f * frameBytes
             var sum = 0f
@@ -303,6 +403,7 @@ internal class BassBeatTracker(private val slots: Int = 256) {
             fullSum += mono * mono
             frames++
             if (++windowCount == windowFrames) endWindow(startUs + (frames - windowFrames / 2) * 1_000_000L / rate)
+            if (listen && ear.hear(mono)) settleDrums()
         }
     }
 
@@ -389,11 +490,14 @@ internal class BassBeatTracker(private val slots: Int = 256) {
         val instPresence = ((instDb - (refFullDb - 17.0f)) / 9.0f).coerceIn(0f, 1f)
         val gate = 0.15f + 0.85f * max(macroLevel, instPresence)
         val x = ((flux - BEAT_FLUX_DEADZONE) / BEAT_FLUX_SPAN).coerceIn(0f, 1f)
-        val target = x * x * (3f - 2f * x) * gate
+        val punch = x * x * (3f - 2f * x)
+        val target = punch * gate
         activitySum *= activityKeep
+        var hit = false
         if (target > BEAT_MIN_TARGET && stampUs - lastHitUs >= BEAT_REFRACTORY_US && target > envelope) {
             envelope = target
             lastHitUs = stampUs
+            hit = true
             activitySum += 0.45f + 0.55f * target
         } else {
             envelope *= releaseKeep
@@ -405,14 +509,71 @@ internal class BassBeatTracker(private val slots: Int = 256) {
             n = 0L
             lastHitUs = Long.MIN_VALUE / 2
             risesHeard = 0
+            pulses.clear()
+            snaps.clear()
+            forgetDrums()
         }
         val i = (n % slots).toInt()
-        if (n >= SNAP_REACH) snaps[((n - SNAP_REACH) % slots).toInt()] = snapBefore(rise, gate, stampUs) else snapBefore(rise, gate, stampUs)
+        if (hit) pulses.add(stampUs, target * (1f - (1f - NOTE_SHARE) * drumming()))
+        lookForSnap(rise, gate, stampUs)
         stamps[i] = stampUs
-        pulses[i] = envelope
+        punches[i] = punch
+        // The ear hears a drum at any loudness, silence's own noise included.
+        presences[i] = if (fullRms < BEAT_RMS_FLOOR) 0f else gate
         macros[i] = macroLevel
         activities[i] = activity
         written = n + 1
+    }
+
+    // 0..1, whether the song has drums to follow just now.
+    private fun drumming() = ((drumsHeard - 1f) / 3f).coerceIn(0f, 1f)
+
+    // Takes in the ear's newest frame and acts on the one [DRUM_REACH] before it, where a kind peaked there.
+    private fun settleDrums() {
+        val hop = windowFrames
+        val us = startUs + (frames - ear.halfWindow - (ear.behind + DRUM_REACH) * hop) * 1_000_000L / rate
+        drumsHeard *= exp(-windowSec / DRUM_MEMORY_SEC)
+        for (kind in drums.indices) {
+            drums[kind].copyInto(drums[kind], 0, 1)
+            drums[kind][2 * DRUM_REACH] = ear.heard[kind]
+        }
+        for (kind in drums.indices) {
+            sinceDrum[kind]++
+            val near = drums[kind]
+            val sure = near[DRUM_REACH]
+            if (sure <= DRUM_SURE[kind] || sinceDrum[kind] < DRUM_GAP_FRAMES || near.any { it > sure }) continue
+            // A kick has a click of its own, up where the snares and hats are.
+            if (kind != DrumEar.KICK && (us - lastKickUs < DRUM_SAME_US || drums[DrumEar.KICK].any { it > DRUM_SURE[DrumEar.KICK] })) continue
+            sinceDrum[kind] = 0
+            settle(kind, us, (sure - DRUM_SURE[kind]) / (1f - DRUM_SURE[kind]))
+        }
+    }
+
+    private fun settle(kind: Int, us: Long, sureness: Float) {
+        var punch = 0f
+        var presence = 0f
+        var k = written - 1
+        while (k >= max(0L, written - slots + 1)) {
+            val i = (k-- % slots).toInt()
+            if (stamps[i] < us - DRUM_SAME_US) break
+            if (stamps[i] > us + DRUM_SAME_US) continue
+            punch = max(punch, punches[i])
+            presence = max(presence, presences[i])
+        }
+        if (presence == 0f) return
+        fun sized(part: Float, least: Float = DRUM_LEAST) = presence * (least + (1f - least) * part)
+        when (kind) {
+            DrumEar.KICK -> {
+                lastKickUs = us
+                pulses.settle(us, sized(punch, KICK_LEAST))
+            }
+            DrumEar.SNARE -> {
+                pulses.settle(us, SNARE_SHARE * sized(sureness))
+                snaps.settle(us, sized(sureness))
+            }
+            else -> snaps.settle(us, HAT_SHARE * sized(sureness))
+        }
+        if (kind != DrumEar.HAT) drumsHeard++
     }
 
     // How far the upper bands rose in the window just ended, each in its own logarithm.
@@ -428,8 +589,8 @@ internal class BassBeatTracker(private val slots: Int = 256) {
         return sum
     }
 
-    // Takes in the newest window's [rise] and gives the snap level [SNAP_REACH] windows before it.
-    private fun snapBefore(rise: Float, gate: Float, stampUs: Long): Float {
+    // Takes in the newest window's [rise] and marks a snap where the one [SNAP_REACH] windows before it stands out.
+    private fun lookForSnap(rise: Float, gate: Float, stampUs: Long) {
         rises.copyInto(rises, 0, 1)
         bars.copyInto(bars, 0, 1)
         gates.copyInto(gates, 0, 1)
@@ -439,26 +600,21 @@ internal class BassBeatTracker(private val slots: Int = 256) {
         snapAverage += (rise - snapAverage) * (1f - exp(-windowSec / SNAP_AVERAGE_SEC))
         risesHeard++
         sinceSnap++
-        snapEnvelope *= exp(-windowSec / SNAP_RELEASE_SEC)
         val at = rises[SNAP_REACH]
         val highest = risesHeard >= rises.size && rises.indices.all { if (it < SNAP_REACH) rises[it] < at else rises[it] <= at }
-        if (highest && at > bars[SNAP_REACH] && sinceSnap >= SNAP_GAP_WINDOWS) {
-            sinceSnap = 0
-            val atUs = stampUs - (SNAP_REACH * windowSec * 1e6f).toLong()
-            if (abs(atUs - lastHitUs) >= SNAP_KICK_CLICK_US)
-                snapEnvelope = max(snapEnvelope, ((at - SNAP_DOUBTFUL) / (SNAP_SURE - SNAP_DOUBTFUL)).coerceIn(0.12f, 1f) * gates[SNAP_REACH])
-        }
-        return snapEnvelope
+        if (!highest || at <= bars[SNAP_REACH] || sinceSnap < SNAP_GAP_WINDOWS) return
+        sinceSnap = 0
+        val atUs = stampUs - (SNAP_REACH * windowSec * 1e6f).toLong()
+        val alone = 1f - drumming()
+        if (alone > 0f && abs(atUs - lastHitUs) >= SNAP_KICK_CLICK_US)
+            snaps.add(atUs, alone * ((at - SNAP_DOUBTFUL) / (SNAP_SURE - SNAP_DOUBTFUL)).coerceIn(0.12f, 1f) * gates[SNAP_REACH])
     }
 
-    /**
-     * The pulse at [streamUs], interpolated between windows. Before the oldest kept window it is 0; past
-     * the newest it decays as a released hit would.
-     */
-    fun pulseAtUs(streamUs: Long): Float = sampleRing(streamUs, pulses, releaseSec = BEAT_RELEASE_SEC)
+    /** The pulse at [streamUs]. Kicks settle about 0.1 s behind the newest sound fed in. */
+    fun pulseAtUs(streamUs: Long): Float = pulses.at(streamUs)
 
-    /** As [pulseAtUs], for snares, claps and hats. The newest [SNAP_REACH] windows are not known yet. */
-    fun snapAtUs(streamUs: Long): Float = sampleRing(streamUs, snaps, releaseSec = SNAP_RELEASE_SEC, behind = SNAP_REACH)
+    /** As [pulseAtUs], for snares, claps and hats. */
+    fun snapAtUs(streamUs: Long): Float = snaps.at(streamUs)
 
     /**
      * Slow song intensity (0..1) at [streamUs], synced to the same heard clock as [pulseAtUs]. Holds its
@@ -469,19 +625,17 @@ internal class BassBeatTracker(private val slots: Int = 256) {
     /** Rhythmic onset density (0..1) at [streamUs], distinguishing slow ballads from fast ramps and drops. */
     fun activityAtUs(streamUs: Long): Float = sampleRing(streamUs, activities)
 
-    // Past the newest window a value decays over [releaseSec], or holds without one.
-    private fun sampleRing(streamUs: Long, values: FloatArray, releaseSec: Float? = null, behind: Int = 0): Float {
-        val n = written - behind
+    // Interpolated between windows, holding past the newest. Before the oldest kept it is 0.
+    private fun sampleRing(streamUs: Long, values: FloatArray): Float {
+        val n = written
         if (n <= 0L) return 0f
         // One slot short of the ring, as the writer may be refilling the oldest.
-        val oldest = max(0L, n + behind - slots + 1)
+        val oldest = max(0L, n - slots + 1)
         var k = n - 1
         while (k >= oldest && stamps[(k % slots).toInt()] > streamUs) k--
         if (k < oldest) return 0f
         val i = (k % slots).toInt()
-        val value = if (k == n - 1) {
-            if (releaseSec != null) values[i] * exp(-(streamUs - stamps[i]) / 1e6f / releaseSec) else values[i]
-        } else {
+        val value = if (k == n - 1) values[i] else {
             val j = ((k + 1) % slots).toInt()
             val span = stamps[j] - stamps[i]
             if (span <= 0L) values[i] else values[i] + (values[j] - values[i]) * ((streamUs - stamps[i]).toFloat() / span)
@@ -579,6 +733,9 @@ internal object PlaybackBeat {
             heardAtNanos = nowNanos
         }
     }
+
+    /** Whether drums count for more than other notes. */
+    var tellDrums by tracker::tellDrums
 
     /** Each call needs one [release]. */
     fun observe() {
