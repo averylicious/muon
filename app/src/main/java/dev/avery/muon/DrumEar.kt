@@ -172,7 +172,7 @@ internal class DrumEar(private val weights: DrumEarWeights = DrumEarWeights.bund
             for (value in inputs) sum += weights.first[w++] * value
             current[c] = max(0f, sum)
         }
-        for ((i, layer) in weights.layers.withIndex()) through(layer, histories[i], i)
+        for (i in weights.layers.indices) through(weights.layers[i], histories[i], i)
         for (kind in 0 until KINDS) {
             var sum = weights.lastBias[kind]
             for (c in 0 until width) sum += weights.last[kind * width + c] * current[c]
