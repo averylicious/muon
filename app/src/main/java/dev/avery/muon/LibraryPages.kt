@@ -117,6 +117,13 @@ internal fun Modifier.leaving(leaving: Boolean): Modifier = if (!leaving) this e
         }
     }
 
+/**
+ * The seekable page state hears of a closed page a frame late, so the page is composed once more with its data
+ * already gone and the transition not yet [leaving]. A page a Back gesture previews is [arriving], not closing.
+ */
+internal fun pageClosing(leaving: Boolean, arriving: Boolean, shown: LibraryPage, open: LibraryPage): Boolean =
+    leaving || !arriving && shown.key != open.key
+
 private class Kept<T>(var value: T)
 
 /**
