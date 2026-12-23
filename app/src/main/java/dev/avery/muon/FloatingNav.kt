@@ -135,6 +135,8 @@ internal class TuckScroll(private val tuckPx: Float, private val untuckPx: Float
 // Tabs a second.
 private const val DROPLET_FULL_STRETCH = 9f
 
+private const val FIELD_FILL = 0.94f
+
 /** How much of the gap above the tabs is open while they come in: all of it from halfway, so tucking never closes it. */
 internal fun tabsGapShare(height: Int, full: Int): Float = if (full <= 0) 0f else (2f * height / full).coerceIn(0f, 1f)
 
@@ -195,7 +197,8 @@ internal fun FloatingTabs(labels: List<String>, selected: Int, select: (Int) -> 
     val tapped = remember { mutableStateOf(false) }
     val rest = animateFloatAsState(if (search?.chosen == true) 1f else 0f, motionSpatialFull(), label = "search rest").value.coerceIn(0f, 1f) * (1f - tuck)
     val open = animateFloatAsState(if (typing) 1f else 0f, motionSpatialFull(), label = "search open").value.coerceIn(0f, 1f)
-    Surface(color = Color.Transparent, contentColor = colors.onSurface, modifier = modifier.fillMaxWidth()) {
+    // What is typed must stay readable over a list, however clear the glass is.
+    Surface(color = colors.surfaceContainerHigh.copy(alpha = FIELD_FILL * open), contentColor = colors.onSurface, modifier = modifier.fillMaxWidth()) {
         BoxWithConstraints(Modifier.padding(TABS_PADDING).then(if (look.slide && tuck == 0f && !typing) Modifier.slideTabs(labels.size, place, settle,
             hold = { held = it }, select = { if (it != selected) select(it) }) else Modifier)) {
             fun widths(folded: Float) = tabWidths(maxWidth.value, labels.size, selected, folded, tabHeight.value, search?.index ?: 0, rest, open)
@@ -225,7 +228,7 @@ internal fun FloatingTabs(labels: List<String>, selected: Int, select: (Int) -> 
                     Box(Modifier.width(cells[index].dp).height(tabHeight)) {
                     Column(Modifier.fillMaxSize()
                         .graphicsLayer { alpha = if (chosen) 1f - asField else (1f - only) * (1f - open) }.clip(corner)
-                        .then(if (labelled) Modifier else Modifier.semantics { contentDescription = label })
+                        .then(if (labelled && rest == 0f) Modifier else Modifier.semantics { contentDescription = label })
                         .then(if (typing) Modifier.clearAndSetSemantics {} else Modifier.selectable(selected = chosen, role = Role.Tab) {
                             if (only > 0.5f) expand() else if (chosen && index == search?.index) { tapped.value = true; search.setOpen(true) } else select(index)
                         }),
@@ -235,7 +238,7 @@ internal fun FloatingTabs(labels: List<String>, selected: Int, select: (Int) -> 
                         CompositionLocalProvider(LocalContentColor provides ink) {
                             icon(index)
                             Text(label, style = MaterialTheme.typography.labelMedium.overGlass(), maxLines = 1, softWrap = false,
-                                modifier = (if (labelled) Modifier else Modifier.clearAndSetSemantics {})
+                                modifier = (if (labelled && rest == 0f) Modifier else Modifier.clearAndSetSemantics {})
                                     .graphicsLayer { alpha = (1f - tuck) * shown * (1f - rest) }.layout { measurable, constraints ->
                                     val placeable = measurable.measure(constraints)
                                     layout(placeable.width, (placeable.height * (1f - tuck) * shown * (1f - rest)).roundToInt()) { placeable.place(0, 0) }
@@ -260,7 +263,8 @@ private fun SearchField(search: SearchTab, open: Float, tapped: MutableState<Boo
             if (!search.open) {
                 // The tab under it takes the tap.
                 Box(Modifier.padding(start = 18.dp, end = 12.dp)) { MuonIcon("search", Modifier.size(22.dp)) }
-                Text("Search", Modifier.clearAndSetSemantics {}, style = style, maxLines = 1, softWrap = false)
+                Text(search.query.ifBlank { "Search" }, Modifier.weight(1f).padding(end = 18.dp).clearAndSetSemantics {}, style = style, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis)
                 return@Row
             }
             IconButton(onClick = { search.setOpen(false) }, modifier = Modifier.semantics { contentDescription = "Back" }) { MuonIcon("back") }
