@@ -249,6 +249,9 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
     /** Under [backdropBeatReactive]: kicks speed the motion up and it coasts down between them. */
     var backdropBeatSpeed by mutableStateOf(prefs.getBoolean(KEY_BACKDROP_BEAT_SPEED, true))
         private set
+    /** Under [backdropBeatReactive]: [DrumEar] tells drums from other notes. */
+    var backdropTellDrums by mutableStateOf(prefs.getBoolean(KEY_BACKDROP_TELL_DRUMS, true))
+        private set
     var backdropPauseFade by mutableStateOf(backdropPauseFadeFrom(prefs.getString(KEY_BACKDROP_PAUSE_FADE, null)))
         private set
     /** The lines and shapes go soft as a pause tapers, where blur is on. */
@@ -354,6 +357,12 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
         prefs.edit().putBoolean(KEY_BACKDROP_BEAT_PULSE, enabled).apply()
     }
 
+    fun chooseBackdropTellDrums(enabled: Boolean) {
+        if (enabled == backdropTellDrums) return
+        backdropTellDrums = enabled
+        prefs.edit().putBoolean(KEY_BACKDROP_TELL_DRUMS, enabled).apply()
+    }
+
     fun chooseBackdropBeatSpeed(enabled: Boolean) {
         if (enabled == backdropBeatSpeed) return
         backdropBeatSpeed = enabled
@@ -434,6 +443,7 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
         backdropBeatReactive = true
         backdropBeatPulse = true
         backdropBeatSpeed = true
+        backdropTellDrums = true
         backdropPauseFade = backdropPauseFadeFrom(null)
         backdropPauseBlur = true
         backdropPauseBlurDp = BACKDROP_PAUSE_BLUR_DEFAULT_DP
@@ -447,6 +457,7 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
         prefs.edit().remove(KEY_BACKDROP_STYLE).remove(KEY_BACKDROP_GROUND).remove(KEY_BACKDROP_OPACITY)
             .remove(KEY_BACKDROP_TAPER).remove(KEY_BACKDROP_PLAY_RISE)
             .remove(KEY_BACKDROP_BEAT_REACTIVE).remove(KEY_BACKDROP_BEAT_PULSE).remove(KEY_BACKDROP_BEAT_SPEED)
+            .remove(KEY_BACKDROP_TELL_DRUMS)
             .remove(KEY_BACKDROP_PAUSE_FADE).remove(KEY_BACKDROP_PAUSE_BLUR).remove(KEY_BACKDROP_PAUSE_BLUR_DP)
             .remove(KEY_VIBRANT_MINI_PLAYER).remove(KEY_BACKDROP_GLASS_CONTROLS).remove(KEY_BACKDROP_FOCUS_ZONE)
             .remove(KEY_BACKDROP_SOFT_INK).remove(KEY_BACKDROP_LOWER_BLUR)
@@ -519,6 +530,7 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
         const val KEY_BACKDROP_BEAT_REACTIVE = "backdrop_beat_reactive"
         const val KEY_BACKDROP_BEAT_PULSE = "backdrop_beat_pulse"
         const val KEY_BACKDROP_BEAT_SPEED = "backdrop_beat_speed"
+        const val KEY_BACKDROP_TELL_DRUMS = "backdrop_tell_drums"
         const val KEY_BACKDROP_PAUSE_FADE = "backdrop_pause_fade"
         const val KEY_BACKDROP_PAUSE_BLUR = "backdrop_pause_blur"
         const val KEY_BACKDROP_PAUSE_BLUR_DP = "backdrop_pause_blur_dp"

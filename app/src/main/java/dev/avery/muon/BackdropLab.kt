@@ -163,6 +163,8 @@ private fun BackdropLab(appearance: AppearanceSettings, playing: Boolean) {
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         LabSwitch("Beat pulse", appearance.backdropBeatPulse,
             supporting = if (style == BackdropStyle.Hills) "Kicks move the lines, loud parts raise the hills" else "Contour swell and ridge glow on kicks") { appearance.chooseBackdropBeatPulse(it) }
+        LabSwitch("Tell drums apart", appearance.backdropTellDrums,
+            supporting = "Kicks and snares count more than bass and voices") { appearance.chooseBackdropTellDrums(it) }
         LabSwitch("Beat speed", appearance.backdropBeatSpeed,
             supporting = "Pace tracks song energy, kicks add groove") { appearance.chooseBackdropBeatSpeed(it) }
     }

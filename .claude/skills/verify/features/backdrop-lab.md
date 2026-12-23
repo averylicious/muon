@@ -1,6 +1,6 @@
 # Now Playing lab
 
-The Now Playing lab is a sheet over Now Playing that tunes the moving backdrop while the song plays. Every change applies and saves at once. It is drawn by `BackdropLab.kt`. The backdrop itself is drawn by `LivingBackdrop.kt` (styles and motion), `ShapeField.kt` (how the drifting shapes bump) and `CoverBackdrop.kt` (cover wash), and `PlaybackBeat.kt` reads the beat from the player's audio. `Appearance.kt` stores the choices.
+The Now Playing lab is a sheet over Now Playing that tunes the moving backdrop while the song plays. Every change applies and saves at once. It is drawn by `BackdropLab.kt`. The backdrop itself is drawn by `LivingBackdrop.kt` (styles and motion), `ShapeField.kt` (how the drifting shapes bump) and `CoverBackdrop.kt` (cover wash), and `PlaybackBeat.kt` reads the beat from the player's audio, where `DrumEar.kt` tells drums from other notes. `Appearance.kt` stores the choices.
 
 ## Sub-features
 
@@ -9,7 +9,7 @@ The Now Playing lab is a sheet over Now Playing that tunes the moving backdrop w
 - `lab-lyrics`: with `New`. `On the cover`: sliders `Active size`, `Inactive size`, `Inactive opacity`, `Inactive blur`, `Gap at the bottom` and `Shadow`, then `Cover lines` and `While swiping the cover` `Fade away`/`Stay`. `Open lyrics`: `Look` `Blur`/`Spotlight`/`Sing`/`Stage`/`Wheel`, sliders `Open active size`, `Open inactive size`, `Open inactive opacity` and `Open inactive blur`, then `Lines kept clear each side`.
 - `lab-header`: `Now Playing lab`, `Play` or `Pause`, and `Reset`, which puts back the page on show, except `Theme`.
 - `lab-look`: `Theme` (Auto, Light, Dark), `Style` (Static, Topo, Shapes, Hills), `Ground` (Auto, Tonal, Vibrant) and the `Opacity` slider.
-- `lab-motion`: `Pause taper` and `Play ramp` sliders, and the `Beat reactive`, `Beat pulse` and `Beat speed` switches.
+- `lab-motion`: `Pause taper` and `Play ramp` sliders, and the `Beat reactive`, `Beat pulse`, `Tell drums apart` and `Beat speed` switches. `Tell drums apart` makes kicks and snares count for more than bass, voices and synths.
 - `lab-pause`: `On pause` (Keep, Dim, Hide), the `Blur on pause` switch and the `Pause blur` slider.
 - `lab-legibility`: `Focus zone`, `Soft line ink` and `Lower blur` switches.
 - `lab-surfaces`: `Vibrant mini player` and `Glass controls` switches.
