@@ -288,6 +288,19 @@ class PlaybackSessionCallbackTest {
         worker.next(); assertEquals(1, retry.get().size); assertEquals(2, reads)
     }
 
+    @Test fun theNextSavedChangeIsAcceptedTheMomentTheOneBeforeItIsAnswered() {
+        val worker = HeldAdmission()
+        val bounded = PlaybackSessionCallback({ true }, worker)
+        val own = controller(uid = Process.myUid())
+        val first = bounded.onAddMediaItems(session, own, mutableListOf(saved("one")))
+        lateinit var second: ListenableFuture<MutableList<MediaItem>>
+        // As Media3 does with a controller's queued commands.
+        first.addListener({ second = bounded.onAddMediaItems(session, own, mutableListOf(saved("two"))) }, { it.run() })
+        worker.next()
+        assertFalse(second.isDone)
+        worker.next(); assertEquals(1, second.get().size)
+    }
+
     @Test fun cancellationDoesNotFreeAStillQueuedWorkerSlot() {
         val worker = HeldAdmission(); var reads = 0
         val bounded = PlaybackSessionCallback({ reads++; true }, worker)

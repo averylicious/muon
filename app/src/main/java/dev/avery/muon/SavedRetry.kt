@@ -43,7 +43,8 @@ private inline fun matchRetry(entry: SavedEntry, endpoint: ServerEndpoint?, cand
         ?: RetryMatch.Changed
 }
 
-private fun sameSong(live: TauonTrack, saved: TauonTrack): Boolean = live.id == saved.id && live.title == saved.title &&
+/** Everything Tauon lists about a song agrees, so its reused track number does not name another one. */
+internal fun sameSong(live: TauonTrack, saved: TauonTrack): Boolean = live.id == saved.id && live.title == saved.title &&
     live.artist == saved.artist && live.album == saved.album && live.albumArtist == saved.albumArtist &&
     live.trackNumber == saved.trackNumber && live.durationMs == saved.durationMs
 

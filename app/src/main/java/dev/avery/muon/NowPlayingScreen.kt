@@ -858,7 +858,9 @@ private fun SeekControls(mediaId: String, position: () -> Long, duration: Long, 
     buffering: Boolean, player: MediaController?, moving: () -> Boolean = { false }) {
     var scrub by remember(mediaId) { mutableStateOf<Float?>(null) }
     val range = duration.coerceAtLeast(1).toFloat()
-    val elapsed = scrub ?: position().toFloat().coerceIn(0f, range)
+    // With no length to measure against, the bar stays empty while the time still counts.
+    val elapsed = scrub ?: if (duration > 0) position().toFloat().coerceIn(0f, range) else 0f
+    val time = formatTime(if (duration > 0) elapsed.toLong() else position())
     var stalled by remember(mediaId) { mutableStateOf(false) }
     LaunchedEffect(mediaId, buffering) {
         stalled = false
@@ -890,7 +892,7 @@ private fun SeekControls(mediaId: String, position: () -> Long, duration: Long, 
                 }.semantics {
                     // Keep the purpose on the native SeekBar, including merged slider nodes.
                     text = AnnotatedString("Playback position")
-                    stateDescription = "${formatTime(elapsed.toLong())} of ${formatTime(duration)}"
+                    stateDescription = "$time of ${formatTime(duration)}"
                 })
             // Decorative only; native seek actions stay on the slider underneath. Scrubbing
             // immediately restores its thumb, and the times keep the same measured positions.
@@ -901,7 +903,7 @@ private fun SeekControls(mediaId: String, position: () -> Long, duration: Long, 
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(formatTime(elapsed.toLong()), style = MaterialTheme.typography.labelSmall)
+            Text(time, style = MaterialTheme.typography.labelSmall)
             Text(formatTime(duration), style = MaterialTheme.typography.labelSmall)
         }
     }
