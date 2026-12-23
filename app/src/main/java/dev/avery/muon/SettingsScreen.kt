@@ -37,7 +37,7 @@ private val GroupOuterCorner = 20.dp
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun SettingsScreen(model: LibraryModel, appearance: AppearanceSettings, openSaved: () -> Unit = {},
+internal fun SettingsScreen(model: LibraryModel, appearance: AppearanceSettings, openSaved: () -> Unit = {}, offlineNote: OfflineNote? = null,
     disconnect: () -> Unit) {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
     // Survives rotation and process death: a half-answered destructive question should not vanish.
@@ -68,7 +68,8 @@ internal fun SettingsScreen(model: LibraryModel, appearance: AppearanceSettings,
             .padding(horizontal = 16.dp).padding(bottom = 24.dp + LocalUnderBars.current),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             // A failed refresh keeps the previous library on screen; this says why it is stale.
-            model.error?.let { ErrorCard(it, "Retry", quiet = model.offline, modifier = Modifier) { model.connect() } }
+            if (offlineNote != null) OfflineNoteRow(offlineNote)
+            else model.error?.let { ErrorCard(it, "Retry", modifier = Modifier) { model.connect() } }
             if (debuggable) DiagnosticBuildBanner()
 
             GroupLabel("Connection")
