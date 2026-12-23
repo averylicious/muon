@@ -50,9 +50,11 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.toIntSize
 import kotlin.math.PI
 import kotlin.math.sin
 
@@ -127,11 +129,13 @@ internal fun BarSurfacePictures(appearance: AppearanceSettings, options: List<Ba
         if (surface == BarSurface.Liquid && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
             through?.renderEffect = LiquidLens().effect(LensKey(glass, listOf(GlassPane(bar, radius)), null, density * BAR_SCALE, dark)).asComposeRenderEffect()
         val rim = liquidRim(glass, dark)
+        // Recorded while drawing with the drawing scope's own density, a layer asks that scope for it and never returns.
+        val own = Density(density, fontScale)
         onDrawBehind {
             val at = clock.value
             drawTiles(tiles, outlines, mark, colors.background, at)
             if (through != null) {
-                through.record { drawTiles(tiles, outlines, mark, colors.background, at) }
+                through.record(own, layoutDirection, size.toIntSize()) { drawTiles(tiles, outlines, mark, colors.background, at) }
                 clipPath(edge) { drawLayer(through) }
             }
             drawPath(edge, colors.surfaceContainerHigh, alpha = when (surface) {
