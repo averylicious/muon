@@ -235,7 +235,7 @@ internal fun FloatingTabs(labels: List<String>, selected: Int, select: (Int) -> 
                         .then(when {
                             typing -> Modifier
                             // A chosen tab offers a screen reader nothing to tap, but this one opens.
-                            chosen && index == search?.index -> Modifier.semantics { selected = true }.clickable(onClickLabel = "Type a search") {
+                            chosen && index == search?.index -> Modifier.semantics { this.selected = true }.clickable(onClickLabel = "Type a search") {
                                 if (only > 0.5f) expand() else { tapped.value = true; search.setOpen(true) }
                             }
                             else -> Modifier.selectable(selected = chosen, role = Role.Tab) { if (only > 0.5f) expand() else select(index) }
