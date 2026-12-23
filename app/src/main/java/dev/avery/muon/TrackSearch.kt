@@ -2,6 +2,9 @@ package dev.avery.muon
 
 internal const val SEARCH_DEBOUNCE_MS = 120L
 
+/** What the Remixes shortcut searches for. */
+internal const val REMIXES = "remix"
+
 /** Scans the whole library: call off the main thread and keep it allocation-light. */
 internal fun searchTracks(tracks: List<TauonTrack>, query: String, checkpoint: () -> Unit = {}): List<TauonTrack> {
     val needle = query.trim()

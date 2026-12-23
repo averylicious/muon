@@ -45,7 +45,7 @@ internal fun SearchScreen(query: String, onQuery: (String) -> Unit, expanded: Bo
     searching: Boolean, topArtists: List<LibraryArtist>, newAlbums: List<LibraryAlbum>, endpoint: ServerEndpoint?,
     openArtist: (LibraryArtist) -> Unit, openAlbum: (LibraryAlbum) -> Unit,
     recent: List<String> = emptyList(), submit: (String) -> Unit = {}, clearRecent: () -> Unit = {},
-    results: @Composable () -> Unit) {
+    shortcuts: List<SearchShortcut> = emptyList(), results: @Composable () -> Unit) {
     val keyboard = LocalSoftwareKeyboardController.current
     // Leaving for a page puts the keyboard away first, so it is not waiting over the page.
     val toArtist = { a: LibraryArtist -> keyboard?.hide(); openArtist(a) }
@@ -59,7 +59,7 @@ internal fun SearchScreen(query: String, onQuery: (String) -> Unit, expanded: Bo
     Box(Modifier.fillMaxSize()) {
         if (!expanded) SearchBrowse(topArtists, newAlbums, endpoint, toArtist, toAlbum,
             Modifier.fillMaxSize().padding(top = if (under) 0.dp else SEARCH_BAR_ROOM), recent, again, clearRecent,
-            top = if (under) SEARCH_BAR_ROOM else 0.dp)
+            top = if (under) SEARCH_BAR_ROOM else 0.dp, shortcuts)
         // Behind the collapsed pill: with Android 17 QPR2's backdrop, a uniform blur faded out downwards;
         // when Tinted, a band of the page's own colour.
         if (under && !expanded) Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(SEARCH_BAR_ROOM + SEARCH_EDGE_FADE)
@@ -136,8 +136,8 @@ private fun ArtistAvatarRow(artists: List<LibraryArtist>, endpoint: ServerEndpoi
 @Composable
 private fun SearchBrowse(artists: List<LibraryArtist>, albums: List<LibraryAlbum>, endpoint: ServerEndpoint?,
     openArtist: (LibraryArtist) -> Unit, openAlbum: (LibraryAlbum) -> Unit, modifier: Modifier,
-    recent: List<String>, again: (String) -> Unit, clearRecent: () -> Unit, top: Dp = 0.dp) {
-    if (artists.isEmpty() && albums.isEmpty() && recent.isEmpty()) {
+    recent: List<String>, again: (String) -> Unit, clearRecent: () -> Unit, top: Dp = 0.dp, shortcuts: List<SearchShortcut> = emptyList()) {
+    if (artists.isEmpty() && albums.isEmpty() && recent.isEmpty() && shortcuts.isEmpty()) {
         Box(modifier.padding(bottom = LocalUnderBars.current).padding(32.dp), contentAlignment = Alignment.Center) {
             Text("Your collection, one search away.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -146,6 +146,10 @@ private fun SearchBrowse(artists: List<LibraryArtist>, albums: List<LibraryAlbum
     val albumRows = remember(albums) { albums.chunked(3) }
     LazyColumn(modifier, contentPadding = PaddingValues(top = top, bottom = 16.dp + LocalUnderBars.current)) {
         if (recent.isNotEmpty()) item(key = "recent", contentType = "recent") { RecentSearchChips(recent, again, clearRecent) }
+        if (shortcuts.isNotEmpty()) {
+            item(key = "shortcuts-label", contentType = "label") { SectionHeading("Shortcuts") }
+            item(key = "shortcuts", contentType = "shortcuts") { SearchShortcuts(shortcuts) }
+        }
         if (artists.isNotEmpty()) {
             item(key = "artists-label", contentType = "label") { SectionHeading("Artists") }
             item(key = "artists", contentType = "artists") { ArtistAvatarRow(artists, endpoint, openArtist) }
@@ -247,10 +251,21 @@ internal fun topArtists(artists: List<LibraryArtist>, count: Int = 10, checkpoin
 internal fun newestAlbums(albums: List<LibraryAlbum>, count: Int = 9, checkpoint: () -> Unit = {}): List<LibraryAlbum> =
     sortAlbums(albums.filter { checkpoint(); it.title.isNotBlank() }, AlbumOrder.Added, checkpoint = checkpoint).take(count)
 
-/** Adds nothing, not even the Songs heading, when neither artists nor albums matched. */
-internal fun LazyListScope.searchCollection(artists: List<LibraryArtist>, albums: List<LibraryAlbum>,
-    endpoint: ServerEndpoint?, openArtist: (LibraryArtist) -> Unit, openAlbum: (LibraryAlbum) -> Unit) {
-    if (artists.isEmpty() && albums.isEmpty()) return
+/** Adds nothing, not even the Songs heading, when only songs matched. [best] has its own place above the shelves. */
+internal fun LazyListScope.searchCollection(best: SearchMatch?, foundArtists: List<LibraryArtist>, foundAlbums: List<LibraryAlbum>,
+    endpoint: ServerEndpoint?, canPlay: Boolean, play: (SearchMatch) -> Unit, openArtist: (LibraryArtist) -> Unit, openAlbum: (LibraryAlbum) -> Unit) {
+    if (best != null) item(key = "search:best", contentType = "best") {
+        BestMatchCard(best, endpoint, canPlay, play = { play(best) }) {
+            when (best) {
+                is SearchMatch.Artist -> openArtist(best.artist)
+                is SearchMatch.Album -> openAlbum(best.album)
+                is SearchMatch.Song -> play(best)
+            }
+        }
+    }
+    val artists = foundArtists.filter { it != (best as? SearchMatch.Artist)?.artist }
+    val albums = foundAlbums.filter { it != (best as? SearchMatch.Album)?.album }
+    if (best == null && artists.isEmpty() && albums.isEmpty()) return
     if (artists.isNotEmpty()) {
         item(key = "search:artists", contentType = "label") { SectionHeading("Artists") }
         item(key = "search:artist-row", contentType = "artists") { ArtistAvatarRow(artists, endpoint, openArtist) }

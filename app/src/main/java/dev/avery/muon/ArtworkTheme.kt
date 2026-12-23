@@ -27,9 +27,11 @@ import kotlin.math.abs
  * text keeps its contrast whatever the cover.
  */
 @Composable
-internal fun ArtworkTheme(item: MediaItem?, content: @Composable () -> Unit) {
+internal fun ArtworkTheme(item: MediaItem?, content: @Composable () -> Unit) = CoverTheme(item?.mediaMetadata?.artworkUri?.toString(), content)
+
+@Composable
+internal fun CoverTheme(url: String?, content: @Composable () -> Unit) {
     val base = MaterialTheme.colorScheme
-    val url = item?.mediaMetadata?.artworkUri?.toString()
     val request = url?.let { ArtworkIdentities.request(it) }
     val context = LocalContext.current
     // Kept while the next cover's colour is worked out, so a skip fades rather than flashing the default.
