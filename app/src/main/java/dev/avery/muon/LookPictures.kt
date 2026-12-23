@@ -48,6 +48,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
@@ -73,13 +74,17 @@ internal fun <T> PictureChoices(options: List<T>, chosen: T, label: (T) -> Strin
                     .padding(PictureInset).clip(RoundedCornerShape(15.dp))) {
                     Box(Modifier.fillMaxSize().drawWithCache { picture(option) })
                 }
-                Text(label(option), style = MaterialTheme.typography.labelLarge, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
-                    textAlign = TextAlign.Center, maxLines = 1, softWrap = false, modifier = Modifier.padding(vertical = 6.dp),
-                    autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = MaterialTheme.typography.labelLarge.fontSize))
+                FittedLabel(label(option), MaterialTheme.typography.labelLarge.copy(fontWeight = if (on) FontWeight.Bold else FontWeight.Medium), Modifier.padding(vertical = 6.dp))
             }
         }
     }
 }
+
+/** One line that shrinks, rather than being cut off, where large text leaves it no room. */
+@Composable
+internal fun FittedLabel(text: String, style: TextStyle, modifier: Modifier = Modifier) =
+    Text(text, modifier, style = style, textAlign = TextAlign.Center, maxLines = 1, softWrap = false,
+        autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = style.fontSize))
 
 private val PictureShape = RoundedCornerShape(20.dp)
 private val PictureInset = 5.dp
@@ -89,7 +94,7 @@ private const val LOOP_SEC = 120f
 
 // Read only while drawing. Stands still where the system has animations off.
 @Composable
-private fun pictureClock(): State<Float> = rememberInfiniteTransition(label = "pictures")
+internal fun pictureClock(): State<Float> = rememberInfiniteTransition(label = "pictures")
     .animateFloat(0f, LOOP_SEC, infiniteRepeatable(tween((LOOP_SEC * 1000).toInt(), easing = LinearEasing)), label = "pictures")
 
 private fun swing(clock: Float, seconds: Float, phase: Float = 0f): Float = sin((clock / seconds + phase) * 2f * PI.toFloat())
@@ -109,15 +114,13 @@ private fun rememberTiles(): List<Tile> {
 
 /** Each bar over tiles that slide past, through the same blur and lens as the real one, with the glass as it is tuned. */
 @Composable
-internal fun BarSurfacePictures(appearance: AppearanceSettings, options: List<BarSurface>, shown: BarSurface, frosted: Boolean) {
+internal fun BarSurfacePictures(glass: LiquidGlass, floating: Boolean, options: List<BarSurface>, shown: BarSurface, frosted: Boolean, choose: (BarSurface) -> Unit) {
     val colors = MaterialTheme.colorScheme
-    val floating = appearance.navBar == NavBarStyle.Floating
     val dark = colors.background.luminance() < 0.5f
-    val glass = appearance.liquid
     val tiles = rememberTiles()
     val clock = pictureClock()
     PictureChoices(options, shown, ::barSurfaceLabel, height = 116.dp, enabled = { it != BarSurface.Frosted && it != BarSurface.Liquid || frosted },
-        choose = appearance::chooseBarSurface) { surface ->
+        choose = choose) { surface ->
         val inset = if (floating) 5.dp.toPx() else 0f
         val bar = Rect(inset, size.height - inset - BAR_PICTURE.toPx(), size.width - inset, size.height - inset)
         val radius = if (floating) bar.height / 2f else 0f

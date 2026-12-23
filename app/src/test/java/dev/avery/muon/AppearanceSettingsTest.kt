@@ -60,25 +60,22 @@ class AppearanceSettingsTest {
         assertEquals(true, AppearanceSettings(prefs).tuckIn)
     }
 
-    @Test fun aFloatingSizeIsStoredOnlyWhenSaved() {
+    @Test fun barsBeingTriedOutAreStoredOnlyWhenKept() {
         val settings = AppearanceSettings(prefs)
         assertEquals(FLOAT_WIDTH_DEFAULT, settings.floatWidth, 0f)
         assertEquals(FLOAT_TAB_HEIGHT_DEFAULT_DP, settings.floatTabHeight)
-        settings.previewFloatWidth(0.75f)
-        settings.previewFloatTabHeight(44)
-        assertEquals(FLOAT_WIDTH_DEFAULT, AppearanceSettings(prefs).floatWidth, 0f)
-        settings.saveFloatSize()
-        val restarted = AppearanceSettings(prefs)
-        assertEquals(0.75f, restarted.floatWidth, 0f)
-        assertEquals(44, restarted.floatTabHeight)
+        val draft = settings.barsDraft().copy(surface = BarSurface.Tinted, style = NavBarStyle.EdgeToEdge, width = 0.75f, tabHeight = 44, look = BarLook(joined = true),
+            glass = LiquidGlass.Soft, tuckIn = true, systemFloating = false, systemEdge = true)
+        assertEquals(settings.barsDraft(), AppearanceSettings(prefs).barsDraft())
+        settings.keepBars(draft)
+        assertEquals(draft, settings.barsDraft())
+        assertEquals(draft, AppearanceSettings(prefs).barsDraft())
     }
 
-    @Test fun theBarsLookIsStoredOnlyWhenChanged() {
+    @Test fun theBarsLookIsKept() {
         val settings = AppearanceSettings(prefs)
         assertEquals(BarLook(), settings.barLook)
         val look = BarLook(round = 0.5f, edgeDp = 20, gapDp = 4, labels = TabLabels.None, joined = true, slide = false, bounce = 0f)
-        settings.previewBarLook(look)
-        assertEquals(BarLook(), AppearanceSettings(prefs).barLook)
         settings.changeBarLook(look)
         assertEquals(look, AppearanceSettings(prefs).barLook)
     }
@@ -92,7 +89,7 @@ class AppearanceSettingsTest {
 
     @Test fun turningTheFloatingBackdropOffSurvivesSwitchingStyles() {
         val settings = AppearanceSettings(prefs)
-        settings.chooseBackdropBars(false)
+        settings.run { keepBars(barsDraft().withSystem(false)) }
         settings.chooseNavBar(NavBarStyle.EdgeToEdge)
         assertEquals(false, settings.backdropBars)
         settings.chooseNavBar(NavBarStyle.Floating)
@@ -103,9 +100,9 @@ class AppearanceSettingsTest {
     @Test fun theEdgeToEdgeBackdropLeavesTheFloatingOneAlone() {
         val settings = AppearanceSettings(prefs)
         settings.chooseNavBar(NavBarStyle.EdgeToEdge)
-        settings.chooseBackdropBars(true)
+        settings.run { keepBars(barsDraft().withSystem(true)) }
         assertEquals(true, AppearanceSettings(prefs).backdropBars)
-        settings.chooseBackdropBars(false)
+        settings.run { keepBars(barsDraft().withSystem(false)) }
         settings.chooseNavBar(NavBarStyle.Floating)
         assertEquals(true, settings.backdropBars)
         assertEquals(true, AppearanceSettings(prefs).backdropBars)
@@ -123,7 +120,7 @@ class AppearanceSettingsTest {
 
     @Test fun aStoredEdgeToEdgeChoiceOutlivesTheOldSwitch() {
         prefs.edit().putBoolean("backdrop_bars", true).putString("nav_bar", NavBarStyle.EdgeToEdge.name).commit()
-        AppearanceSettings(prefs).chooseBackdropBars(false)
+        AppearanceSettings(prefs).run { keepBars(barsDraft().withSystem(false)) }
         assertEquals(false, AppearanceSettings(prefs).backdropBars)
     }
 
@@ -289,12 +286,9 @@ class AppearanceSettingsTest {
         assertEquals(true, AppearanceSettings(prefs).backdropBeatReactive)
     }
 
-    @Test fun liquidGlassIsKeptOnlyOnceLetGo() {
+    @Test fun liquidGlassIsKeptWithinItsBounds() {
         val settings = AppearanceSettings(prefs)
         assertEquals(LiquidGlass.Clear, settings.liquid)
-        settings.previewLiquid(LiquidGlass.Soft)
-        assertEquals(LiquidGlass.Soft, settings.liquid)
-        assertEquals(LiquidGlass.Clear, AppearanceSettings(prefs).liquid)
         settings.changeLiquid(LiquidGlass.Deep)
         assertEquals(LiquidGlass.Deep, AppearanceSettings(prefs).liquid)
         settings.changeLiquid(LiquidGlass(500f, -4f, Float.NaN, 2f))

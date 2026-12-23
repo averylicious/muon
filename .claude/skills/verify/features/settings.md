@@ -1,6 +1,6 @@
 # Settings
 
-Settings shows the version, the theme, then six rows that open in place, one at a time, then open-source licenses and a note about Tauon's trusted-network API. `SettingsScreen.kt` draws it, `SettingsFolds.kt` the folds, `LookPictures.kt` the picture choices and `BarsPage.kt` the page behind `Adjust bars`. The stored choices are in `Appearance.kt` (appearance, bars, blur), `PlayerLab.kt` (lyrics on the player), `LibraryModel.kt` (connection), `ReplayGain.kt` (loudness), `SyncedLyrics.kt` (online lyrics) and `OfflineStore.kt` (cache limit and SD card).
+Settings shows the version, the theme, then six rows that open in place, one at a time, then open-source licenses and a note about Tauon's trusted-network API. `SettingsScreen.kt` draws it, `SettingsFolds.kt` the folds, `LookPictures.kt` the picture choices and `BarsEditor.kt` the page behind `Preview and adjust`. The stored choices are in `Appearance.kt` (appearance, bars, blur), `PlayerLab.kt` (lyrics on the player), `LibraryModel.kt` (connection), `ReplayGain.kt` (loudness), `SyncedLyrics.kt` (online lyrics) and `OfflineStore.kt` (cache limit and SD card).
 
 ## Sub-features
 
@@ -8,18 +8,21 @@ Settings shows the version, the theme, then six rows that open in place, one at 
 - `settings-theme`: `Theme` with Auto, Light, Dark always shown; open, `Color` with `Material You` or `Muon`, `Pure black` and `Blur`. It opens apart from the rows below.
 - `settings-folds`: `Tauon desktop`, `Bars`, `Now Playing`, `Even volume`, `Synced lyrics`, `Storage`. Each reads `Open` or `Closed`, with its current choice under its name. Opening one shuts the other, and scrolls what opened into view. Settings keeps its place and its open fold when another tab or a page below it shows.
 - `settings-connection`: `Tauon desktop` with `<n> songs` and `Connected`; open, the address, `Refresh library` and `Disconnect`.
-- `settings-bars`: moving pictures `Liquid` (Android 17 QPR2 with `Floating` only)/`Frosted`/`Tinted`/`Solid` with a line about the chosen one, `Edge to edge`/`Floating`, and `Adjust bars` when there is something to adjust.
+- `settings-bars`: moving pictures `Liquid` (Android 17 QPR2 with `Floating` only)/`Frosted`/`Tinted`/`Solid` with a line about the chosen one, `Edge to edge`/`Floating`, and `Preview and adjust`.
 - `settings-player`: `Backdrop` pictures (Album blur, Topo, Shapes, Hills) and `Lyrics on the player` (Tray, Both, Cover, Hidden), each with a line about the chosen one. The [Now Playing lab](./backdrop-lab.md) has the rest.
 - `settings-playback`: `Even volume` switch beside its row; open, `Loudness` `Quiet`/`Normal`/`Loud`, only while the switch is on, and the status line. With no loudness tags found, the switch can't be turned on.
 - `settings-lyrics`: `Synced lyrics` switch beside its row. While it is off, the row says what it sends to LRCLIB.
 - `settings-storage`: `Muon uses <size>` bar (Downloads, Played-song cache, Free), `On this device`, `Played-song cache` with `Clear`, `Cache limit` `1 GB`/`2 GB`/`5 GB`/`10 GB`, `Download quality`. `Store on SD card` shows only on a phone with a card.
-- `settings-bars-shape`: `Adjust bars`, with `Floating`: sliders `Bar width`, `Tab height`, `Corners`, `Distance from edge`, `Gap` and `Bounce`, `Bars` `Separate`/`Joined`, `Tab labels` `All`/`Current`/`None`, and switches `Slide between tabs` and `Tuck in while scrolling`.
-- `settings-bars-glass`: `Adjust bars`, with `Liquid`: `Start from` `Clear`/`Soft`/`Deep` and sliders `Bend`, `Glass blur`, `Tint` and `Shine`. On Android 17 QPR2 without Liquid, `Android 17 backdrop blur` for blurred bars.
+- `settings-bars-editor`: `Preview and adjust` opens the bars at their real size, in place of the app's own, under `Cancel`, `Bars` and `Apply`. `Apply` is off until something changes. Drawn by `BarsEditor.kt`; nothing is stored before `Apply`.
+- `editor-style`: the pictures and `Edge to edge`/`Floating`, as in the row.
+- `editor-shape`: with `Floating`, a tile each for `Width`, `Height`, `Corners`, `Edge` and `Gap`, one slider for the chosen one, a handle on the bar that does the same, and `Separate`/`Joined`.
+- `editor-glass`: with `Liquid`, `Clear`/`Soft`/`Deep`, then tiles `Bend`, `Blur`, `Tint` and `Shine` with one slider. On Android 17 QPR2 without Liquid, `Android 17 backdrop blur` for blurred bars.
+- `editor-behavior`: with `Floating`, `Tab labels` `All`/`Current`/`None`, switches `Tuck in` and `Slide tabs`, and `Bounce`. The bars act it out: the highlight walks along the tabs, then they tuck.
 - `settings-about`: `Open-source licenses` opens a sheet with a line about Tauon and LRCLIB, then `Third-party notices` and one row a license. A tap opens or closes its text in place, and its state reads `Open` or `Closed`.
 
 ## How to get to it (user POV)
 
-- Tap the `Settings` tab, then a row to open it. `Adjust bars` in `Bars` leads to its own page; Back returns.
+- Tap the `Settings` tab, then a row to open it. `Preview and adjust` in `Bars` leads to the editor; Back or `Cancel` returns without storing anything.
 
 ## Driving it with phone.py
 

@@ -26,7 +26,7 @@ While Tauon can't be reached, the Library tab shows On this device instead.
 
 ## On every tab
 
-The mini player and the tabs float over the content and cover the bottom 20% of the screen. With **Tuck in while scrolling** on, scrolling folds them into one row that covers 11%.
+The mini player and the tabs float over the content and cover the bottom 20% of the screen. With **Tuck in** on, scrolling folds them into one row that covers 11%.
 
 - **Mini player:** cover, title, artists, `Play`, `Next track` and a thin progress line. A tap or a swipe up opens Now Playing. A sideways swipe changes the song.
 - **Tabs:** `Library`, `Search`, `Settings`.
@@ -102,7 +102,7 @@ A sheet over the blurred screen: cover, title, artists and album, then a `Play`,
 | Row | Holds |
 | --- | --- |
 | `Tauon desktop` | The address, `Refresh library`, `Disconnect` |
-| `Bars` | Bar pictures, `Edge to edge` or `Floating`, and `Adjust bars` |
+| `Bars` | Bar pictures, `Edge to edge` or `Floating`, and `Preview and adjust` |
 | `Now Playing` | `Backdrop` and `Lyrics on the player`, both as pictures |
 | `Even volume` | `Loudness` |
 | `Synced lyrics` | What it sends to LRCLIB |

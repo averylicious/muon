@@ -26,6 +26,7 @@ import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -429,7 +430,8 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                 art.covered = overlayOpen
             }
             // Connect's panel runs on under the gesture area, and stays put as the bars come in over it.
-            val underBars = seeThrough || floating || !connectGone
+            // Always in Settings, whose bars editor takes the bars away and must not be resized by it.
+            val underBars = seeThrough || floating || !connectGone || tab == Tab.Settings
             // One backdrop node for both capsules: the backdrop's cost is mostly per node.
             val mergedGlass = floating && systemBlur
             val glassGroup = remember { BackdropGroup() }
@@ -450,8 +452,13 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
             val ime = WindowInsets.ime
             val keyboardUp by remember(ime, navDensity) { derivedStateOf { ime.getBottom(navDensity) > 0 } }
             // The mini player makes room while a search is typed.
-            val miniShown = song.item != null && !(typingSearch && keyboardUp)
-            val joined by animateFloatAsState(if (floating && connected && look.joined && miniShown) 1f else 0f, motionSpatialFull(), label = "joined")
+            val miniWanted = song.item != null && !(typingSearch && keyboardUp)
+            // Their editor takes the bars themselves, so they change hands within a frame, with no motion of their own.
+            var barsTaken by remember { mutableStateOf(false) }
+            val barsLent = settingsPage == SettingsPage.Bars && tab == Tab.Settings
+            val editing = barsLent && barsTaken
+            val miniShown = miniWanted && !editing
+            val joined by animateFloatAsState(if (floating && connected && look.joined && miniWanted) 1f else 0f, motionSpatialFull(), label = "joined")
             val barHeights = remember { BarHeights() }
             val miniShape = remember(look.round) { { BarShape(look.round, BarPart.Upper, joinWhile(joined, tuck)) } }
             val tabsShape = remember(look.round) { { BarShape(look.round, BarPart.Lower, joinWhile(joined, tuck)) } }
@@ -535,8 +542,8 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                         // Sideways, the player is a panel beside the list instead. Kept while the player is open, which
                         // grows out of it and shrinks back into it (PlayerMorph).
                         AnimatedVisibility(visible = miniShown && !(rail && connected),
-                            enter = slideInVertically(motionSpatial()) { it } + fadeIn(motionShort()),
-                            exit = if (miniPlayerExitAnimated(playback.snapHideMiniPlayer))
+                            enter = if (barsLent) EnterTransition.None else slideInVertically(motionSpatial()) { it } + fadeIn(motionShort()),
+                            exit = if (barsLent) ExitTransition.None else if (miniPlayerExitAnimated(playback.snapHideMiniPlayer))
                                 slideOutVertically(motionSpatial()) { it } + fadeOut(motionShort())
                             else ExitTransition.None) {
                             // In the song cover's colours, as Now Playing is, so the player grows out of a
@@ -565,10 +572,10 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                     val navBar: @Composable () -> Unit = {
                         // Floating, whole and unfaded, as glass can be neither cut nor faded: up from below the screen,
                         // lifting the mini player (FloatingStack) as their room grows.
-                        AnimatedVisibility(visible = connected && !rail,
-                            enter = if (floating) expandVertically(motionSpatialFull(), expandFrom = Alignment.Top, clip = false) + slideInVertically(motionSpatial()) { it }
+                        AnimatedVisibility(visible = connected && !rail && !editing,
+                            enter = if (barsLent) EnterTransition.None else if (floating) expandVertically(motionSpatialFull(), expandFrom = Alignment.Top, clip = false) + slideInVertically(motionSpatial()) { it }
                                 else slideInVertically(motionSpatial()) { it } + fadeIn(motionShort()),
-                            exit = if (floating) shrinkVertically(motionSpatialFull(), shrinkTowards = Alignment.Top, clip = false) + slideOutVertically(motionSpatial()) { it }
+                            exit = if (barsLent) ExitTransition.None else if (floating) shrinkVertically(motionSpatialFull(), shrinkTowards = Alignment.Top, clip = false) + slideOutVertically(motionSpatial()) { it }
                                 else slideOutVertically(motionSpatial()) { it } + fadeOut(motionShort())) {
                             // More room above the pill than the flexible bar's own: with no edge to the glass, its tight
                             // top looks cut short. Added as an inset, so the bar's tint covers it.
@@ -720,7 +727,19 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                                 SettingsPage.Saved -> SavedCopies(savedLibrary, song.item?.mediaId, listPlaying, player != null, model.offline, savedCardUnavailable,
                                                     playbackActions.playSaved, playbackActions.playAllSaved, playbackActions.removeSaved, model::refreshSaved, back = { settingsPage = null },
                                                     retryBlocker = playbackActions.retryBlockerFor, retry = playbackActions.retrySaved)
-                                                SettingsPage.Bars -> BarsPage(appearance) { settingsPage = null }
+                                                SettingsPage.Bars -> {
+                                                    val face: EditedMini = { tint, floats, dress ->
+                                                        ArtworkTheme(song.item) {
+                                                            val color = miniPlayerTint(MaterialTheme.colorScheme, appearance.vibrantMiniPlayer).copy(alpha = tint)
+                                                            Surface(color = Color.Transparent, contentColor = contentColorFor(color), modifier = dress(color)) {
+                                                                MiniPlayerFace(song, position, player != null, { if (playback.ui.playing) player?.pause() else player?.play() },
+                                                                    { player?.seekToNextMediaItem() }, floating = floats, playing = { playback.ui.playing }, stalled = { playback.ui.stalled })
+                                                            }
+                                                        }
+                                                    }
+                                                    val loan = BarsLoan(tab.ordinal, arrived = !entering && !leaving, barsTaken) { barsTaken = it }
+                                                    BarsEditor(appearance, Tab.entries.map { it.name }, { TabIcon(Tab.entries[it]) }, face.takeIf { song.item != null }, loan.takeIf { !rail }) { settingsPage = null }
+                                                }
                                                 null -> SettingsScreen(model, appearance, settingsPlace, open = { settingsPage = it }, offlineNote.takeIf { model.offline }) {
                                                     player?.stop(); player?.clearMediaItems(); model.disconnect()
                                                     recovery.resetOnDisconnect()

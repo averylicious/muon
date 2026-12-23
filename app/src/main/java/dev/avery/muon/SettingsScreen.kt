@@ -156,17 +156,17 @@ private fun ThemeCard(place: SettingsPlace, appearance: AppearanceSettings) {
 
 @Composable
 private fun BarsFold(place: SettingsPlace, appearance: AppearanceSettings, adjust: () -> Unit) {
-    val bars = barChoices(appearance)
+    val bars = barChoices(appearance.barsDraft())
     SettingsFoldCard(place, SettingsFold.Bars, "bars", "Bars",
         supporting = "${barSurfaceLabel(bars.shown)}, ${navBarStyleLabel(appearance.navBar).lowercase()}") {
-        BarSurfacePictures(appearance, bars.offered, bars.shown, bars.frosted)
+        BarSurfacePictures(appearance.liquid, appearance.navBar == NavBarStyle.Floating, bars.offered, bars.shown, bars.frosted) { appearance.chooseBarSurface(it) }
         FoldNote(when {
             bars.frosted -> barSurfaceNote(bars.shown)
             Build.VERSION.SDK_INT < Build.VERSION_CODES.S -> "Frosted needs Android 12+"
             else -> "Frosted needs Blur"
         })
         Choices(NavBarStyle.entries, appearance.navBar, ::navBarStyleLabel) { appearance.chooseNavBar(it) }
-        if (bars.adjustable) FoldButton("Adjust bars", Modifier.fillMaxWidth(), onClick = adjust)
+        FoldButton("Preview and adjust", Modifier.fillMaxWidth(), onClick = adjust)
     }
 }
 
@@ -507,25 +507,6 @@ internal fun <T> Choices(options: List<T>, chosen: T, label: (T) -> String, modi
                 modifier = Modifier.weight(1f).semantics { role = Role.RadioButton }) {
                 Text(label(option), maxLines = 1, softWrap = false)
             }
-        }
-    }
-}
-
-/**
- * [change] follows the finger, so what it sizes can be watched changing; [done] runs once the finger
- * lifts, which is when a value is worth storing.
- */
-@Composable
-internal fun SliderRow(index: Int, count: Int, headline: String, supporting: String, value: Float,
-    range: ClosedFloatingPointRange<Float>, steps: Int, change: (Float) -> Unit, done: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    Surface(shape = ListItemDefaults.segmentedShapes(index, count).shape,
-        color = rowGround(), modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp)) {
-            Text(headline, style = MaterialTheme.typography.bodyLarge, color = colors.onSurface)
-            Text(supporting, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-            Slider(value = value, onValueChange = change, valueRange = range, steps = steps,
-                onValueChangeFinished = done, modifier = Modifier.semantics { contentDescription = headline })
         }
     }
 }
