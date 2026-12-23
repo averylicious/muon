@@ -879,15 +879,16 @@ private fun RowScope.ViewButton(icon: String, label: String, chosen: Boolean, st
 
 /**
  * The ends of a view's body fade out over [PLAYER_VIEW_EDGE] instead of meeting the song row and the
- * controls at an edge. With the Blur switch on they also blur there, on Android 13 and newer.
+ * controls at an edge. With the Blur switch on they also blur there, on Android 13 and newer. Without
+ * [top] only the lower end fades, unblurred.
  */
-internal fun Modifier.softEdges(): Modifier = this
-    .then(if (Expressive.blur) Modifier.blur(BlurRadiusSpec.verticalGradient(listOf(BlurStop(0f, 8.dp), BlurStop(0.08f, 0.dp),
+internal fun Modifier.softEdges(top: Boolean = true): Modifier = this
+    .then(if (Expressive.blur && top) Modifier.blur(BlurRadiusSpec.verticalGradient(listOf(BlurStop(0f, 8.dp), BlurStop(0.08f, 0.dp),
         BlurStop(0.92f, 0.dp), BlurStop(1f, 8.dp)))) else Modifier)
     .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
     .drawWithCache {
         val edge = PLAYER_VIEW_EDGE.toPx() / size.height.coerceAtLeast(1f)
-        val fade = Brush.verticalGradient(0f to Color.Transparent, edge to Color.Black, 1f - edge to Color.Black, 1f to Color.Transparent)
+        val fade = Brush.verticalGradient(0f to if (top) Color.Transparent else Color.Black, edge to Color.Black, 1f - edge to Color.Black, 1f to Color.Transparent)
         onDrawWithContent {
             drawContent()
             drawRect(fade, blendMode = BlendMode.DstIn)

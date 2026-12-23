@@ -202,7 +202,7 @@ private fun PanelList(p: PlaybackUi, position: () -> Long, revision: () -> Int, 
             PanelView.Lyrics -> Box(Modifier.fillMaxSize().softEdges()) {
                 LyricsScreen(p.item, embedded = true, position = position, playing = p.moving, seek = { player?.seekTo(it) }, look = PanelLyrics) {}
             }
-            PanelView.Queue -> UpNextList(player, revision, Modifier.fillMaxSize())
+            PanelView.Queue -> UpNextList(player, revision, Modifier.fillMaxSize().softEdges(top = false))
             PanelView.Cover, null -> Unit
         }
     }
@@ -234,7 +234,7 @@ private fun PanelPlay(p: PlaybackUi, position: () -> Long, player: MediaControll
     val ringed by remember(move) { derivedStateOf { move.slimness() > 0f } }
     Box(Modifier.layoutId(PanelPart.Play)) {
         FilledIconButton(onClick = { if (p.playing) player?.pause() else player?.play() }, enabled = player != null, shape = RectangleShape,
-            colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color.Transparent),
+            colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color.Transparent, contentColor = colors.onPrimary),
             modifier = Modifier.fillMaxSize().drawWithCache {
                 val side = COOKIE.toPx()
                 val outline = cookie.createOutline(Size(side, side), layoutDirection, this)

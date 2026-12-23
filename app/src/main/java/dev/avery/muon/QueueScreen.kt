@@ -477,7 +477,7 @@ internal fun UpNextList(player: MediaController?, revision: () -> Int, modifier:
     val colors = MaterialTheme.colorScheme
     val ground = if (colors.background.luminance() < 0.5f) colors.secondaryContainer.copy(alpha = 0.6f) else colors.surface.copy(alpha = 0.8f)
     val rows = snapshot.upNext.take(QUEUE_WINDOW)
-    LazyColumn(modifier, contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(GROUP_GAP)) {
+    LazyColumn(modifier, contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = PLAYER_VIEW_EDGE), verticalArrangement = Arrangement.spacedBy(GROUP_GAP)) {
         if (rows.isEmpty()) item(key = "empty") {
             Text(if (snapshot.repeatAll) "Repeats after this song" else "End of queue", color = colors.onSurfaceVariant, modifier = Modifier.padding(4.dp))
         }
