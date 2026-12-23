@@ -35,8 +35,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 /** Its first track's larger picture, which the disk cache keeps. */
-internal fun albumArt(endpoint: ServerEndpoint?, album: LibraryAlbum): String? =
-    album.tracks.firstOrNull()?.let { endpoint?.url("/api1/pic/medium/${it.id}") }
+internal fun albumArt(pictures: CoverSource?, album: LibraryAlbum): String? = album.tracks.firstOrNull()?.let { pictures?.cover(it) }
 
 /** What the Library's screens show of an album, whether its songs are Tauon's or copies on this device. */
 internal data class AlbumFace(val key: String, val title: String, val artist: String, val cover: String?) {

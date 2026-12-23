@@ -40,7 +40,7 @@ internal fun ArtistPage(artist: LibraryArtist?, name: String, albums: List<Libra
     val playable = artist?.tracks?.any { it.playable } == true && ready
     ArtistFrame(artist?.name ?: name, artist?.let { artistSummary(albums.size, it.tracks.size) }, playable, state, backLabel, back, playAll,
         picture = {
-            if (artist != null) ArtistAvatar(artist, side = it, endpoint = endpoint,
+            if (artist != null) ArtistAvatar(artist, side = it, pictures = endpoint,
                 modifier = sharedPicture(artistPictureKey(artist.key)), shape = artistShape(artist.key), covers = 1)
         },
         buttons = { PlayAllButtons(playable, playAll, artist?.tracks.orEmpty(), endpoint, it, saveKey) }) {
@@ -153,15 +153,15 @@ internal fun SectionHeading(text: String) {
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun AlbumRow(albums: List<LibraryAlbum>, endpoint: ServerEndpoint?,
+internal fun AlbumRow(albums: List<LibraryAlbum>, pictures: CoverSource?,
     subtitle: ((LibraryAlbum) -> String)? = null, open: (LibraryAlbum) -> Unit) {
     val state = rememberLazyListState()
     val parallax = remember(state) { CarouselParallaxScrollEffectState(state) }
     LazyRow(state = state, contentPadding = PaddingValues(horizontal = 12.dp)) {
         itemsIndexed(albums, key = { _, album -> album.key }, contentType = { _, _ -> "album" }) { index, album ->
             val cover = Modifier.carouselParallaxScrollEffect(index, parallax, COVER_SHAPE)
-            if (subtitle == null) AlbumTile(album, endpoint, cover = cover) { open(album) }
-            else AlbumTile(album, endpoint, subtitle = subtitle(album), cover = cover) { open(album) }
+            if (subtitle == null) AlbumTile(album, pictures, cover = cover) { open(album) }
+            else AlbumTile(album, pictures, subtitle = subtitle(album), cover = cover) { open(album) }
         }
     }
 }
@@ -170,12 +170,12 @@ private val COVER_SHAPE = RoundedCornerShape(16.dp)
 
 /** [cover] goes on the cover only, outside its shared-element hand-off, for [AlbumRow]'s parallax. */
 @Composable
-internal fun AlbumTile(album: LibraryAlbum, endpoint: ServerEndpoint?,
+internal fun AlbumTile(album: LibraryAlbum, pictures: CoverSource?,
     subtitle: String = "${album.tracks.size} ${if (album.tracks.size == 1) "song" else "songs"}",
     modifier: Modifier = Modifier.width(164.dp), cover: Modifier = Modifier, open: () -> Unit) {
     // Padded inside its own press box, so a press lights room around the title as well as the cover.
     Column(modifier.then(springyClick("Open album", RoundedCornerShape(24.dp), open)).padding(8.dp)) {
-        Artwork(albumArt(endpoint, album), cover.then(sharedPicture(albumPictureKey(album.key)))
+        Artwork(albumArt(pictures, album), cover.then(sharedPicture(albumPictureKey(album.key)))
             .fillMaxWidth().aspectRatio(1f).clip(COVER_SHAPE), coverSeed(album.title, album.artist))
         Text(albumLabel(album.title), style = MaterialTheme.typography.titleSmall, maxLines = 1,
             overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 2.dp, top = 8.dp))

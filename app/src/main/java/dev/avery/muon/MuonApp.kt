@@ -296,7 +296,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
         // after the app's own handler, so the dispatcher gives it the press while it is enabled.
         BackHandler(sheet.previewing) { sheet.endPreview() }
         val playbackActions = rememberPlaybackActions(model, player, all, queueNotices)
-        val savedShown = (model.offline && tab == Tab.Library) || (savedOpen && tab == Tab.Settings)
+        val savedShown = (model.offline && tab != Tab.Settings) || (savedOpen && tab == Tab.Settings)
         SaveBatchCleanup()
         // Opening the list picks up a card put back in; background download/played changes coalesce and reload quietly.
         LaunchedEffect(savedShown) { if (savedShown) model.refreshSaved() }
@@ -483,6 +483,8 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
             }
             val listMoving = remember(backgroundMoving) { { backgroundMoving.value } }
             val listPlaying = remember(backgroundPlaying) { { backgroundPlaying.value } }
+            val savedActions = SavedActions(playbackActions.playSaved, playbackActions.playAllSaved, playbackActions.removeSaved,
+                playbackActions.retryBlockerFor, playbackActions.retrySaved)
             Box(Modifier.fillMaxSize().pointerInput(art) {
                 // Seen on the way down and left alone: any touch keeps the header's art turning.
                 awaitPointerEventScope { while (true) { awaitPointerEvent(PointerEventPass.Initial); art.touched(SystemClock.uptimeMillis()) } }
@@ -573,7 +575,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                             if (floating) FloatingTabs(Tab.entries.map { it.name }, tab.ordinal,
                                 look = look, group = glassGroup.takeIf { mergedGlass }, select = { tab = Tab.entries[it]; openedFromSearch = false }, height = appearance.floatTabHeight.dp,
                                 tuck = tuck, only = if (appearance.tuckIn) tuck else 0f, expand = { tucked = false; tuckScroll.reset() },
-                                search = SearchTab(Tab.Search.ordinal, tab == Tab.Search, typingSearch, query, { query = it },
+                                search = SearchTab(Tab.Search.ordinal, tab == Tab.Search, typingSearch, if (model.offline) SAVED_SEARCH_HINT else SEARCH_HINT, query, { query = it },
                                     submit = { recentSearches.remember(it); barKeyboard?.hide() }, setOpen = { searchOpen = it }),
                                 modifier = Modifier.barClip(tabsShape).frostedBehind(frost, frost?.tabs, colors.background)
                                     .backdropMember(glassGroup.takeIf { mergedGlass }, tabsShape)
@@ -611,22 +613,27 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                             top = padding.calculateTopPadding(), end = padding.calculateEndPadding(direction))
                             else Modifier.padding(padding))
                         .fillMaxSize()) {
-                        // It says so itself, in its lists, and shows when Tauon is being asked.
-                        val offlineLibrary = model.offline && tab == Tab.Library
+                        val offlineNote = when {
+                            asking -> OfflineNote("Asking Tauon…", asking = true, "Stop") { askedJustNow = false; model.cancelLoad() }
+                            !LocalNetworkState.granted -> OfflineNote(model.error ?: OFFLINE_NOTE, asking = false, "Allow") { allowLocalNetwork() }
+                            else -> OfflineNote(model.error ?: OFFLINE_NOTE, asking = false, "Retry", askTauon)
+                        }
+                        // They say so themselves, in their lists, and show when Tauon is being asked.
+                        val saysOffline = model.offline && tab != Tab.Settings
                         AnimatedVisibility(controllerError != null, Modifier.zIndex(1f),
                             enter = expandVertically(motionSpatialFull()) + fadeIn(motionShort()),
                             exit = shrinkVertically(motionSpatialFull()) + fadeOut(motionShort())) {
                             ErrorCard(controllerError.orEmpty())
                         }
                         // Over a page's picture that reaches up ([reachingUp]).
-                        AnimatedVisibility(connected && model.error != null && tab != Tab.Settings && !offlineLibrary, Modifier.zIndex(1f),
+                        AnimatedVisibility(connected && model.error != null && tab != Tab.Settings && !saysOffline, Modifier.zIndex(1f),
                             enter = expandVertically(motionSpatialFull()) + fadeIn(motionShort()),
                             exit = shrinkVertically(motionSpatialFull()) + fadeOut(motionShort())) {
                             // Without Android 17's local network access, Retry cannot help: the card asks for it instead.
                             if (!LocalNetworkState.granted) ErrorCard(model.error.orEmpty(), "Allow", quiet = true) { allowLocalNetwork() }
                             else ErrorCard(model.error.orEmpty(), "Retry", quiet = model.offline) { model.connect() }
                         }
-                        BusyStrip(model.busy && connected && !offlineLibrary)
+                        BusyStrip(model.busy && connected && !saysOffline)
                         // Tabs are siblings, so tapping one fades with a small lift; Back from Settings or Search
                         // plays the same predictive step back to Library as a page does.
                         val screen = if (connected) tab else null
@@ -727,17 +734,10 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                     }
                                 }
                                 Tab.Library -> if (model.offline) {
-                                    val note = when {
-                                        asking -> OfflineNote("Asking Tauon…", asking = true, "Stop") { askedJustNow = false; model.cancelLoad() }
-                                        !LocalNetworkState.granted -> OfflineNote(model.error ?: OFFLINE_NOTE, asking = false, "Allow") { allowLocalNetwork() }
-                                        else -> OfflineNote(model.error ?: OFFLINE_NOTE, asking = false, "Retry", askTauon)
-                                    }
                                     OfflineLibrary(savedLibrary, library, OfflinePlaces(songList, albumList, artistList, libraryBar), art, titled = !rail,
-                                        note, song.item?.mediaId, listPlaying, player != null, savedCardUnavailable,
-                                        SavedActions(playbackActions.playSaved, playbackActions.playAllSaved, playbackActions.removeSaved,
-                                            playbackActions.retryBlockerFor, playbackActions.retrySaved),
-                                        model::refreshSaved, askTauon, offlineGroup, { offlineGroup = it },
-                                        backEnabled = target == BackTarget.Playlist && !sheet.previewing)
+                                        offlineNote, song.item?.mediaId, listPlaying, player != null, savedCardUnavailable,
+                                        savedActions, model::refreshSaved, askTauon, offlineGroup, { if (it == null) closePage() else offlineGroup = it },
+                                        backEnabled = target == BackTarget.Playlist && !sheet.previewing, fromSearch = openedFromSearch)
                                 } else {
                                     val page = libraryPage(openList?.id, artistPage, artistKey, albumPage, albumKey)
                                     val shift = with(LocalDensity.current) { LIBRARY_PAGE_SHIFT.roundToPx() }
@@ -939,7 +939,9 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                     }
                                     }
                                 }
-                                Tab.Search -> {
+                                Tab.Search -> if (model.offline) OfflineSearch(savedLibrary, query, { query = it }, searchOpen, { searchOpen = it }, recentSearches,
+                                    searchInBar, searchBar, art, song.item?.mediaId, listPlaying, player != null, savedActions, offlineNote) { openFromOtherTab { offlineGroup = it } }
+                                else {
                                     // A search whose result is opened is one worth offering again.
                                     val openArtistPage = { a: LibraryArtist -> recentSearches.remember(query); openFromOtherTab { artistOrigin = origin; artistKey = a.key; artistName = a.name } }
                                     val openAlbumPage = { a: LibraryAlbum -> recentSearches.remember(query); openFromOtherTab { albumOrigin = origin; albumKey = a.key; albumTitle = a.title } }

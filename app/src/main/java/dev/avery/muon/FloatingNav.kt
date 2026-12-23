@@ -7,6 +7,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -52,6 +53,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -72,7 +74,9 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 
 /** Space beside the floating bars at full width. */
@@ -163,7 +167,7 @@ internal fun dropletAt(place: Float, widths: List<Float>): Pair<Float, Float> {
 }
 
 /** The Search tab, which widens into a field when chosen and takes the whole bar once [open]. */
-internal class SearchTab(val index: Int, val chosen: Boolean, val open: Boolean, val query: String,
+internal class SearchTab(val index: Int, val chosen: Boolean, val open: Boolean, val hint: String, val query: String,
     val onQuery: (String) -> Unit, val submit: (String) -> Unit, val setOpen: (Boolean) -> Unit)
 
 /** The tab under the droplet when it is let go at [place], counted in tabs from the first. */
@@ -225,13 +229,18 @@ internal fun FloatingTabs(labels: List<String>, selected: Int, select: (Int) -> 
                     val labelled = look.labels == TabLabels.All || look.labels == TabLabels.Chosen && chosen
                     val shown by animateFloatAsState(if (labelled) 1f else 0f, motionSpatialFull(), label = "tab label")
                     val asField = if (index == search?.index) rest else 0f
-                    Box(Modifier.width(cells[index].dp).height(tabHeight)) {
-                    Column(Modifier.fillMaxSize()
-                        .graphicsLayer { alpha = if (chosen) 1f - asField else (1f - only) * (1f - open) }.clip(corner)
-                        .then(if (labelled && rest == 0f) Modifier else Modifier.semantics { contentDescription = label })
-                        .then(if (typing) Modifier.clearAndSetSemantics {} else Modifier.selectable(selected = chosen, role = Role.Tab) {
-                            if (only > 0.5f) expand() else if (chosen && index == search?.index) { tapped.value = true; search.setOpen(true) } else select(index)
-                        }),
+                    // Outside the fades: a fully faded part has no name for a screen reader.
+                    Box(Modifier.width(cells[index].dp).height(tabHeight).clip(corner)
+                        .then(if (typing || labelled && rest == 0f) Modifier else Modifier.semantics { contentDescription = label })
+                        .then(when {
+                            typing -> Modifier
+                            // A chosen tab offers a screen reader nothing to tap, but this one opens.
+                            chosen && index == search?.index -> Modifier.semantics { this.selected = true }.clickable(onClickLabel = "Type a search") {
+                                if (only > 0.5f) expand() else { tapped.value = true; search.setOpen(true) }
+                            }
+                            else -> Modifier.selectable(selected = chosen, role = Role.Tab) { if (only > 0.5f) expand() else select(index) }
+                        })) {
+                    Column(Modifier.fillMaxSize().graphicsLayer { alpha = if (chosen) 1f - asField else (1f - only) * (1f - open) },
                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                         // Over glass the quieter colour is lost on a busy cover; the droplet still marks the chosen tab.
                         val ink = if (chosen || LocalLiquidGlass.current != null) colors.onSurface else colors.onSurfaceVariant
@@ -268,12 +277,15 @@ private fun SearchField(search: SearchTab, open: Float, tapped: MutableState<Boo
                 return@Row
             }
             IconButton(onClick = { search.setOpen(false) }, modifier = Modifier.semantics { contentDescription = "Back" }) { MuonIcon("back") }
-            BasicTextField(search.query, search.onQuery, Modifier.weight(1f).focusRequester(focus).semantics { contentDescription = "Search songs, artists, albums" },
+            // Reopened with words in it, the cursor stands after them.
+            var typed by remember { mutableStateOf(TextFieldValue(search.query, TextRange(search.query.length))) }
+            if (typed.text != search.query) typed = TextFieldValue(search.query, TextRange(search.query.length))
+            BasicTextField(typed, { typed = it; if (it.text != search.query) search.onQuery(it.text) }, Modifier.weight(1f).focusRequester(focus).semantics { contentDescription = search.hint },
                 singleLine = true, textStyle = style, cursorBrush = SolidColor(colors.primary),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { search.submit(search.query) }),
                 decorationBox = { field ->
                     Box(contentAlignment = Alignment.CenterStart) {
-                        if (search.query.isEmpty()) Text("Search songs, artists, albums", Modifier.clearAndSetSemantics {}.graphicsLayer { alpha = open },
+                        if (search.query.isEmpty()) Text(search.hint, Modifier.clearAndSetSemantics {}.graphicsLayer { alpha = open },
                             style = style.copy(color = colors.onSurfaceVariant), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         field()
                     }

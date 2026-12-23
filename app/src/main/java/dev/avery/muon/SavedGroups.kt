@@ -31,18 +31,10 @@ internal class SavedGroups(val albums: List<SavedGroup>, val artists: List<Saved
  */
 internal fun groupSaved(items: List<SavedEntry>, albumOrder: AlbumOrder, artistOrder: ArtistOrder,
     collator: Collator = libraryCollator(), checkpoint: () -> Unit = {}): SavedGroups {
-    val saved = items.sortedBy { checkpoint(); it.addedMs }
-    val tracks = saved.mapIndexed { index, entry ->
-        checkpoint()
-        entry.displaySong?.copy(id = index.toLong())
-            ?: TauonTrack(index.toLong(), entry.title(), "", "", 0, playable = entry.complete, hasLyrics = false)
-    }
-    fun copies(of: List<TauonTrack>) = of.map { saved[it.id.toInt()] }
+    val catalog = savedCatalog(items, checkpoint)
     return SavedGroups(
-        sortAlbums(groupAlbums(tracks, checkpoint), albumOrder, collator, checkpoint)
-            .map { SavedGroup(it.key, it.title, it.artist, copies(it.tracks)) },
-        sortArtists(groupArtists(tracks, checkpoint), artistOrder, collator, checkpoint)
-            .map { SavedGroup(it.key, it.name, "", copies(it.tracks)) })
+        sortAlbums(catalog.albums, albumOrder, collator, checkpoint).map { SavedGroup(it.key, it.title, it.artist, catalog.copiesOf(it.tracks)) },
+        sortArtists(catalog.artists, artistOrder, collator, checkpoint).map { SavedGroup(it.key, it.name, "", catalog.copiesOf(it.tracks)) })
 }
 
 /** Offline has no playlists, and choosing another view there would lose the one used with Tauon. */

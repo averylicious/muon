@@ -4,7 +4,14 @@ import java.net.InetAddress
 import java.net.URI
 
 /** Numeric trusted-LAN origins only, since Tauon's API is unauthenticated. */
-class ServerEndpoint private constructor(val origin: String) {
+/** Where a song's picture comes from: Tauon, or the copies on this device. */
+interface CoverSource {
+    fun cover(track: TauonTrack): String?
+}
+
+class ServerEndpoint private constructor(val origin: String) : CoverSource {
+    override fun cover(track: TauonTrack): String = url("/api1/pic/medium/${track.id}")
+
     fun url(path: String): String {
         require(path.startsWith("/api1/") && !path.contains('?') && !path.contains('#'))
         return origin + path
