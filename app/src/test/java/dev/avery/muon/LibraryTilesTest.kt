@@ -29,6 +29,8 @@ class LibraryTilesTest {
             assertEquals(3, albumColumns(width - 10, 1f))
             assertEquals(3, albumColumns(width - 10, 1.3f))
             assertEquals(2, albumColumns(width - 10, 2f))
+            assertEquals(2, playlistColumns(width - 12, 1.3f))
+            assertEquals(1, playlistColumns(width - 12, 2f))
         }
         assertEquals(ArtistColumns(2, 2, 2), artistColumns(383f, 2f))
         assertTrue(albumColumns(840f, 1f) > 3)

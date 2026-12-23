@@ -38,7 +38,6 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
-import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -199,7 +198,7 @@ internal fun LibraryChips(view: LibraryView, choose: (LibraryView) -> Unit, view
  */
 @Composable
 internal fun <T> SortBar(count: String?, options: List<T>, current: T, label: (T) -> String, inset: Dp = 0.dp,
-    choose: (T) -> Unit) {
+    beside: (@Composable () -> Unit)? = null, choose: (T) -> Unit) {
     // [inset]: room the container already leaves, as the album grid's padding does.
     Row(Modifier.fillMaxWidth().padding(start = 24.dp - inset, end = (12.dp - inset).coerceAtLeast(0.dp)),
         verticalAlignment = Alignment.CenterVertically) {
@@ -208,6 +207,7 @@ internal fun <T> SortBar(count: String?, options: List<T>, current: T, label: (T
             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         else Spacer(Modifier.weight(1f))
         OrderButton(options, current, label, choose = choose)
+        if (beside != null) { Spacer(Modifier.width(8.dp)); beside() }
     }
 }
 
@@ -251,33 +251,50 @@ internal fun <T> OrderButton(options: List<T>, current: T, label: (T) -> String,
  * message scrolls with its own state so it cannot clamp the kept position.
  */
 @Composable
-internal fun PlaylistRows(playlists: List<TauonPlaylist>, loading: Boolean, state: LazyListState,
-    tracks: Map<String, List<TauonTrack>> = emptyMap(), endpoint: ServerEndpoint? = null, open: (String) -> Unit) {
+internal fun PlaylistsView(playlists: List<TauonPlaylist>, loading: Boolean, state: LazyListState, tracks: Map<String, List<TauonTrack>>,
+    endpoint: ServerEndpoint?, canPlay: Boolean, play: (TauonPlaylist, List<TauonTrack>) -> Unit, open: (String) -> Unit) {
     val listed = playlists.filter { it.count > 0 }
     if (listed.isEmpty()) EmptyMessageList(
         if (loading) "Loading playlists…" else "No playlists yet. Add one in Tauon, then refresh.")
-    else LazyColumn(Modifier.fillMaxSize().scrollIndicator(rememberScrollIndicator(state),
-        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f), bottomInset = LocalUnderBars.current), state = state,
-        contentPadding = PaddingValues(bottom = 12.dp + LocalUnderBars.current)) {
-        items(listed, key = { it.id }, contentType = { "playlist" }) { playlist ->
-            ListItem(
-                onClick = { open(playlist.id) },
-                supportingContent = {
-                    Text("${playlist.count} ${if (playlist.count == 1) "song" else "songs"}")
-                },
-                leadingContent = {
-                    val covers = remember(tracks[playlist.id], endpoint) {
-                        if (endpoint == null) emptyList()
-                        else playlistCoverTracks(tracks[playlist.id].orEmpty(), 4).map { endpoint.url("/api1/pic/medium/${it.id}") }
+    else BoxWithConstraints(Modifier.fillMaxSize()) {
+        val columns = playlistColumns(maxWidth.value - 2 * PLAYLIST_TILE_INSET.value, LocalDensity.current.fontScale)
+        LazyColumn(Modifier.fillMaxSize().scrollIndicator(rememberScrollIndicator(state),
+            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f), bottomInset = LocalUnderBars.current), state = state,
+            contentPadding = PaddingValues(start = PLAYLIST_TILE_INSET, end = PLAYLIST_TILE_INSET, bottom = 12.dp + LocalUnderBars.current)) {
+            items(listed.chunked(columns), key = { it.first().id }, contentType = { "playlists" }) { row ->
+                Row(Modifier.fillMaxWidth()) {
+                    row.forEach { playlist ->
+                        val songs = tracks[playlist.id].orEmpty()
+                        PlaylistTile(playlist, songs, endpoint, canPlay && songs.any { it.playable }, Modifier.weight(1f), { play(playlist, songs) }) { open(playlist.id) }
                     }
-                    if (covers.isEmpty()) MuonIcon("library")
-                    else CoverMosaic(covers, Modifier.size(56.dp).clip(RoundedCornerShape(12.dp)).clearAndSetSemantics {})
-                },
-                colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.background),
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.semantics { onClick(label = "Open playlist") { open(playlist.id); true } },
-            ) { Text(playlist.name, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    if (row.size < columns) Spacer(Modifier.weight((columns - row.size).toFloat()))
+                }
+            }
         }
+    }
+}
+
+private val PLAYLIST_TILE_INSET = 6.dp
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun PlaylistTile(playlist: TauonPlaylist, songs: List<TauonTrack>, endpoint: ServerEndpoint?, canPlay: Boolean, modifier: Modifier,
+    play: () -> Unit, open: () -> Unit) {
+    val covers = remember(songs, endpoint) {
+        if (endpoint == null) emptyList() else playlistCoverTracks(songs, 4).map { endpoint.url("/api1/pic/medium/${it.id}") }
+    }
+    Column(modifier.then(springyClick("Open playlist", RoundedCornerShape(38.dp), open)).padding(PLAYLIST_TILE_INSET)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(1f)) {
+            val shape = Modifier.fillMaxSize().clip(RoundedCornerShape(32.dp)).clearAndSetSemantics {}
+            if (covers.isEmpty()) CoverPlaceholder(shape, coverSeed(playlist.name, "")) else CoverMosaic(covers, shape)
+            FilledIconButton(onClick = play, enabled = canPlay, shape = MaterialShapes.Cookie9Sided.toShape(),
+                modifier = Modifier.align(Alignment.BottomEnd).padding(10.dp).size(52.dp)
+                    .semantics { contentDescription = "Play ${playlist.name}" }) { MuonIcon("play", Modifier.size(22.dp)) }
+        }
+        Text(playlist.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1,
+            overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 6.dp, top = 8.dp))
+        Text("${playlist.count} ${if (playlist.count == 1) "song" else "songs"}", style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, modifier = Modifier.padding(start = 6.dp, bottom = 6.dp))
     }
 }
 

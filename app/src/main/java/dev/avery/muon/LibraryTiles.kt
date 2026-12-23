@@ -48,6 +48,8 @@ internal fun artistColumns(widthDp: Float, fontScale: Float): ArtistColumns {
 
 internal fun albumColumns(widthDp: Float, fontScale: Float): Int = (widthDp / (112f * crowding(fontScale))).toInt().coerceAtLeast(2)
 
+internal fun playlistColumns(widthDp: Float, fontScale: Float): Int = (widthDp / (165f * crowding(fontScale))).toInt().coerceAtLeast(1)
+
 // Up to here a label's own ellipsis is enough.
 private fun crowding(fontScale: Float) = (fontScale / 1.3f).coerceAtLeast(1f)
 

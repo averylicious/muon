@@ -10,10 +10,10 @@ The library has four views, chosen with the connected buttons under the greeting
 
 | View | Shows | Sort by |
 |---|---|---|
-| **Songs** | every track in Tauon's playlists, without duplicates | Recently added, A–Z |
+| **Songs** | every track in Tauon's playlists, without duplicates, with a button that shuffles them all | Recently added, A–Z |
 | **Albums** | **Jump back in** (once three or more albums have been played), then covers in two sizes | Recently added, A–Z |
 | **Artists** | each credited artist, pictured by an album cover in a shape of their own. By **Most songs** the top artists stand largest | Most songs, A–Z |
-| **Playlists** | Tauon's playlists, each with a mosaic of its covers | Tauon's order |
+| **Playlists** | Tauon's playlists as large tiles, each with a mosaic of its covers and its own **Play** | Tauon's order |
 
 Albums and songs without a cover show Muon's hills instead. Each album has its own, the same everywhere.
 
