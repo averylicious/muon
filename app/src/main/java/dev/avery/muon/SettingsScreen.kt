@@ -444,7 +444,7 @@ internal fun <T> ChoiceRow(index: Int, count: Int, headline: String, supporting:
         Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp)) {
             Text(headline, style = MaterialTheme.typography.bodyLarge, color = headlineColor)
             supporting?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant) }
-            Choices(options, chosen, label, Modifier.padding(top = 12.dp), enabled, choose)
+            Choices(options, chosen, label, Modifier.padding(top = 12.dp), enabled, colors.surfaceContainer, choose)
         }
     }
 }
@@ -452,7 +452,7 @@ internal fun <T> ChoiceRow(index: Int, count: Int, headline: String, supporting:
 /** Joined buttons to pick one of. Straight on an open fold, or in a [ChoiceRow]. */
 @Composable
 internal fun <T> Choices(options: List<T>, chosen: T, label: (T) -> String, modifier: Modifier = Modifier,
-    enabled: (T) -> Boolean = { true }, choose: (T) -> Unit) {
+    enabled: (T) -> Boolean = { true }, ground: Color = rowGround(), choose: (T) -> Unit) {
     Row(modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
         options.forEachIndexed { i, option ->
             ToggleButton(checked = option == chosen, onCheckedChange = { choose(option) }, enabled = enabled(option),
@@ -461,6 +461,7 @@ internal fun <T> Choices(options: List<T>, chosen: T, label: (T) -> String, modi
                     options.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
                     else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
                 },
+                colors = ToggleButtonDefaults.colors(containerColor = ground),
                 contentPadding = PaddingValues(horizontal = 8.dp),
                 modifier = Modifier.weight(1f).semantics { role = Role.RadioButton }) {
                 Text(label(option), maxLines = 1, softWrap = false)
