@@ -37,7 +37,7 @@ Each feature file has an H1, one paragraph on what the user sees (ending with th
 - [Now Playing](./now-playing.md): mini player, the player, Lyrics, Up next and playback controls.
 - [Now Playing lab](./backdrop-lab.md): the sheet that tunes the moving Now Playing backdrop.
 - [On this device](./on-this-device.md): saved and cached copies with search, filter, order, Play and Shuffle.
-- [Settings](./settings.md): the folds, the Look page, and what each holds.
+- [Settings](./settings.md): the theme, the folds, and what each holds.
 
 ## Not mapped yet
 

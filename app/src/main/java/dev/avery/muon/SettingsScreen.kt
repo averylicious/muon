@@ -1,6 +1,7 @@
 package dev.avery.muon
 
 import android.content.pm.ApplicationInfo
+import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.border
@@ -68,9 +69,10 @@ internal fun SettingsScreen(model: LibraryModel, appearance: AppearanceSettings,
             if (offlineNote != null) OfflineNoteRow(offlineNote)
             else model.error?.let { ErrorCard(it, "Retry", modifier = Modifier) { model.connect() } }
             if (debuggable) DiagnosticBuildBanner()
+            ThemeCard(place, appearance)
             Column(verticalArrangement = Arrangement.spacedBy(FoldSpacing)) {
                 TauonFold(place, model) { confirmDisconnect = true }
-                LookFold(place, appearance) { open(SettingsPage.Look) }
+                BarsFold(place, appearance) { open(SettingsPage.Bars) }
                 NowPlayingFold(place, appearance)
                 VolumeFold(place)
                 LyricsFold(place)
@@ -127,31 +129,71 @@ internal fun FoldButton(label: String, modifier: Modifier = Modifier, enabled: B
         Text(label, maxLines = 1, softWrap = false)
     }
 
+// First and never shut away: the theme is switched by hand more often than anything else here.
 @Composable
-private fun LookFold(place: SettingsPlace, appearance: AppearanceSettings, openLook: () -> Unit) {
+private fun ThemeCard(place: SettingsPlace, appearance: AppearanceSettings) {
+    val dynamic = dynamicColorAvailable(Build.VERSION.SDK_INT)
+    // Show what will actually render: a device without dynamic colour cannot honour Material You.
+    val palette = effectivePalette(appearance.palette, dynamic)
+    FoldCard("contrast", "Theme", paletteLabel(palette) + if (appearance.amoled) ", pure black" else "", place.themeOpen, first = true, last = true,
+        toggle = { place.themeOpen = !place.themeOpen },
+        always = { Choices(ThemeChoice.entries, appearance.theme, ::themeChoiceLabel) { appearance.chooseTheme(it) } }) {
+        FoldLabel("Color")
+        Choices(PaletteChoice.entries, palette, ::paletteLabel, enabled = { it != PaletteChoice.MaterialYou || dynamic }) { appearance.choose(it) }
+        FoldNote(if (dynamic) paletteDescription(palette) else "Material You needs Android 12+")
+        SettingsGroup {
+            SettingsRow(index = 0, count = 2, headline = "Pure black", supporting = "True black in dark mode", leading = rowIcon("contrast"),
+                trailing = { Switch(checked = appearance.amoled, onCheckedChange = null) },
+                toggled = appearance.amoled, onToggle = { appearance.chooseAmoled(it) })
+            // Compose applies blur from Android 12; older phones keep the cover backdrop alone.
+            SettingsRow(index = 1, count = 2, headline = "Blur", leading = rowIcon("blur"),
+                supporting = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) "Turn off if the app stutters" else "Blurred cover only (frosted bars need Android 12+)",
+                trailing = { Switch(checked = Expressive.blur, onCheckedChange = null) },
+                toggled = Expressive.blur, onToggle = { appearance.chooseExpressiveBlur(it) })
+        }
+    }
+}
+
+@Composable
+private fun BarsFold(place: SettingsPlace, appearance: AppearanceSettings, adjust: () -> Unit) {
     val bars = barChoices(appearance)
-    SettingsFoldCard(place, SettingsFold.Look, "palette", "Look",
-        supporting = "${barSurfaceLabel(bars.shown)} bars, ${navBarStyleLabel(appearance.navBar).lowercase()}") {
+    SettingsFoldCard(place, SettingsFold.Bars, "bars", "Bars",
+        supporting = "${barSurfaceLabel(bars.shown)}, ${navBarStyleLabel(appearance.navBar).lowercase()}") {
         BarSurfacePictures(appearance, bars.offered, bars.shown, bars.frosted)
+        FoldNote(when {
+            bars.frosted -> barSurfaceNote(bars.shown)
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.S -> "Frosted needs Android 12+"
+            else -> "Frosted needs Blur"
+        })
         Choices(NavBarStyle.entries, appearance.navBar, ::navBarStyleLabel) { appearance.chooseNavBar(it) }
-        Choices(ThemeChoice.entries, appearance.theme, ::themeChoiceLabel) { appearance.chooseTheme(it) }
-        SettingsGroup { BlurRow(appearance) }
-        FoldButton("All of Look", Modifier.fillMaxWidth(), onClick = openLook)
+        if (bars.adjustable) FoldButton("Adjust bars", Modifier.fillMaxWidth(), onClick = adjust)
     }
 }
 
 @Composable
 private fun NowPlayingFold(place: SettingsPlace, appearance: AppearanceSettings) {
+    val lab = appearance.playerLab
+    val backdrop = backdropStyleLabel(appearance.backdropStyle)
     SettingsFoldCard(place, SettingsFold.NowPlaying, "music", "Now Playing",
-        supporting = "${backdropStyleLabel(appearance.backdropStyle)} backdrop") {
+        supporting = if (!lab.new) backdrop else "$backdrop, " + when (lab.closed) {
+            ClosedLyrics.Tray -> "lyrics in the tray"
+            ClosedLyrics.Tap -> "lyrics in both"
+            ClosedLyrics.Cover -> "lyrics on the cover"
+            ClosedLyrics.Off -> "no lyrics"
+        }) {
+        FoldLabel("Backdrop")
         BackdropPictures(appearance)
-        val lab = appearance.playerLab
+        FoldNote(backdropStyleNote(appearance.backdropStyle))
         if (lab.new) {
-            FoldLabel("Lyrics while closed")
-            Choices(ClosedLyrics.entries, lab.closed, ::closedLyricsLabel) { appearance.changePlayerLab(lab.copy(closed = it)) }
+            FoldLabel("Lyrics on the player")
+            ClosedLyricsPictures(lab.closed) { appearance.changePlayerLab(lab.copy(closed = it)) }
+            FoldNote(closedLyricsNote(lab.closed))
         }
     }
 }
+
+@Composable
+private fun FoldNote(text: String) = Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 4.dp))
 
 @Composable
 internal fun FoldLabel(text: String) = Text(text, style = MaterialTheme.typography.titleSmall,
@@ -175,7 +217,7 @@ private fun VolumeFold(place: SettingsPlace) {
         control = { FoldSwitch("Even volume", loudness.enabled, enabled = canToggle) { loudness.choose(it) } }) {
         FoldLabel("Loudness")
         Choices(LoudnessTarget.entries, loudness.target, ::loudnessTargetLabel, enabled = { loudness.enabled }) { loudness.chooseTarget(it) }
-        Text(status, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 4.dp))
+        FoldNote(status)
     }
 }
 
@@ -191,8 +233,7 @@ private fun LyricsFold(place: SettingsPlace) {
     SettingsFoldCard(place, SettingsFold.Lyrics, "lyrics", "Synced lyrics",
         supporting = if (prefs.online) "On, from LRCLIB" else "Sends title, artist, album, and length to LRCLIB",
         control = { FoldSwitch("Synced lyrics", prefs.online) { prefs.chooseOnline(it) } }) {
-        Text("Looks songs up on LRCLIB (lrclib.net), then Tauon. Sends title, artist, album, and length.",
-            style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 4.dp))
+        FoldNote("Looks songs up on LRCLIB (lrclib.net), then Tauon. Sends title, artist, album, and length.")
     }
 }
 

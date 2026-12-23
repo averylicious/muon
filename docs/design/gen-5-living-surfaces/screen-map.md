@@ -97,13 +97,13 @@ A sheet over the blurred screen: cover, title, artists and album, then a `Play`,
 
 <img src="screens/settings-appearance.webp" alt="End of Settings" width="200">
 
-Six rows that open in place, one at a time:
+`Theme` first, with `Auto`, `Light` and `Dark` always shown and the colors, `Pure black` and `Blur` when opened. Then six rows that open in place, one at a time:
 
 | Row | Holds |
 | --- | --- |
 | `Tauon desktop` | The address, `Refresh library`, `Disconnect` |
-| `Look` | Bar pictures, `Edge to edge` or `Floating`, the theme, `Blur`, and `All of Look` for the rest |
-| `Now Playing` | Backdrop pictures, `Lyrics while closed` |
+| `Bars` | Bar pictures, `Edge to edge` or `Floating`, and `Adjust bars` |
+| `Now Playing` | `Backdrop` and `Lyrics on the player`, both as pictures |
 | `Even volume` | `Loudness` |
 | `Synced lyrics` | What it sends to LRCLIB |
 | `Storage` | `On this device`, `Played-song cache`, `Cache limit`, `Download quality`, plus `Store on SD card` with a card |

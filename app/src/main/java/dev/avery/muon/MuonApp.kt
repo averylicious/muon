@@ -720,7 +720,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                                 SettingsPage.Saved -> SavedCopies(savedLibrary, song.item?.mediaId, listPlaying, player != null, model.offline, savedCardUnavailable,
                                                     playbackActions.playSaved, playbackActions.playAllSaved, playbackActions.removeSaved, model::refreshSaved, back = { settingsPage = null },
                                                     retryBlocker = playbackActions.retryBlockerFor, retry = playbackActions.retrySaved)
-                                                SettingsPage.Look -> LookPage(appearance) { settingsPage = null }
+                                                SettingsPage.Bars -> BarsPage(appearance) { settingsPage = null }
                                                 null -> SettingsScreen(model, appearance, settingsPlace, open = { settingsPage = it }, offlineNote.takeIf { model.offline }) {
                                                     player?.stop(); player?.clearMediaItems(); model.disconnect()
                                                     recovery.resetOnDisconnect()

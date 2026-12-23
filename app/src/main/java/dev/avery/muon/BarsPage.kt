@@ -7,7 +7,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
@@ -17,75 +16,42 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 
 /** The bar surfaces [offered] on this phone, and the one [shown], which is not the stored one where that can't be drawn. */
-internal class BarChoices(val offered: List<BarSurface>, val shown: BarSurface, val frosted: Boolean, val liquidOffered: Boolean)
+internal class BarChoices(val offered: List<BarSurface>, val shown: BarSurface, val frosted: Boolean, val floating: Boolean) {
+    val systemBlur: Boolean get() = backdropOnThisPhone && shown == BarSurface.Frosted
+    val adjustable: Boolean get() = floating || systemBlur
+}
 
 internal fun barChoices(appearance: AppearanceSettings, sdk: Int = Build.VERSION.SDK_INT): BarChoices {
     val liquid = liquidAvailable(appearance.navBar, backdropOnThisPhone)
-    return BarChoices(BarSurface.entries.filter { it != BarSurface.Liquid || liquid },
-        effectiveBarSurface(appearance.barSurface, Expressive.blur, sdk, liquid), frostedAvailable(Expressive.blur, sdk), liquid)
+    return BarChoices(BarSurface.entries.filter { it != BarSurface.Liquid || liquid }, effectiveBarSurface(appearance.barSurface, Expressive.blur, sdk, liquid),
+        frostedAvailable(Expressive.blur, sdk), appearance.navBar == NavBarStyle.Floating)
 }
 
-/** Everything about how Muon looks, a step below Settings. */
+/** The size, glass and behavior of the bars, a step below Settings, with the real ones under it to watch. */
 @Composable
-internal fun LookPage(appearance: AppearanceSettings, back: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
+internal fun BarsPage(appearance: AppearanceSettings, back: () -> Unit) {
     val bars = barChoices(appearance)
-    val floating = appearance.navBar == NavBarStyle.Floating
-    var barsOpen by rememberSaveable { mutableStateOf(false) }
-    var glassOpen by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp + LocalUnderBars.current),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = back, modifier = Modifier.semantics { contentDescription = "Back" }) { MuonIcon("back") }
-            Text("Look", style = MaterialTheme.typography.screenTitle, modifier = Modifier.padding(start = 8.dp).semantics { heading() })
+            Text("Adjust bars", style = MaterialTheme.typography.screenTitle, modifier = Modifier.padding(start = 8.dp).semantics { heading() })
         }
-        LookCard("Bars") {
-            BarSurfacePictures(appearance, bars.offered, bars.shown, bars.frosted)
-            val note = when {
-                bars.frosted -> if (bars.liquidOffered) "Liquid and Frosted use more battery" else "Frosted uses more battery"
-                Build.VERSION.SDK_INT < Build.VERSION_CODES.S -> "Frosted needs Android 12+"
-                else -> "Frosted needs Blur"
-            }
-            Text(note, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-            Choices(NavBarStyle.entries, appearance.navBar, ::navBarStyleLabel) { appearance.chooseNavBar(it) }
-            if (backdropOnThisPhone && bars.shown == BarSurface.Frosted) SettingsGroup {
+        if (bars.shown == BarSurface.Liquid) BarsCard("Glass") { SettingsGroup { LiquidRows(appearance, 0, 5) } }
+        if (bars.systemBlur) BarsCard("Glass") {
+            SettingsGroup {
                 SettingsRow(index = 0, count = 1, headline = "Android 17 backdrop blur", leading = rowIcon("blur"),
                     supporting = "System blur for bars; player stays solid while opening",
                     trailing = { Switch(checked = appearance.backdropBars, onCheckedChange = null) },
                     toggled = appearance.backdropBars, onToggle = { appearance.chooseBackdropBars(it) })
             }
         }
-        val liquid = bars.shown == BarSurface.Liquid
-        if (floating) Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            FoldCard("tune", "Adjust bars", "${(appearance.floatWidth * 100).roundToInt()}% wide, ${appearance.floatTabHeight} dp tabs",
-                open = barsOpen, first = true, last = !liquid || glassOpen, toggle = { barsOpen = !barsOpen }) { BarRows(appearance) }
-            if (liquid) FoldCard("blur", "Adjust glass", "${appearance.liquid.blurDp.roundToInt()} dp blur, ${(appearance.liquid.tint * 100).roundToInt()}% tint",
-                open = glassOpen, first = barsOpen, last = true, toggle = { glassOpen = !glassOpen }) { SettingsGroup { LiquidRows(appearance, 0, 5) } }
-        }
-        LookCard("Now Playing backdrop") {
-            BackdropPictures(appearance)
-            Text("Tune it live from Now Playing", style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-        }
-        LookCard("Colour") {
-            val dynamic = dynamicColorAvailable(Build.VERSION.SDK_INT)
-            // Show what will actually render: a device without dynamic colour cannot honour Material You.
-            val shown = effectivePalette(appearance.palette, dynamic)
-            Choices(PaletteChoice.entries, shown, ::paletteLabel, enabled = { it != PaletteChoice.MaterialYou || dynamic }) { appearance.choose(it) }
-            Text(if (dynamic) paletteDescription(shown) else "Material You needs Android 12+",
-                style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-            Choices(ThemeChoice.entries, appearance.theme, ::themeChoiceLabel) { appearance.chooseTheme(it) }
-            SettingsGroup {
-                SettingsRow(index = 0, count = 2, headline = "Pure black", supporting = "True black in dark mode", leading = rowIcon("contrast"),
-                    trailing = { Switch(checked = appearance.amoled, onCheckedChange = null) },
-                    toggled = appearance.amoled, onToggle = { appearance.chooseAmoled(it) })
-                BlurRow(appearance, index = 1, count = 2)
-            }
-        }
+        if (bars.floating) BarsCard("Shape and behavior") { BarRows(appearance) }
     }
 }
 
 @Composable
-private fun LookCard(title: String, body: @Composable ColumnScope.() -> Unit) {
+private fun BarsCard(title: String, body: @Composable () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(FoldCorner), color = colors.surfaceContainerHigh) {
         CompositionLocalProvider(LocalRowGround provides colors.surface) {
@@ -96,14 +62,6 @@ private fun LookCard(title: String, body: @Composable ColumnScope.() -> Unit) {
         }
     }
 }
-
-@Composable
-internal fun BlurRow(appearance: AppearanceSettings, index: Int = 0, count: Int = 1) =
-    SettingsRow(index = index, count = count, headline = "Blur", leading = rowIcon("blur"),
-        // Compose applies blur from Android 12; older phones keep the cover backdrop alone.
-        supporting = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) "Turn off if the app stutters" else "Blurred cover only (frosted bars need Android 12+)",
-        trailing = { Switch(checked = Expressive.blur, onCheckedChange = null) },
-        toggled = Expressive.blur, onToggle = { appearance.chooseExpressiveBlur(it) })
 
 @Composable
 private fun BarRows(appearance: AppearanceSettings) = SettingsGroup {

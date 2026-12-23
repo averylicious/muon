@@ -42,15 +42,17 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlin.math.roundToInt
 
 /** What opens in place in Settings, from the top. One at a time. */
-enum class SettingsFold { Tauon, Look, NowPlaying, Volume, Lyrics, Storage }
+enum class SettingsFold { Tauon, Bars, NowPlaying, Volume, Lyrics, Storage }
 
 /** A page a step below Settings. */
-enum class SettingsPage { Saved, Look }
+enum class SettingsPage { Saved, Bars }
 
 /** Where Settings was left. Kept above the page, which goes while another tab or a page below it shows. */
 @OptIn(ExperimentalMaterial3Api::class)
-internal class SettingsPlace(val scroll: ScrollState, val bar: TopAppBarState, open: MutableState<SettingsFold?>) {
+internal class SettingsPlace(val scroll: ScrollState, val bar: TopAppBarState, open: MutableState<SettingsFold?>, theme: MutableState<Boolean>) {
     var open by open
+    /** The rest of Theme, which opens apart from the folds. */
+    var themeOpen by theme
     private val spots = SettingsFold.entries.associateWith { FoldSpot() }
     var viewport: LayoutCoordinates? = null
 
@@ -97,7 +99,8 @@ internal fun rememberSettingsPlace(): SettingsPlace {
     val scroll = rememberSaveable(saver = ScrollState.Saver) { ScrollState(0) }
     val bar = rememberTopAppBarState()
     val open = rememberSaveable { mutableStateOf<SettingsFold?>(null) }
-    return remember(scroll, bar, open) { SettingsPlace(scroll, bar, open) }
+    val theme = rememberSaveable { mutableStateOf(false) }
+    return remember(scroll, bar, open, theme) { SettingsPlace(scroll, bar, open, theme) }
 }
 
 /** What rows stand on: the page's own ground inside an open fold, a raised one outside. */
@@ -111,26 +114,27 @@ private class CardCorners(private val top: State<Dp>, private val bottom: State<
 /**
  * One of a stack of cards that open in place. [first] and [last] are the ends of its run: an open card stands
  * apart, so its neighbours end their runs beside it. [control] sits beside the header as its own target;
- * [badge] is only shown.
+ * [badge] is only shown. [always] shows under the header, open or not.
  */
 @Composable
 internal fun FoldCard(icon: String, title: String, supporting: String, open: Boolean, first: Boolean, last: Boolean,
     toggle: () -> Unit, modifier: Modifier = Modifier, spot: FoldSpot? = null, apart: Dp = 0.dp,
-    control: (@Composable () -> Unit)? = null, badge: (@Composable () -> Unit)? = null, body: @Composable ColumnScope.() -> Unit) {
+    control: (@Composable () -> Unit)? = null, badge: (@Composable () -> Unit)? = null, always: (@Composable () -> Unit)? = null, body: @Composable ColumnScope.() -> Unit) {
     val colors = MaterialTheme.colorScheme
+    val lit = open && always == null
     val gap by animateDpAsState(if (open) apart else 0.dp, motionSpatialFull(), label = "fold gap")
     val top = animateDpAsState(if (first || open) FoldCorner else FoldInnerCorner, motionSpatialFull(), label = "fold top")
     val bottom = animateDpAsState(if (last || open) FoldCorner else FoldInnerCorner, motionSpatialFull(), label = "fold bottom")
-    val ground by animateColorAsState(if (open) colors.secondaryContainer else colors.surfaceContainerHigh, motionMedium(), label = "fold ground")
-    val ink = if (open) colors.onSecondaryContainer else colors.onSurface
-    val soft = if (open) colors.onSecondaryContainer else colors.onSurfaceVariant
+    val ground by animateColorAsState(if (lit) colors.secondaryContainer else colors.surfaceContainerHigh, motionMedium(), label = "fold ground")
+    val ink = if (lit) colors.onSecondaryContainer else colors.onSurface
+    val soft = if (lit) colors.onSecondaryContainer else colors.onSurfaceVariant
     Surface(modifier.fillMaxWidth().padding(vertical = gap), shape = remember(top, bottom) { CardCorners(top, bottom) }, color = ground, contentColor = ink) {
         Column {
             Row(Modifier.onPlaced { spot?.header = it }.height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.weight(1f).clickable(role = Role.Button, onClick = toggle)
                     .semantics { stateDescription = if (open) "Open" else "Closed" }
                     .heightIn(min = 76.dp).padding(start = 14.dp, end = 12.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    FoldIcon(icon, open)
+                    FoldIcon(icon, lit)
                     Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
                         Text(title, style = MaterialTheme.typography.titleMedium)
                         Text(supporting, style = MaterialTheme.typography.bodyMedium, color = soft)
@@ -145,6 +149,9 @@ internal fun FoldCard(icon: String, title: String, supporting: String, open: Boo
                     VerticalDivider(Modifier.padding(vertical = 22.dp), color = colors.outlineVariant)
                     Box(Modifier.padding(horizontal = 14.dp)) { control() }
                 }
+            }
+            if (always != null) CompositionLocalProvider(LocalRowGround provides colors.surface) {
+                Box(Modifier.padding(start = 14.dp, end = 14.dp, bottom = 14.dp)) { always() }
             }
             AnimatedVisibility(open, enter = expandVertically(motionSpatialFull(), Alignment.Top) + fadeIn(motionMedium()),
                 exit = shrinkVertically(motionSpatialFull(), Alignment.Top) + fadeOut(motionMedium())) {
