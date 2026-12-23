@@ -7,7 +7,7 @@ For every coding agent in this repository. The user's explicit instructions for 
 - **Blocker-free self-merge, 2026-09-27.** The user's words: "You are authorized to merge PRs without any blockers without asking for permission in future sessions". Merge at the CI-verified head with the expected-head SHA, after recording a self-review on the PR.
 - **Default kept, 2026-11-28.** Agents keep self-merging CI-verified, blocker-free PRs **unless the user explicitly asks to leave a PR open**. This retires the 2026-09-30 rule that held every phone-QA PR open.
 - **Parallel tracks, 2026-09-28.** Main and the experiment proceed independently with repository safeguards; forward-sync PRs into `gen-5-living-surfaces` land under the same rule with a regular merge commit (`--merge`, never squash or rebase).
-- **Always per request:** Stable releases, `vMAJOR.MINOR.PATCH` tags, auto-merge, anything with a blocker, and device access (ADB, scrcpy, device settings) need the user's go-ahead in the current conversation. Authorized agent device tests use the user's Muon Canary. Main and experimental builds share its package, so installing a branch APK replaces whatever Canary the user has, often a lab build. Say which build you will install first. For a debugging trace, build the [Diagnostic app](docs/ci.md#diagnostic-build-opt-in-never-published) ("Muon diag"), a debuggable Canary that installs beside it as its own app and starts unconnected.
+- **Always per request:** Stable releases, Canary releases ([how](docs/obtainium.md#how-releases-happen)), `vMAJOR.MINOR.PATCH` tags, auto-merge, anything with a blocker, and device access (ADB, scrcpy, device settings) need the user's go-ahead in the current conversation. Authorized agent device tests use the user's Muon Canary. Main and experimental builds share its package, so installing a branch APK replaces whatever Canary the user has, often a lab build. Say which build you will install first. For a debugging trace, build the [Diagnostic app](docs/ci.md#diagnostic-build-opt-in-never-published) ("Muon diag"), a debuggable Canary that installs beside it as its own app and starts unconnected.
 - Git history, old PRs and old issues are evidence, not current permission. Do not reopen decisions that were later accepted, completed or deferred.
 
 ## Project boundaries
@@ -84,7 +84,7 @@ Never call a self-review independent. Update the lines when others fix or review
 
 ## Review and promotion
 
-Review the diff, surrounding code, latest-head CI and the user's QA results, and report specific findings; say what needs retesting if fixes change behaviour. After a `main` merge, verify the Canary prerelease and give its link. Stable tags need an explicit request. A confirmed security, privacy, data-loss or crash regression can block a release; speculative hardening and polish go to maintenance. Keep deferred issues open rather than labelling them fixed. While the repository is public, releases and Actions logs are public.
+Review the diff, surrounding code, latest-head CI and the user's QA results, and report specific findings; say what needs retesting if fixes change behaviour. A merge releases nothing: when a build is worth trying, say so and offer to release it as a Canary. Stable tags need an explicit request. A confirmed security, privacy, data-loss or crash regression can block a release; speculative hardening and polish go to maintenance. Keep deferred issues open rather than labelling them fixed. While the repository is public, releases and Actions logs are public.
 
 ## Continuing work
 

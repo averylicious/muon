@@ -41,4 +41,4 @@ The check is a snapshot, not a lock, and does not catch hand-copied changes or p
 
 ## Evidence and builds
 
-Each PR records track, source and destination SHAs, cross-track needs, model roles, checks, artifacts and remaining QA. Main builds publish the Canary feed; experimental APKs are Actions artifacts that update the same Canary package, so a newer main APK can replace experimental features. Name the track and version before recommending a download. This protocol implies no Stable release, signing change, feed change or device access.
+Each PR records track, source and destination SHAs, cross-track needs, model roles, checks, artifacts and remaining QA. Every build is an Actions artifact until someone asks for it to be released as a Canary, from `main` or Gen 5. Both share the Canary package, so a newer main APK can replace experimental features; the release title says which track it is from. Name the track and version before recommending a download. This protocol implies no Stable release, signing change, feed change or device access.

@@ -11,12 +11,18 @@ on:
         description: Diagnostic build (separate debuggable APK; branches other than main only, never published)
         type: boolean
         default: false
+      publish_canary:
+        description: Release this build as a Canary for Obtainium (main and gen-5-living-surfaces only)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
+# A newer push replaces a branch's unfinished run. A main run always finishes, since tools/ci_scope.py lets a later
+# documentation push rely on it, and so does a run that releases a Canary.
 concurrency:
-  group: android-${{ github.ref }}
+  group: android-${{ (github.ref == 'refs/heads/main' || inputs.publish_canary) && github.run_id || github.ref }}
   cancel-in-progress: ${{ github.ref_type == 'branch' }}
 
 jobs:
@@ -47,9 +53,6 @@ jobs:
 
       - name: Select CI scope and check documentation
         id: scope
-        env:
-          # Read-only release metadata.
-          GH_TOKEN: ${{ github.token }}
         run: python3 tools/ci_scope.py
 
       # Before any SDK or signing job starts: an invalid or unauthorized request fails the run here.
@@ -67,15 +70,10 @@ jobs:
           REF_TYPE: ${{ github.ref_type }}
           REF_NAME: ${{ github.ref_name }}
           DIAGNOSTIC: ${{ steps.diagnostic.outputs.diagnostic }}
+          MUON_PUBLISH_CANARY: ${{ inputs.publish_canary }}
         run: |
           set -euo pipefail
-          channel=none
-          if [[ "$REF_TYPE" == tag ]]; then
-            [[ "$REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || { echo 'Stable tags must be vMAJOR.MINOR.PATCH'; exit 1; }
-            channel=stable
-          elif [[ "$REF_NAME" == main ]]; then
-            channel=canary
-          fi
+          channel=$(python3 tools/release_channel.py)
           # Named after the release it leads up to (tools/next_version.py). The open release PR,
           # if any, says what that is; the repository is public, so the read needs no credentials.
           released=$(cat version.txt)
@@ -88,7 +86,6 @@ jobs:
           version=$(python3 tools/next_version.py --ref-type "$REF_TYPE" --ref-name "$REF_NAME" \
             --released "$released" --released-tagged "$released_tagged" --pending "$pending")
           echo "Building as $version (version.txt $released, tagged $released_tagged, release PR ${pending:-none})"
-          [[ "$DIAGNOSTIC" == false ]] || channel=none
           echo "channel=$channel" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
