@@ -879,15 +879,16 @@ private fun RowScope.ViewButton(icon: String, label: String, chosen: Boolean, st
 
 /**
  * The ends of a view's body fade out over [PLAYER_VIEW_EDGE] instead of meeting the song row and the
- * controls at an edge. With the Blur switch on they also blur there, on Android 13 and newer.
+ * controls at an edge. With the Blur switch on they also blur there, on Android 13 and newer. Without
+ * [top] only the lower end fades, unblurred.
  */
-private fun Modifier.softEdges(): Modifier = this
-    .then(if (Expressive.blur) Modifier.blur(BlurRadiusSpec.verticalGradient(listOf(BlurStop(0f, 8.dp), BlurStop(0.08f, 0.dp),
+internal fun Modifier.softEdges(top: Boolean = true): Modifier = this
+    .then(if (Expressive.blur && top) Modifier.blur(BlurRadiusSpec.verticalGradient(listOf(BlurStop(0f, 8.dp), BlurStop(0.08f, 0.dp),
         BlurStop(0.92f, 0.dp), BlurStop(1f, 8.dp)))) else Modifier)
     .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
     .drawWithCache {
         val edge = PLAYER_VIEW_EDGE.toPx() / size.height.coerceAtLeast(1f)
-        val fade = Brush.verticalGradient(0f to Color.Transparent, edge to Color.Black, 1f - edge to Color.Black, 1f to Color.Transparent)
+        val fade = Brush.verticalGradient(0f to if (top) Color.Transparent else Color.Black, edge to Color.Black, 1f - edge to Color.Black, 1f to Color.Transparent)
         onDrawWithContent {
             drawContent()
             drawRect(fade, blendMode = BlendMode.DstIn)
@@ -1251,8 +1252,10 @@ private fun RepeatControl(p: PlaybackUi, player: MediaController?, modifier: Mod
     }
 }
 
-private enum class SeekLook(val track: Dp, val thumb: DpSize) {
-    Wavy(20.dp, DpSize(4.dp, 44.dp)), Thick(16.dp, DpSize(4.dp, 40.dp)), Slim(8.dp, DpSize(4.dp, 24.dp))
+internal enum class SeekLook(val track: Dp, val thumb: DpSize, val timed: Boolean = true) {
+    Wavy(20.dp, DpSize(4.dp, 44.dp)), Thick(16.dp, DpSize(4.dp, 40.dp)), Slim(8.dp, DpSize(4.dp, 24.dp), timed = false),
+    /** For [PlayerPanel]. */
+    Panel(14.dp, DpSize(4.dp, 28.dp), timed = false)
 }
 
 /**
@@ -1260,8 +1263,9 @@ private enum class SeekLook(val track: Dp, val thumb: DpSize) {
  * the seek bar back at once.
  */
 @Composable
-private fun SeekControls(mediaId: String, position: () -> Long, duration: Long, seekable: Boolean,
-    buffering: Boolean, player: MediaController?, moving: () -> Boolean = { false }, look: SeekLook = SeekLook.Wavy) {
+internal fun SeekControls(mediaId: String, position: () -> Long, duration: Long, seekable: Boolean,
+    buffering: Boolean, player: MediaController?, moving: () -> Boolean = { false }, look: SeekLook = SeekLook.Wavy,
+    colors: SliderColors = SliderDefaults.colors()) {
     var scrub by remember(mediaId) { mutableStateOf<Float?>(null) }
     val range = duration.coerceAtLeast(1).toFloat()
     // With no length to measure against, the bar stays empty while the time still counts.
@@ -1285,10 +1289,10 @@ private fun SeekControls(mediaId: String, position: () -> Long, duration: Long, 
                 onValueChangeFinished = { scrub?.let { player?.seekTo(it.toLong()) }; scrub = null },
                 enabled = canSeek,
                 interactionSource = press,
-                thumb = { SliderDefaults.Thumb(press, enabled = canSeek, thumbSize = look.thumb) },
+                thumb = { SliderDefaults.Thumb(press, colors = colors, enabled = canSeek, thumbSize = look.thumb) },
                 track = { sliderState ->
                     if (look == SeekLook.Wavy) WavySeekTrack(sliderState, moving = moving() && scrub == null && !waiting, enabled = canSeek)
-                    else SliderDefaults.Track(sliderState, Modifier.height(look.track), enabled = canSeek)
+                    else SliderDefaults.Track(sliderState, Modifier.height(look.track), colors = colors, enabled = canSeek)
                 },
                 modifier = Modifier.drawWithContent {
                     // Fade only pixels. An alpha-zero layout layer would also hide the native
@@ -1312,7 +1316,7 @@ private fun SeekControls(mediaId: String, position: () -> Long, duration: Long, 
                 LinearWavyProgressIndicator(Modifier.fillMaxWidth())
             }
         }
-        if (look != SeekLook.Slim) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        if (look.timed) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(time, style = MaterialTheme.typography.labelSmall)
             Text(formatTime(duration), style = MaterialTheme.typography.labelSmall)
         }

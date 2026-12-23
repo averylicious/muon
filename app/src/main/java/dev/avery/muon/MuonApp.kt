@@ -28,9 +28,11 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
@@ -101,6 +103,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
         // On this device opens here while Tauon is reachable; offline, the saved copies are the library.
         var settingsPage by rememberSaveable { mutableStateOf<SettingsPage?>(null) }
         val settingsPlace = rememberSettingsPlace()
+        val panel = rememberPlayerPanelState()
         // On this device was opened from Search, so closing it goes back there.
         var savedFromSearch by rememberSaveable { mutableStateOf(false) }
         val library = rememberLibrarySettings()
@@ -382,6 +385,8 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
         BoxWithConstraints(Modifier.fillMaxSize().onSizeChanged { sheet.height = it.height.toFloat() }
             .onGloballyPositioned { morph.root = it }) {
             val rail = sidewaysLayout(maxWidth.value, maxHeight.value)
+            // The previews need its room.
+            val panelShown = rail && connected && song.item != null && !(tab == Tab.Settings && (settingsPage == SettingsPage.Bars || settingsPage == SettingsPage.Player))
             // The library and the side panel soften under the rising player and behind the song menu. Draw
             // phase only (BlurBehind.kt).
             val menuBlur by animateFloatAsState(if (actionTrack != null) 1f else 0f, motionMedium(), label = "menu blur")
@@ -531,7 +536,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                 } },
                     // The player panel, when it is there, takes the end inset in the same way.
                     contentWindowInsets = if (rail && connected) ScaffoldDefaults.contentWindowInsets
-                        .only(if (song.item != null) WindowInsetsSides.Top + WindowInsetsSides.Bottom
+                        .only(if (panelShown) WindowInsetsSides.Top + WindowInsetsSides.Bottom
                             else WindowInsetsSides.Top + WindowInsetsSides.End + WindowInsetsSides.Bottom)
                         else ScaffoldDefaults.contentWindowInsets, bottomBar = {
                     // Without the navigation bar under it, the mini player keeps clear of the system
@@ -1028,18 +1033,12 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                     }
                     }
                 }
-                AnimatedVisibility(visible = rail && connected && song.item != null,
-                    enter = slideInHorizontally(motionSpatial()) { it } + fadeIn(motionShort()),
-                    exit = slideOutHorizontally(motionSpatial()) { it } + fadeOut(motionShort())) {
-                    fun openPlayer(): Boolean {
-                        if (connected && player != null && playback.ui.item != null) playerOpen = true
-                        return playerOpen
-                    }
+                AnimatedVisibility(visible = panelShown,
+                    enter = expandHorizontally(motionSpatialFull(), Alignment.Start, clip = false) + fadeIn(motionShort()),
+                    exit = shrinkHorizontally(motionSpatialFull(), Alignment.Start, clip = false) + fadeOut(motionShort())) {
                     ArtworkTheme(song.item) {
-                    PlayerPanel(playback.ui, position, revision, player,
-                        open = { if (!overlayOpen) openPlayer() },
-                        lyrics = { if (openPlayer()) playerView = PlayerView.Lyrics },
-                        queue = { if (openPlayer()) playerView = PlayerView.Queue },
+                    PlayerPanel(playback.ui, position, revision, player, panel,
+                        open = { if (!overlayOpen && player != null && playback.ui.item != null) playerOpen = true },
                         modifier = Modifier.windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout)
                             .only(WindowInsetsSides.Top + WindowInsetsSides.End + WindowInsetsSides.Bottom))
                             .padding(top = 8.dp, end = 12.dp, bottom = 8.dp))
