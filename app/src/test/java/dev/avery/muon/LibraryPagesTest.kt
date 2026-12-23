@@ -57,4 +57,17 @@ class LibraryPagesTest {
         assertEquals(-40, pageShift(-40, 84))
         assertEquals(0, pageShift(0, 84))
     }
+
+    @Test fun aPageIsClosingFromTheMomentAnotherIsOpenNotWhenItStartsToLeave() {
+        val artist = LibraryPage.Artist("artist:a")
+        assertFalse(pageClosing(leaving = false, arriving = false, shown = artist, open = artist))
+        assertTrue(pageClosing(leaving = false, arriving = false, shown = artist, open = LibraryPage.Top))
+        assertTrue(pageClosing(leaving = true, arriving = false, shown = artist, open = LibraryPage.Top))
+    }
+
+    @Test fun aPagePreviewedByABackGestureIsNotClosing() {
+        val artist = LibraryPage.Artist("artist:a")
+        val album = LibraryPage.Album("album:b", fromArtist = "artist:a")
+        assertFalse(pageClosing(leaving = false, arriving = true, shown = artist, open = album))
+    }
 }
