@@ -66,7 +66,7 @@ internal fun OfflineNoteRow(note: OfflineNote, modifier: Modifier = Modifier) {
                         CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
                         Text("Asking Tauon…", style = MaterialTheme.typography.titleSmall, maxLines = 1, modifier = Modifier.padding(start = 10.dp).announced())
                     }
-                    FilledTonalButton(onClick = shown.act, modifier = Modifier.heightIn(min = 48.dp), contentPadding = PaddingValues(start = 16.dp, end = 18.dp),
+                    Button(onClick = shown.act, modifier = Modifier.heightIn(min = 48.dp), contentPadding = PaddingValues(start = 16.dp, end = 18.dp),
                         shape = RoundedCornerShape(topStart = 8.dp, bottomStart = 8.dp, topEnd = 24.dp, bottomEnd = 24.dp)) { Text("Stop", maxLines = 1, softWrap = false) }
                 }
                 OfflineStep.NoAccess -> Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -75,7 +75,7 @@ internal fun OfflineNoteRow(note: OfflineNote, modifier: Modifier = Modifier) {
                         Text("Allow local network access", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                         Text("Needed to reach Tauon", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                     }
-                    FilledTonalButton(onClick = shown.act, contentPadding = PaddingValues(horizontal = 16.dp)) { Text("Allow", maxLines = 1, softWrap = false) }
+                    Button(onClick = shown.act, contentPadding = PaddingValues(horizontal = 16.dp)) { Text("Allow", maxLines = 1, softWrap = false) }
                 }
             }
         }
