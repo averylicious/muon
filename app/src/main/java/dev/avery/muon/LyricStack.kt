@@ -14,8 +14,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -31,10 +31,14 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.abs
@@ -60,31 +64,51 @@ internal fun lyricRises(heights: List<Float>, gap: Float): List<Float> {
 /** The last line with words. A song often ends on an empty line that only marks where the singing stops. */
 internal fun lastWords(lines: List<LyricLine>): Int = lines.indexOfLast { it.text.isNotBlank() }
 
+/** Text of [rows] rows, [sp] in size. */
+internal data class WrappedText(val sp: Float, val rows: Int)
+
+/**
+ * A line at [full] size on one row, or else on two at the largest size down to [least] that holds it. Where two
+ * rows don't fit the [room], as with large text, it stays on one and is cut short.
+ */
+internal fun wrappedText(full: Float, least: Float, room: Float, rowHeight: (Float) -> Float, rowsAt: (Float) -> Int): WrappedText {
+    if (rowsAt(full) <= 1) return WrappedText(full, 1)
+    var sp = full
+    while (sp >= least) {
+        if (2 * rowHeight(sp) <= room && rowsAt(sp) <= 2) return WrappedText(sp, 2)
+        sp -= 1f
+    }
+    return if (2 * rowHeight(least) <= room) WrappedText(least, 2) else WrappedText(full, 1)
+}
+
 /** Lyrics on the cover are gone by the distance that commits a swipe, so what is left never belongs to another song. */
 internal fun coverLyricsAlpha(swiped: Float): Float = (1f - abs(swiped) / SWIPE_FRACTION).coerceIn(0f, 1f)
 
 /**
  * The line being sung with the next ones under it, [count] in all, resting on the bottom unless [centred].
  * A change of line is one move: the next grows into the current one's place while the old one leaves above.
+ * With [wrapInPlace] a long line being sung takes the next one's row as well, so the stack keeps its height.
  */
 @Composable
 internal fun LyricStack(lines: List<LyricLine>, now: Int, count: Int, style: TextStyle, nextScale: Float, gap: Dp,
     color: Color, nextColor: Color, modifier: Modifier = Modifier, maxLines: Int = Int.MAX_VALUE, restBlur: Dp = 0.dp,
-    halo: Shadow? = null, centred: Boolean = false) {
+    halo: Shadow? = null, centred: Boolean = false, wrapInPlace: Boolean = false) {
     val heights = remember(lines) { mutableStateMapOf<Int, Int>() }
     val density = LocalDensity.current
     val travel = with(density) { LyricTravel.toPx() }
+    var room by remember { mutableStateOf(IntSize.Zero) }
+    val measurer = rememberTextMeasurer()
     // Before the first line starts, the first lines wait as next ones.
     val first = now.coerceAtLeast(0)
-    val last = (first + count - 1).coerceAtMost(lines.lastIndex)
+    val sung = if (wrapInPlace && now >= 0) wrapped(lines[first].text, style, room, measurer) else null
+    val last = if (sung != null && sung.rows > 1) first else (first + count - 1).coerceAtMost(lines.lastIndex)
     fun scale(i: Int) = if (i == now) 1f else nextScale
     val shownHeights = (first..last).map { (heights[it] ?: 0) * scale(it) }
-    var room by remember { mutableIntStateOf(0) }
     val lift = if (centred && shownHeights.isNotEmpty())
-        ((room - lyricRises(shownHeights, with(density) { gap.toPx() }).first() - shownHeights.first()) / 2f).coerceAtLeast(0f) else 0f
+        ((room.height - lyricRises(shownHeights, with(density) { gap.toPx() }).first() - shownHeights.first()) / 2f).coerceAtLeast(0f) else 0f
     val rises = lyricRises(shownHeights, with(density) { gap.toPx() }).map { it + lift }
     val words = remember(lines) { lastWords(lines) }
-    Box(modifier.onSizeChanged { room = it.height }.clearAndSetSemantics {}, contentAlignment = Alignment.BottomStart) {
+    Box(modifier.onSizeChanged { room = it }.clearAndSetSemantics {}, contentAlignment = Alignment.BottomStart) {
         // The key straight in the loop: with a condition between them each line is new at every change, and nothing moves.
         for (i in (first - 1).coerceAtLeast(0)..(last + 1).coerceAtMost(lines.lastIndex)) key(i) {
             val shown = i in first..last
@@ -99,7 +123,7 @@ internal fun LyricStack(lines: List<LyricLine>, now: Int, count: Int, style: Tex
             val ink by animateColorAsState(if (i == now) color else nextColor, tween(LYRIC_FADE_MILLIS), label = "lyric ink")
             // One line that would be cut short gets the room its smaller size leaves; a wrapped one keeps its
             // wrapping, or it would reflow as it grows.
-            val share = if (maxLines == 1) scale(i) else 1f
+            val share = if (maxLines == 1 && !(wrapInPlace && i <= now)) scale(i) else 1f
             Box(Modifier.layout { measurable, constraints ->
                 val line = measurable.measure(constraints.copy(minWidth = 0, maxWidth = (constraints.maxWidth / share).roundToInt()))
                 layout(constraints.maxWidth, line.height) { line.place(0, 0) }
@@ -110,12 +134,31 @@ internal fun LyricStack(lines: List<LyricLine>, now: Int, count: Int, style: Tex
                     scaleX = size; scaleY = size
                     alpha = visible
                 }.then(if (i != now && restBlur > 0.dp && Expressive.blur) Modifier.blur(restBlur, BlurredEdgeTreatment.Unbounded) else Modifier)) {
+                // A line keeps its wrapping while it leaves.
+                val wrap = if (i == now) sung else if (wrapInPlace && i < now) wrapped(lines[i].text, style, room, measurer) else null
+                val look = if (wrap == null) style else style.sized(wrap.sp)
+                val rows = wrap?.rows ?: maxLines
                 val text = lines[i].text.ifBlank { if (i > words) "" else "♪" }
                 // A text style holds one shadow, and white words on a white cover need a wide one and a tight one.
-                if (halo != null) Text(text, color = Color.Transparent, style = style.copy(shadow = halo), maxLines = maxLines, overflow = TextOverflow.Ellipsis)
-                Text(text, color = ink, style = style, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
+                if (halo != null) Text(text, color = Color.Transparent, style = look.copy(shadow = halo), maxLines = rows, overflow = TextOverflow.Ellipsis)
+                Text(text, color = ink, style = look, maxLines = rows, overflow = TextOverflow.Ellipsis)
             }
         }
+    }
+}
+
+private const val WRAPPED_LEAST_SP = 14f
+
+private fun TextStyle.sized(sp: Float): TextStyle = if (sp == fontSize.value) this else copy(fontSize = sp.sp, lineHeight = lineHeight * (sp / fontSize.value))
+
+@Composable
+private fun wrapped(text: String, style: TextStyle, room: IntSize, measurer: TextMeasurer): WrappedText? {
+    val density = LocalDensity.current
+    return remember(text, style, room, measurer, density) {
+        if (room == IntSize.Zero) null
+        else wrappedText(style.fontSize.value, WRAPPED_LEAST_SP, room.height.toFloat(),
+            rowHeight = { with(density) { style.sized(it).lineHeight.toPx() } },
+            rowsAt = { measurer.measure(text, style.sized(it), constraints = Constraints(maxWidth = room.width)).lineCount })
     }
 }
 

@@ -180,8 +180,8 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
         }
         val synced = if (lab.new) rememberSyncedLines(p.item) else null
         var coverTapped by rememberSaveable { mutableStateOf(false) }
-        val coverTap: (() -> Unit)? = if (lab.new && lab.closed == ClosedLyrics.Tap && synced != null) ({ coverTapped = !coverTapped }) else null
-        val coverLyrics: (@Composable (() -> Float) -> Unit)? = if (synced != null && lab.lyricsOnCover(coverTapped)) ({ offset ->
+        val coverTap: (() -> Unit)? = if (lab.new && lab.tapsCover(sideways) && synced != null) ({ coverTapped = !coverTapped }) else null
+        val coverLyrics: (@Composable (() -> Float) -> Unit)? = if (synced != null && lab.lyricsOnCover(coverTapped, sideways)) ({ offset ->
             val now by rememberCurrentLine(synced, position, moving())
             CoverLyrics(synced, now, lab, offset)
         }) else null
@@ -501,7 +501,7 @@ private fun PlayerTray(p: PlaybackUi, position: () -> Long, player: MediaControl
                         val now by rememberCurrentLine(lines, position, moving())
                         LyricStack(lines, now, count = 2, style = MaterialTheme.typography.titleLarge.copy(fontSize = 19.sp, lineHeight = 26.sp,
                             fontWeight = FontWeight.SemiBold), nextScale = 0.8f, gap = 2.dp, color = colors.primary,
-                            nextColor = colors.onSurfaceVariant, maxLines = 1, centred = true,
+                            nextColor = colors.onSurfaceVariant, maxLines = 1, centred = true, wrapInPlace = true,
                             modifier = Modifier.fillMaxSize().padding(start = 4.dp))
                     } else AnimatedContent(next, transitionSpec = {
                         (slideInVertically(motionSpatialFull()) { it / 2 } + fadeIn(motionMedium())) togetherWith

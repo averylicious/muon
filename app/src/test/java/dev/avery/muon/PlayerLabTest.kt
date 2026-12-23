@@ -40,7 +40,7 @@ class PlayerLabTest {
     @Test fun unknownAndOutOfRangeValuesAreBroughtBack() {
         prefs.edit().putString("lab_closed_lyrics", "Ceiling").putFloat("lab_cover_text", 400f).putInt("lab_cover_lines", 0).commit()
         val lab = AppearanceSettings(prefs).playerLab
-        assertEquals(ClosedLyrics.Tap, lab.closed)
+        assertEquals(ClosedLyrics.Tray, lab.closed)
         assertEquals(COVER_TEXT_SP.endInclusive, lab.coverTextSp, 0f)
         assertEquals(1, lab.coverLines)
     }
@@ -52,6 +52,31 @@ class PlayerLabTest {
         }
         assertTrue(PlayerLab(closed = ClosedLyrics.Tap).lyricsInTray(tapped = false))
         assertTrue(PlayerLab(closed = ClosedLyrics.Tap).lyricsOnCover(tapped = true))
+    }
+
+    @Test fun sidewaysATapBringsTheTraysLyricsOntoTheCover() {
+        val lab = PlayerLab(closed = ClosedLyrics.Tray)
+        assertTrue(lab.tapsCover(sideways = true))
+        assertTrue(lab.lyricsOnCover(tapped = true, sideways = true))
+        assertFalse(lab.lyricsOnCover(tapped = false, sideways = true))
+        assertFalse(lab.tapsCover(sideways = false))
+        assertFalse(lab.lyricsOnCover(tapped = true, sideways = false))
+        assertFalse(PlayerLab(closed = ClosedLyrics.Off).tapsCover(sideways = true))
+    }
+
+    // Text that is [length] wide at 1 sp, in a tray 300 wide and [room] tall.
+    private fun tray(length: Float, room: Float = 56f) = wrappedText(19f, 14f, room, rowHeight = { it * 26f / 19f }, rowsAt = { kotlin.math.ceil(length * it / 300f).toInt() })
+
+    @Test fun aLongLyricTakesTheNextLinesRowBeforeItGetsSmaller() {
+        assertEquals(WrappedText(19f, 1), tray(length = 15f))
+        assertEquals(WrappedText(19f, 2), tray(length = 30f))
+        assertEquals(WrappedText(16f, 2), tray(length = 37f))
+        // Too long at any size: two rows of the smallest, cut short.
+        assertEquals(WrappedText(14f, 2), tray(length = 90f))
+    }
+
+    @Test fun aLyricStaysOnOneRowWhereTwoDoNotFit() {
+        assertEquals(WrappedText(19f, 1), tray(length = 30f, room = 36f))
     }
 
     @Test fun theLastLineRestsOnTheBottomHoweverShort() {

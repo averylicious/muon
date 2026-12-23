@@ -112,7 +112,7 @@ internal const val COVER_LINES_MAX = 3
 /** Now Playing's layout choices, tried out in the lab. Everything but [layout] applies to [PlayerLayout.New] only. */
 data class PlayerLab(
     val layout: PlayerLayout = PlayerLayout.New,
-    val closed: ClosedLyrics = ClosedLyrics.Tap,
+    val closed: ClosedLyrics = ClosedLyrics.Tray,
     val lyricsOpen: OpenLayout = OpenLayout.Volume,
     val queueOpen: OpenLayout = OpenLayout.Volume,
     val coverSwipe: CoverSwipe = CoverSwipe.Fade,
@@ -131,7 +131,10 @@ data class PlayerLab(
 
     fun open(view: PlayerView): OpenLayout = if (view == PlayerView.Queue) queueOpen else lyricsOpen
 
-    fun lyricsOnCover(tapped: Boolean): Boolean = closed == ClosedLyrics.Cover || closed == ClosedLyrics.Tap && tapped
+    /** [sideways] there is no tray, so its lyrics come up on the cover instead. */
+    fun tapsCover(sideways: Boolean): Boolean = closed == ClosedLyrics.Tap || closed == ClosedLyrics.Tray && sideways
+
+    fun lyricsOnCover(tapped: Boolean, sideways: Boolean = false): Boolean = closed == ClosedLyrics.Cover || tapped && tapsCover(sideways)
 
     fun lyricsInTray(tapped: Boolean): Boolean = closed == ClosedLyrics.Tray || closed == ClosedLyrics.Tap && !tapped
 
