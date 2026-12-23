@@ -393,11 +393,11 @@ private fun ArtistTile(name: String, songs: Int, rank: Int, modifier: Modifier, 
  * [side] is its width; only the initials' circle grows with the font scale.
  */
 @Composable
-internal fun ArtistAvatar(artist: LibraryArtist, side: Dp = 40.dp, endpoint: ServerEndpoint? = null,
+internal fun ArtistAvatar(artist: LibraryArtist, side: Dp = 40.dp, pictures: CoverSource? = null,
     modifier: Modifier = Modifier, shape: Shape = CircleShape, covers: Int = artistCovers(side), mask: ShapeMask? = null) {
-    val shown = remember(artist.key, artist.tracks.size, endpoint, covers) {
-        if (endpoint == null) emptyList()
-        else artistCoverTracks(artist, covers).map { endpoint.url("/api1/pic/medium/${it.id}") }
+    val shown = remember(artist.key, artist.tracks.size, pictures, covers) {
+        if (pictures == null) emptyList()
+        else artistCoverTracks(artist, covers).mapNotNull(pictures::cover)
     }
     ArtistPicture(artist.key, artist.name, shown, side, modifier, shape, mask)
 }

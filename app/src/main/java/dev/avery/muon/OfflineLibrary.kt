@@ -41,6 +41,18 @@ import kotlinx.coroutines.withContext
 /** Where the lists were, kept by the caller so they outlive an open page and a trip to another tab. */
 internal class OfflinePlaces(val songs: LazyListState, val albums: LazyListState, val artists: LazyListState, val bar: TopAppBarState)
 
+/** [shown] is the list the copy stands in, which playing it queues. */
+@Composable
+internal fun LazyItemScope.OfflineRow(entry: SavedEntry, shown: List<SavedEntry>, index: Int, current: String?, playing: () -> Boolean, ready: Boolean,
+    progress: Map<String, ActiveDownloadProgress>, actions: SavedActions, open: () -> Unit) {
+    val isCurrent = current == entry.ref.handle
+    SavedRow(entry, isCurrent, if (isCurrent) playing() else false, ready, groupPlace(index, shown.size),
+        progress = progress[entry.ref.requestId], retryBlocked = actions.retryBlocker(entry.from),
+        retry = if (entry.canRetry) ({ actions.retry(listOf(entry)) }) else null, marked = true,
+        open = open, play = { actions.play(shown, entry) },
+        modifier = Modifier.animateItem(fadeInSpec = motionMedium(), placementSpec = motionSpatial(), fadeOutSpec = motionShort()))
+}
+
 /** Why the library is offline, and the one thing to do about it. */
 internal class OfflineNote(val text: String, val asking: Boolean, val action: String, val act: () -> Unit)
 
@@ -57,7 +69,7 @@ internal class SavedActions(val play: (shown: List<SavedEntry>, SavedEntry) -> U
 @Composable
 internal fun OfflineLibrary(library: SavedLibraryState, settings: LibrarySettings, places: OfflinePlaces, art: GroundArt,
     titled: Boolean, note: OfflineNote, current: String?, playing: () -> Boolean, ready: Boolean, cardUnavailable: Boolean,
-    actions: SavedActions, refresh: () -> Unit, reconnect: () -> Unit, open: String?, choose: (String?) -> Unit, backEnabled: Boolean) {
+    actions: SavedActions, refresh: () -> Unit, reconnect: () -> Unit, open: String?, choose: (String?) -> Unit, backEnabled: Boolean, fromSearch: Boolean = false) {
     val items = (library as? SavedLibraryState.Ready)?.items.orEmpty()
     val readable = library !is SavedLibraryState.Failed
     var groups by remember { mutableStateOf<SavedGroups?>(null) }
@@ -74,14 +86,8 @@ internal fun OfflineLibrary(library: SavedLibraryState, settings: LibrarySetting
         if (open != null && library is SavedLibraryState.Ready && groups != null && groups?.find(open) == null) choose(null)
     }
     @Composable
-    fun LazyItemScope.row(entry: SavedEntry, shown: List<SavedEntry>, index: Int) {
-        val isCurrent = current == entry.ref.handle
-        SavedRow(entry, isCurrent, if (isCurrent) playing() else false, ready, groupPlace(index, shown.size),
-            progress = progress[entry.ref.requestId], retryBlocked = actions.retryBlocker(entry.from),
-            retry = if (entry.canRetry) ({ actions.retry(listOf(entry)) }) else null, marked = true,
-            open = { details = entry to shown }, play = { actions.play(shown, entry) },
-            modifier = Modifier.animateItem(fadeInSpec = motionMedium(), placementSpec = motionSpatial(), fadeOutSpec = motionShort()))
-    }
+    fun LazyItemScope.row(entry: SavedEntry, shown: List<SavedEntry>, index: Int) =
+        OfflineRow(entry, shown, index, current, playing, ready, progress, actions) { details = entry to shown }
     val page = if (open == null) LibraryPage.Top else if (isArtistGroup(open)) LibraryPage.Artist(open) else LibraryPage.Album(open)
     val state = remember { SeekableTransitionState<LibraryPage>(page) }
     val peek = remember { BackPeek() }
@@ -119,7 +125,7 @@ internal fun OfflineLibrary(library: SavedLibraryState, settings: LibrarySetting
             .then(if (peek.active) Modifier.peekPage(peek, shownPage, entering, direction) else Modifier).padding(top = above)) {
             if (shownPage != LibraryPage.Top) {
                 val group = keptWhileLeaving(leaving, groups?.find(shownPage.groupKey()))
-                SavedGroupPage(group, artist = shownPage is LibraryPage.Artist, ready, back = { choose(null) },
+                SavedGroupPage(group, artist = shownPage is LibraryPage.Artist, ready, fromSearch, back = { choose(null) },
                     playAll = { shuffle -> group?.let { actions.playAll(it.copies, shuffle) } }) { entry, index -> row(entry, group?.copies.orEmpty(), index) }
             } else {
                 var finding by rememberSaveable { mutableStateOf(false) }
@@ -257,7 +263,7 @@ private fun SavedArtistPicture(artist: SavedGroup, side: Dp, shape: Shape, mask:
 
 // [group] is null while the copies are being read.
 @Composable
-private fun SavedGroupPage(group: SavedGroup?, artist: Boolean, ready: Boolean, back: () -> Unit, playAll: (shuffle: Boolean) -> Unit,
+private fun SavedGroupPage(group: SavedGroup?, artist: Boolean, ready: Boolean, fromSearch: Boolean, back: () -> Unit, playAll: (shuffle: Boolean) -> Unit,
     row: @Composable LazyItemScope.(SavedEntry, Int) -> Unit) {
     val playable = ready && group?.playable == true
     val count = group?.let { "${artistSongCount(it.copies.size)} on this device" }
@@ -265,7 +271,7 @@ private fun SavedGroupPage(group: SavedGroup?, artist: Boolean, ready: Boolean, 
     val copies: LazyListScope.() -> Unit = {
         itemsIndexed(group?.copies.orEmpty(), key = { _, it -> it.ref.handle }, contentType = { _, _ -> "saved" }) { i, it -> row(it, i) }
     }
-    if (artist) ArtistFrame(group?.name.orEmpty(), count, playable, rememberLazyListState(), "Back to artists", back, playAll,
+    if (artist) ArtistFrame(group?.name.orEmpty(), count, playable, rememberLazyListState(), if (fromSearch) "Back to search" else "Back to artists", back, playAll,
         picture = { side -> if (group != null) SavedArtistPicture(group, side, artistShape(group.key)) }, buttons, copies)
-    else AlbumFrame(group?.albumFace(), "", count.orEmpty(), playable, "Back to albums", back, playAll, buttons, copies)
+    else AlbumFrame(group?.albumFace(), "", count.orEmpty(), playable, if (fromSearch) "Back to search" else "Back to albums", back, playAll, buttons, copies)
 }

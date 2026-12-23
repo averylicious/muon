@@ -10,6 +10,7 @@ Search at rest shows the user's recent searches as chips, then top artists and r
 - `search-open-field`: the open, empty field shows the chips, then `From your library` with a few artists and albums.
 - `search-field`: with floating bars, the Search tab itself is the field. Once Search is open, tap the `Search` tab again to type; the other tabs leave until `Back`. On Search the three tabs have descriptions rather than text, and the closed field shows the words it still holds. Otherwise it is a bar at the top of the page.
 - `search-type`: the field (`Search songs, artists, albums`) with `Back` and `Clear search`. Results come under `Artists`, `Albums`, `Songs`. When only songs match, `Songs` has no heading.
+- `search-offline` (`OfflineSearch.kt`): with Tauon unreachable, the page says `Offline · <n> songs on this phone`, has no shortcuts, and the field reads `Search saved songs`. Results are copies, with the same best match. An artist or album opens its saved page, whose Back is `Back to search`.
 - `search-none`: `Nothing matches “<query>”.`
 - `search-again`: tapping a recent chip runs that query.
 - `search-open`: an artist or album result opens its page, and Back returns to the results; a song result starts the queue through the whole library in Songs order.

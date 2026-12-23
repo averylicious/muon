@@ -163,7 +163,7 @@ internal fun dropletAt(place: Float, widths: List<Float>): Pair<Float, Float> {
 }
 
 /** The Search tab, which widens into a field when chosen and takes the whole bar once [open]. */
-internal class SearchTab(val index: Int, val chosen: Boolean, val open: Boolean, val query: String,
+internal class SearchTab(val index: Int, val chosen: Boolean, val open: Boolean, val hint: String, val query: String,
     val onQuery: (String) -> Unit, val submit: (String) -> Unit, val setOpen: (Boolean) -> Unit)
 
 /** The tab under the droplet when it is let go at [place], counted in tabs from the first. */
@@ -268,12 +268,12 @@ private fun SearchField(search: SearchTab, open: Float, tapped: MutableState<Boo
                 return@Row
             }
             IconButton(onClick = { search.setOpen(false) }, modifier = Modifier.semantics { contentDescription = "Back" }) { MuonIcon("back") }
-            BasicTextField(search.query, search.onQuery, Modifier.weight(1f).focusRequester(focus).semantics { contentDescription = "Search songs, artists, albums" },
+            BasicTextField(search.query, search.onQuery, Modifier.weight(1f).focusRequester(focus).semantics { contentDescription = search.hint },
                 singleLine = true, textStyle = style, cursorBrush = SolidColor(colors.primary),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { search.submit(search.query) }),
                 decorationBox = { field ->
                     Box(contentAlignment = Alignment.CenterStart) {
-                        if (search.query.isEmpty()) Text("Search songs, artists, albums", Modifier.clearAndSetSemantics {}.graphicsLayer { alpha = open },
+                        if (search.query.isEmpty()) Text(search.hint, Modifier.clearAndSetSemantics {}.graphicsLayer { alpha = open },
                             style = style.copy(color = colors.onSurfaceVariant), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         field()
                     }

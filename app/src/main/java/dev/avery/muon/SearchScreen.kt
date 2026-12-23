@@ -49,10 +49,10 @@ internal data class SearchResults(val tracks: List<TauonTrack> = emptyList(),
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun SearchScreen(query: String, onQuery: (String) -> Unit, expanded: Boolean, onExpanded: (Boolean) -> Unit,
-    searching: Boolean, topArtists: List<LibraryArtist>, newAlbums: List<LibraryAlbum>, endpoint: ServerEndpoint?,
+    searching: Boolean, topArtists: List<LibraryArtist>, newAlbums: List<LibraryAlbum>, pictures: CoverSource?,
     openArtist: (LibraryArtist) -> Unit, openAlbum: (LibraryAlbum) -> Unit,
     recent: List<String> = emptyList(), submit: (String) -> Unit = {}, clearRecent: () -> Unit = {},
-    shortcuts: List<SearchShortcut> = emptyList(), inBar: Boolean = false, counts: String? = null,
+    shortcuts: List<SearchShortcut> = emptyList(), inBar: Boolean = false, hint: String = SEARCH_HINT, counts: String? = null,
     header: TopAppBarState = rememberTopAppBarState(), art: GroundArt? = null, results: @Composable () -> Unit) {
     val keyboard = LocalSoftwareKeyboardController.current
     // Leaving for a page puts the keyboard away first, so it is not waiting over the page.
@@ -62,10 +62,10 @@ internal fun SearchScreen(query: String, onQuery: (String) -> Unit, expanded: Bo
     if (inBar) {
         AnimatedContent(expanded, transitionSpec = { fadeIn(motionMedium()) togetherWith fadeOut(motionShort()) using null }, label = "search page") { typing ->
             if (!typing) SearchTop(counts, header, art) {
-                SearchBrowse(topArtists, newAlbums, endpoint, toArtist, toAlbum, Modifier.fillMaxSize(), recent, again, clearRecent, shortcuts = shortcuts)
+                SearchBrowse(topArtists, newAlbums, pictures, toArtist, toAlbum, Modifier.fillMaxSize(), recent, again, clearRecent, shortcuts = shortcuts)
             } else Column(Modifier.fillMaxSize()) {
                 Box(Modifier.fillMaxWidth().height(2.dp)) { if (searching) LinearProgressIndicator(Modifier.fillMaxSize()) }
-                if (query.isBlank()) SearchSuggestions(topArtists, newAlbums, endpoint, toArtist, toAlbum, recent, again, clearRecent)
+                if (query.isBlank()) SearchSuggestions(topArtists, newAlbums, pictures, toArtist, toAlbum, recent, again, clearRecent)
                 else results()
             }
         }
@@ -77,7 +77,7 @@ internal fun SearchScreen(query: String, onQuery: (String) -> Unit, expanded: Bo
     val under = look != GlassLook.Solid
     val colors = MaterialTheme.colorScheme
     Box(Modifier.fillMaxSize()) {
-        if (!expanded) SearchBrowse(topArtists, newAlbums, endpoint, toArtist, toAlbum,
+        if (!expanded) SearchBrowse(topArtists, newAlbums, pictures, toArtist, toAlbum,
             Modifier.fillMaxSize().padding(top = if (under) 0.dp else SEARCH_BAR_ROOM), recent, again, clearRecent,
             top = if (under) SEARCH_BAR_ROOM else 0.dp, shortcuts)
         // Behind the collapsed pill: with Android 17 QPR2's backdrop, a uniform blur faded out downwards;
@@ -94,7 +94,7 @@ internal fun SearchScreen(query: String, onQuery: (String) -> Unit, expanded: Bo
             inputField = {
                 SearchBarDefaults.InputField(query = query, onQueryChange = onQuery,
                     onSearch = { keyboard?.hide(); submit(it) }, expanded = expanded, onExpandedChange = onExpanded,
-                    placeholder = { Text("Search songs, artists, albums", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    placeholder = { Text(hint, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     leadingIcon = {
                         if (expanded) IconButton(onClick = { onExpanded(false) },
                             modifier = Modifier.semantics { contentDescription = "Back" }) { MuonIcon("back") }
@@ -120,7 +120,7 @@ internal fun SearchScreen(query: String, onQuery: (String) -> Unit, expanded: Bo
             Box(Modifier.fillMaxWidth().height(2.dp)) {
                 if (searching) LinearProgressIndicator(Modifier.fillMaxSize())
             }
-            if (query.isBlank()) SearchSuggestions(topArtists, newAlbums, endpoint, toArtist, toAlbum, recent, again, clearRecent)
+            if (query.isBlank()) SearchSuggestions(topArtists, newAlbums, pictures, toArtist, toAlbum, recent, again, clearRecent)
             else results()
         }
     }
@@ -150,6 +150,8 @@ private fun SearchTop(counts: String?, bar: TopAppBarState, art: GroundArt?, con
     }
 }
 
+internal const val SEARCH_HINT = "Search songs, artists, albums"
+
 /** The collapsed bar's height and the space around it. */
 private val SEARCH_BAR_ROOM = 80.dp
 
@@ -162,13 +164,13 @@ private const val SEARCH_PILL_GLASS_TINT = 0.62f
 private const val SEARCH_FADE_HOLD = 0.7f
 
 @Composable
-private fun ArtistAvatarRow(artists: List<LibraryArtist>, endpoint: ServerEndpoint?, openArtist: (LibraryArtist) -> Unit) {
+private fun ArtistAvatarRow(artists: List<LibraryArtist>, pictures: CoverSource?, openArtist: (LibraryArtist) -> Unit) {
     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items(artists, key = { it.key }, contentType = { "artist" }) { artist ->
             Column(Modifier.width(96.dp).clip(RoundedCornerShape(16.dp))
                 .clickable(onClickLabel = "Open artist") { openArtist(artist) }.padding(vertical = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
-                ArtistAvatar(artist, side = 80.dp, endpoint = endpoint, shape = artistShape(artist.key), covers = 1)
+                ArtistAvatar(artist, side = 80.dp, pictures = pictures, shape = artistShape(artist.key), covers = 1)
                 Text(artistLabel(artist.name), style = MaterialTheme.typography.labelLarge, maxLines = 1,
                     overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
                     modifier = Modifier.padding(top = 6.dp, start = 4.dp, end = 4.dp))
@@ -178,7 +180,7 @@ private fun ArtistAvatarRow(artists: List<LibraryArtist>, endpoint: ServerEndpoi
 }
 
 @Composable
-private fun SearchBrowse(artists: List<LibraryArtist>, albums: List<LibraryAlbum>, endpoint: ServerEndpoint?,
+private fun SearchBrowse(artists: List<LibraryArtist>, albums: List<LibraryAlbum>, pictures: CoverSource?,
     openArtist: (LibraryArtist) -> Unit, openAlbum: (LibraryAlbum) -> Unit, modifier: Modifier,
     recent: List<String>, again: (String) -> Unit, clearRecent: () -> Unit, top: Dp = 0.dp, shortcuts: List<SearchShortcut> = emptyList()) {
     if (artists.isEmpty() && albums.isEmpty() && recent.isEmpty() && shortcuts.isEmpty()) {
@@ -196,14 +198,14 @@ private fun SearchBrowse(artists: List<LibraryArtist>, albums: List<LibraryAlbum
         }
         if (artists.isNotEmpty()) {
             item(key = "artists-label", contentType = "label") { SectionHeading("Artists") }
-            item(key = "artists", contentType = "artists") { ArtistAvatarRow(artists, endpoint, openArtist) }
+            item(key = "artists", contentType = "artists") { ArtistAvatarRow(artists, pictures, openArtist) }
         }
         if (albums.isNotEmpty()) {
             item(key = "albums-label", contentType = "label") { SectionHeading("Albums") }
             items(albumRows, key = { row -> "albums:" + row.first().key }, contentType = { "album-row" }) { row ->
                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
                     row.forEach { album ->
-                        AlbumTile(album, endpoint, subtitle = artistLabel(displayCredits(album.artist)),
+                        AlbumTile(album, pictures, subtitle = artistLabel(displayCredits(album.artist)),
                             modifier = Modifier.weight(1f)) { openAlbum(album) }
                     }
                     // A short last row keeps the tiles the same size as the rows above.
@@ -215,7 +217,7 @@ private fun SearchBrowse(artists: List<LibraryArtist>, albums: List<LibraryAlbum
 }
 
 @Composable
-private fun SearchSuggestions(artists: List<LibraryArtist>, albums: List<LibraryAlbum>, endpoint: ServerEndpoint?,
+private fun SearchSuggestions(artists: List<LibraryArtist>, albums: List<LibraryAlbum>, pictures: CoverSource?,
     openArtist: (LibraryArtist) -> Unit, openAlbum: (LibraryAlbum) -> Unit,
     recent: List<String>, again: (String) -> Unit, clearRecent: () -> Unit) {
     val suggestions = remember(artists, albums) { searchSuggestions(artists, albums) }
@@ -229,7 +231,7 @@ private fun SearchSuggestions(artists: List<LibraryArtist>, albums: List<Library
             contentType = { it.fold({ "artist" }, { "album" }) }) { suggestion ->
             suggestion.fold({ artist ->
                 ListItem(onClick = { openArtist(artist) },
-                    supportingContent = { Text("Artist") }, leadingContent = { ArtistAvatar(artist, side = 48.dp, endpoint = endpoint, shape = artistShape(artist.key), covers = 1) },
+                    supportingContent = { Text("Artist") }, leadingContent = { ArtistAvatar(artist, side = 48.dp, pictures = pictures, shape = artistShape(artist.key), covers = 1) },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.padding(horizontal = 8.dp)
@@ -239,7 +241,7 @@ private fun SearchSuggestions(artists: List<LibraryArtist>, albums: List<Library
             }, { album ->
                 ListItem(onClick = { openAlbum(album) },
                     supportingContent = { Text("Album · ${artistLabel(displayCredits(album.artist))}", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    leadingContent = { Artwork(albumArt(endpoint, album), Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)), coverSeed(album.title, album.artist)) },
+                    leadingContent = { Artwork(albumArt(pictures, album), Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)), coverSeed(album.title, album.artist)) },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.padding(horizontal = 8.dp)
@@ -297,9 +299,9 @@ internal fun newestAlbums(albums: List<LibraryAlbum>, count: Int = 9, checkpoint
 
 /** Adds nothing, not even the Songs heading, when only songs matched. [best] has its own place above the shelves. */
 internal fun LazyListScope.searchCollection(best: SearchMatch?, foundArtists: List<LibraryArtist>, foundAlbums: List<LibraryAlbum>,
-    endpoint: ServerEndpoint?, canPlay: Boolean, play: (SearchMatch) -> Unit, openArtist: (LibraryArtist) -> Unit, openAlbum: (LibraryAlbum) -> Unit) {
+    pictures: CoverSource?, canPlay: Boolean, play: (SearchMatch) -> Unit, openArtist: (LibraryArtist) -> Unit, openAlbum: (LibraryAlbum) -> Unit) {
     if (best != null) item(key = "search:best", contentType = "best") {
-        BestMatchCard(best, endpoint, canPlay, play = { play(best) }) {
+        BestMatchCard(best, pictures, canPlay, play = { play(best) }) {
             when (best) {
                 is SearchMatch.Artist -> openArtist(best.artist)
                 is SearchMatch.Album -> openAlbum(best.album)
@@ -312,12 +314,12 @@ internal fun LazyListScope.searchCollection(best: SearchMatch?, foundArtists: Li
     if (best == null && artists.isEmpty() && albums.isEmpty()) return
     if (artists.isNotEmpty()) {
         item(key = "search:artists", contentType = "label") { SectionHeading("Artists") }
-        item(key = "search:artist-row", contentType = "artists") { ArtistAvatarRow(artists, endpoint, openArtist) }
+        item(key = "search:artist-row", contentType = "artists") { ArtistAvatarRow(artists, pictures, openArtist) }
     }
     if (albums.isNotEmpty()) {
         item(key = "search:albums", contentType = "label") { SectionHeading("Albums") }
         item(key = "search:album-row", contentType = "albums") {
-            AlbumRow(albums, endpoint, subtitle = { artistLabel(displayCredits(it.artist)) }, open = openAlbum)
+            AlbumRow(albums, pictures, subtitle = { artistLabel(displayCredits(it.artist)) }, open = openAlbum)
         }
     }
     item(key = "search:songs", contentType = "label") { SectionHeading("Songs") }

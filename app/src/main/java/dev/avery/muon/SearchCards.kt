@@ -65,17 +65,17 @@ private inline fun <T> List<T>.closest(query: String, title: (T) -> String): T? 
 /** In its cover's colours, with the cover running off the end. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun BestMatchCard(match: SearchMatch, endpoint: ServerEndpoint?, canPlay: Boolean, play: () -> Unit, open: () -> Unit) {
+internal fun BestMatchCard(match: SearchMatch, pictures: CoverSource?, canPlay: Boolean, play: () -> Unit, open: () -> Unit) {
     val (title, kind, key) = when (match) {
         is SearchMatch.Artist -> Triple(artistLabel(match.artist.name), "Artist · ${artistSongCount(match.artist.tracks.size)}", match.artist.key)
         is SearchMatch.Album -> Triple(albumLabel(match.album.title), "Album · ${artistLabel(displayCredits(match.album.artist))}", match.album.key)
         is SearchMatch.Song -> Triple(match.track.title.ifBlank { "Untitled" }, "Song · ${artistLabel(displayCredits(match.track.artist))}", match.track.album)
     }
     val cover = when (match) {
-        is SearchMatch.Artist -> artistCoverTracks(match.artist, 1).firstOrNull()?.id
-        is SearchMatch.Album -> match.album.tracks.firstOrNull()?.id
-        is SearchMatch.Song -> match.track.id
-    }?.let { endpoint?.url("/api1/pic/medium/$it") }
+        is SearchMatch.Artist -> artistCoverTracks(match.artist, 1).firstOrNull()
+        is SearchMatch.Album -> match.album.tracks.firstOrNull()
+        is SearchMatch.Song -> match.track
+    }?.let { pictures?.cover(it) }
     val opens = when (match) {
         is SearchMatch.Artist -> "Open artist"
         is SearchMatch.Album -> "Open album"
