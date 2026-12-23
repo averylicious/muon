@@ -312,8 +312,8 @@ class LivingBackdropTest {
     }
 
     @Test fun unknownStoredStylesFallBackToTheLabDefaults() {
-        assertEquals(BackdropStyle.Shapes, backdropStyleFrom(null))
-        for (retired in listOf("Breathing", "M3eShapes", "BigShape")) assertEquals(BackdropStyle.Shapes, backdropStyleFrom(retired))
+        assertEquals(BackdropStyle.Hills, backdropStyleFrom(null))
+        for (retired in listOf("Breathing", "M3eShapes", "BigShape")) assertEquals(BackdropStyle.Hills, backdropStyleFrom(retired))
         assertEquals(BackdropStyle.Topographic, backdropStyleFrom("Topographic"))
         assertEquals(BackdropShape.Outline, backdropShapeFrom(null))
         assertEquals(BackdropShape.Tide, backdropShapeFrom("Tide"))

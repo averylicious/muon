@@ -129,7 +129,8 @@ class AppearanceSettingsTest {
 
     @Test fun aFreshInstallOpensOnTheUsersTunedBackdrop() {
         val settings = AppearanceSettings(prefs)
-        assertEquals(BackdropStyle.Shapes, settings.backdropStyle)
+        assertEquals(BackdropStyle.Hills, settings.backdropStyle)
+        assertEquals(HillLook(HillSpot.Corner, ripple = true), settings.hillLook)
         assertEquals(BackdropShape.Outline, settings.backdropShape)
         assertEquals(BackdropGround.VibrantCover, settings.backdropGround)
         assertEquals(0.30f, settings.backdropOpacity, 0f)
@@ -253,7 +254,7 @@ class AppearanceSettingsTest {
         assertEquals(BACKDROP_PLAY_RISE_DEFAULT_SEC, settings.backdropPlayRiseSec, 0f)
         assertEquals(BACKDROP_PAUSE_BLUR_DEFAULT_DP, settings.backdropPauseBlurDp, 0f)
         val restarted = AppearanceSettings(prefs)
-        assertEquals(BackdropStyle.Shapes, restarted.backdropStyle)
+        assertEquals(BackdropStyle.Hills, restarted.backdropStyle)
         assertEquals(BackdropShape.Outline, restarted.backdropShape)
         assertEquals(true, restarted.backdropBeatReactive)
         assertEquals(true, restarted.backdropBeatPulse)

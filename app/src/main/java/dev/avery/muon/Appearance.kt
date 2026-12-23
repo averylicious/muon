@@ -112,7 +112,7 @@ internal fun barSurfaceLabel(choice: BarSurface): String = when (choice) {
 enum class BackdropStyle { Static, Topographic, Shapes, Hills }
 
 internal fun backdropStyleFrom(stored: String?): BackdropStyle =
-    BackdropStyle.entries.firstOrNull { it.name == stored } ?: BackdropStyle.Shapes
+    BackdropStyle.entries.firstOrNull { it.name == stored } ?: BackdropStyle.Hills
 
 internal fun backdropStyleLabel(style: BackdropStyle): String = when (style) {
     BackdropStyle.Static -> "Static"
