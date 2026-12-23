@@ -45,4 +45,10 @@ class OfflineSearchTest {
         val bare = savedCatalog(listOf(copy("x", null)))
         assertEquals(bare.copies.single().title(), bare.tracks.single().title)
     }
+
+    @Test fun theNoteKeepsItsFewWordsUnlessThereIsMoreToSay() {
+        assertEquals("Tauon isn't answering", offlineReason(null))
+        assertEquals("Tauon isn't answering", offlineReason(OFFLINE_NOTE))
+        assertEquals("The library is too large.", offlineReason("The library is too large."))
+    }
 }

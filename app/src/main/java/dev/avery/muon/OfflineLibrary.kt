@@ -24,9 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
@@ -52,9 +50,6 @@ internal fun LazyItemScope.OfflineRow(entry: SavedEntry, shown: List<SavedEntry>
         open = open, play = { actions.play(shown, entry) },
         modifier = Modifier.animateItem(fadeInSpec = motionMedium(), placementSpec = motionSpatial(), fadeOutSpec = motionShort()))
 }
-
-/** Why the library is offline, and the one thing to do about it. */
-internal class OfflineNote(val text: String, val asking: Boolean, val action: String, val act: () -> Unit)
 
 /** What the rows and pages do with copies; [play] queues the copies shown, from the one tapped. */
 internal class SavedActions(val play: (shown: List<SavedEntry>, SavedEntry) -> Unit,
@@ -164,21 +159,6 @@ private fun LibraryPage.groupKey(): String? = when (this) {
     is LibraryPage.Artist -> artistKey
     is LibraryPage.Album -> albumKey
     else -> null
-}
-
-@Composable
-internal fun OfflineNoteRow(note: OfflineNote, modifier: Modifier = Modifier) {
-    val colors = MaterialTheme.colorScheme
-    Surface(shape = RoundedCornerShape(28.dp), color = colors.secondaryContainer, contentColor = colors.onSecondaryContainer,
-        modifier = modifier.fillMaxWidth()) {
-        Row(Modifier.heightIn(min = 56.dp).padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (note.asking) LoadingIndicator(Modifier.size(28.dp), color = colors.onSecondaryContainer)
-            else MuonIcon("wifi", Modifier.size(24.dp))
-            Text(note.text, style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.weight(1f).padding(horizontal = 12.dp).semantics { liveRegion = LiveRegionMode.Polite })
-            Button(onClick = note.act, contentPadding = PaddingValues(horizontal = 16.dp)) { Text(note.action, maxLines = 1, softWrap = false) }
-        }
-    }
 }
 
 // [inset]: room the container already leaves, as in [SortBar].

@@ -30,6 +30,8 @@ REPEAT = [("s", "M4 11.5 V10.5 A3.5 3.5 0 0 1 7.5 7 H19.5"), ("s", "M16.8 4.2 L1
 ICONS = {
     # Settings rows, from the Refined mockup (2026-10-24).
     'desktop': [('s', rrect(3, 5, 18, 12, 2.5)), ('s', 'M9 20 H15')],
+    'desktop-off': [('s', 'M9 5 H18.5 A2.5 2.5 0 0 1 21 7.5 V14.5 Q21 15.6 20.3 16.3 M16.5 17 H5.5 A2.5 2.5 0 0 1 3 14.5 V7.5 Q3 6 4.2 5.4'),
+                    ('s', 'M9 20 H15 M3.5 3 L20.5 20.5')],
     'wifi': [('s', 'M4 9.5 C8.5 5 15.5 5 20 9.5 M7 13 C9.8 10.2 14.2 10.2 17 13'), ('F', circle(12, 17, 1.7))],
     # Levels rather than a wave, which 'motion' already is.
     'loudness': [('s', 'M4.5 10.5 V13.5 M8.25 7.5 V16.5 M12 9.5 V14.5 M15.75 7.5 V16.5 M19.5 10.5 V13.5')],

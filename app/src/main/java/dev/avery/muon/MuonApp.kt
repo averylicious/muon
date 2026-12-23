@@ -614,9 +614,9 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                             else Modifier.padding(padding))
                         .fillMaxSize()) {
                         val offlineNote = when {
-                            asking -> OfflineNote("Asking Tauon…", asking = true, "Stop") { askedJustNow = false; model.cancelLoad() }
-                            !LocalNetworkState.granted -> OfflineNote(model.error ?: OFFLINE_NOTE, asking = false, "Allow") { allowLocalNetwork() }
-                            else -> OfflineNote(model.error ?: OFFLINE_NOTE, asking = false, "Retry", askTauon)
+                            asking -> OfflineNote(OfflineStep.Asking) { askedJustNow = false; model.cancelLoad() }
+                            !LocalNetworkState.granted -> OfflineNote(OfflineStep.NoAccess) { allowLocalNetwork() }
+                            else -> OfflineNote(OfflineStep.Away, offlineReason(model.error), askTauon)
                         }
                         // They say so themselves, in their lists, and show when Tauon is being asked.
                         val saysOffline = model.offline && tab != Tab.Settings
@@ -630,8 +630,8 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                             enter = expandVertically(motionSpatialFull()) + fadeIn(motionShort()),
                             exit = shrinkVertically(motionSpatialFull()) + fadeOut(motionShort())) {
                             // Without Android 17's local network access, Retry cannot help: the card asks for it instead.
-                            if (!LocalNetworkState.granted) ErrorCard(model.error.orEmpty(), "Allow", quiet = true) { allowLocalNetwork() }
-                            else ErrorCard(model.error.orEmpty(), "Retry", quiet = model.offline) { model.connect() }
+                            if (!LocalNetworkState.granted) OfflineNoteRow(OfflineNote(OfflineStep.NoAccess) { allowLocalNetwork() }, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                            else ErrorCard(model.error.orEmpty(), "Retry") { model.connect() }
                         }
                         BusyStrip(model.busy && connected && !saysOffline)
                         // Tabs are siblings, so tapping one fades with a small lift; Back from Settings or Search
@@ -717,7 +717,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                             if (open) SavedCopies(savedLibrary, song.item?.mediaId, listPlaying, player != null, model.offline, savedCardUnavailable,
                                                 playbackActions.playSaved, playbackActions.playAllSaved, playbackActions.removeSaved, model::refreshSaved, back = { savedOpen = false },
                                                 retryBlocker = playbackActions.retryBlockerFor, retry = playbackActions.retrySaved)
-                                            else SettingsScreen(model, appearance, openSaved = { savedOpen = true }) {
+                                            else SettingsScreen(model, appearance, openSaved = { savedOpen = true }, offlineNote.takeIf { model.offline }) {
                                                 player?.stop(); player?.clearMediaItems(); model.disconnect()
                                                 recovery.resetOnDisconnect()
                                                 // Nothing from the server just left is shown again or kept on disk.
