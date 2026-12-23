@@ -43,4 +43,4 @@ Preconditions:
 - The `Media volume` slider is the phone's media volume. Don't drag it. The hooks mute media and restore the volume.
 - `phone.py swipe down` does not close the player, because only the top bar drags. Use `back`.
 - Repeat cycles Off, All, One. `ui` shows All and One both as `checked`, so take a screenshot to tell them apart.
-- In landscape a panel on the right replaces the mini player. It has no `Mini-player` label. Open the player with `tap "Album artwork"`. Lyrics and Up next move to the top bar.
+- In landscape a panel on the right replaces the mini player. It has no `Mini-player` label. Open the player with `tap "Album artwork"`. In the panel, `Lyrics` and `Up next` swap the cover for their view and back, and `Narrow the player` (its handle, which can also be dragged) turns it into a strip with `Widen the player`. It steps aside while a preview in Settings is open. In the open player, Lyrics and Up next move to the top bar.

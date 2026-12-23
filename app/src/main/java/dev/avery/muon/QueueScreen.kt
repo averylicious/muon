@@ -10,12 +10,14 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -34,6 +36,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -466,9 +469,38 @@ private fun UpNextQueueRow(item: MediaItem, icons: QueueRowIcons, shape: Shape, 
     }
 }
 
+/** Up next in little room: a tap plays, and changing the queue is left to Now Playing. */
 @Composable
-private fun QueueCover(artwork: String?, seed: Int, playing: Boolean, sounding: Boolean) {
-    Box(Modifier.size(52.dp).clip(RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
+internal fun UpNextList(player: MediaController?, revision: () -> Int, modifier: Modifier = Modifier) {
+    val rev = revision()
+    val snapshot = remember(player, rev) { player?.let { queueSnapshot(it, rev) } ?: QueueSnapshot(null, emptyList()) }
+    val colors = MaterialTheme.colorScheme
+    val ground = if (colors.background.luminance() < 0.5f) colors.secondaryContainer.copy(alpha = 0.6f) else colors.surface.copy(alpha = 0.8f)
+    val rows = snapshot.upNext.take(QUEUE_WINDOW)
+    LazyColumn(modifier, contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(GROUP_GAP)) {
+        if (rows.isEmpty()) item(key = "empty") {
+            Text(if (snapshot.repeatAll) "Repeats after this song" else "End of queue", color = colors.onSurfaceVariant, modifier = Modifier.padding(4.dp))
+        }
+        itemsIndexed(rows, key = { _, entry -> entry.key }) { i, entry ->
+            val meta = entry.item.mediaMetadata
+            Surface(onClick = {
+                if (player != null && queueEntryCurrent(player, snapshot.stamp, revision(), entry.index, entry.item)) { player.seekToDefaultPosition(entry.index); player.play() }
+            }, shape = groupShape(groupPlace(i, rows.size), current = false), color = ground, contentColor = colors.onSurface, modifier = Modifier.animateItem()) {
+                Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = 6.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    QueueCover(meta.artworkUri?.toString(), entry.item.coverSeed(), playing = false, sounding = false, side = 40.dp)
+                    Column(Modifier.weight(1f)) {
+                        Text(meta.title?.toString().orEmpty().ifBlank { "Untitled" }, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(meta.artist?.toString().orEmpty(), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QueueCover(artwork: String?, seed: Int, playing: Boolean, sounding: Boolean, side: Dp = 52.dp) {
+    Box(Modifier.size(side).clip(RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
         Artwork(artwork, Modifier.fillMaxSize(), seed)
         if (playing) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)))
