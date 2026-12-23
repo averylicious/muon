@@ -40,14 +40,11 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.zIndex
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -191,38 +188,15 @@ internal fun BarsEditor(appearance: AppearanceSettings, labels: List<String>, ic
             here = loan == null || loan.taken, home = (loan?.tab ?: 0).takeIf { grounded || leaving }, { flight.value }, it, icon)
     }
     val controls: @Composable (Modifier) -> Unit = { BarsControls(draft, { draft = it }, page, { page = it }, dial, { dial = it }, it) }
-    // Not LocalUnderBars, which goes with the bars.
-    val under = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    Column(Modifier.fillMaxSize().padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = under + 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        PreviewHeader("Bars", changed = draft != stored && !leaving, { leave(keep = false) }) { leave(keep = true) }
-        BoxWithConstraints(Modifier.weight(1f)) {
-            if (maxWidth > maxHeight) Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                stage(Modifier.weight(1f).fillMaxHeight())
-                controls(Modifier.weight(1f).align(Alignment.CenterVertically))
-            } else Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                // Over the controls, which the bars cross on their way.
-                stage(Modifier.weight(1f).fillMaxWidth().zIndex(1f))
-                controls(Modifier.fillMaxWidth())
-            }
-        }
-    }
+    PreviewPage("Bars", changed = draft != stored && !leaving, { leave(keep = false) }, { leave(keep = true) }, stage, controls)
 }
-
-/** [close] leaves everything as it was; [apply] can only be reached once something has [changed]. */
-@Composable
-internal fun PreviewHeader(title: String, changed: Boolean, close: () -> Unit, apply: () -> Unit) =
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        FilledTonalIconButton(onClick = close, modifier = Modifier.semantics { contentDescription = "Cancel" }) { MuonIcon("close") }
-        Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).padding(horizontal = 14.dp).semantics { heading() })
-        Button(onClick = apply, enabled = changed) { Text("Apply", maxLines = 1, softWrap = false) }
-    }
 
 @Composable
 private fun BarsControls(draft: BarsDraft, change: (BarsDraft) -> Unit, page: EditorPage, turn: (EditorPage) -> Unit, dial: BarDial, pick: (BarDial) -> Unit,
     modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
     val choices = barChoices(draft)
-    PreviewCard(modifier) {
+    PreviewCard(modifier.heightIn(min = CONTROLS_HEIGHT)) {
         PreviewTabs(EditorPage.entries, page, { it.label }, turn)
         when (page) {
             EditorPage.Style -> {
@@ -268,34 +242,8 @@ private fun BarsControls(draft: BarsDraft, change: (BarsDraft) -> Unit, page: Ed
     }
 }
 
-@Composable
-internal fun PreviewCard(modifier: Modifier, body: @Composable ColumnScope.() -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    Surface(modifier, shape = RoundedCornerShape(30.dp), color = colors.surfaceContainerHigh) {
-        CompositionLocalProvider(LocalRowGround provides colors.surface) {
-            Column(Modifier.heightIn(min = CONTROLS_HEIGHT).padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = body)
-        }
-    }
-}
-
 // The tallest page's at the usual text size, so the bars above stay where they are from page to page.
 private val CONTROLS_HEIGHT = 300.dp
-
-/** Shares the width evenly, up to where wide screens would leave the labels lost. */
-@Composable
-internal fun <T> PreviewTabs(pages: List<T>, page: T, label: (T) -> String, turn: (T) -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        Row(Modifier.widthIn(max = 480.dp).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            pages.forEach {
-                ToggleButton(checked = it == page, onCheckedChange = { _ -> turn(it) }, contentPadding = PaddingValues(horizontal = 6.dp),
-                    colors = ToggleButtonDefaults.colors(containerColor = Color.Transparent, contentColor = colors.onSurfaceVariant,
-                        checkedContainerColor = colors.secondaryContainer, checkedContentColor = colors.onSecondaryContainer),
-                    modifier = Modifier.weight(1f).semantics { role = Role.Tab }) { FittedLabel(label(it), LocalTextStyle.current) }
-            }
-        }
-    }
-}
 
 @Composable
 private fun ColumnScope.PreviewNote(text: String, action: String? = null, act: () -> Unit = {}) =
@@ -455,11 +403,6 @@ private fun BoxScope.BarHandle(dial: BarDial, draft: BarsDraft, change: (BarsDra
             }.background(colors.primary, RoundedCornerShape(50)).padding(horizontal = 14.dp, vertical = 6.dp))
     }
 }
-
-/** A line of text that is not there: placeholders are for what differs from song to song. */
-@Composable
-internal fun PlaceholderLine(width: Dp, height: Dp, alpha: Float, modifier: Modifier = Modifier) =
-    Box(modifier.widthIn(max = width).fillMaxWidth().height(height).background(LocalContentColor.current.copy(alpha = alpha), RoundedCornerShape(50)))
 
 @Composable
 private fun MiniStandIn(modifier: Modifier) {

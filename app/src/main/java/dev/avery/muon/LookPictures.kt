@@ -191,12 +191,12 @@ private val DRIFTERS = listOf(Drifter(0, 19f, 23f, 27f, 24f), Drifter(1, 17f, 52
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun BackdropPictures(appearance: AppearanceSettings) {
+internal fun BackdropPictures(chosen: BackdropStyle, height: Dp, choose: (BackdropStyle) -> Unit) {
     val colors = MaterialTheme.colorScheme
     val topo = painterResource(R.drawable.picture_topo)
     val shapes = listOf(MaterialShapes.Cookie9Sided.toShape(), MaterialShapes.Clover4Leaf.toShape(), MaterialShapes.Cookie12Sided.toShape(), MaterialShapes.Pentagon.toShape())
     val clock = pictureClock()
-    PictureChoices(BackdropStyle.entries, appearance.backdropStyle, ::backdropStyleLabel, height = 88.dp, choose = appearance::chooseBackdropStyle) { style ->
+    PictureChoices(BackdropStyle.entries, chosen, ::backdropStyleLabel, height, choose = choose) { style ->
         val ground = Brush.linearGradient(listOf(lerp(colors.surface, colors.primaryContainer, 0.75f), colors.surface))
         val fit = maxOf(size.width / BACKDROP_PICTURE.width, size.height / BACKDROP_PICTURE.height)
         val line = Stroke(1.7f)
@@ -249,6 +249,7 @@ private fun DrawScope.blot(color: Color, alpha: Float, x: Float, y: Float, radiu
     drawCircle(Brush.radialGradient(0f to color.copy(alpha = alpha), 0.45f to color.copy(alpha = alpha * 0.7f), 1f to color.copy(alpha = 0f), center = Offset(x, y), radius = radius), radius, Offset(x, y))
 
 private const val TAP_SEC = 5f
+internal val CLOSED_LYRICS_PICTURE = 124.dp
 
 /** Where lyrics show on the player, acted out: with [ClosedLyrics.Tap], a finger moves them onto the cover and back. */
 @Composable
@@ -256,7 +257,7 @@ internal fun ClosedLyricsPictures(chosen: ClosedLyrics, choose: (ClosedLyrics) -
     val colors = MaterialTheme.colorScheme
     val clock = pictureClock()
     val ground = lerp(colors.surface, colors.primaryContainer, 0.25f)
-    PictureChoices(ClosedLyrics.entries, chosen, ::closedLyricsLabel, height = 124.dp, choose = choose) { choice ->
+    PictureChoices(ClosedLyrics.entries, chosen, ::closedLyricsLabel, CLOSED_LYRICS_PICTURE, choose = choose) { choice ->
         onDrawBehind {
             val at = clock.value / TAP_SEC % 1f
             val moved = when (choice) {
