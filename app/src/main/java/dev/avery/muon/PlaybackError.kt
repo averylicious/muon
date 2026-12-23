@@ -22,6 +22,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.ParserException
@@ -271,19 +274,24 @@ internal fun lanNetworkChanges(context: Context): Flow<Unit> = callbackFlow {
     awaitClose { runCatching { connectivity.unregisterNetworkCallback(callback) } }
 }
 
-/** Complete saved copies keyed by their original live media ID, preferring explicit downloads. */
-internal fun completeSavedByOrigin(entries: List<SavedEntry>): Map<String, SavedEntry> {
-    val best = HashMap<String, SavedEntry>()
+/** Complete saved copies by the media ID their song has in a live queue, best first: downloads, then the newest. */
+internal fun completeSavedByLiveId(entries: List<SavedEntry>): Map<String, List<SavedEntry>> {
+    val found = HashMap<String, MutableList<SavedEntry>>()
     for (entry in entries) {
-        if (!entry.complete) continue
-        val origin = entry.from ?: continue
-        val existing = best[origin]
-        val better = existing == null ||
-            (entry.ref.source == SavedSource.Download && existing.ref.source != SavedSource.Download) ||
-            (entry.ref.source == existing.ref.source && entry.addedMs > existing.addedMs)
-        if (better) best[origin] = entry
+        val song = entry.displaySong
+        if (!entry.complete || song == null || entry.from == null) continue
+        found.getOrPut(downloadId(entry.from, song.id)) { ArrayList(1) } += entry
     }
-    return best
+    val best = compareBy<SavedEntry> { it.ref.source != SavedSource.Download }.thenByDescending { it.addedMs }
+    for (copies in found.values) copies.sortWith(best)
+    return found
+}
+
+/** The best copy of the live song [item] plays, or null. Tauon reuses track numbers, so the details must agree too. */
+internal fun Map<String, List<SavedEntry>>.copyOf(item: MediaItem): SavedEntry? {
+    val copies = this[item.mediaId] ?: return null
+    val live = item.mediaMetadata.extras?.getByteArray(SONG_EXTRA)?.let(::decodeSong) ?: return null
+    return copies.firstOrNull { entry -> entry.displaySong?.let { sameSong(live, it) } == true }
 }
 
 internal data class QueueSavedSwitchPlan(
@@ -294,13 +302,12 @@ internal data class QueueSavedSwitchPlan(
 /** Plans switching every live queue item that has a complete saved copy to its local handle. */
 internal fun planQueueSwitchToSaved(
     items: List<MediaItem>,
-    savedByOrigin: Map<String, SavedEntry>,
+    copies: Map<String, List<SavedEntry>>,
 ): QueueSavedSwitchPlan {
     val replacements = LinkedHashMap<Int, MediaItem>()
     val originals = LinkedHashMap<String, MediaItem>()
     items.forEachIndexed { index, item ->
-        if (isSavedHandle(item.mediaId)) return@forEachIndexed
-        val entry = savedByOrigin[item.mediaId] ?: return@forEachIndexed
+        val entry = copies.copyOf(item) ?: return@forEachIndexed
         val savedItem = entry.mediaItem()
         replacements[index] = savedItem
         queueOccurrenceKey(savedItem)?.let { originals[it] = item }
@@ -358,11 +365,11 @@ internal fun rememberPlaybackRecoveryState(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val completeSaved = remember(savedLibrary) {
-        (savedLibrary as? SavedLibraryState.Ready)?.let { completeSavedByOrigin(it.items) } ?: emptyMap()
+        (savedLibrary as? SavedLibraryState.Ready)?.let { completeSavedByLiveId(it.items) } ?: emptyMap()
     }
     val currentPlayer by rememberUpdatedState(player)
     val currentCompleteSaved by rememberUpdatedState(completeSaved)
-    val currentHasSavedCopy = song.item?.mediaId?.let { !isSavedHandle(it) && completeSaved.containsKey(it) } == true
+    val currentHasSavedCopy = remember(completeSaved, song.item, song.occurrenceKey) { song.item?.let(completeSaved::copyOf) != null }
     val errorTracker = remember { PlaybackBannerTracker(SystemClock::uptimeMillis) }
     var errorBanner by remember { mutableStateOf<PlaybackBannerState>(PlaybackBannerState.Hidden) }
     var homeErrorNotified by remember { mutableStateOf(false) }
@@ -395,7 +402,8 @@ internal fun rememberPlaybackRecoveryState(
     }
 
     fun restoreSwappedQueueItems() {
-        val p = currentPlayer ?: return
+        // A released controller reads as an empty queue, which would forget every original.
+        val p = currentPlayer?.takeIf { it.isConnected } ?: return
         if (swappedOriginals.isEmpty()) return
         val items = List(p.mediaItemCount) { p.getMediaItemAt(it) }
         val plan = planQueueRestoreToStreams(items, p.currentMediaItemIndex, swappedOriginals)
@@ -470,25 +478,28 @@ internal fun rememberPlaybackRecoveryState(
             else -> null
         }
     }
-    LaunchedEffect(probeEndpoint, player) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(probeEndpoint, player, lifecycle) {
         val target = probeEndpoint ?: return@LaunchedEffect
-        retryOnNetworkChanges(lanNetworkChanges(context)) { localNetworkGranted(context) && probeTauonReachable(target) }
-        // Auto-retry never starts sound: prepare paused and let the user press Play.
-        if (latestSongError?.kind == PlaybackErrorKind.Network) {
-            val hold = errorTracker.onAutoRecovered()
-            errorBanner = errorTracker.state
-            if (hold != null) bannerTick++
-            currentPlayer?.playWhenReady = false
-            currentPlayer?.prepare()
-            if (!latestPlayerShown && homeErrorNotified) {
-                homeErrorNotified = false
-                // Offline, the library says it when it returns.
-                if (model.awaitedServer == null) scope.launch { snackbar.showBackOnTauon() }
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            retryOnNetworkChanges(lanNetworkChanges(context)) { localNetworkGranted(context) && probeTauonReachable(target) }
+            // Auto-retry never starts sound: prepare paused and let the user press Play.
+            if (latestSongError?.kind == PlaybackErrorKind.Network) {
+                val hold = errorTracker.onAutoRecovered()
+                errorBanner = errorTracker.state
+                if (hold != null) bannerTick++
+                currentPlayer?.playWhenReady = false
+                currentPlayer?.prepare()
+                if (!latestPlayerShown && homeErrorNotified) {
+                    homeErrorNotified = false
+                    // Offline, the library says it when it returns.
+                    if (model.awaitedServer == null) scope.launch { snackbar.showBackOnTauon() }
+                }
             }
-        }
-        if (latestSwappedOriginals.isNotEmpty()) {
-            tauonBackForSwap = true
-            restoreSwappedQueueItems()
+            if (latestSwappedOriginals.isNotEmpty()) {
+                tauonBackForSwap = true
+                restoreSwappedQueueItems()
+            }
         }
     }
 

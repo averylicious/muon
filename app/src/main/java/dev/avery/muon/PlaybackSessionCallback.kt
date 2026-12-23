@@ -130,15 +130,15 @@ internal class PlaybackSessionCallback(
             val admitted = SettableFuture.create<MutableList<MediaItem>>()
             try {
                 background.execute {
-                    try {
-                        if (admitted.isCancelled) return@execute
+                    val checked = runCatching {
                         for (ref in saved) {
-                            if (admitted.isCancelled) return@execute
+                            if (admitted.isCancelled) break
                             require(admitSaved(ref)) { "That saved copy isn't here any more" }
                         }
-                        admitted.set(items)
-                    } catch (e: Exception) { admitted.setException(e) }
-                    finally { savedAdmissionPending.set(false) }
+                    }
+                    // Before the answer: Media3 runs the controller's next queued command as soon as it has it.
+                    savedAdmissionPending.set(false)
+                    checked.fold({ admitted.set(items) }, { admitted.setException(it) })
                 }
             } catch (e: Exception) {
                 savedAdmissionPending.set(false)
