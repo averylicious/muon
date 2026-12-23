@@ -107,4 +107,25 @@ class FloatingNavTest {
         assertEquals(1f, tabsGapShare(168, 189), 0f)
         assertEquals(0f, tabsGapShare(0, 0), 0f)
     }
+
+    private fun widths(chosen: Int, folded: Float = 1f, rest: Float = 0f, open: Float = 0f) = tabWidths(300f, 3, chosen, folded, 58f, field = 1, rest, open)
+
+    @Test fun theSearchTabWidensAtRestAndTakesTheWholeBarWhenOpen() {
+        assertEquals(listOf(100f, 100f, 100f), widths(chosen = 0))
+        assertEquals(listOf(58f, 184f, 58f), widths(chosen = 1, rest = 1f))
+        assertEquals(listOf(0f, 300f, 0f), widths(chosen = 1, rest = 1f, open = 1f))
+    }
+
+    @Test fun theTabsAlwaysFillTheBar() {
+        for (chosen in 0..2) for (folded in listOf(0.001f, 0.5f, 1f)) for (rest in listOf(0f, 0.4f, 1f)) for (open in listOf(0f, 0.6f, 1f))
+            assertEquals(300f, widths(chosen, folded, rest, open).sum(), 0.01f)
+    }
+
+    @Test fun theDropletTakesEachTabsPlaceAndWidth() {
+        val cells = listOf(58f, 184f, 58f)
+        assertEquals(0f to 58f, dropletAt(0f, cells))
+        assertEquals(58f to 184f, dropletAt(1f, cells))
+        assertEquals(29f to 121f, dropletAt(0.5f, cells))
+        assertEquals(242f to 58f, dropletAt(2f, cells))
+    }
 }

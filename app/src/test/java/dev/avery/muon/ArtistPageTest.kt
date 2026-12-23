@@ -59,4 +59,10 @@ class ArtistPageTest {
         assertEquals(low.top + 24f, high.top + 48f, 0.01f)
         assertEquals(low.side, high.side, 0f)
     }
+
+    @Test fun searchsHeaderCountsWhatIsKnownSoFar() {
+        assertEquals("959 songs, 890 albums, 1141 artists", libraryCounts(959, 890, 1141))
+        assertEquals("1 song", libraryCounts(1, null, null))
+        assertNull(libraryCounts(0, 0, 0))
+    }
 }

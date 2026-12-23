@@ -26,7 +26,7 @@ Albums and songs without a cover show Muon's hills instead. Each album has its o
 
 ## Search
 
-At rest, Search shows your recent searches, shortcuts, top artists and recent albums. **Surprise me** shuffles everything, **With lyrics** shuffles the songs Tauon has lyrics for, **Remixes** searches for them and **On this phone** opens your saved copies. Typing searches titles, artists and albums across the whole library. The closest match leads as a card in its cover's colours, then matching artists, albums and songs. Playing a song from the results continues through the whole library in the Songs order. Recent searches stay on the phone (at most eight); **Clear** forgets them.
+With floating bars, the Search tab widens into a field. Tapped, it takes over the bar and rises with the keyboard; Back closes it. With the other bar styles, or sideways, the field is at the top of the page. At rest, Search shows your recent searches, shortcuts, top artists and recent albums. **Surprise me** shuffles everything, **With lyrics** shuffles the songs Tauon has lyrics for, **Remixes** searches for them and **On this phone** opens your saved copies. Typing searches titles, artists and albums across the whole library. The closest match leads as a card in its cover's colours, then matching artists, albums and songs. Playing a song from the results continues through the whole library in the Songs order. Recent searches stay on the phone (at most eight); **Clear** forgets them.
 
 ## Playing
 
