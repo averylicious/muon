@@ -75,13 +75,17 @@ private fun Lyrics(item: MediaItem?, embedded: Boolean, position: () -> Long, pl
     // Real text rather than a placeholder, which is set smaller and carries no credit.
     var found by remember { mutableStateOf(false) }
     var attempt by remember { mutableIntStateOf(0) }
-    var synced by remember { mutableStateOf<List<LyricLine>?>(null) }
+    val flight = LocalLyricFlight.current
+    var synced by remember { mutableStateOf(flight?.lines) }
+    var carried by remember { mutableStateOf(synced != null) }
     var credit by remember { mutableStateOf<String?>(null) }
     var loaded by remember { mutableStateOf(false) }
     val prefs = rememberLyricsPreferences()
     val context = LocalContext.current
     LaunchedEffect(attempt, prefs.online) {
-        failure = false; found = false; synced = null; credit = null; loaded = false
+        failure = false; found = false; loaded = false
+        // Lines that came with the view stay while the same ones load.
+        if (carried) carried = false else { synced = null; credit = null }
         if (item == null) { lyrics = "Play a song to view lyrics"; return@LaunchedEffect }
         if (isSavedHandle(item.mediaId)) {
             when (val view = savedSongLyrics(context, item, prefs.online)) {
@@ -133,7 +137,7 @@ private fun Lyrics(item: MediaItem?, embedded: Boolean, position: () -> Long, pl
                 windowInsets = WindowInsets(0, 0, 0, 0),
             )
             val lines = synced
-            if (lines != null) SyncedLines(lines, credit.orEmpty(), position, playing, seek, look, top = if (embedded) PLAYER_VIEW_EDGE else 0.dp)
+            if (lines != null) SyncedLines(lines, credit.orEmpty(), position, playing, seek, look, top = if (embedded) PLAYER_VIEW_EDGE else 0.dp, height = this@BoxWithConstraints.maxHeight)
             // On the bar title's 16 dp keyline, so the words line up under the song's name.
             else Column(Modifier.verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp).padding(top = if (embedded) PLAYER_VIEW_EDGE else 0.dp, bottom = 32.dp),
@@ -174,14 +178,16 @@ internal fun rememberSyncedLines(item: MediaItem?): List<LyricLine>? {
     val prefs = rememberLyricsPreferences()
     val context = LocalContext.current
     val meta = item?.mediaMetadata
-    return produceState<List<LyricLine>?>(null, item?.mediaId, meta?.title?.toString(), meta?.artist?.toString(), prefs.online) {
-        value = null
-        value = when {
-            item == null -> null
-            isSavedHandle(item.mediaId) -> (savedSongLyrics(context, item, prefs.online) as? SavedLyricsView.Synced)?.lines
-            else -> (liveSongLyrics(context, item, prefs.online) as? LiveLyricsView.Synced)?.lines
-        }
-    }.value
+    // Keyed, so not even the first frame of a new song has the last one's lines.
+    return key(item?.mediaId, meta?.title?.toString(), meta?.artist?.toString(), prefs.online) {
+        produceState<List<LyricLine>?>(null) {
+            value = when {
+                item == null -> null
+                isSavedHandle(item.mediaId) -> (savedSongLyrics(context, item, prefs.online) as? SavedLyricsView.Synced)?.lines
+                else -> (liveSongLyrics(context, item, prefs.online) as? LiveLyricsView.Synced)?.lines
+            }
+        }.value
+    }
 }
 
 /** The index in [lines] of the one being sung, or -1 before the first. */
@@ -232,30 +238,35 @@ private fun rememberLyricsClock(position: () -> Long, playing: Boolean): LongSta
 }
 
 private const val LYRIC_LOOK_MILLIS = 500
+private const val SPREAD_LINES = 5
+private val LyricSpread = 30.dp
 
 // A last line has no next one to say how long it is sung.
 private const val LAST_LINE_MS = 5_000L
 
 @Composable
 private fun SyncedLines(lines: List<LyricLine>, credit: String, position: () -> Long, playing: Boolean, seek: (Long) -> Unit,
-    look: OpenLyrics, top: Dp) {
+    look: OpenLyrics, top: Dp, height: Dp) {
     val clock = rememberLyricsClock(position, playing)
     // Paused, the exact position, so a tapped line is the one shown rather than its successor.
     val lead = if (playing) SYNCED_LYRICS_LEAD_MS else 0L
     val now by remember(lines, lead) { derivedStateOf { currentLine(lines, clock.longValue, lead) } }
-    val list = rememberLazyListState()
+    fun above(view: Int) = -(view * if (look.centred) 0.36f else 0.2f).roundToInt()
+    // Starts on the line being sung, rather than scrolling to it from the top of the song.
+    val start = with(LocalDensity.current) { above(height.roundToPx()) }
+    val list = rememberLazyListState(if (now < 0) 0 else now + CREDIT_ITEMS, if (now < 0) 0 else start)
+    val flight = LocalLyricFlight.current
     var heldUntil by remember { mutableLongStateOf(0L) }
     LaunchedEffect(list) {
         list.interactionSource.interactions.collect { if (it is DragInteraction.Start) heldUntil = SystemClock.uptimeMillis() + FOLLOW_PAUSE_MS }
     }
     LaunchedEffect(now, look.centred) {
         if (now >= 0 && SystemClock.uptimeMillis() >= heldUntil) {
-            val view = list.layoutInfo.viewportSize.height
-            list.animateScrollToItem(now + CREDIT_ITEMS, -(view * if (look.centred) 0.36f else 0.2f).roundToInt())
+            list.animateScrollToItem(now + CREDIT_ITEMS, above(list.layoutInfo.viewportSize.height))
         }
     }
     val colors = MaterialTheme.colorScheme
-    val style = MaterialTheme.typography.headlineSmall.copy(fontSize = look.textSp.sp, lineHeight = (look.textSp * 1.28f).sp, fontWeight = FontWeight.SemiBold)
+    val style = openLyricStyle(look)
     LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(top = top, bottom = 320.dp)) {
         item(key = "credit", contentType = "credit") {
             Text(credit, style = MaterialTheme.typography.labelMedium, color = colors.primary,
@@ -283,10 +294,14 @@ private fun SyncedLines(lines: List<LyricLine>, credit: String, position: () -> 
                             text.placeWithLayer(0, 0) {
                                 transformOrigin = TransformOrigin(0f, 0f)
                                 scaleX = size; scaleY = size * flat
-                                this.alpha = alpha
+                                this.alpha = if (sung && flight?.carries(i) == true) 0f else alpha
+                                // The others close in on the line being sung as the view opens.
+                                if (distance != 0) translationY = (flight?.openShift(now) ?: 0f) +
+                                    distance.coerceIn(-SPREAD_LINES, SPREAD_LINES) * LyricSpread.toPx() * (1f - (flight?.way() ?: 1f))
                             }
                         }
                     }
+                    .then(flight?.inOpen(i) ?: Modifier)
                     .blur(blur.dp, BlurredEdgeTreatment.Unbounded)
                     .drawWithContent {
                         drawContent()

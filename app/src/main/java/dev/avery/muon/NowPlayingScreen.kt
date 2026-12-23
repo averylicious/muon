@@ -2,6 +2,7 @@ package dev.avery.muon
 
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.foundation.layout.width
@@ -197,7 +198,11 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
         }
         val places = remember { TrayPlaces() }
         val ground = remember { TrayRoot() }
+        val flight = remember { LyricFlight({ layouts.lyricsWay() }, root = ground::at,
+            trayRide = { places.trayRide(layouts.openness()) }, openRide = { places.openRide(layouts.openness()) }) }
+        SideEffect { flight.lines = synced }
         if (lab.new && !sideways) TrayGround(places, layouts)
+        CompositionLocalProvider(LocalLyricFlight provides flight.takeIf { lab.new && !sideways }) {
         SharedTransitionLayout(Modifier.fillMaxSize().onGloballyPositioned { ground.at = it }) {
             val shareScope = this
             rememberTransition(layouts, label = "player view").AnimatedContent(Modifier.fillMaxSize(),
@@ -293,13 +298,14 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
                                     playing = playing, moving = moving,
                                     errorBanner = errorBanner, canPlaySavedCopy = canPlaySavedCopy,
                                     playSavedCopy = playSavedCopy, onRetryStream = onRetryStream, onRecoveryPlay = onRecoveryPlay,
-                                    glassGroup = bottomGlass, new = lab.new) {
+                                    glassGroup = bottomGlass, new = lab.new, dissolve = lab.new && lab.opensFull) {
                                     if (!lab.new) ViewCapsule(view, setView, lyricsAvailable, shared, glassGroup = bottomGlass)
                                     else {
                                         val lyric = synced.takeIf { lab.lyricsInTray(coverTapped) && !rememberSungOut(it, position, moving) }
                                         val opens = if (lyric != null) PlayerView.Lyrics else PlayerView.Queue
                                         PlayerTray(p, position, player, revision, lyric, moving, setView, Modifier.onGloballyPositioned { places.closed = ground.topOf(it) },
-                                            Modifier.viewPull(scrub, PlayerView.Cover, opens, dragHeight * TRAY_TRAVEL, setView))
+                                            Modifier.viewPull(scrub, PlayerView.Cover, opens, places, dragHeight, setView)
+                                                .graphicsLayer { translationY = places.trayRide(layouts.openness()) }, flight)
                                     }
                                 }
                             }
@@ -312,13 +318,15 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
                         SongRow(p, Modifier.padding(horizontal = 16.dp), shared, morph)
                         Box(Modifier.weight(1f).fillMaxWidth().onGloballyPositioned { places.open = ground.topOf(it) }) {
                             // The view rides up inside the tray, so nothing of it shows above the tray's edge.
-                            val ride = Modifier.graphicsLayer { translationY = places.top(layouts.openness()).minus(places.open).takeUnless(Float::isNaN) ?: 0f }
+                            val ride = Modifier.graphicsLayer { translationY = places.openRide(layouts.openness()) }
                             Column(Modifier.fillMaxSize()) {
-                                Box(ride.fillMaxWidth().height(24.dp).viewPull(scrub, shown, PlayerView.Cover, dragHeight * TRAY_TRAVEL, setView),
+                                // The pull is outside the ride: measured inside, it would move along with the finger.
+                                Box(Modifier.fillMaxWidth().height(24.dp).viewPull(scrub, shown, PlayerView.Cover, places, dragHeight, setView).then(ride),
                                     contentAlignment = Alignment.Center) { TrayHandle() }
                                 Box(Modifier.weight(1f).fillMaxWidth().softEdges()) { Box(ride.fillMaxSize()) { body() } }
                                 Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    if (open == OpenLayout.Full) FullControls(p, position, player, view, setView, playing, moving, Modifier.fillMaxWidth())
+                                    if (open == OpenLayout.Full) FullControls(p, position, player, view, setView, playing, moving,
+                                        (if (lab.opensFull) sharedText("controls", shared, Alignment.BottomCenter) else Modifier).fillMaxWidth())
                                     else PlayerControls(p, position, player, narrow, volume = open == OpenLayout.Volume, shared = shared,
                                         playing = playing, moving = moving,
                                         errorBanner = errorBanner, canPlaySavedCopy = canPlaySavedCopy,
@@ -351,6 +359,13 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
                         }
                     }
                 }
+            }
+        }
+        }
+        if (lab.new && !sideways && synced != null) {
+            val line by rememberCurrentLine(synced, position, moving())
+            synced.getOrNull(line)?.let {
+                FlyingLyric(flight, line, it.text.ifBlank { "♪" }, openLyricStyle(lab.opened))
             }
         }
     }
@@ -400,8 +415,10 @@ private const val TRAY_COMMIT = 0.25f
 private val TrayFlick = 600.dp
 
 // Pulls the player from view [from] to [to]: up towards Lyrics or Up next, down towards the cover.
-private fun Modifier.viewPull(scrub: ViewScrub, from: PlayerView, to: PlayerView, travel: Float, setView: (PlayerView) -> Unit): Modifier =
-    pointerInput(from, to, travel) {
+private fun Modifier.viewPull(scrub: ViewScrub, from: PlayerView, to: PlayerView, places: TrayPlaces, height: Float, setView: (PlayerView) -> Unit): Modifier =
+    pointerInput(from, to, places, height) {
+        // Until an open view has been laid out, the way there is a guess.
+        fun travel() = places.travel() ?: (height * TRAY_TRAVEL)
         val towards = if (to == PlayerView.Cover) 1f else -1f
         val speed = VelocityTracker()
         var pulled = 0f
@@ -410,7 +427,7 @@ private fun Modifier.viewPull(scrub: ViewScrub, from: PlayerView, to: PlayerView
             onDragCancel = { scrub.finish(0f, from) },
             onDragEnd = {
                 val flick = speed.calculateVelocity().y * towards > TrayFlick.toPx()
-                val commits = flick || pulled / travel > TRAY_COMMIT
+                val commits = flick || pulled / travel() > TRAY_COMMIT
                 scrub.finish(if (commits) 1f else 0f, if (commits) to else from)
                 if (commits) setView(to)
             },
@@ -418,7 +435,7 @@ private fun Modifier.viewPull(scrub: ViewScrub, from: PlayerView, to: PlayerView
             change.consume()
             speed.addPosition(change.uptimeMillis, change.position)
             pulled += dy * towards
-            scrub.toward((pulled / travel).coerceIn(0f, 1f))
+            scrub.toward((pulled / travel()).coerceIn(0f, 1f))
         }
     }
 
@@ -441,6 +458,18 @@ private class TrayPlaces {
         val to = if (open.isNaN()) closed else open
         return from + (to - from) * openness
     }
+
+    fun travel(): Float? = (closed - open).takeIf { it > 0f }
+
+    // How far each view's contents are from their own places while the sheet is on its way.
+    fun trayRide(openness: Float): Float = (top(openness) - closed).takeUnless(Float::isNaN) ?: 0f
+    fun openRide(openness: Float): Float = (top(openness) - open).takeUnless(Float::isNaN) ?: 0f
+}
+
+// Between the cover and the lyrics, either way; null at rest and on the way to or from Up next.
+private fun SeekableTransitionState<PlayerView>.lyricsWay(): Float? {
+    val ends = setOf(currentState, targetState)
+    return if (PlayerView.Cover in ends && PlayerView.Lyrics in ends) openness().takeIf { it > 0f && it < 1f } else null
 }
 
 private fun SeekableTransitionState<PlayerView>.openness(): Float {
@@ -479,7 +508,7 @@ private fun nextSong(player: MediaController): MediaItem? =
 // Under the closed player: the line being sung when there is a [lyric] to show, else the next song. A tap or a pull opens it.
 @Composable
 private fun PlayerTray(p: PlaybackUi, position: () -> Long, player: MediaController?, revision: () -> Int, lyric: List<LyricLine>?,
-    moving: () -> Boolean, setView: (PlayerView) -> Unit, modifier: Modifier, pull: Modifier) {
+    moving: () -> Boolean, setView: (PlayerView) -> Unit, modifier: Modifier, pull: Modifier, flight: LyricFlight) {
     val colors = MaterialTheme.colorScheme
     val rev = revision()
     val next = remember(player, rev) { player?.let(::nextSong) }
@@ -501,7 +530,7 @@ private fun PlayerTray(p: PlaybackUi, position: () -> Long, player: MediaControl
                         val now by rememberCurrentLine(lines, position, moving())
                         LyricStack(lines, now, count = 2, style = MaterialTheme.typography.titleLarge.copy(fontSize = 19.sp, lineHeight = 26.sp,
                             fontWeight = FontWeight.SemiBold), nextScale = 0.8f, gap = 2.dp, color = colors.primary,
-                            nextColor = colors.onSurfaceVariant, maxLines = 1, centred = true, wrapInPlace = true,
+                            nextColor = colors.onSurfaceVariant, maxLines = 1, centred = true, wrapInPlace = true, flight = flight,
                             modifier = Modifier.fillMaxSize().padding(start = 4.dp))
                     } else AnimatedContent(next, transitionSpec = {
                         (slideInVertically(motionSpatialFull()) { it / 2 } + fadeIn(motionMedium())) togetherWith
@@ -590,15 +619,15 @@ private fun sharedPart(key: String, shared: PlayerShared?): Modifier {
     }
 }
 
-/** Bounds rather than an element: the text's size differs between the cover and the song row. */
+// Bounds rather than an element: the part looks different in the two views.
 @Composable
-private fun sharedText(key: String, shared: PlayerShared?): Modifier {
+private fun sharedText(key: String, shared: PlayerShared?, alignment: Alignment = Alignment.Center): Modifier {
     if (shared == null) return Modifier
     return with(shared.scope) {
         Modifier.sharedBounds(rememberSharedContentState(key), shared.visibility,
             enter = fadeIn(playerViewTween(PLAYER_VIEW_MILLIS / 2, PLAYER_VIEW_MILLIS / 4)),
             exit = fadeOut(playerViewTween(PLAYER_VIEW_MILLIS / 2)), boundsTransform = PlayerBounds,
-            resizeMode = SharedTransitionScope.ResizeMode.scaleToBounds())
+            resizeMode = SharedTransitionScope.ResizeMode.scaleToBounds(ContentScale.FillWidth, alignment))
     }
 }
 
@@ -684,13 +713,14 @@ private fun ColumnScope.PlayerControls(p: PlaybackUi, position: () -> Long, play
     playSavedCopy: () -> Unit = {},
     onRetryStream: () -> Unit = { player?.prepare(); player?.play() },
     onRecoveryPlay: () -> Unit = { player?.play() },
-    glassGroup: BackdropGroup? = null, new: Boolean = false,
+    glassGroup: BackdropGroup? = null, new: Boolean = false, dissolve: Boolean = false,
     bottom: @Composable () -> Unit = {}) {
     val item = p.item ?: return
     if (errorBanner !is PlaybackBannerState.Hidden) {
         PlaybackErrorCard(errorBanner, canPlaySavedCopy, onRetryStream, playSavedCopy, onRecoveryPlay)
     }
-    Column(sharedPart("controls", shared).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(gap)) {
+    Column((if (dissolve) sharedText("controls", shared, Alignment.BottomCenter) else sharedPart("controls", shared)).fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(gap)) {
         SeekControls(item.mediaId, position, p.duration, p.seekable, p.buffering, player, moving,
             look = if (new) SeekLook.Thick else SeekLook.Wavy)
         ExpressiveTransport(p, player, toggles = toggles && !narrow, playing = playing, glassGroup = glassGroup, new = new)
