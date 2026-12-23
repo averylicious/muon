@@ -430,7 +430,8 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                 art.covered = overlayOpen
             }
             // Connect's panel runs on under the gesture area, and stays put as the bars come in over it.
-            val underBars = seeThrough || floating || !connectGone
+            // Always in Settings, whose bars editor takes the bars away and must not be resized by it.
+            val underBars = seeThrough || floating || !connectGone || tab == Tab.Settings
             // One backdrop node for both capsules: the backdrop's cost is mostly per node.
             val mergedGlass = floating && systemBlur
             val glassGroup = remember { BackdropGroup() }

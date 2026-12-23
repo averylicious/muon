@@ -43,6 +43,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -190,8 +191,8 @@ internal fun BarsEditor(appearance: AppearanceSettings, labels: List<String>, ic
             here = loan == null || loan.taken, home = (loan?.tab ?: 0).takeIf { grounded || leaving }, { flight.value }, it, icon)
     }
     val controls: @Composable (Modifier) -> Unit = { BarsControls(draft, { draft = it }, page, { page = it }, dial, { dial = it }, it) }
-    // Without the bars' own room, which comes and goes with them.
-    val under = if (LocalUnderBars.current > 0.dp) WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() else 0.dp
+    // Not LocalUnderBars, which goes with the bars.
+    val under = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     Column(Modifier.fillMaxSize().padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = under + 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         PreviewHeader("Bars", changed = draft != stored && !leaving, { leave(keep = false) }) { leave(keep = true) }
         BoxWithConstraints(Modifier.weight(1f)) {
@@ -228,7 +229,7 @@ private fun BarsControls(draft: BarsDraft, change: (BarsDraft) -> Unit, page: Ed
                 BarSurfacePictures(draft.glass, draft.floating, choices.offered, choices.shown, choices.frosted) { change(draft.copy(surface = it)) }
                 Choices(NavBarStyle.entries, draft.style, ::navBarStyleLabel) { change(draft.copy(style = it)) }
             }
-            EditorPage.Shape -> if (!draft.floating) PreviewNote("Docked bars keep one shape", "Use floating bars") { change(draft.copy(style = NavBarStyle.Floating)) }
+            EditorPage.Shape -> if (!draft.floating) PreviewNote("Edge-to-edge bars keep one shape", "Use floating bars") { change(draft.copy(style = NavBarStyle.Floating)) }
             else {
                 Dials(BarDial.entries, dial, { it.label }, { "${it.of(draft).roundToInt()}${it.unit}" }, pick)
                 DialSlider(dial.label, dial.of(draft), dial.min..dial.max) { change(dial.set(draft, it)) }
@@ -248,7 +249,7 @@ private fun BarsControls(draft: BarsDraft, change: (BarsDraft) -> Unit, page: Ed
                 }
                 else -> PreviewNote("${barSurfaceLabel(choices.shown)} has nothing to adjust")
             }
-            EditorPage.Behavior -> if (!draft.floating) PreviewNote("Docked bars stay put", "Use floating bars") { change(draft.copy(style = NavBarStyle.Floating)) }
+            EditorPage.Behavior -> if (!draft.floating) PreviewNote("Edge-to-edge bars stay put", "Use floating bars") { change(draft.copy(style = NavBarStyle.Floating)) }
             else {
                 FoldLabel("Tab labels")
                 Choices(TabLabels.entries, draft.look.labels, { it.label }) { change(draft.copy(look = draft.look.copy(labels = it))) }
@@ -260,7 +261,7 @@ private fun BarsControls(draft: BarsDraft, change: (BarsDraft) -> Unit, page: Ed
                     Text("Bounce", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = 4.dp, end = 14.dp))
                     DialSlider("Bounce", draft.look.bounce, 0f..1f, Modifier.weight(1f)) { change(draft.copy(look = draft.look.copy(bounce = it))) }
                     Text("${(draft.look.bounce * 100).roundToInt()}%", style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant,
-                        textAlign = androidx.compose.ui.text.style.TextAlign.End, modifier = Modifier.widthIn(min = 48.dp))
+                        textAlign = TextAlign.End, modifier = Modifier.widthIn(min = 48.dp))
                 }
             }
         }
@@ -290,7 +291,7 @@ internal fun <T> PreviewTabs(pages: List<T>, page: T, label: (T) -> String, turn
                 ToggleButton(checked = it == page, onCheckedChange = { _ -> turn(it) }, contentPadding = PaddingValues(horizontal = 6.dp),
                     colors = ToggleButtonDefaults.colors(containerColor = Color.Transparent, contentColor = colors.onSurfaceVariant,
                         checkedContainerColor = colors.secondaryContainer, checkedContentColor = colors.onSecondaryContainer),
-                    modifier = Modifier.weight(1f).semantics { role = Role.Tab }) { Text(label(it), maxLines = 1, softWrap = false) }
+                    modifier = Modifier.weight(1f).semantics { role = Role.Tab }) { FittedLabel(label(it), LocalTextStyle.current) }
             }
         }
     }
@@ -299,7 +300,7 @@ internal fun <T> PreviewTabs(pages: List<T>, page: T, label: (T) -> String, turn
 @Composable
 private fun ColumnScope.PreviewNote(text: String, action: String? = null, act: () -> Unit = {}) =
     Column(Modifier.fillMaxWidth().weight(1f, fill = false).padding(vertical = 28.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Text(text, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(text, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
         if (action != null) FoldButton(action, onClick = act)
     }
 
@@ -312,8 +313,8 @@ private fun <T> Dials(dials: List<T>, chosen: T, label: (T) -> String, value: (T
             val on = it == chosen
             Surface(color = if (on) colors.primary else colors.surface, contentColor = if (on) colors.onPrimary else colors.onSurface, shape = RoundedCornerShape(18.dp), modifier = Modifier.weight(1f)) {
                 Column(Modifier.selectable(on, role = Role.RadioButton) { pick(it) }.heightIn(min = 58.dp).padding(horizontal = 2.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                    Text(value(it), style = MaterialTheme.typography.titleMedium, maxLines = 1, softWrap = false)
-                    Text(label(it), style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
+                    FittedLabel(value(it), MaterialTheme.typography.titleMedium)
+                    FittedLabel(label(it), MaterialTheme.typography.labelMedium)
                 }
             }
         }

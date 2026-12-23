@@ -48,6 +48,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
@@ -73,13 +74,17 @@ internal fun <T> PictureChoices(options: List<T>, chosen: T, label: (T) -> Strin
                     .padding(PictureInset).clip(RoundedCornerShape(15.dp))) {
                     Box(Modifier.fillMaxSize().drawWithCache { picture(option) })
                 }
-                Text(label(option), style = MaterialTheme.typography.labelLarge, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
-                    textAlign = TextAlign.Center, maxLines = 1, softWrap = false, modifier = Modifier.padding(vertical = 6.dp),
-                    autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = MaterialTheme.typography.labelLarge.fontSize))
+                FittedLabel(label(option), MaterialTheme.typography.labelLarge.copy(fontWeight = if (on) FontWeight.Bold else FontWeight.Medium), Modifier.padding(vertical = 6.dp))
             }
         }
     }
 }
+
+/** One line that shrinks, rather than being cut off, where large text leaves it no room. */
+@Composable
+internal fun FittedLabel(text: String, style: TextStyle, modifier: Modifier = Modifier) =
+    Text(text, modifier, style = style, textAlign = TextAlign.Center, maxLines = 1, softWrap = false,
+        autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = style.fontSize))
 
 private val PictureShape = RoundedCornerShape(20.dp)
 private val PictureInset = 5.dp
