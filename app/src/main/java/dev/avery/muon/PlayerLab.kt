@@ -128,6 +128,7 @@ data class PlayerLab(
     val swipePlaysNext: Boolean = true,
 ) {
     val new: Boolean get() = layout == PlayerLayout.New
+    val opensFull: Boolean get() = lyricsOpen == OpenLayout.Full && queueOpen == OpenLayout.Full
 
     fun open(view: PlayerView): OpenLayout = if (view == PlayerView.Queue) queueOpen else lyricsOpen
 

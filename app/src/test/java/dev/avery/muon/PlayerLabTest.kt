@@ -79,6 +79,14 @@ class PlayerLabTest {
         assertEquals(WrappedText(19f, 1), tray(length = 30f, room = 36f))
     }
 
+    @Test fun aFlyingLyricKeepsTheTraysRowsAtFirstAndLandsInItsOwn() {
+        assertEquals(0f, openWrapping(0f), 0f)
+        assertEquals(0f, openWrapping(0.3f), 0f)
+        assertTrue(openWrapping(0.5f) in 0.4f..0.7f)
+        assertEquals(1f, openWrapping(0.7f), 0f)
+        assertEquals(1f, openWrapping(1f), 0f)
+    }
+
     @Test fun theLastLineRestsOnTheBottomHoweverShort() {
         assertEquals(listOf(26f, 0f), lyricRises(listOf(54f, 20f), gap = 6f))
         assertEquals(listOf(46f, 0f), lyricRises(listOf(27f, 40f), gap = 6f))
