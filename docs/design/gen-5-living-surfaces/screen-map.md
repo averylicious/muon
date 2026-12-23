@@ -97,15 +97,16 @@ A sheet over the blurred screen: cover, title, artists and album, then a `Play`,
 
 <img src="screens/settings-appearance.webp" alt="End of Settings" width="200">
 
-One long page with 22 rows in the setup shown here:
+Six rows that open in place, one at a time:
 
-| Group | Rows |
+| Row | Holds |
 | --- | --- |
-| `Connection` | `Tauon desktop`, `Refresh library`, `Disconnect` |
-| `Playback` | `Even out volume`, `Loudness` |
-| `Lyrics` | `Find synced lyrics online` |
+| `Tauon desktop` | The address, `Refresh library`, `Disconnect` |
+| `Look` | Bar pictures, `Edge to edge` or `Floating`, the theme, `Blur`, and `All of Look` for the rest |
+| `Now Playing` | Backdrop pictures, `Lyrics while closed` |
+| `Even volume` | `Loudness` |
+| `Synced lyrics` | What it sends to LRCLIB |
 | `Storage` | `On this device`, `Played-song cache`, `Cache limit`, `Download quality`, plus `Store on SD card` with a card |
-| `Appearance` | `Material You`, `Muon`, `Theme`, `Pure black`, `Navigation bar`, `Bar width`, `Tab height`, `Tuck in while scrolling`, `Blur`, `Bar surface`, `Android 17 backdrop blur`, `Now Playing backdrop` |
 
 The page ends with a note about trusted networks.
 
@@ -148,7 +149,7 @@ These are suggestions from an agent, not decisions. Write **keep**, **change** o
 | --- | --- | --- | --- |
 | 1 | On this device: move the storage card into Settings, and put search behind an icon | Brings the first song from 71% to roughly the middle of the screen | |
 | 2 | Settings: give `Appearance` its own page, or split it into Colours, Bars and Now Playing | It holds 12 of the 22 rows | |
-| 3 | Fold `Blur`, `Bar surface` and `Android 17 backdrop blur` into one choice | All three decide how the bars look | |
+| 3 | Fold `Blur`, `Bars` and `Android 17 backdrop blur` into one choice | All three decide how the bars look | |
 | 4 | Keep the backdrop style in one place | It is in Settings and the lab | |
 | 5 | Now Playing: hide the volume slider until it is needed | The phone's volume keys already do this | |
 | 6 | Artist page: show songs first, albums after | Songs start at 70% | |

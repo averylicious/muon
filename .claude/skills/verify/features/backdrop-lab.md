@@ -19,7 +19,7 @@ The Now Playing lab is a sheet over Now Playing that tunes the moving backdrop w
 ## How to get to it (user POV)
 
 - Open Now Playing, then tap the sliders icon at the top right (`Now Playing lab`).
-- `Theme` and the style, as `Now Playing backdrop`, are also in Settings under Appearance.
+- The theme is also in Settings under `Look`; the style and `Lyrics while closed` are under `Now Playing`.
 - Close: Back, swipe the sheet down, or tap outside it.
 
 ## Driving it with phone.py

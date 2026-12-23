@@ -37,7 +37,7 @@ Preconditions:
 ## Gotchas
 
 - After a restart, the queue is restored paused with `0:00` and a `disabled` seek bar until Play is tapped. That is not a bug.
-- Lyrics need the song to have them (from Tauon, or from LRCLIB when **Find synced lyrics online** is on). Without them the view says so. Report the step as not verified for that song.
+- Lyrics need the song to have them (from Tauon, or from LRCLIB when **Synced lyrics** is on). Without them the view says so. Report the step as not verified for that song.
 - Shuffle and Repeat are remembered settings. Toggle them back to their starting state.
 - Reordering or removing in Up next changes the user's queue. Removing offers Undo. Use it.
 - The `Media volume` slider is the phone's media volume. Don't drag it. The hooks mute media and restore the volume.

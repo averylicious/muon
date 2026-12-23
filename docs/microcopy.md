@@ -4,7 +4,7 @@ Rules for user-facing text in Muon: settings rows, options, dialogs, bottom shee
 
 ## Labels
 
-- Use short, sentence-case noun or verb phrases: `Bar width`, `Even out volume`, `Pure black`, `Disconnect`.
+- Use short, sentence-case noun or verb phrases: `Bar width`, `Even volume`, `Pure black`, `Disconnect`.
 - No trailing punctuation on labels, buttons or section headings.
 - Action buttons name the action (`Disconnect`, `Remove`, `Delete`, `Got it`), not generic `OK` or `Yes`.
 

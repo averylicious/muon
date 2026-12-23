@@ -1,12 +1,10 @@
 package dev.avery.muon
 
 import android.content.pm.ApplicationInfo
-import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -21,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -31,28 +30,26 @@ import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import kotlin.math.roundToInt
 
 private val GroupOuterCorner = 20.dp
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun SettingsScreen(model: LibraryModel, appearance: AppearanceSettings, openSaved: () -> Unit = {}, offlineNote: OfflineNote? = null,
-    disconnect: () -> Unit) {
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
+internal fun SettingsScreen(model: LibraryModel, appearance: AppearanceSettings, place: SettingsPlace, open: (SettingsPage) -> Unit,
+    offlineNote: OfflineNote? = null, disconnect: () -> Unit) {
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(place.bar)
     // Survives rotation and process death: a half-answered destructive question should not vanish.
     var confirmDisconnect by rememberSaveable { mutableStateOf(false) }
     var confirmClear by rememberSaveable { mutableStateOf(false) }
     var confirmClearPlayed by rememberSaveable { mutableStateOf(false) }
     var showLicenses by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
-    // Flattening every playlist is O(library). Do it when the library changes, never while scrolling.
-    val trackCount = remember(model.playlists, model.tracksByPlaylist) { model.allTracks.size }
     // The expanded title is 36sp, so its bar has to grow with the user's font scale or it clips.
     val fontScale = LocalDensity.current.fontScale.coerceIn(1f, 2f)
     val colors = MaterialTheme.colorScheme
     // The installed APK's own flag, not a build setting, so the banner cannot disagree with the app.
     val debuggable = remember(context) { (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0 }
+    RevealFolds(place)
     Column(Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection)) {
         LargeFlexibleTopAppBar(
             title = { CollapsingTitle("Settings") },
@@ -64,48 +61,25 @@ internal fun SettingsScreen(model: LibraryModel, appearance: AppearanceSettings,
             windowInsets = WindowInsets(0, 0, 0, 0),
             scrollBehavior = scrollBehavior,
         )
-        Column(Modifier.verticalScroll(rememberScrollState())
+        Column(Modifier.onPlaced { place.viewport = it }.verticalScroll(place.scroll)
             .padding(horizontal = 16.dp).padding(bottom = 24.dp + LocalUnderBars.current),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             // A failed refresh keeps the previous library on screen; this says why it is stale.
             if (offlineNote != null) OfflineNoteRow(offlineNote)
             else model.error?.let { ErrorCard(it, "Retry", modifier = Modifier) { model.connect() } }
             if (debuggable) DiagnosticBuildBanner()
-
-            GroupLabel("Connection")
-            SettingsGroup {
-                SettingsRow(index = 0, count = 3, headline = "Tauon desktop", supporting = model.address.removePrefix("http://"),
-                    leading = rowIcon("desktop"), trailing = { ConnectedBadge(model.offline) })
-                SettingsRow(index = 1, count = 3, headline = "Refresh library",
-                    supporting = if (model.busy) model.progress.ifBlank { "Refreshing…" }
-                        else if (model.offline) model.progress
-                        else "$trackCount ${if (trackCount == 1) "song" else "songs"}",
-                    enabled = !model.busy, leading = rowIcon("refresh"),
-                    onClick = { model.connect() })
-                SettingsRow(index = 2, count = 3, headline = "Disconnect",
-                    supporting = "Stops playback and forgets this server",
-                    headlineColor = colors.error, leading = rowIcon("close"),
-                    onClick = { confirmDisconnect = true })
+            Column(verticalArrangement = Arrangement.spacedBy(FoldSpacing)) {
+                TauonFold(place, model) { confirmDisconnect = true }
+                LookFold(place, appearance) { open(SettingsPage.Look) }
+                NowPlayingFold(place, appearance)
+                VolumeFold(place)
+                LyricsFold(place)
+                StorageFold(place, openSaved = { open(SettingsPage.Saved) }, clearPlayed = { confirmClearPlayed = true }) { confirmClear = true }
             }
-
-            GroupLabel("Playback")
-            PlaybackGroup()
-
-            GroupLabel("Lyrics")
-            LyricsGroup()
-
-            GroupLabel("Storage")
-            StorageGroup(openSaved, clearPlayed = { confirmClearPlayed = true }) { confirmClear = true }
-
-            GroupLabel("Appearance")
-            AppearanceGroup(appearance)
-
-            GroupLabel("About")
             SettingsGroup {
                 SettingsRow(index = 0, count = 1, headline = "Open-source licenses", leading = rowIcon("info"),
                     trailing = { MuonIcon("forward") }, onClick = { showLicenses = true })
             }
-
             PrivacyNote()
         }
     }
@@ -124,6 +98,117 @@ internal fun SettingsScreen(model: LibraryModel, appearance: AppearanceSettings,
         confirmDisconnect = false
         disconnect()
     }
+}
+
+private val FoldSpacing = 3.dp
+
+@Composable
+private fun TauonFold(place: SettingsPlace, model: LibraryModel, disconnect: () -> Unit) {
+    // Flattening every playlist is O(library). Do it when the library changes, never while scrolling.
+    val trackCount = remember(model.playlists, model.tracksByPlaylist) { model.allTracks.size }
+    SettingsFoldCard(place, SettingsFold.Tauon, "desktop", "Tauon desktop",
+        supporting = if (model.busy) model.progress.ifBlank { "Refreshing…" }
+            else if (model.offline) model.progress
+            else "$trackCount ${if (trackCount == 1) "song" else "songs"}",
+        badge = { ConnectedBadge(model.offline) }) {
+        Text(model.address.removePrefix("http://"), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 4.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FoldButton("Refresh library", Modifier.weight(1f), enabled = !model.busy) { model.connect() }
+            FoldButton("Disconnect", Modifier.weight(1f), color = MaterialTheme.colorScheme.error, onClick = disconnect)
+        }
+    }
+}
+
+@Composable
+internal fun FoldButton(label: String, modifier: Modifier = Modifier, enabled: Boolean = true,
+    color: Color = MaterialTheme.colorScheme.onSurface, onClick: () -> Unit) =
+    Button(onClick, modifier.heightIn(min = 48.dp), enabled = enabled, contentPadding = PaddingValues(horizontal = 12.dp),
+        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.surface, contentColor = color)) {
+        Text(label, maxLines = 1, softWrap = false)
+    }
+
+@Composable
+private fun LookFold(place: SettingsPlace, appearance: AppearanceSettings, openLook: () -> Unit) {
+    val bars = barChoices(appearance)
+    SettingsFoldCard(place, SettingsFold.Look, "palette", "Look",
+        supporting = "${barSurfaceLabel(bars.shown)} bars, ${navBarStyleLabel(appearance.navBar).lowercase()}") {
+        BarSurfacePictures(appearance, bars.offered, bars.shown, bars.frosted)
+        Choices(NavBarStyle.entries, appearance.navBar, ::navBarStyleLabel) { appearance.chooseNavBar(it) }
+        Choices(ThemeChoice.entries, appearance.theme, ::themeChoiceLabel) { appearance.chooseTheme(it) }
+        SettingsGroup { BlurRow(appearance) }
+        FoldButton("All of Look", Modifier.fillMaxWidth(), onClick = openLook)
+    }
+}
+
+@Composable
+private fun NowPlayingFold(place: SettingsPlace, appearance: AppearanceSettings) {
+    SettingsFoldCard(place, SettingsFold.NowPlaying, "music", "Now Playing",
+        supporting = "${backdropStyleLabel(appearance.backdropStyle)} backdrop") {
+        BackdropPictures(appearance)
+        val lab = appearance.playerLab
+        if (lab.new) {
+            FoldLabel("Lyrics while closed")
+            Choices(ClosedLyrics.entries, lab.closed, ::closedLyricsLabel) { appearance.changePlayerLab(lab.copy(closed = it)) }
+        }
+    }
+}
+
+@Composable
+internal fun FoldLabel(text: String) = Text(text, style = MaterialTheme.typography.titleSmall,
+    modifier = Modifier.padding(horizontal = 4.dp).semantics { heading() })
+
+// Off until chosen: it turns most songs down to meet the quieter ones.
+@Composable
+private fun VolumeFold(place: SettingsPlace) {
+    val loudness = rememberReplayGainSettings()
+    val data = PlaybackLoudness.current
+    // An already-on preference can always be switched off, even before any tags are available.
+    val canToggle = loudness.enabled || data.usable
+    val status = when (data.source) {
+        LoudnessSource.Checking -> if (data.mediaId == null) "Play a song to check loudness" else "Checking loudness…"
+        LoudnessSource.Missing -> "No ReplayGain tags"
+        LoudnessSource.Estimated -> "Estimated from other songs"
+        LoudnessSource.Tagged -> "Using ReplayGain tags"
+    }
+    SettingsFoldCard(place, SettingsFold.Volume, "loudness", "Even volume",
+        supporting = if (loudness.enabled) "On, ${loudnessTargetLabel(loudness.target)}" else if (canToggle) "Off" else status,
+        control = { FoldSwitch("Even volume", loudness.enabled, enabled = canToggle) { loudness.choose(it) } }) {
+        FoldLabel("Loudness")
+        Choices(LoudnessTarget.entries, loudness.target, ::loudnessTargetLabel, enabled = { loudness.enabled }) { loudness.chooseTarget(it) }
+        Text(status, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 4.dp))
+    }
+}
+
+// Beside a header that opens the fold, so it needs its own name.
+@Composable
+private fun FoldSwitch(name: String, on: Boolean, enabled: Boolean = true, choose: (Boolean) -> Unit) =
+    Switch(checked = on, onCheckedChange = choose, enabled = enabled, modifier = Modifier.semantics { contentDescription = name })
+
+@Composable
+private fun LyricsFold(place: SettingsPlace) {
+    val prefs = rememberLyricsPreferences()
+    // The switch works without opening the fold, so what it sends must be read beside it while it is off.
+    SettingsFoldCard(place, SettingsFold.Lyrics, "lyrics", "Synced lyrics",
+        supporting = if (prefs.online) "On, from LRCLIB" else "Sends title, artist, album, and length to LRCLIB",
+        control = { FoldSwitch("Synced lyrics", prefs.online) { prefs.chooseOnline(it) } }) {
+        Text("Looks songs up on LRCLIB (lrclib.net), then Tauon. Sends title, artist, album, and length.",
+            style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 4.dp))
+    }
+}
+
+@Composable
+private fun StorageFold(place: SettingsPlace, openSaved: () -> Unit, clearPlayed: () -> Unit, clear: () -> Unit) {
+    val availability by OfflineStore.availability.collectAsState()
+    val songs = DownloadMarks.done
+    SettingsFoldCard(place, SettingsFold.Storage, "phone", "Storage",
+        supporting = when {
+            availability == StorageAvailability.Failed -> "Couldn't open saved copies"
+            availability != StorageAvailability.Ready || DownloadMarks.summary == DownloadSummaryStatus.Loading -> "Loading totals…"
+            DownloadMarks.summary == DownloadSummaryStatus.Unavailable || !DownloadMarks.countsKnown -> "Totals unavailable"
+            songs == 0L -> "No downloads yet"
+            else -> "$songs ${if (songs == 1L) "download" else "downloads"}" +
+                if (DownloadMarks.bytesKnown) ", ${formatBytes(DownloadMarks.bytes)}" else ""
+        }) { StorageGroup(openSaved, clearPlayed, clear) }
 }
 
 /** Downloads are kept across disconnecting, since offline is exactly when they are wanted. */
@@ -209,7 +294,7 @@ private fun StorageGroup(openSaved: () -> Unit, clearPlayed: () -> Unit, clear: 
         modifier = Modifier.padding(horizontal = 16.dp))
 }
 
-private fun rowIcon(kind: String): @Composable () -> Unit = { MuonIcon(kind) }
+internal fun rowIcon(kind: String): @Composable () -> Unit = { MuonIcon(kind) }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -224,7 +309,7 @@ private fun CacheMeter(used: Long, limit: Long) {
 private fun StorageBar(downloads: Long, cache: Long, free: Long) {
     val colors = MaterialTheme.colorScheme
     val total = (downloads + cache + free).coerceAtLeast(1)
-    Surface(shape = RoundedCornerShape(GroupOuterCorner), color = colors.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
+    Surface(shape = RoundedCornerShape(GroupOuterCorner), color = rowGround(), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
             Row(verticalAlignment = Alignment.Bottom) {
                 Text("Muon uses ${formatBytes(downloads + cache)}", style = MaterialTheme.typography.titleMedium,
@@ -284,13 +369,10 @@ internal fun CollapsingTitle(text: String) {
 }
 
 @Composable
-private fun GroupLabel(text: String) {
-    Text(text, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = 16.dp, top = 8.dp).semantics { heading() })
-}
+private fun rowGround(): Color = LocalRowGround.current ?: MaterialTheme.colorScheme.surfaceContainerHigh
 
 @Composable
-private fun SettingsGroup(content: @Composable ColumnScope.() -> Unit) =
+internal fun SettingsGroup(content: @Composable ColumnScope.() -> Unit) =
     Column(verticalArrangement = Arrangement.spacedBy(2.dp), content = content)
 
 /**
@@ -299,7 +381,7 @@ private fun SettingsGroup(content: @Composable ColumnScope.() -> Unit) =
  * [onToggle] with its new value, and a row with [selected] is a radio choice.
  */
 @Composable
-private fun SettingsRow(index: Int, count: Int, headline: String, supporting: String? = null,
+internal fun SettingsRow(index: Int, count: Int, headline: String, supporting: String? = null,
     enabled: Boolean = true, headlineColor: Color = Color.Unspecified,
     trailing: @Composable (() -> Unit)? = null, leading: @Composable (() -> Unit)? = null,
     onClick: (() -> Unit)? = null,
@@ -327,7 +409,7 @@ private fun ExpressiveSettingsRow(index: Int, count: Int, enabled: Boolean,
     trailing: @Composable (() -> Unit)?, leading: @Composable (() -> Unit)?,
     onClick: (() -> Unit)?, toggled: Boolean?, onToggle: ((Boolean) -> Unit)?, selected: Boolean?) {
     val shapes = ListItemDefaults.segmentedShapes(index, count)
-    val ground = MaterialTheme.colorScheme.surfaceContainerHigh
+    val ground = rowGround()
     // A disabled row keeps its ground, or it would come apart from its group: Material's segmented
     // default for it is the page's surface.
     val rowColors = ListItemDefaults.segmentedColors(containerColor = ground, disabledContainerColor = ground)
@@ -353,29 +435,35 @@ private fun ExpressiveSettingsRow(index: Int, count: Int, enabled: Boolean,
 }
 
 @Composable
-private fun <T> ChoiceRow(index: Int, count: Int, headline: String, supporting: String? = null, options: List<T>, chosen: T,
+internal fun <T> ChoiceRow(index: Int, count: Int, headline: String, supporting: String? = null, options: List<T>, chosen: T,
     label: (T) -> String, headlineColor: Color = MaterialTheme.colorScheme.onSurface,
     enabled: (T) -> Boolean = { true }, choose: (T) -> Unit) {
     val colors = MaterialTheme.colorScheme
     Surface(shape = ListItemDefaults.segmentedShapes(index, count).shape,
-        color = colors.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
+        color = rowGround(), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp)) {
             Text(headline, style = MaterialTheme.typography.bodyLarge, color = headlineColor)
             supporting?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant) }
-            Row(Modifier.fillMaxWidth().padding(top = 12.dp).selectableGroup(),
-                horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
-                options.forEachIndexed { i, option ->
-                    ToggleButton(checked = option == chosen, onCheckedChange = { choose(option) }, enabled = enabled(option),
-                        shapes = when (i) {
-                            0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-                            options.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
-                            else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
-                        },
-                        contentPadding = PaddingValues(horizontal = 8.dp),
-                        modifier = Modifier.weight(1f).semantics { role = Role.RadioButton }) {
-                        Text(label(option), maxLines = 1, softWrap = false)
-                    }
-                }
+            Choices(options, chosen, label, Modifier.padding(top = 12.dp), enabled, choose)
+        }
+    }
+}
+
+/** Joined buttons to pick one of. Straight on an open fold, or in a [ChoiceRow]. */
+@Composable
+internal fun <T> Choices(options: List<T>, chosen: T, label: (T) -> String, modifier: Modifier = Modifier,
+    enabled: (T) -> Boolean = { true }, choose: (T) -> Unit) {
+    Row(modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
+        options.forEachIndexed { i, option ->
+            ToggleButton(checked = option == chosen, onCheckedChange = { choose(option) }, enabled = enabled(option),
+                shapes = when (i) {
+                    0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                    options.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                    else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                },
+                contentPadding = PaddingValues(horizontal = 8.dp),
+                modifier = Modifier.weight(1f).semantics { role = Role.RadioButton }) {
+                Text(label(option), maxLines = 1, softWrap = false)
             }
         }
     }
@@ -386,11 +474,11 @@ private fun <T> ChoiceRow(index: Int, count: Int, headline: String, supporting: 
  * lifts, which is when a value is worth storing.
  */
 @Composable
-private fun SliderRow(index: Int, count: Int, headline: String, supporting: String, value: Float,
+internal fun SliderRow(index: Int, count: Int, headline: String, supporting: String, value: Float,
     range: ClosedFloatingPointRange<Float>, steps: Int, change: (Float) -> Unit, done: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Surface(shape = ListItemDefaults.segmentedShapes(index, count).shape,
-        color = colors.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
+        color = rowGround(), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp)) {
             Text(headline, style = MaterialTheme.typography.bodyLarge, color = colors.onSurface)
             Text(supporting, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
@@ -413,172 +501,6 @@ private fun ConnectedBadge(offline: Boolean = false) {
             Text(if (offline) "Offline" else "Connected", style = MaterialTheme.typography.labelLarge)
         }
     }
-}
-
-/** Off until chosen, and saying exactly what is sent and where. */
-@Composable
-private fun LyricsGroup() {
-    val prefs = rememberLyricsPreferences()
-    SettingsGroup {
-        SettingsRow(index = 0, count = 1, headline = "Find synced lyrics online", leading = rowIcon("lyrics"),
-            supporting = "Sends title, artist, album, and length to LRCLIB (lrclib.net); falls back to Tauon",
-            trailing = { Switch(checked = prefs.online, onCheckedChange = null) },
-            toggled = prefs.online, onToggle = { prefs.chooseOnline(it) })
-    }
-}
-
-/** Off until chosen: it turns most songs down to meet the quieter ones. */
-@Composable
-private fun PlaybackGroup() {
-    val loudness = rememberReplayGainSettings()
-    val data = PlaybackLoudness.current
-    // An already-on preference can always be switched off, even before any tags are available.
-    val canToggle = loudness.enabled || data.usable
-    val explanation = when (data.source) {
-        LoudnessSource.Checking -> if (data.mediaId == null) "Play a song to check loudness" else "Checking loudness…"
-        LoudnessSource.Missing -> "No ReplayGain tags"
-        LoudnessSource.Estimated -> "Estimated from other songs"
-        LoudnessSource.Tagged -> "Using ReplayGain tags"
-    }
-    val rows = if (loudness.enabled) 2 else 1
-    SettingsGroup {
-        SettingsRow(index = 0, count = rows, headline = "Even out volume",
-            supporting = explanation, enabled = canToggle, leading = rowIcon("loudness"),
-            trailing = { Switch(checked = loudness.enabled, enabled = canToggle, onCheckedChange = null) },
-            toggled = loudness.enabled, onToggle = { loudness.choose(it) })
-        if (loudness.enabled) ChoiceRow(index = 1, count = rows, headline = "Loudness",
-            options = LoudnessTarget.entries, chosen = loudness.target, label = ::loudnessTargetLabel) { loudness.chooseTarget(it) }
-    }
-}
-
-private enum class LiquidStart(val label: String, val glass: LiquidGlass) {
-    Clear("Clear", LiquidGlass.Clear), Soft("Soft", LiquidGlass.Soft), Deep("Deep", LiquidGlass.Deep)
-}
-
-@Composable
-private fun LiquidRows(appearance: AppearanceSettings, first: Int, rows: Int) {
-    val glass = appearance.liquid
-    @Composable
-    fun dial(row: Int, headline: String, shown: String, value: Float, range: ClosedFloatingPointRange<Float>, next: (Float) -> LiquidGlass) =
-        SliderRow(index = first + row, count = rows, headline = headline, supporting = shown, value = value, range = range, steps = 0,
-            change = { appearance.previewLiquid(next(it)) }, done = { appearance.changeLiquid(appearance.liquid) })
-    ChoiceRow(index = first, count = rows, headline = "Start from", options = LiquidStart.entries,
-        chosen = LiquidStart.entries.firstOrNull { it.glass == glass }, label = { it?.label.orEmpty() }) { start -> start?.let { appearance.changeLiquid(it.glass) } }
-    dial(1, "Bend", "${glass.bendDp.roundToInt()} dp", glass.bendDp, LIQUID_BEND_DP) { glass.copy(bendDp = it) }
-    dial(2, "Glass blur", "${glass.blurDp.roundToInt()} dp", glass.blurDp, LIQUID_BLUR_DP) { glass.copy(blurDp = it) }
-    dial(3, "Tint", "${(glass.tint * 100).roundToInt()}%", glass.tint, LIQUID_TINT) { glass.copy(tint = it) }
-    dial(4, "Shine", "${(glass.shine * 100).roundToInt()}%", glass.shine, LIQUID_SHINE) { glass.copy(shine = it) }
-}
-
-@Composable
-private fun BarLookRows(appearance: AppearanceSettings, first: Int, rows: Int) {
-    val look = appearance.barLook
-    @Composable
-    fun dial(row: Int, headline: String, shown: String, value: Float, range: ClosedFloatingPointRange<Float>, stops: Int, next: (Float) -> BarLook) =
-        SliderRow(index = first + row, count = rows, headline = headline, supporting = shown, value = value, range = range, steps = stops,
-            change = { appearance.previewBarLook(next(it)) }, done = { appearance.changeBarLook(appearance.barLook) })
-    fun span(dp: IntRange) = dp.first.toFloat()..dp.last.toFloat()
-    dial(0, "Corners", if (look.round == 1f) "Full" else "${(look.round * 100).roundToInt()}%", look.round, 0f..1f, 0) { look.copy(round = it) }
-    dial(1, "Distance from edge", "${look.edgeDp} dp", look.edgeDp.toFloat(), span(BAR_EDGE_DP),
-        (BAR_EDGE_DP.last - BAR_EDGE_DP.first) / BAR_EDGE_STEP_DP - 1) { look.copy(edgeDp = it.roundToInt()) }
-    ChoiceRow(index = first + 2, count = rows, headline = "Bars", options = listOf(false, true), chosen = look.joined,
-        label = { if (it) "Joined" else "Separate" }) { appearance.changeBarLook(look.copy(joined = it)) }
-    dial(3, "Gap", if (look.joined) "${look.gapDp} dp while tucked" else "${look.gapDp} dp", look.gapDp.toFloat(), span(BAR_GAP_DP), 0) { look.copy(gapDp = it.roundToInt()) }
-    ChoiceRow(index = first + 4, count = rows, headline = "Tab labels", options = TabLabels.entries, chosen = look.labels,
-        label = { it.label }) { appearance.changeBarLook(look.copy(labels = it)) }
-    SettingsRow(index = first + 5, count = rows, headline = "Slide between tabs", leading = rowIcon("motion"),
-        supporting = "Drag along the tabs to switch",
-        trailing = { Switch(checked = look.slide, onCheckedChange = null) },
-        toggled = look.slide, onToggle = { appearance.changeBarLook(look.copy(slide = it)) })
-    dial(6, "Bounce", if (look.bounce == 0f) "Off" else "${(look.bounce * 100).roundToInt()}%", look.bounce, 0f..1f, 0) { look.copy(bounce = it) }
-}
-
-@Composable
-private fun AppearanceGroup(appearance: AppearanceSettings) {
-    val sdk = Build.VERSION.SDK_INT
-    val dynamicAvailable = dynamicColorAvailable(sdk)
-    // Show what will actually render: a device without dynamic colour cannot honour Material You.
-    val shown = effectivePalette(appearance.palette, dynamicAvailable)
-    // Compose applies blur from Android 12; older phones keep the cover backdrop alone.
-    val blurAvailable = sdk >= Build.VERSION_CODES.S
-    val frosted = frostedAvailable(Expressive.blur, sdk)
-    val floating = appearance.navBar == NavBarStyle.Floating
-    // Offered only where it does something: Frosted bars on Android 17 QPR2.
-    val liquidOffered = liquidAvailable(appearance.navBar, backdropOnThisPhone)
-    val surface = effectiveBarSurface(appearance.barSurface, Expressive.blur, sdk, liquidOffered)
-    val systemBlurOffered = backdropOnThisPhone && surface == BarSurface.Frosted
-    val liquid = surface == BarSurface.Liquid
-    val rows = PaletteChoice.entries.size + (if (floating) 16 else 6) + (if (systemBlurOffered) 1 else 0) + (if (liquid) 5 else 0)
-    SettingsGroup {
-        PaletteChoice.entries.forEachIndexed { index, choice ->
-            val enabled = choice != PaletteChoice.MaterialYou || dynamicAvailable
-            SettingsRow(index = index, count = rows,
-                headline = paletteLabel(choice), supporting = paletteDescription(choice), enabled = enabled,
-                leading = rowIcon(if (choice == PaletteChoice.MaterialYou) "palette" else "music"),
-                // A radio mark, not a tint, so the choice is readable without relying on colour.
-                trailing = { RadioButton(selected = shown == choice, onClick = null, enabled = enabled) },
-                selected = shown == choice, onClick = { appearance.choose(choice) })
-        }
-        val after = PaletteChoice.entries.size
-        // Blur and Bar surface move down while Floating's own rows show under Navigation bar.
-        val below = after + if (floating) 13 else 3
-        ChoiceRow(index = after, count = rows, headline = "Theme",
-            options = ThemeChoice.entries, chosen = appearance.theme, label = ::themeChoiceLabel) { appearance.chooseTheme(it) }
-        SettingsRow(index = after + 1, count = rows,
-            headline = "Pure black", supporting = "True black in dark mode", leading = rowIcon("contrast"),
-            trailing = { Switch(checked = appearance.amoled, onCheckedChange = null) },
-            toggled = appearance.amoled, onToggle = {
-                appearance.chooseAmoled(it)
-            })
-        ChoiceRow(index = after + 2, count = rows, headline = "Navigation bar",
-            options = NavBarStyle.entries, chosen = appearance.navBar, label = ::navBarStyleLabel) { appearance.chooseNavBar(it) }
-        if (floating) {
-            val widthSteps = ((1f - FLOAT_WIDTH_MIN) / FLOAT_WIDTH_STEP).roundToInt() - 1
-            SliderRow(index = after + 3, count = rows, headline = "Bar width",
-                supporting = "${(appearance.floatWidth * 100).roundToInt()}%",
-                value = appearance.floatWidth, range = FLOAT_WIDTH_MIN..1f, steps = widthSteps,
-                change = { appearance.previewFloatWidth(it) }, done = { appearance.saveFloatSize() })
-            val heightSteps = (FLOAT_TAB_HEIGHT_MAX_DP - FLOAT_TAB_HEIGHT_MIN_DP) / FLOAT_TAB_HEIGHT_STEP_DP - 1
-            SliderRow(index = after + 4, count = rows, headline = "Tab height",
-                supporting = "${appearance.floatTabHeight} dp",
-                value = appearance.floatTabHeight.toFloat(),
-                range = FLOAT_TAB_HEIGHT_MIN_DP.toFloat()..FLOAT_TAB_HEIGHT_MAX_DP.toFloat(), steps = heightSteps,
-                change = { appearance.previewFloatTabHeight(it.roundToInt()) }, done = { appearance.saveFloatSize() })
-        }
-        if (floating) BarLookRows(appearance, after + 5, rows)
-        if (floating) SettingsRow(index = after + 12, count = rows, headline = "Tuck in while scrolling", leading = rowIcon("motion"),
-            supporting = "Folds mini player beside the tab",
-            trailing = { Switch(checked = appearance.tuckIn, onCheckedChange = null) },
-            toggled = appearance.tuckIn, onToggle = { appearance.chooseTuckIn(it) })
-        SettingsRow(index = below, count = rows, headline = "Blur", leading = rowIcon("blur"),
-            supporting = if (blurAvailable) "Frosted bars and cover blur; turn off if it stutters"
-                else "Blurred cover only (frosted bars need Android 12+)",
-            trailing = { Switch(checked = Expressive.blur, onCheckedChange = null) },
-            toggled = Expressive.blur, onToggle = {
-                appearance.chooseExpressiveBlur(it)
-            })
-        // Right under Blur, so Frosted greying out when Blur goes off is seen happening.
-        ChoiceRow(index = below + 1, count = rows, headline = "Bar surface",
-            supporting = when {
-                frosted -> if (liquidOffered) "Liquid and Frosted use more battery" else "Frosted uses more battery"
-                !blurAvailable -> "Frosted needs Android 12+"
-                else -> "Frosted needs Blur"
-            },
-            options = BarSurface.entries.filter { it != BarSurface.Liquid || liquidOffered }, chosen = surface,
-            label = ::barSurfaceLabel, enabled = { it != BarSurface.Frosted && it != BarSurface.Liquid || frosted }) { appearance.chooseBarSurface(it) }
-        if (liquid) LiquidRows(appearance, below + 2, rows)
-        if (systemBlurOffered) SettingsRow(index = below + 2, count = rows, headline = "Android 17 backdrop blur", leading = rowIcon("blur"),
-            supporting = "System blur for bars; player stays solid while opening",
-            trailing = { Switch(checked = appearance.backdropBars, onCheckedChange = null) },
-            toggled = appearance.backdropBars, onToggle = { appearance.chooseBackdropBars(it) })
-        ChoiceRow(index = rows - 1, count = rows, headline = "Now Playing backdrop",
-            supporting = "Tune it live from Now Playing",
-            options = BackdropStyle.entries, chosen = appearance.backdropStyle,
-            label = ::backdropStyleLabel) { appearance.chooseBackdropStyle(it) }
-    }
-    if (!dynamicAvailable) Text("Material You needs Android 12+.",
-        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(horizontal = 16.dp))
 }
 
 @Composable
