@@ -7,7 +7,7 @@
 1. **Implementation agent:** scoped change on a branch, PR, latest-head checks, then a self-review, tested commit, signed Canary artifact and manual checks on the PR.
 2. **You:** download the artifact ZIP, install `app-debug.apk` over Muon Canary, and report results on the PR. Testing another PR replaces that install; Stable is separate.
 3. **Merge:** under the [standing permissions](../AGENTS.md#standing-permissions) the track owner merges blocker-free PRs at their verified head unless you ask to leave one open. Ask for a subagent or a separate session when you want more than the author's self-review.
-4. **GitHub Actions:** a successful APK-producing `main` build publishes the next Canary prerelease for Obtainium. Stable is a separate explicit request.
+4. **GitHub Actions:** builds test APKs for every branch. A Canary for Obtainium and a Stable release each need an explicit request.
 
 Nothing delegates or approves automatically. Parallel tasks each get their own branch and worktree.
 
@@ -43,7 +43,7 @@ fixes separately. No device debugging.
 This cycle: <review only and leave open / review and merge once blocking
 findings are resolved and the final head passes>.
 
-If merging, verify the main build and Canary publication and give me the
+If merging, verify the main build and give me the
 release link. Flag behaviour changes that need retesting. No Stable.
 ```
 

@@ -8,6 +8,8 @@ import re
 import shutil
 import subprocess
 
+from release_channel import TRACKS
+
 
 def gh(*args):
     return subprocess.check_output(['gh', *args], text=True).strip()
@@ -27,7 +29,8 @@ def publish():
     canary = channel == 'canary'
     tag = f'{version}-canary.{run}' if canary else f'v{version}'
     display_version = f'{version}-canary.{run}' if canary else version
-    title = f'Muon {"Canary" if canary else "Stable"} {display_version}'
+    # Obtainium's filters match the start of the title (docs/obtainium.md).
+    title = f'Muon Canary {display_version} ({TRACKS[os.environ["GITHUB_REF_NAME"]]})' if canary else f'Muon Stable {display_version}'
     source = Path('release-input')
     variant = 'debug' if canary else 'release'
     apk = source / f'app-{variant}.apk'

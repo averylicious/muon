@@ -23,6 +23,7 @@ class PublicationTest(unittest.TestCase):
         self.env = patch.dict(os.environ, {
             'CHANNEL': 'canary', 'VERSION': '0.1.0', 'GITHUB_RUN_NUMBER': '7',
             'GITHUB_REPOSITORY': 'example/muon', 'GITHUB_SHA': 'a' * 40, 'GITHUB_RUN_ID': '123',
+            'GITHUB_REF_NAME': 'main',
         })
         self.env.start()
         self.addCleanup(self.env.stop)
@@ -55,6 +56,18 @@ class PublicationTest(unittest.TestCase):
         self.assertIn('--draft=false', publish)
         self.assertTrue(Path('release-output/muon-0.1.0-canary.7-universal-debug.apk').exists())
         self.assertFalse(any('BUILD.txt' in arg for arg in upload))
+
+    def test_a_canary_says_which_branch_it_is_from_after_what_obtainium_matches(self):
+        for branch, title in [('main', 'Muon Canary 0.1.0-canary.7 (main)'),
+                              ('gen-5-living-surfaces', 'Muon Canary 0.1.0-canary.7 (Gen 5)')]:
+            with self.subTest(branch=branch), tempfile.TemporaryDirectory() as temp:
+                os.chdir(temp)
+                self.calls.clear()
+                self.artifact()
+                with patch.dict(os.environ, {'GITHUB_REF_NAME': branch}), patch.object(release, 'gh', self.fake_gh):
+                    release.publish()
+                create = self.calls[1]
+                self.assertEqual(title, create[create.index('--title') + 1])
 
     def test_stable_requires_existing_tag_and_marks_latest(self):
         os.environ['CHANNEL'] = 'stable'
