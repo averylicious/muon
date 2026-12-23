@@ -35,6 +35,15 @@ Before completing Add, set the GitHub app-specific options. Labels may vary slig
 | Use release title as version string | Off |
 | Track-only | Off |
 
+**ObtainX** needs two more under **Version & detection**, or it reads every Canary of one version as the same build and offers no update. They compare Muon's build number with the version code Android reports:
+
+| Option | Value |
+| --- | --- |
+| Trim version string with RegEx | `[0-9]+$` |
+| Installed version detection | App versionCode |
+
+**Skip this version** hides a Canary from the other track until a newer one is released.
+
 Let Obtainium inspect/download the filtered APK to identify the package. Confirm **`dev.avery.muon.canary`**. If the UI offers an explicit **App ID**, use that exact value. Complete Add, and install/update only when you are ready.
 
 ## 3. Add Stable as a second entry
