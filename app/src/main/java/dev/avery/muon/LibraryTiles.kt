@@ -1,0 +1,83 @@
+package dev.avery.muon
+
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+
+/** Where a row's double-size tile stands; [Plain] has none. */
+internal enum class TileRowKind { Plain, BigStart, BigEnd }
+
+/**
+ * One row of tiles in reading order. With a double-size one, the others stand beside it two deep: the upper line,
+ * then the lower, with the big one before both ([TileRowKind.BigStart]) or between them ([TileRowKind.BigEnd]).
+ */
+internal class TileRow<A>(val kind: TileRowKind, val items: List<A>)
+
+/** How many tiles a row with a big one holds, [columns] wide. */
+internal fun bigRowSize(columns: Int): Int = 1 + 2 * (columns - 2)
+
+/**
+ * [items] in rows [columns] wide, at least 2, every second one with a big tile, on alternating sides. A big row is
+ * never left with holes: too few items at the end stand in plain rows.
+ */
+internal fun <A> mixedRows(items: List<A>, columns: Int): List<TileRow<A>> {
+    val rows = ArrayList<TileRow<A>>(items.size / columns + 1)
+    var at = 0
+    while (at < items.size) {
+        val big = rows.size % 2 == 0 && items.size - at >= bigRowSize(columns)
+        val end = minOf(items.size, at + if (big) bigRowSize(columns) else columns)
+        rows += TileRow(if (!big) TileRowKind.Plain else if (rows.size % 4 == 0) TileRowKind.BigStart else TileRowKind.BigEnd, items.subList(at, end))
+        at = end
+    }
+    return rows
+}
+
+/** How many artists stand side by side: the two on top, those under them, and all the rest. */
+internal data class ArtistColumns(val first: Int, val second: Int, val rest: Int)
+
+/** Two, three and four on a phone; more where [widthDp] has room, and fewer once large text needs it. */
+internal fun artistColumns(widthDp: Float, fontScale: Float): ArtistColumns {
+    fun fit(cell: Float, least: Int) = (widthDp / (cell * crowding(fontScale))).toInt().coerceAtLeast(least)
+    return ArtistColumns(fit(165f, 2), fit(110f, 2), fit(84f, 2))
+}
+
+internal fun albumColumns(widthDp: Float, fontScale: Float): Int = (widthDp / (112f * crowding(fontScale))).toInt().coerceAtLeast(2)
+
+// Up to here a label's own ellipsis is enough.
+private fun crowding(fontScale: Float) = (fontScale / 1.3f).coerceAtLeast(1f)
+
+/** [podium] puts the first ones largest, for an order that ranks them; otherwise all are the middle size. */
+internal fun <A> artistTiers(artists: List<A>, podium: Boolean, columns: ArtistColumns): List<List<A>> {
+    if (!podium) return artists.chunked(columns.second)
+    val first = artists.take(columns.first)
+    val second = artists.drop(columns.first).take(columns.second)
+    return listOf(first, second).filter { it.isNotEmpty() } + artists.drop(columns.first + columns.second).chunked(columns.rest)
+}
+
+/** The first item of each row, by its place in the whole list. */
+internal fun rowStarts(sizes: List<Int>): IntArray = sizes.runningFold(0, Int::plus).dropLast(1).toIntArray()
+
+/** The row holding [item]. */
+internal fun IntArray.rowOf(item: Int): Int = binarySearch(item).let { if (it >= 0) it else -it - 2 }.coerceAtLeast(0)
+
+/**
+ * Turning the phone deals the same items into other rows, so row 40 is no longer where it was: this finds the row
+ * the first item on screen went to. [lead] items stand above the rows.
+ */
+@Composable
+internal fun KeepPlace(state: LazyListState, lead: Int, starts: IntArray, columns: Int) {
+    var item by rememberSaveable { mutableIntStateOf(0) }
+    var dealt by rememberSaveable { mutableIntStateOf(columns) }
+    LaunchedEffect(state, lead, starts, columns) {
+        if (dealt != columns) {
+            if (item > 0) state.scrollToItem(lead + starts.rowOf(item))
+            dealt = columns
+        }
+        snapshotFlow { state.firstVisibleItemIndex }.collect { item = starts.getOrElse(it - lead) { 0 } }
+    }
+}

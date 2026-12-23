@@ -38,7 +38,6 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -141,7 +140,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
         var playlistList by rememberSaveable(stateSaver = LazyListState.Saver) { mutableStateOf(LazyListState()) }
         // The open artist's page keeps its place while one of its albums is open; another artist starts at the top.
         val artistPageList = rememberSaveable(artistKey, saver = LazyListState.Saver) { LazyListState() }
-        var albumGrid by rememberSaveable(stateSaver = LazyGridState.Saver) { mutableStateOf(LazyGridState()) }
+        var albumList by rememberSaveable(stateSaver = LazyListState.Saver) { mutableStateOf(LazyListState()) }
         var libraryBar by rememberSaveable(stateSaver = TopAppBarState.Saver) { mutableStateOf(TopAppBarState(
             initialHeightOffsetLimit = -Float.MAX_VALUE, initialHeightOffset = 0f, initialContentOffset = 0f)) }
         // Ignore the initial effect after recreation: the saveable lists already hold their places.
@@ -152,7 +151,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
             browsingOffline = model.offline
             offlineGroup = null
             songList = LazyListState(); artistList = LazyListState(); playlistList = LazyListState()
-            albumGrid = LazyGridState()
+            albumList = LazyListState()
             libraryBar = TopAppBarState(-Float.MAX_VALUE, 0f, 0f)
         }
         var query by rememberSaveable { mutableStateOf("") }
@@ -689,7 +688,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                                 val disk = ArtworkStore.disk(context)
                                                 scope.launch(Dispatchers.IO) { forgetArtwork(disk) }
                                                 openOrigin = null; openId = null; closeArtist(); closeAlbum()
-                                                songList = LazyListState(); artistList = LazyListState(); albumGrid = LazyGridState()
+                                                songList = LazyListState(); artistList = LazyListState(); albumList = LazyListState()
                                                 playlistList = LazyListState()
                                                 libraryBar = TopAppBarState(-Float.MAX_VALUE, 0f, 0f)
                                                 playerOpen = false; tab = Tab.Library; openedFromSearch = false
@@ -704,7 +703,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                         !LocalNetworkState.granted -> OfflineNote(model.error ?: OFFLINE_NOTE, asking = false, "Allow") { allowLocalNetwork() }
                                         else -> OfflineNote(model.error ?: OFFLINE_NOTE, asking = false, "Retry", askTauon)
                                     }
-                                    OfflineLibrary(savedLibrary, library, OfflinePlaces(songList, albumGrid, artistList, libraryBar), art, titled = !rail,
+                                    OfflineLibrary(savedLibrary, library, OfflinePlaces(songList, albumList, artistList, libraryBar), art, titled = !rail,
                                         note, song.item?.mediaId, listPlaying, player != null, savedCardUnavailable,
                                         SavedActions(playbackActions.playSaved, playbackActions.playAllSaved, playbackActions.removeSaved,
                                             playbackActions.retryBlockerFor, playbackActions.retrySaved),
@@ -846,11 +845,11 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                                                     if (!sortedAlbums.isNullOrEmpty()) SortBar(
                                                                         "${sortedAlbums.size} ${if (sortedAlbums.size == 1) "album" else "albums"}",
                                                                         AlbumOrder.entries, library.albumOrder, { it.label }, inset) {
-                                                                        library.chooseAlbumOrder(it); albumGrid = LazyGridState()
+                                                                        library.chooseAlbumOrder(it); albumList = LazyListState()
                                                                     }
                                                                 }
-                                                                AlbumGrid(sortedAlbums, model.busy, model.endpoint, albumGrid,
-                                                                    recent = recent, sortBar = { albumSort(12.dp) }) {
+                                                                AlbumsView(sortedAlbums, model.busy, model.endpoint, albumList,
+                                                                    recent = recent, sortBar = { albumSort(ALBUM_TILE_INSET) }) {
                                                                     albumOrigin = origin; albumKey = it.key; albumTitle = it.title
                                                                 }
                                                             }
@@ -860,7 +859,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                                                     ArtistOrder.entries, library.artistOrder, { it.label }) {
                                                                     library.chooseArtistOrder(it); artistList = LazyListState()
                                                                 }
-                                                                ArtistRows(sortedArtists, model.busy, artistList, model.endpoint) {
+                                                                ArtistsView(sortedArtists, model.busy, artistList, library.artistOrder, model.endpoint) {
                                                                     artistOrigin = origin; artistKey = it.key; artistName = it.name
                                                                 }
                                                             }
