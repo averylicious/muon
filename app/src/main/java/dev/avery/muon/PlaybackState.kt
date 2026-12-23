@@ -29,6 +29,9 @@ internal data class PlaybackUi(val item: MediaItem? = null, val playing: Boolean
     val moving: Boolean get() = playing && !stalled
 }
 
+/** [stream] once the song has loaded; until then the library's [listed] length, or 0 when neither is known. */
+internal fun shownDuration(stream: Long, listed: Long?): Long = if (stream > 0) stream else (listed ?: 0L).coerceAtLeast(0L)
+
 /** Equal across Play and Pause: its play fields always read false. */
 internal fun PlaybackUi.withoutPlayState(): PlaybackUi = copy(playing = false, stalled = false)
 
@@ -86,7 +89,7 @@ internal fun rememberPlayback(player: MediaController?): PlaybackState {
             val keepStalled = state.ui.stalled && buffering && item?.mediaId == state.ui.item?.mediaId
             state.ui = if (player == null) PlaybackUi() else PlaybackUi(item,
                 playbackActive(player.playWhenReady, player.playbackState, player.playbackSuppressionReason),
-                player.duration.coerceAtLeast(0),
+                shownDuration(player.duration, item?.mediaMetadata?.durationMs),
                 player.isCurrentMediaItemSeekable, buffering,
                 player.playerError?.let(::playbackErrorInfo),
                 player.hasPreviousMediaItem(), player.hasNextMediaItem(), player.shuffleModeEnabled,

@@ -1,5 +1,6 @@
 package dev.avery.muon
 
+import androidx.media3.common.C
 import androidx.media3.common.Player
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -8,6 +9,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PlaybackStateTest {
+    @Test fun aSongNotLoadedYetShowsTheLengthTheLibraryLists() {
+        assertEquals(226_000, shownDuration(C.TIME_UNSET, 226_000))
+        assertEquals("the stream knows better", 225_480, shownDuration(225_480, 226_000))
+        assertEquals(0, shownDuration(C.TIME_UNSET, null))
+        assertEquals(0, shownDuration(0, -1))
+    }
+
     @Test fun playbackActiveStaysTrueThroughBufferingWhenPlayWhenReady() {
         assertTrue(playbackActive(true, Player.STATE_READY, Player.PLAYBACK_SUPPRESSION_REASON_NONE))
         assertTrue(playbackActive(true, Player.STATE_BUFFERING, Player.PLAYBACK_SUPPRESSION_REASON_NONE))
