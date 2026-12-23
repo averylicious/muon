@@ -96,7 +96,8 @@ internal fun coverLyricsAlpha(swiped: Float): Float = (1f - abs(swiped) / SWIPE_
 @Composable
 internal fun LyricStack(lines: List<LyricLine>, now: Int, count: Int, style: TextStyle, nextScale: Float, gap: Dp,
     color: Color, nextColor: Color, modifier: Modifier = Modifier, maxLines: Int = Int.MAX_VALUE, restBlur: Dp = 0.dp,
-    halo: Shadow? = null, centred: Boolean = false, wrapInPlace: Boolean = false) {
+    halo: Shadow? = null, centred: Boolean = false, wrapInPlace: Boolean = false,
+    flight: LyricFlight? = null) {
     val heights = remember(lines) { mutableStateMapOf<Int, Int>() }
     val density = LocalDensity.current
     val travel = with(density) { LyricTravel.toPx() }
@@ -137,6 +138,8 @@ internal fun LyricStack(lines: List<LyricLine>, now: Int, count: Int, style: Tex
             // One line that would be cut short gets the room its smaller size leaves; a wrapped one keeps its
             // wrapping, or it would reflow as it grows.
             val share = if (maxLines == 1 && rows == null) scale(i) else 1f
+            val text = lines[i].text.ifBlank { if (i > words) "" else "♪" }
+            val carried = flight?.inTray(i, if (rows == null) text else rows.upper + "\n" + rows.lower, if (rows == null) style else style.sized(rows.sp))
             Box(Modifier.layout { measurable, constraints ->
                 val line = measurable.measure(constraints.copy(minWidth = 0, maxWidth = (constraints.maxWidth / share).roundToInt()))
                 layout(constraints.maxWidth, line.height) { line.place(0, 0) }
@@ -145,14 +148,13 @@ internal fun LyricStack(lines: List<LyricLine>, now: Int, count: Int, style: Tex
                     transformOrigin = TransformOrigin(0f, 1f)
                     translationY = -rise
                     scaleX = size; scaleY = size
-                    alpha = visible
-                }.then(if (i != now && restBlur > 0.dp && Expressive.blur) Modifier.blur(restBlur, BlurredEdgeTreatment.Unbounded) else Modifier)) {
+                    alpha = if (i == now && flight?.carries(i) == true) 0f else visible
+                }.then(carried ?: Modifier).then(if (i != now && restBlur > 0.dp && Expressive.blur) Modifier.blur(restBlur, BlurredEdgeTreatment.Unbounded) else Modifier)) {
                 if (rows != null) {
                     val whole by animateFloatAsState(if (i <= now) 1f else 0f, tween(LYRIC_FADE_MILLIS), label = "lyric second row")
                     WrappedLyric(rows, ink, style.sized(rows.sp)) { whole }
                     return@Box
                 }
-                val text = lines[i].text.ifBlank { if (i > words) "" else "♪" }
                 // A text style holds one shadow, and white words on a white cover need a wide one and a tight one.
                 if (halo != null) Text(text, color = Color.Transparent, style = style.copy(shadow = halo), maxLines = maxLines, overflow = TextOverflow.Ellipsis)
                 Text(text, color = ink, style = style, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
