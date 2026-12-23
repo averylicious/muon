@@ -96,6 +96,11 @@ internal class DownloadSaveDelivery(
         if (current.items.isEmpty()) finish(current, 0)
     }
 
+    /** Retires the pending batch: a save sent but not yet claimed will change nothing when it arrives. */
+    @Synchronized fun cancel() {
+        batch?.let { finish(it, unconfirmed = it.items.values.count(Item::claimed)) }
+    }
+
     private fun expireIfDue() {
         val current = batch ?: return
         if (clock() - current.started >= timeout) finish(current, current.items.size)
