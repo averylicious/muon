@@ -1,7 +1,9 @@
 package dev.avery.muon
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.AnimationState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateTo
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.TransformOrigin
@@ -16,6 +18,7 @@ import android.os.SystemClock
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -246,6 +249,16 @@ private val LyricSpread = 30.dp
 // A last line has no next one to say how long it is sung.
 private const val LAST_LINE_MS = 5_000L
 
+// The lines above change size on the way. animateScrollToItem aims at where the item was when it set off, so it
+// goes too far and snaps back at the end; this places the item itself each frame, whatever they do.
+private suspend fun LazyListState.glideToItem(item: Int, scrollOffset: Int) {
+    val from = layoutInfo.visibleItemsInfo.firstOrNull { it.index == item }?.offset ?: return animateScrollToItem(item, scrollOffset)
+    AnimationState(from.toFloat()).animateTo(-scrollOffset.toFloat(), tween(LYRIC_LOOK_MILLIS, easing = PageBackEasing)) {
+        // Only a finger scrolls meanwhile, and asking for a place would end that.
+        if (isScrollInProgress) cancelAnimation() else requestScrollToItem(item, -value.roundToInt())
+    }
+}
+
 @Composable
 private fun SyncedLines(lines: List<LyricLine>, credit: String, position: () -> Long, playing: Boolean, seek: (Long) -> Unit,
     look: OpenLyrics, top: Dp, height: Dp) {
@@ -264,7 +277,7 @@ private fun SyncedLines(lines: List<LyricLine>, credit: String, position: () -> 
     }
     LaunchedEffect(now, look.centred) {
         if (now >= 0 && SystemClock.uptimeMillis() >= heldUntil) {
-            list.animateScrollToItem(now + CREDIT_ITEMS, above(list.layoutInfo.viewportSize.height))
+            list.glideToItem(now + CREDIT_ITEMS, above(list.layoutInfo.viewportSize.height))
         }
     }
     val colors = MaterialTheme.colorScheme
