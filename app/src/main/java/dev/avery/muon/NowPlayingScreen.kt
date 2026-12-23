@@ -2,6 +2,7 @@ package dev.avery.muon
 
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.foundation.layout.width
@@ -197,7 +198,8 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
         }
         val places = remember { TrayPlaces() }
         val ground = remember { TrayRoot() }
-        val flight = remember { LyricFlight { layouts.lyricsWay() } }
+        val flight = remember { LyricFlight({ layouts.lyricsWay() }, root = ground::at,
+            trayRide = { places.trayRide(layouts.openness()) }, openRide = { places.openRide(layouts.openness()) }) }
         SideEffect { flight.lines = synced }
         if (lab.new && !sideways) TrayGround(places, layouts)
         CompositionLocalProvider(LocalLyricFlight provides flight.takeIf { lab.new && !sideways }) {
@@ -324,7 +326,7 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
                                 Box(Modifier.weight(1f).fillMaxWidth().softEdges()) { Box(ride.fillMaxSize()) { body() } }
                                 Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                     if (open == OpenLayout.Full) FullControls(p, position, player, view, setView, playing, moving,
-                                        (if (lab.opensFull) sharedText("controls", shared) else Modifier).fillMaxWidth())
+                                        (if (lab.opensFull) sharedText("controls", shared, Alignment.BottomCenter) else Modifier).fillMaxWidth())
                                     else PlayerControls(p, position, player, narrow, volume = open == OpenLayout.Volume, shared = shared,
                                         playing = playing, moving = moving,
                                         errorBanner = errorBanner, canPlaySavedCopy = canPlaySavedCopy,
@@ -363,8 +365,7 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
         if (lab.new && !sideways && synced != null) {
             val line by rememberCurrentLine(synced, position, moving())
             synced.getOrNull(line)?.let {
-                FlyingLyric(flight, line, it.text.ifBlank { "♪" }, openLyricStyle(lab.opened), root = ground::at,
-                    trayRide = { places.trayRide(layouts.openness()) }, openRide = { places.openRide(layouts.openness()) })
+                FlyingLyric(flight, line, it.text.ifBlank { "♪" }, openLyricStyle(lab.opened))
             }
         }
     }
@@ -620,13 +621,13 @@ private fun sharedPart(key: String, shared: PlayerShared?): Modifier {
 
 // Bounds rather than an element: the part looks different in the two views.
 @Composable
-private fun sharedText(key: String, shared: PlayerShared?): Modifier {
+private fun sharedText(key: String, shared: PlayerShared?, alignment: Alignment = Alignment.Center): Modifier {
     if (shared == null) return Modifier
     return with(shared.scope) {
         Modifier.sharedBounds(rememberSharedContentState(key), shared.visibility,
             enter = fadeIn(playerViewTween(PLAYER_VIEW_MILLIS / 2, PLAYER_VIEW_MILLIS / 4)),
             exit = fadeOut(playerViewTween(PLAYER_VIEW_MILLIS / 2)), boundsTransform = PlayerBounds,
-            resizeMode = SharedTransitionScope.ResizeMode.scaleToBounds())
+            resizeMode = SharedTransitionScope.ResizeMode.scaleToBounds(ContentScale.FillWidth, alignment))
     }
 }
 
@@ -718,7 +719,7 @@ private fun ColumnScope.PlayerControls(p: PlaybackUi, position: () -> Long, play
     if (errorBanner !is PlaybackBannerState.Hidden) {
         PlaybackErrorCard(errorBanner, canPlaySavedCopy, onRetryStream, playSavedCopy, onRecoveryPlay)
     }
-    Column((if (dissolve) sharedText("controls", shared) else sharedPart("controls", shared)).fillMaxWidth(),
+    Column((if (dissolve) sharedText("controls", shared, Alignment.BottomCenter) else sharedPart("controls", shared)).fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(gap)) {
         SeekControls(item.mediaId, position, p.duration, p.seekable, p.buffering, player, moving,
             look = if (new) SeekLook.Thick else SeekLook.Wavy)

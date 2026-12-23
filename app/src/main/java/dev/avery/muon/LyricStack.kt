@@ -146,7 +146,7 @@ internal fun LyricStack(lines: List<LyricLine>, now: Int, count: Int, style: Tex
             }.onSizeChanged { heights[i] = it.height }
                 .graphicsLayer {
                     transformOrigin = TransformOrigin(0f, 1f)
-                    translationY = -rise
+                    translationY = -rise + if (i == now) 0f else flight?.trayShift(now) ?: 0f
                     scaleX = size; scaleY = size
                     alpha = if (i == now && flight?.carries(i) == true) 0f else visible
                 }.then(carried ?: Modifier).then(if (i != now && restBlur > 0.dp && Expressive.blur) Modifier.blur(restBlur, BlurredEdgeTreatment.Unbounded) else Modifier)) {

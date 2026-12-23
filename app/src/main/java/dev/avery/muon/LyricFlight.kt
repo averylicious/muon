@@ -31,7 +31,9 @@ internal val LocalLyricFlight = compositionLocalOf<LyricFlight?> { null }
  * way [FlyingLyric] draws it, and both views leave it out.
  */
 @Stable
-internal class LyricFlight(private val progress: () -> Float?) {
+internal class LyricFlight(private val progress: () -> Float?, private val root: () -> LayoutCoordinates?,
+    // How far each view's contents are off their places just now, moving with the sheet.
+    private val trayRide: () -> Float, private val openRide: () -> Float) {
     /** The tray's lines, so the open view starts with them instead of loading them again. */
     var lines: List<LyricLine>? = null
     private val tray = HashMap<Int, TrayLyric>()
@@ -56,8 +58,25 @@ internal class LyricFlight(private val progress: () -> Float?) {
 
     fun openPlace(line: Int): LayoutCoordinates? = open[line]?.takeIf { it.isAttached }
 
-    /** Read while drawing: it changes with [way]. */
-    fun carries(line: Int): Boolean = way() != null && trayLyric(line) != null && openPlace(line) != null
+    /** Where [line] is on its way, or null when it is not. Read this and the rest while drawing: they change with [way]. */
+    fun at(line: Int): Offset? {
+        val way = way() ?: return null
+        return lerp(trayTop(line) ?: return null, openTop(line) ?: return null, way)
+    }
+
+    fun carries(line: Int): Boolean = at(line) != null
+
+    /** How far [line] is from where the tray would have it, for the line under it to follow. */
+    fun trayShift(line: Int): Float = at(line)?.let { it.y - (trayTop(line) ?: return 0f).y - trayRide() } ?: 0f
+
+    /** As [trayShift], in the open lyrics. */
+    fun openShift(line: Int): Float = at(line)?.let { it.y - (openTop(line) ?: return 0f).y - openRide() } ?: 0f
+
+    // Each line's place at rest, without the ride.
+    private fun trayTop(line: Int): Offset? = top(trayLyric(line)?.at, trayRide())
+    private fun openTop(line: Int): Offset? = top(openPlace(line), openRide())
+    private fun top(part: LayoutCoordinates?, ride: Float): Offset? =
+        root()?.takeIf { part != null && it.isAttached }?.localPositionOf(part!!, Offset.Zero)?.minus(Offset(0f, ride))
 }
 
 @Composable
@@ -71,23 +90,15 @@ private fun rows(text: TextLayoutResult): List<String> = List(text.lineCount) {
     text.layoutInput.text.substring(text.getLineStart(it), text.getLineEnd(it)).trim()
 }
 
-/**
- * [root] is where this is laid out. [trayRide] and [openRide] are how far the two views' contents are off their
- * places just now, moving with the sheet.
- */
 @Composable
-internal fun FlyingLyric(flight: LyricFlight, line: Int, text: String, openStyle: TextStyle, root: () -> LayoutCoordinates?,
-    trayRide: () -> Float, openRide: () -> Float) {
+internal fun FlyingLyric(flight: LyricFlight, line: Int, text: String, openStyle: TextStyle) {
     val measurer = rememberTextMeasurer()
     val color = MaterialTheme.colorScheme.primary
     Spacer(Modifier.fillMaxSize().drawBehind {
         val way = flight.way() ?: return@drawBehind
-        val base = root()?.takeIf { it.isAttached } ?: return@drawBehind
+        val at = flight.at(line) ?: return@drawBehind
         val lyric = flight.trayLyric(line) ?: return@drawBehind
         val place = flight.openPlace(line) ?: return@drawBehind
-        val from = base.localPositionOf(lyric.at ?: return@drawBehind, Offset.Zero) - Offset(0f, trayRide())
-        val to = base.localPositionOf(place, Offset.Zero) - Offset(0f, openRide())
-        val at = lerp(from, to, way)
         val small = measurer.measure(lyric.text, lyric.style, softWrap = false)
         val large = measurer.measure(text, openStyle, constraints = Constraints(maxWidth = place.size.width))
         val growth = openStyle.fontSize.value / lyric.style.fontSize.value

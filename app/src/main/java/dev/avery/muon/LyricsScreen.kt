@@ -296,7 +296,8 @@ private fun SyncedLines(lines: List<LyricLine>, credit: String, position: () -> 
                                 scaleX = size; scaleY = size * flat
                                 this.alpha = if (sung && flight?.carries(i) == true) 0f else alpha
                                 // The others close in on the line being sung as the view opens.
-                                translationY = distance.coerceIn(-SPREAD_LINES, SPREAD_LINES) * LyricSpread.toPx() * (1f - (flight?.way() ?: 1f))
+                                if (distance != 0) translationY = (flight?.openShift(now) ?: 0f) +
+                                    distance.coerceIn(-SPREAD_LINES, SPREAD_LINES) * LyricSpread.toPx() * (1f - (flight?.way() ?: 1f))
                             }
                         }
                     }
