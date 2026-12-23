@@ -35,6 +35,15 @@ Before completing Add, set the GitHub app-specific options. Labels may vary slig
 | Use release title as version string | Off |
 | Track-only | Off |
 
+**ObtainX** needs two more under **Version & detection**, or it reads every Canary of one version as the same build and offers no update. They compare Muon's build number with the version code Android reports:
+
+| Option | Value |
+| --- | --- |
+| Trim version string with RegEx | `[0-9]+$` |
+| Installed version detection | App versionCode |
+
+**Skip this version** hides a Canary from the other track until a newer one is released.
+
 Let Obtainium inspect/download the filtered APK to identify the package. Confirm **`dev.avery.muon.canary`**. If the UI offers an explicit **App ID**, use that exact value. Complete Add, and install/update only when you are ready.
 
 ## 3. Add Stable as a second entry
@@ -65,13 +74,13 @@ Disable source-code ID inference for both: this Gradle project derives the Canar
 - **Wrong package:** stop and correct the filters / disable source-code inference. Do not uninstall the existing app to work around this.
 - **Signature mismatch:** use the original signed channel APK; builds made with a different local key cannot replace it.
 - **Downgrade rejected:** use a newer published build. Android versionCode must increase; changing a version label alone cannot make an older APK updateable.
-- **Only old releases appear:** if many Canary releases exist, increase Obtainium's releases-to-fetch option if available; stable's Verify latest tag option follows the designated stable release.
+- **Only old releases appear:** Canaries are released on request, so the newest can be days old. If one you expect is missing, increase Obtainium's releases-to-fetch option if available; stable's Verify latest tag option follows the designated stable release.
 - Expired Actions artifacts do not expire GitHub Release assets. Published releases stay available unless deliberately deleted.
 
 ## How releases happen
 
-- Successful builds on `main` (including manual runs on `main`) publish unique Canary prereleases, such as `0.3.1-canary.1840` (matching the APK version; the leading version is the next release, see [CI](ci.md)).
-- Other branch builds produce test artifacts only.
+- **Canary:** only when the user asks. Run **Actions → Android APKs → Run workflow** on `main` or `gen-5-living-surfaces` with **publish_canary** ticked, or `gh workflow run android.yml -R averylicious/muon --ref <branch> -f publish_canary=true`. It builds that branch's newest commit again and publishes a prerelease such as `0.3.1-canary.1840` (matching the APK version; the leading version is the next release, see [CI](ci.md)). The title ends in **(main)** or **(Gen 5)**. Both update the same app, so the newest one released is the one Obtainium offers.
+- Every other build is a test artifact in Actions: it needs a GitHub login and expires after 14 days.
 - A pushed tag **`vMAJOR.MINOR.PATCH`**, such as `v0.1.0`, deliberately publishes a stable release and marks it Latest after checks pass. Keep stable tags on reviewed commits from `main`. Do not move or reuse published tags.
 - Both use the existing Android workflow's increasing run number for versionCode. Preserve the workflow identity/run sequence when changing CI; never reset the counter below installed builds. A rerun of the same run is the same version, not a new update.
 - Publication first uploads the verified APK and SHA256SUMS to a draft, then publishes it. Completed releases are never overwritten on reruns. A failed draft can be retried; Obtainium ignores drafts.

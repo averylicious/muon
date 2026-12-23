@@ -12,6 +12,8 @@ sys.path.insert(0, str(TOOLS))
 import diagnostic_mode as mode  # noqa: E402
 from workflow_text import jobs  # noqa: E402
 
+from release_channel import select as select_channel
+
 spec = importlib.util.spec_from_file_location('verify_apks', TOOLS / 'verify-apks.py')
 verify = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(verify)
@@ -172,8 +174,9 @@ class WorkflowTest(unittest.TestCase):
     def test_diagnostic_build_has_no_channel_and_publish_job_refuses_it(self):
         version = step('Select version and publication channel')
         self.assertIn('DIAGNOSTIC: ${{ steps.diagnostic.outputs.diagnostic }}', version)
-        self.assertIn('[[ "$DIAGNOSTIC" == false ]] || channel=none', version)
-        self.assertLess(version.index('channel=canary'), version.index('|| channel=none'))
+        self.assertEqual('none', select_channel('workflow_dispatch', 'branch', 'gen-5-living-surfaces', 'false', 'true'))
+        with self.assertRaises(ValueError):
+            select_channel('workflow_dispatch', 'branch', 'gen-5-living-surfaces', 'true', 'true')
         self.assertIn('diagnostic: ${{ steps.diagnostic.outputs.diagnostic }}', SCOPE)
         self.assertIn("needs.scope.outputs.diagnostic == 'false'\n"
                       "      && (needs.scope.outputs.channel == 'canary' || needs.scope.outputs.channel == 'stable')\n",

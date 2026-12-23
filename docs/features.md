@@ -79,4 +79,4 @@ This needs ReplayGain tags in the music files on the desktop; Muon can't measure
 
 ## Two apps, side by side
 
-**Muon** (Stable) and **Muon β** (Canary) are separate apps with separate settings and saved copies. Canary gets every change first. See [Obtainium](obtainium.md).
+**Muon** (Stable) and **Muon β** (Canary) are separate apps with separate settings and saved copies. Canary gets changes first, when a build is released for testing. See [Obtainium](obtainium.md).
