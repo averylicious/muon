@@ -166,6 +166,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
         var openedFromSearch by rememberSaveable { mutableStateOf(false) }
         // The search bar's expansion, kept here so a page opened from the results comes back to them.
         var searchOpen by rememberSaveable { mutableStateOf(false) }
+        var searchBar by rememberSaveable(stateSaver = TopAppBarState.Saver) { mutableStateOf(TopAppBarState(-Float.MAX_VALUE, 0f, 0f)) }
         val playback = rememberPlayback(player)
         // Without the fields Play and Pause change, so a toggle recomposes only the places that read
         // playback.ui themselves rather than the whole app.
@@ -390,6 +391,9 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
             // Capsules over the list, which runs on under and around them whatever their surface. Connect's mini player
             // is one already, so arriving brings the tabs in under it instead of swapping one bar for another.
             val floating = !rail && appearance.navBar == NavBarStyle.Floating
+            // The floating tabs hold the search field themselves; elsewhere it is a bar of its own on the page.
+            val searchInBar = floating
+            BackHandler(searchInBar && searchOpen && tab == Tab.Search && !overlayOpen) { searchOpen = false }
             val seeThrough = (connected || floating) && barsSeeThrough(surface, rail)
             val glass = rememberFrost()
             val frosted = seeThrough && frostedGlassOn(surface, rail)
@@ -413,10 +417,12 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
             val asking = model.busy || askedJustNow
             val askTauon = { asks++; model.connect() }
             val libraryFold = remember { { libraryBar.collapsedFraction } }
+            val searchFold = remember { { searchBar.collapsedFraction } }
+            val onSearchTop = tab == Tab.Search && searchInBar && !searchOpen
             val onLibraryTop = tab == Tab.Library && !rail && openList == null && !artistPage && !albumPage && (!model.offline || offlineGroup == null)
             SideEffect {
-                art.at = if (!connected) ArtAt.Connect else if (onLibraryTop && art.headerFits) ArtAt.Library else ArtAt.Nowhere
-                art.fold = libraryFold
+                art.at = if (!connected) ArtAt.Connect else if ((onLibraryTop || onSearchTop) && art.headerFits) ArtAt.Library else ArtAt.Nowhere
+                art.fold = if (onSearchTop) searchFold else libraryFold
                 art.bounce = appearance.barLook.bounce
                 art.away = model.offline && !asking
                 art.covered = overlayOpen
@@ -436,8 +442,9 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
             val tuckScroll = remember(navDensity) {
                 with(navDensity) { TuckScroll(TUCK_DISTANCE.toPx(), UNTUCK_DISTANCE.toPx()) }
             }
-            LaunchedEffect(tab, floating, connected) { tucked = false; tuckScroll.reset() }
-            val tuck by animateFloatAsState(if (floating && connected && tucked) 1f else 0f, motionSpatialFull(), label = "tuck")
+            val typingSearch = searchInBar && searchOpen && tab == Tab.Search
+            LaunchedEffect(tab, floating, connected, typingSearch) { tucked = false; tuckScroll.reset() }
+            val tuck by animateFloatAsState(if (floating && connected && tucked && !typingSearch) 1f else 0f, motionSpatialFull(), label = "tuck")
             val look = appearance.barLook
             val joined by animateFloatAsState(if (floating && connected && look.joined && song.item != null) 1f else 0f, motionSpatialFull(), label = "joined")
             val barHeights = remember { BarHeights() }
@@ -516,10 +523,14 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                     val sides = if (rail) Modifier.windowInsetsPadding(
                         WindowInsets.systemBars.only(WindowInsetsSides.End + WindowInsetsSides.Bottom)) else Modifier
                     val tabsColor = colors.surfaceContainer.copy(alpha = barTint)
+                    val barKeyboard = LocalSoftwareKeyboardController.current
+                    val ime = WindowInsets.ime
+                    val imeDensity = LocalDensity.current
+                    val keyboardUp by remember(ime, imeDensity) { derivedStateOf { ime.getBottom(imeDensity) > 0 } }
                     val miniBar: @Composable () -> Unit = {
                         // Sideways, the player is a panel beside the list instead. Kept while the player is open, which
                         // grows out of it and shrinks back into it (PlayerMorph).
-                        AnimatedVisibility(visible = song.item != null && !(rail && connected),
+                        AnimatedVisibility(visible = song.item != null && !(rail && connected) && !(typingSearch && keyboardUp),
                             enter = slideInVertically(motionSpatial()) { it } + fadeIn(motionShort()),
                             exit = if (miniPlayerExitAnimated(playback.snapHideMiniPlayer))
                                 slideOutVertically(motionSpatial()) { it } + fadeOut(motionShort())
@@ -561,6 +572,8 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                             if (floating) FloatingTabs(Tab.entries.map { it.name }, tab.ordinal,
                                 look = look, group = glassGroup.takeIf { mergedGlass }, select = { tab = Tab.entries[it]; openedFromSearch = false }, height = appearance.floatTabHeight.dp,
                                 tuck = tuck, only = if (appearance.tuckIn) tuck else 0f, expand = { tucked = false; tuckScroll.reset() },
+                                search = SearchTab(Tab.Search.ordinal, tab == Tab.Search, typingSearch, query, { query = it },
+                                    submit = { recentSearches.remember(it); barKeyboard?.hide() }, setOpen = { searchOpen = it }),
                                 modifier = Modifier.barClip(tabsShape).frostedBehind(frost, frost?.tabs, colors.background)
                                     .backdropMember(glassGroup.takeIf { mergedGlass }, tabsShape)
                                     .barFace(tabsShape, barHeights, tabsColor, tabsColor, capsuleEdge())) { TabIcon(Tab.entries[it]) }
@@ -575,7 +588,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                         }
                     }
                     CompositionLocalProvider(LocalLiquidGlass provides liquid) {
-                    if (floating) FloatingStack({ tuck }, appearance.tuckIn, look.gapDp.dp, { joined }, barHeights, sides.windowInsetsPadding(WindowInsets.navigationBars)
+                    if (floating) FloatingStack({ tuck }, appearance.tuckIn, look.gapDp.dp, { joined }, barHeights, sides.windowInsetsPadding(if (typingSearch) WindowInsets.navigationBars.union(WindowInsets.ime) else WindowInsets.navigationBars)
                         .padding(start = FLOAT_MARGIN, end = FLOAT_MARGIN, bottom = look.edgeDp.dp)
                         .backdropGroup(glassGroup.takeIf { mergedGlass }, GLASS_BLUR, glass = liquid, dark = effectiveDark),
                         appearance.floatWidth, appearance.floatTabHeight.dp, barsDrop, miniBar, navBar)
@@ -965,7 +978,8 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                     ) }
                                     SearchScreen(query, { query = it }, searchOpen, { searchOpen = it }, search.searching,
                                         browseArtists, browseAlbums, model.endpoint, openArtistPage, openAlbumPage,
-                                        recent = recentSearches.items, submit = { recentSearches.remember(it) }, clearRecent = { recentSearches.clear() }, shortcuts = shortcuts) {
+                                        recent = recentSearches.items, submit = { recentSearches.remember(it) }, clearRecent = { recentSearches.clear() }, shortcuts = shortcuts,
+                                        inBar = searchInBar, counts = libraryCounts(all.size, albums?.size, artists?.size), header = searchBar, art = art) {
                                         TrackList(search.tracks, model.endpoint, searchActiveIndex, player != null && songs != null, listMoving, actions = { actionTrack = it; actionList = songs.orEmpty(); actionSourceKey = songsSource },
                                             emptyText = searchEmptyText(query, search.searching, search.completed), state = searchList,
                                             header = { searchCollection(best, foundArtists, foundAlbums, model.endpoint, player != null && songs != null, playMatch, openArtistPage, openAlbumPage) }) { track, _ ->

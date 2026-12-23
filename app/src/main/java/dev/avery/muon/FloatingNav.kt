@@ -62,6 +62,18 @@ import androidx.compose.ui.unit.lerp
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.IconButton
+import androidx.compose.runtime.MutableState
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 
 /** Space beside the floating bars at full width. */
 internal val FLOAT_MARGIN: Dp = 12.dp
@@ -126,6 +138,32 @@ private const val DROPLET_FULL_STRETCH = 9f
 /** How much of the gap above the tabs is open while they come in: all of it from halfway, so tucking never closes it. */
 internal fun tabsGapShare(height: Int, full: Int): Float = if (full <= 0) 0f else (2f * height / full).coerceIn(0f, 1f)
 
+/**
+ * How wide each tab is. Evenly shared, but the others narrow to [folded] of the [chosen] one's share as the bar tucks.
+ * [rest] (0 to 1) shrinks all but tab [field] to an icon's width for a field to stand in it, and [open] (0 to 1)
+ * gives that one the whole bar.
+ */
+internal fun tabWidths(total: Float, tabs: Int, chosen: Int, folded: Float, iconWidth: Float, field: Int, rest: Float, open: Float): List<Float> {
+    val shared = total / (1f + (tabs - 1) * folded)
+    val even = List(tabs) { if (it == chosen) shared else shared * folded }
+    if (rest <= 0f && open <= 0f) return even
+    val others = List(tabs) { if (it == field) 0f else androidx.compose.ui.util.lerp(even[it], minOf(iconWidth, total / tabs) * folded, rest) * (1f - open) }
+    return List(tabs) { if (it == field) total - others.sum() else others[it] }
+}
+
+/** Where the droplet stands at [place], counted in tabs: its start and its width. */
+internal fun dropletAt(place: Float, widths: List<Float>): Pair<Float, Float> {
+    val from = place.toInt().coerceIn(0, widths.lastIndex)
+    val to = (from + 1).coerceAtMost(widths.lastIndex)
+    val along = place - from
+    val start = widths.take(from).sum() + widths[from] * along
+    return start to widths[from] + (widths[to] - widths[from]) * along.coerceIn(0f, 1f)
+}
+
+/** The Search tab, which widens into a field when chosen and takes the whole bar once [open]. */
+internal class SearchTab(val index: Int, val chosen: Boolean, val open: Boolean, val query: String,
+    val onQuery: (String) -> Unit, val submit: (String) -> Unit, val setOpen: (Boolean) -> Unit)
+
 /** The tab under the droplet when it is let go at [place], counted in tabs from the first. */
 internal fun droppedTab(place: Float, tabs: Int): Int = place.roundToInt().coerceIn(0, tabs - 1)
 
@@ -138,7 +176,7 @@ internal fun droppedTab(place: Float, tabs: Int): Int = place.roundToInt().coerc
 @Composable
 internal fun FloatingTabs(labels: List<String>, selected: Int, select: (Int) -> Unit,
     modifier: Modifier = Modifier, look: BarLook = BarLook(), group: BackdropGroup? = null, height: Dp = FLOAT_TAB_HEIGHT_DEFAULT_DP.dp, tuck: Float = 0f, only: Float = 0f,
-    expand: () -> Unit = {}, icon: @Composable (Int) -> Unit) {
+    expand: () -> Unit = {}, search: SearchTab? = null, icon: @Composable (Int) -> Unit) {
     val colors = MaterialTheme.colorScheme
     val tabHeight = lerp(height, tuckedTabHeight(height), tuck)
     // A weight must stay above zero.
@@ -152,13 +190,25 @@ internal fun FloatingTabs(labels: List<String>, selected: Int, select: (Int) -> 
     val cornerSize = innerCorner(tabHeight + TABS_PADDING * 2, TABS_PADDING, look.round)
     val corner = RoundedCornerShape(cornerSize)
     val dark = colors.background.luminance() < 0.5f
+    val typing = search?.open == true
+    // Opened by a tap on it, so to be typed in, rather than by a shortcut that brings its own words.
+    val tapped = remember { mutableStateOf(false) }
+    val rest = animateFloatAsState(if (search?.chosen == true) 1f else 0f, motionSpatialFull(), label = "search rest").value.coerceIn(0f, 1f) * (1f - tuck)
+    val open = animateFloatAsState(if (typing) 1f else 0f, motionSpatialFull(), label = "search open").value.coerceIn(0f, 1f)
     Surface(color = Color.Transparent, contentColor = colors.onSurface, modifier = modifier.fillMaxWidth()) {
-        BoxWithConstraints(Modifier.padding(TABS_PADDING).then(if (look.slide && tuck == 0f) Modifier.slideTabs(labels.size, place, settle,
+        BoxWithConstraints(Modifier.padding(TABS_PADDING).then(if (look.slide && tuck == 0f && !typing) Modifier.slideTabs(labels.size, place, settle,
             hold = { held = it }, select = { if (it != selected) select(it) }) else Modifier)) {
-            val width = maxWidth / labels.size
+            fun widths(folded: Float) = tabWidths(maxWidth.value, labels.size, selected, folded, tabHeight.value, search?.index ?: 0, rest, open)
+            val cells = widths(folded)
+            val whole = widths(1f)
             // A cell's width only while the tabs share the capsule evenly, so it fades as they fold.
-            Box(Modifier.offset { IntOffset((width.toPx() * place.value).roundToInt(), 0) }.width(width).height(tabHeight).graphicsLayer {
-                alpha = 1f - only
+            Box(Modifier.layout { measurable, constraints ->
+                val (start, width) = dropletAt(place.value, whole)
+                val droplet = measurable.measure(Constraints.fixed(width.dp.roundToPx().coerceAtLeast(0), tabHeight.roundToPx()))
+                layout(droplet.width, droplet.height) { droplet.placeRelative(start.dp.roundToPx(), 0) }
+            }.graphicsLayer {
+                // Open, the bar itself is the field.
+                alpha = (1f - only) * (1f - open)
                 val stretch = if (place.value == place.targetValue) 0f else (abs(place.velocity) / DROPLET_FULL_STRETCH).coerceAtMost(1f)
                 scaleX = 1f + look.bounce * (0.16f * stretch + 0.1f * grip)
                 scaleY = 1f + look.bounce * (0.1f * grip - 0.2f * stretch)
@@ -171,10 +221,14 @@ internal fun FloatingTabs(labels: List<String>, selected: Int, select: (Int) -> 
                     val chosen = index == selected
                     val labelled = look.labels == TabLabels.All || look.labels == TabLabels.Chosen && chosen
                     val shown by animateFloatAsState(if (labelled) 1f else 0f, motionSpatialFull(), label = "tab label")
-                    Column(Modifier.weight(if (chosen) 1f else folded).height(tabHeight)
-                        .graphicsLayer { alpha = if (chosen) 1f else 1f - only }.clip(corner)
+                    val asField = if (index == search?.index) rest else 0f
+                    Box(Modifier.width(cells[index].dp).height(tabHeight)) {
+                    Column(Modifier.fillMaxSize()
+                        .graphicsLayer { alpha = if (chosen) 1f - asField else (1f - only) * (1f - open) }.clip(corner)
                         .then(if (labelled) Modifier else Modifier.semantics { contentDescription = label })
-                        .selectable(selected = chosen, role = Role.Tab) { if (only > 0.5f) expand() else select(index) },
+                        .then(if (typing) Modifier.clearAndSetSemantics {} else Modifier.selectable(selected = chosen, role = Role.Tab) {
+                            if (only > 0.5f) expand() else if (chosen && index == search?.index) { tapped.value = true; search.setOpen(true) } else select(index)
+                        }),
                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                         // Over glass the quieter colour is lost on a busy cover; the droplet still marks the chosen tab.
                         val ink = if (chosen || LocalLiquidGlass.current != null) colors.onSurface else colors.onSurfaceVariant
@@ -182,16 +236,49 @@ internal fun FloatingTabs(labels: List<String>, selected: Int, select: (Int) -> 
                             icon(index)
                             Text(label, style = MaterialTheme.typography.labelMedium.overGlass(), maxLines = 1, softWrap = false,
                                 modifier = (if (labelled) Modifier else Modifier.clearAndSetSemantics {})
-                                    .graphicsLayer { alpha = (1f - tuck) * shown }.layout { measurable, constraints ->
+                                    .graphicsLayer { alpha = (1f - tuck) * shown * (1f - rest) }.layout { measurable, constraints ->
                                     val placeable = measurable.measure(constraints)
-                                    layout(placeable.width, (placeable.height * (1f - tuck) * shown).roundToInt()) { placeable.place(0, 0) }
+                                    layout(placeable.width, (placeable.height * (1f - tuck) * shown * (1f - rest)).roundToInt()) { placeable.place(0, 0) }
                                 })
                         }
+                    }
+                    if (search != null && asField > 0f) SearchField(search, open, tapped, Modifier.fillMaxSize().graphicsLayer { alpha = asField })
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun SearchField(search: SearchTab, open: Float, tapped: MutableState<Boolean>, modifier: Modifier) {
+    val colors = MaterialTheme.colorScheme
+    val focus = remember { FocusRequester() }
+    val style = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface).overGlass()
+    CompositionLocalProvider(LocalContentColor provides colors.onSurface) {
+        Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+            if (!search.open) {
+                // The tab under it takes the tap.
+                Box(Modifier.padding(start = 18.dp, end = 12.dp)) { MuonIcon("search", Modifier.size(22.dp)) }
+                Text("Search", Modifier.clearAndSetSemantics {}, style = style, maxLines = 1, softWrap = false)
+                return@Row
+            }
+            IconButton(onClick = { search.setOpen(false) }, modifier = Modifier.semantics { contentDescription = "Back" }) { MuonIcon("back") }
+            BasicTextField(search.query, search.onQuery, Modifier.weight(1f).focusRequester(focus).semantics { contentDescription = "Search songs, artists, albums" },
+                singleLine = true, textStyle = style, cursorBrush = SolidColor(colors.primary),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { search.submit(search.query) }),
+                decorationBox = { field ->
+                    Box(contentAlignment = Alignment.CenterStart) {
+                        if (search.query.isEmpty()) Text("Search songs, artists, albums", Modifier.clearAndSetSemantics {}.graphicsLayer { alpha = open },
+                            style = style.copy(color = colors.onSurfaceVariant), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        field()
+                    }
+                })
+            if (search.query.isNotEmpty()) IconButton(onClick = { search.onQuery("") },
+                modifier = Modifier.semantics { contentDescription = "Clear search" }) { MuonIcon("close") }
+        }
+    }
+    LaunchedEffect(search.open) { if (search.open && tapped.value) focus.requestFocus(); tapped.value = false }
 }
 
 // Only the tab the droplet is let go on is chosen, as opening every tab it passes would stutter.

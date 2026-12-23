@@ -26,6 +26,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
 
 /** Enough state to tell "nothing typed" from "still searching" from "no matches". */
 @Immutable
@@ -45,12 +52,25 @@ internal fun SearchScreen(query: String, onQuery: (String) -> Unit, expanded: Bo
     searching: Boolean, topArtists: List<LibraryArtist>, newAlbums: List<LibraryAlbum>, endpoint: ServerEndpoint?,
     openArtist: (LibraryArtist) -> Unit, openAlbum: (LibraryAlbum) -> Unit,
     recent: List<String> = emptyList(), submit: (String) -> Unit = {}, clearRecent: () -> Unit = {},
-    shortcuts: List<SearchShortcut> = emptyList(), results: @Composable () -> Unit) {
+    shortcuts: List<SearchShortcut> = emptyList(), inBar: Boolean = false, counts: String? = null,
+    header: TopAppBarState = rememberTopAppBarState(), art: GroundArt? = null, results: @Composable () -> Unit) {
     val keyboard = LocalSoftwareKeyboardController.current
     // Leaving for a page puts the keyboard away first, so it is not waiting over the page.
     val toArtist = { a: LibraryArtist -> keyboard?.hide(); openArtist(a) }
     val toAlbum = { a: LibraryAlbum -> keyboard?.hide(); openAlbum(a) }
     val again = { text: String -> onQuery(text); onExpanded(true) }
+    if (inBar) {
+        AnimatedContent(expanded, transitionSpec = { fadeIn(motionMedium()) togetherWith fadeOut(motionShort()) using null }, label = "search page") { typing ->
+            if (!typing) SearchTop(counts, header, art) {
+                SearchBrowse(topArtists, newAlbums, endpoint, toArtist, toAlbum, Modifier.fillMaxSize(), recent, again, clearRecent, shortcuts = shortcuts)
+            } else Column(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxWidth().height(2.dp)) { if (searching) LinearProgressIndicator(Modifier.fillMaxSize()) }
+                if (query.isBlank()) SearchSuggestions(topArtists, newAlbums, endpoint, toArtist, toAlbum, recent, again, clearRecent)
+                else results()
+            }
+        }
+        return
+    }
     val inset by animateDpAsState(if (expanded) 0.dp else 16.dp, motionSpatialFull(), label = "search bar inset")
     // See-through bars let the browse page scroll on under the pill; a solid one keeps it below.
     val look = glassLook(LocalBarSurface.current, backdropOnThisPhone)
@@ -102,6 +122,30 @@ internal fun SearchScreen(query: String, onQuery: (String) -> Unit, expanded: Bo
             }
             if (query.isBlank()) SearchSuggestions(topArtists, newAlbums, endpoint, toArtist, toAlbum, recent, again, clearRecent)
             else results()
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SearchTop(counts: String?, bar: TopAppBarState, art: GroundArt?, content: @Composable () -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val height = libraryHeaderHeight(maxHeight.value, LocalDensity.current.fontScale)
+        SideEffect { art?.headerFits = height != null }
+        val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(bar)
+        // Clear, for the art behind the page, as Library's.
+        val colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent, scrolledContainerColor = Color.Transparent)
+        Column(Modifier.fillMaxSize().then(if (height != null) Modifier.nestedScroll(scroll.nestedScrollConnection) else Modifier)) {
+            if (height == null) TopAppBar(title = { Text("Search", style = MaterialTheme.typography.barTitle) }, colors = colors, windowInsets = WindowInsets(0))
+            else LargeTopAppBar(title = {
+                if (inCollapsedBarSlot()) Text("Search", style = MaterialTheme.typography.barTitle, maxLines = 1)
+                else Column {
+                    Text("Search", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, maxLines = 1)
+                    if (counts != null) Text(counts, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }, colors = colors, expandedHeight = height.dp, windowInsets = WindowInsets(0), scrollBehavior = scroll)
+            content()
         }
     }
 }

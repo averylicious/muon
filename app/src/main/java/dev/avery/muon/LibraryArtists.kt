@@ -78,6 +78,10 @@ internal fun artistCoverTracks(artist: LibraryArtist, count: Int): List<TauonTra
 internal fun playlistCoverTracks(tracks: List<TauonTrack>, count: Int): List<TauonTrack> =
     tracks.distinctBy(::trackAlbumKey).take(count)
 
+/** For Search's header; what is not grouped yet is left out. */
+internal fun libraryCounts(songs: Int, albums: Int?, artists: Int?): String? = if (songs == 0) null else listOfNotNull(artistSongCount(songs),
+    albums?.let { "$it ${if (it == 1) "album" else "albums"}" }, artists?.let { "$it ${if (it == 1) "artist" else "artists"}" }).joinToString(", ")
+
 internal fun artistSummary(albums: Int, songs: Int): String {
     val count = "$songs ${if (songs == 1) "song" else "songs"}"
     return if (albums <= 0) count else "$albums ${if (albums == 1) "album" else "albums"}, $count"
