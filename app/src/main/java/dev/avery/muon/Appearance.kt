@@ -312,25 +312,20 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
         prefs.edit().putBoolean(KEY_TUCK_IN, enabled).apply()
     }
 
-    /** Shown at once, for a slider being dragged; [saveFloatSize] stores it when the finger lifts. */
-    fun previewFloatWidth(share: Float) { floatWidth = floatWidthFrom(share) }
+    internal fun barsDraft() = BarsDraft(barSurface, navBar, floatWidth, floatTabHeight, barLook, liquid, tuckIn, backdropFloating, backdropEdge)
 
-    fun previewFloatTabHeight(dp: Int) { floatTabHeight = floatTabHeightFrom(dp) }
-
-    fun saveFloatSize() {
-        prefs.edit().putFloat(KEY_FLOAT_WIDTH, floatWidth).putInt(KEY_FLOAT_TAB_HEIGHT, floatTabHeight).apply()
-    }
-
-    /** For the current [navBar] style only. */
-    fun chooseBackdropBars(enabled: Boolean) {
-        if (enabled == backdropBars) return
-        if (navBar == NavBarStyle.Floating) {
-            backdropFloating = enabled
-            prefs.edit().putBoolean(KEY_BACKDROP_FLOATING, enabled).apply()
-        } else {
-            backdropEdge = enabled
-            prefs.edit().putBoolean(KEY_BACKDROP_EDGE, enabled).apply()
-        }
+    internal fun keepBars(draft: BarsDraft) {
+        chooseBarSurface(draft.surface)
+        chooseNavBar(draft.style)
+        chooseTuckIn(draft.tuckIn)
+        changeBarLook(draft.look)
+        changeLiquid(draft.glass)
+        floatWidth = floatWidthFrom(draft.width)
+        floatTabHeight = floatTabHeightFrom(draft.tabHeight)
+        backdropFloating = draft.systemFloating
+        backdropEdge = draft.systemEdge
+        prefs.edit().putFloat(KEY_FLOAT_WIDTH, floatWidth).putInt(KEY_FLOAT_TAB_HEIGHT, floatTabHeight)
+            .putBoolean(KEY_BACKDROP_FLOATING, backdropFloating).putBoolean(KEY_BACKDROP_EDGE, backdropEdge).apply()
     }
 
     fun chooseBackdropStyle(style: BackdropStyle) {
@@ -478,19 +473,13 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
             .remove(KEY_BACKDROP_SHAPE).apply()
     }
 
-    /** Follows a finger; [changeLiquid] stores it. */
-    fun previewLiquid(glass: LiquidGlass) { liquid = glass.bounded() }
-
     fun changeLiquid(glass: LiquidGlass) {
-        previewLiquid(glass)
+        liquid = glass.bounded()
         prefs.saveLiquidGlass(liquid)
     }
 
-    /** Follows a finger; [changeBarLook] stores it. */
-    fun previewBarLook(look: BarLook) { barLook = look.bounded() }
-
     fun changeBarLook(look: BarLook) {
-        previewBarLook(look)
+        barLook = look.bounded()
         prefs.saveBarLook(barLook)
     }
 

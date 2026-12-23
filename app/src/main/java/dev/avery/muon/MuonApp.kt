@@ -450,7 +450,9 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
             val ime = WindowInsets.ime
             val keyboardUp by remember(ime, navDensity) { derivedStateOf { ime.getBottom(navDensity) > 0 } }
             // The mini player makes room while a search is typed.
-            val miniShown = song.item != null && !(typingSearch && keyboardUp)
+            // An editor shows the bars itself, in their place.
+            val editing = settingsPage == SettingsPage.Bars && tab == Tab.Settings
+            val miniShown = song.item != null && !(typingSearch && keyboardUp) && !editing
             val joined by animateFloatAsState(if (floating && connected && look.joined && miniShown) 1f else 0f, motionSpatialFull(), label = "joined")
             val barHeights = remember { BarHeights() }
             val miniShape = remember(look.round) { { BarShape(look.round, BarPart.Upper, joinWhile(joined, tuck)) } }
@@ -565,7 +567,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                     val navBar: @Composable () -> Unit = {
                         // Floating, whole and unfaded, as glass can be neither cut nor faded: up from below the screen,
                         // lifting the mini player (FloatingStack) as their room grows.
-                        AnimatedVisibility(visible = connected && !rail,
+                        AnimatedVisibility(visible = connected && !rail && !editing,
                             enter = if (floating) expandVertically(motionSpatialFull(), expandFrom = Alignment.Top, clip = false) + slideInVertically(motionSpatial()) { it }
                                 else slideInVertically(motionSpatial()) { it } + fadeIn(motionShort()),
                             exit = if (floating) shrinkVertically(motionSpatialFull(), shrinkTowards = Alignment.Top, clip = false) + slideOutVertically(motionSpatial()) { it }
@@ -720,7 +722,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                                 SettingsPage.Saved -> SavedCopies(savedLibrary, song.item?.mediaId, listPlaying, player != null, model.offline, savedCardUnavailable,
                                                     playbackActions.playSaved, playbackActions.playAllSaved, playbackActions.removeSaved, model::refreshSaved, back = { settingsPage = null },
                                                     retryBlocker = playbackActions.retryBlockerFor, retry = playbackActions.retrySaved)
-                                                SettingsPage.Bars -> BarsPage(appearance) { settingsPage = null }
+                                                SettingsPage.Bars -> BarsEditor(appearance, Tab.entries.map { it.name }, { TabIcon(Tab.entries[it]) }) { settingsPage = null }
                                                 null -> SettingsScreen(model, appearance, settingsPlace, open = { settingsPage = it }, offlineNote.takeIf { model.offline }) {
                                                     player?.stop(); player?.clearMediaItems(); model.disconnect()
                                                     recovery.resetOnDisconnect()

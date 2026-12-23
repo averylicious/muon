@@ -89,7 +89,7 @@ private const val LOOP_SEC = 120f
 
 // Read only while drawing. Stands still where the system has animations off.
 @Composable
-private fun pictureClock(): State<Float> = rememberInfiniteTransition(label = "pictures")
+internal fun pictureClock(): State<Float> = rememberInfiniteTransition(label = "pictures")
     .animateFloat(0f, LOOP_SEC, infiniteRepeatable(tween((LOOP_SEC * 1000).toInt(), easing = LinearEasing)), label = "pictures")
 
 private fun swing(clock: Float, seconds: Float, phase: Float = 0f): Float = sin((clock / seconds + phase) * 2f * PI.toFloat())
@@ -109,15 +109,13 @@ private fun rememberTiles(): List<Tile> {
 
 /** Each bar over tiles that slide past, through the same blur and lens as the real one, with the glass as it is tuned. */
 @Composable
-internal fun BarSurfacePictures(appearance: AppearanceSettings, options: List<BarSurface>, shown: BarSurface, frosted: Boolean) {
+internal fun BarSurfacePictures(glass: LiquidGlass, floating: Boolean, options: List<BarSurface>, shown: BarSurface, frosted: Boolean, choose: (BarSurface) -> Unit) {
     val colors = MaterialTheme.colorScheme
-    val floating = appearance.navBar == NavBarStyle.Floating
     val dark = colors.background.luminance() < 0.5f
-    val glass = appearance.liquid
     val tiles = rememberTiles()
     val clock = pictureClock()
     PictureChoices(options, shown, ::barSurfaceLabel, height = 116.dp, enabled = { it != BarSurface.Frosted && it != BarSurface.Liquid || frosted },
-        choose = appearance::chooseBarSurface) { surface ->
+        choose = choose) { surface ->
         val inset = if (floating) 5.dp.toPx() else 0f
         val bar = Rect(inset, size.height - inset - BAR_PICTURE.toPx(), size.width - inset, size.height - inset)
         val radius = if (floating) bar.height / 2f else 0f
