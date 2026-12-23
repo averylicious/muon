@@ -25,7 +25,7 @@ import androidx.media3.session.MediaSessionService
 import kotlinx.coroutines.runBlocking
 
 @androidx.annotation.OptIn(UnstableApi::class)
-class PlaybackService : MediaSessionService() {
+open class PlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
     // SharedPreferences keeps its listeners only weakly.
     private var loudnessListener: SharedPreferences.OnSharedPreferenceChangeListener? = null
@@ -170,9 +170,10 @@ class PlaybackService : MediaSessionService() {
     private val admission = java.util.concurrent.Executors.newSingleThreadExecutor()
     // Main thread only. Until the stored queue's saved copies are checked, an empty player is not an empty queue.
     private var awaitingRestore = false
+    protected open suspend fun awaitStorage() { OfflineStore.await(this) }
     // Worker thread only. A start by Bluetooth or the system has no screen to open saved storage first.
     private fun admitsSaved(ref: SavedRef): Boolean {
-        runBlocking { OfflineStore.await(this@PlaybackService) }
+        runBlocking { awaitStorage() }
         return OfflineStore.admitsSaved(this, ref)
     }
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session

@@ -2,6 +2,7 @@ package dev.avery.muon
 
 import android.os.Looper
 import androidx.media3.session.MediaSession
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -26,9 +27,10 @@ class PlaybackServiceRestoreTest {
 
     @Test fun stoppingBeforeSavedStorageOpensKeepsTheStoredQueue() {
         PersistedQueueStore(file).write(PersistedQueue(listOf(saved, live), index = 1, positionMs = 42_000L))
-        // Storage opens on the main thread, which never gets to run here.
-        Robolectric.buildService(PlaybackService::class.java).create().destroy()
-        val kept = requireNotNull(PersistedQueueStore(file).read())
+        val kept = try {
+            Robolectric.buildService(StorageStillOpening::class.java).create().destroy()
+            requireNotNull(PersistedQueueStore(file).read())
+        } finally { opened.complete(Unit) }
         assertEquals(listOf(saved.mediaId, live.mediaId), kept.items.map { it.mediaId })
         assertEquals(42_000L, kept.positionMs)
     }
@@ -46,4 +48,10 @@ class PlaybackServiceRestoreTest {
         } finally { controller.destroy() }
         assertNotNull(PersistedQueueStore(file).read())
     }
+
+    class StorageStillOpening : PlaybackService() {
+        override suspend fun awaitStorage() = opened.await()
+    }
+
+    private companion object { val opened = CompletableDeferred<Unit>() }
 }
