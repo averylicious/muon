@@ -613,22 +613,27 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                             top = padding.calculateTopPadding(), end = padding.calculateEndPadding(direction))
                             else Modifier.padding(padding))
                         .fillMaxSize()) {
-                        // It says so itself, in its lists, and shows when Tauon is being asked.
-                        val offlineLibrary = model.offline && tab == Tab.Library
+                        val offlineNote = when {
+                            asking -> OfflineNote("Asking Tauon…", asking = true, "Stop") { askedJustNow = false; model.cancelLoad() }
+                            !LocalNetworkState.granted -> OfflineNote(model.error ?: OFFLINE_NOTE, asking = false, "Allow") { allowLocalNetwork() }
+                            else -> OfflineNote(model.error ?: OFFLINE_NOTE, asking = false, "Retry", askTauon)
+                        }
+                        // They say so themselves, in their lists, and show when Tauon is being asked.
+                        val saysOffline = model.offline && tab != Tab.Settings
                         AnimatedVisibility(controllerError != null, Modifier.zIndex(1f),
                             enter = expandVertically(motionSpatialFull()) + fadeIn(motionShort()),
                             exit = shrinkVertically(motionSpatialFull()) + fadeOut(motionShort())) {
                             ErrorCard(controllerError.orEmpty())
                         }
                         // Over a page's picture that reaches up ([reachingUp]).
-                        AnimatedVisibility(connected && model.error != null && tab != Tab.Settings && !offlineLibrary, Modifier.zIndex(1f),
+                        AnimatedVisibility(connected && model.error != null && tab != Tab.Settings && !saysOffline, Modifier.zIndex(1f),
                             enter = expandVertically(motionSpatialFull()) + fadeIn(motionShort()),
                             exit = shrinkVertically(motionSpatialFull()) + fadeOut(motionShort())) {
                             // Without Android 17's local network access, Retry cannot help: the card asks for it instead.
                             if (!LocalNetworkState.granted) ErrorCard(model.error.orEmpty(), "Allow", quiet = true) { allowLocalNetwork() }
                             else ErrorCard(model.error.orEmpty(), "Retry", quiet = model.offline) { model.connect() }
                         }
-                        BusyStrip(model.busy && connected && !offlineLibrary)
+                        BusyStrip(model.busy && connected && !saysOffline)
                         // Tabs are siblings, so tapping one fades with a small lift; Back from Settings or Search
                         // plays the same predictive step back to Library as a page does.
                         val screen = if (connected) tab else null
@@ -729,13 +734,8 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                     }
                                 }
                                 Tab.Library -> if (model.offline) {
-                                    val note = when {
-                                        asking -> OfflineNote("Asking Tauon…", asking = true, "Stop") { askedJustNow = false; model.cancelLoad() }
-                                        !LocalNetworkState.granted -> OfflineNote(model.error ?: OFFLINE_NOTE, asking = false, "Allow") { allowLocalNetwork() }
-                                        else -> OfflineNote(model.error ?: OFFLINE_NOTE, asking = false, "Retry", askTauon)
-                                    }
                                     OfflineLibrary(savedLibrary, library, OfflinePlaces(songList, albumList, artistList, libraryBar), art, titled = !rail,
-                                        note, song.item?.mediaId, listPlaying, player != null, savedCardUnavailable,
+                                        offlineNote, song.item?.mediaId, listPlaying, player != null, savedCardUnavailable,
                                         savedActions, model::refreshSaved, askTauon, offlineGroup, { if (it == null) closePage() else offlineGroup = it },
                                         backEnabled = target == BackTarget.Playlist && !sheet.previewing, fromSearch = openedFromSearch)
                                 } else {
@@ -940,7 +940,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                     }
                                 }
                                 Tab.Search -> if (model.offline) OfflineSearch(savedLibrary, query, { query = it }, searchOpen, { searchOpen = it }, recentSearches,
-                                    searchInBar, searchBar, art, song.item?.mediaId, listPlaying, player != null, savedActions) { openFromOtherTab { offlineGroup = it } }
+                                    searchInBar, searchBar, art, song.item?.mediaId, listPlaying, player != null, savedActions, offlineNote) { openFromOtherTab { offlineGroup = it } }
                                 else {
                                     // A search whose result is opened is one worth offering again.
                                     val openArtistPage = { a: LibraryArtist -> recentSearches.remember(query); openFromOtherTab { artistOrigin = origin; artistKey = a.key; artistName = a.name } }

@@ -7,6 +7,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -52,6 +53,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -230,8 +232,13 @@ internal fun FloatingTabs(labels: List<String>, selected: Int, select: (Int) -> 
                     // Outside the fades: a fully faded part has no name for a screen reader.
                     Box(Modifier.width(cells[index].dp).height(tabHeight).clip(corner)
                         .then(if (typing || labelled && rest == 0f) Modifier else Modifier.semantics { contentDescription = label })
-                        .then(if (typing) Modifier else Modifier.selectable(selected = chosen, role = Role.Tab) {
-                            if (only > 0.5f) expand() else if (chosen && index == search?.index) { tapped.value = true; search.setOpen(true) } else select(index)
+                        .then(when {
+                            typing -> Modifier
+                            // A chosen tab offers a screen reader nothing to tap, but this one opens.
+                            chosen && index == search?.index -> Modifier.semantics { selected = true }.clickable(onClickLabel = "Type a search") {
+                                if (only > 0.5f) expand() else { tapped.value = true; search.setOpen(true) }
+                            }
+                            else -> Modifier.selectable(selected = chosen, role = Role.Tab) { if (only > 0.5f) expand() else select(index) }
                         })) {
                     Column(Modifier.fillMaxSize().graphicsLayer { alpha = if (chosen) 1f - asField else (1f - only) * (1f - open) },
                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {

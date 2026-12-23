@@ -167,7 +167,7 @@ private fun LibraryPage.groupKey(): String? = when (this) {
 }
 
 @Composable
-private fun OfflineNoteRow(note: OfflineNote, modifier: Modifier = Modifier) {
+internal fun OfflineNoteRow(note: OfflineNote, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
     Surface(shape = RoundedCornerShape(28.dp), color = colors.secondaryContainer, contentColor = colors.onSecondaryContainer,
         modifier = modifier.fillMaxWidth()) {

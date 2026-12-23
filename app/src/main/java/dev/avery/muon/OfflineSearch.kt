@@ -2,6 +2,7 @@ package dev.avery.muon
 
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.TopAppBarState
@@ -59,7 +60,7 @@ internal fun findSaved(catalog: SavedCatalog, query: String, checkpoint: () -> U
 @Composable
 internal fun OfflineSearch(library: SavedLibraryState, query: String, onQuery: (String) -> Unit, expanded: Boolean, onExpanded: (Boolean) -> Unit,
     recent: RecentSearches, inBar: Boolean, header: TopAppBarState, art: GroundArt, current: String?, playing: () -> Boolean, ready: Boolean,
-    actions: SavedActions, open: (String) -> Unit) {
+    actions: SavedActions, note: OfflineNote, open: (String) -> Unit) {
     val items = (library as? SavedLibraryState.Ready)?.items.orEmpty()
     val catalog by produceState<SavedCatalog?>(null, items) {
         value = withContext(Dispatchers.Default) { val job = currentCoroutineContext(); savedCatalog(items) { job.ensureActive() } }
@@ -80,7 +81,8 @@ internal fun OfflineSearch(library: SavedLibraryState, query: String, onQuery: (
     val toAlbum = { album: LibraryAlbum -> chosen(); open(album.key) }
     SearchScreen(query, onQuery, expanded, onExpanded, searching = false, artists, albums, catalog, toArtist, toAlbum,
         recent = recent.items, submit = recent::remember, clearRecent = recent::clear, inBar = inBar, hint = SAVED_SEARCH_HINT,
-        counts = offlineSubtitle(items.size, onCard = OfflineStore.current()?.card != null), header = header, art = art) {
+        counts = offlineSubtitle(items.size, onCard = OfflineStore.current()?.card != null), header = header, art = art,
+        note = { OfflineNoteRow(note, Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) }) {
         val shown = found
         if (shown == null || shown.songs.isEmpty() && shown.artists.isEmpty() && shown.albums.isEmpty())
             EmptyMessageList(searchEmptyText(query, searching = shown == null, shown?.completed.orEmpty()))

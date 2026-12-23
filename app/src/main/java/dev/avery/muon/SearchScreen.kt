@@ -53,7 +53,7 @@ internal fun SearchScreen(query: String, onQuery: (String) -> Unit, expanded: Bo
     openArtist: (LibraryArtist) -> Unit, openAlbum: (LibraryAlbum) -> Unit,
     recent: List<String> = emptyList(), submit: (String) -> Unit = {}, clearRecent: () -> Unit = {},
     shortcuts: List<SearchShortcut> = emptyList(), inBar: Boolean = false, hint: String = SEARCH_HINT, counts: String? = null,
-    header: TopAppBarState = rememberTopAppBarState(), art: GroundArt? = null, results: @Composable () -> Unit) {
+    header: TopAppBarState = rememberTopAppBarState(), art: GroundArt? = null, note: (@Composable () -> Unit)? = null, results: @Composable () -> Unit) {
     val keyboard = LocalSoftwareKeyboardController.current
     // Leaving for a page puts the keyboard away first, so it is not waiting over the page.
     val toArtist = { a: LibraryArtist -> keyboard?.hide(); openArtist(a) }
@@ -62,7 +62,7 @@ internal fun SearchScreen(query: String, onQuery: (String) -> Unit, expanded: Bo
     if (inBar) {
         AnimatedContent(expanded, transitionSpec = { fadeIn(motionMedium()) togetherWith fadeOut(motionShort()) using null }, label = "search page") { typing ->
             if (!typing) SearchTop(counts, header, art) {
-                SearchBrowse(topArtists, newAlbums, pictures, toArtist, toAlbum, Modifier.fillMaxSize(), recent, again, clearRecent, shortcuts = shortcuts)
+                SearchBrowse(topArtists, newAlbums, pictures, toArtist, toAlbum, Modifier.fillMaxSize(), recent, again, clearRecent, shortcuts = shortcuts, note = note)
             } else Column(Modifier.fillMaxSize()) {
                 Box(Modifier.fillMaxWidth().height(2.dp)) { if (searching) LinearProgressIndicator(Modifier.fillMaxSize()) }
                 if (query.isBlank()) SearchSuggestions(topArtists, newAlbums, pictures, toArtist, toAlbum, recent, again, clearRecent)
@@ -79,7 +79,7 @@ internal fun SearchScreen(query: String, onQuery: (String) -> Unit, expanded: Bo
     Box(Modifier.fillMaxSize()) {
         if (!expanded) SearchBrowse(topArtists, newAlbums, pictures, toArtist, toAlbum,
             Modifier.fillMaxSize().padding(top = if (under) 0.dp else SEARCH_BAR_ROOM), recent, again, clearRecent,
-            top = if (under) SEARCH_BAR_ROOM else 0.dp, shortcuts)
+            top = if (under) SEARCH_BAR_ROOM else 0.dp, shortcuts, note)
         // Behind the collapsed pill: with Android 17 QPR2's backdrop, a uniform blur faded out downwards;
         // when Tinted, a band of the page's own colour.
         if (under && !expanded) Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(SEARCH_BAR_ROOM + SEARCH_EDGE_FADE)
@@ -182,8 +182,8 @@ private fun ArtistAvatarRow(artists: List<LibraryArtist>, pictures: CoverSource?
 @Composable
 private fun SearchBrowse(artists: List<LibraryArtist>, albums: List<LibraryAlbum>, pictures: CoverSource?,
     openArtist: (LibraryArtist) -> Unit, openAlbum: (LibraryAlbum) -> Unit, modifier: Modifier,
-    recent: List<String>, again: (String) -> Unit, clearRecent: () -> Unit, top: Dp = 0.dp, shortcuts: List<SearchShortcut> = emptyList()) {
-    if (artists.isEmpty() && albums.isEmpty() && recent.isEmpty() && shortcuts.isEmpty()) {
+    recent: List<String>, again: (String) -> Unit, clearRecent: () -> Unit, top: Dp = 0.dp, shortcuts: List<SearchShortcut> = emptyList(), note: (@Composable () -> Unit)? = null) {
+    if (artists.isEmpty() && albums.isEmpty() && recent.isEmpty() && shortcuts.isEmpty() && note == null) {
         Box(modifier.padding(bottom = LocalUnderBars.current).padding(32.dp), contentAlignment = Alignment.Center) {
             Text("Your collection, one search away.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -191,6 +191,7 @@ private fun SearchBrowse(artists: List<LibraryArtist>, albums: List<LibraryAlbum
     }
     val albumRows = remember(albums) { albums.chunked(3) }
     LazyColumn(modifier, contentPadding = PaddingValues(top = top, bottom = 16.dp + LocalUnderBars.current)) {
+        if (note != null) item(key = "note", contentType = "note") { note() }
         if (recent.isNotEmpty()) item(key = "recent", contentType = "recent") { RecentSearchChips(recent, again, clearRecent) }
         if (shortcuts.isNotEmpty()) {
             item(key = "shortcuts-label", contentType = "label") { SectionHeading("Shortcuts") }
