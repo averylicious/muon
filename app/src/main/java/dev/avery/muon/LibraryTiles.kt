@@ -78,6 +78,9 @@ internal fun KeepPlace(state: LazyListState, lead: Int, starts: IntArray, column
             if (item > 0) state.scrollToItem(lead + starts.rowOf(item))
             dealt = columns
         }
-        snapshotFlow { state.firstVisibleItemIndex }.collect { item = starts.getOrElse(it - lead) { 0 } }
+        snapshotFlow { state.firstVisibleItemIndex - lead }.collect { row ->
+            // The same item until the list is scrolled, so turning back returns to the same row.
+            if (row < 0 || starts.rowOf(item) != row) item = starts.getOrElse(row) { 0 }
+        }
     }
 }

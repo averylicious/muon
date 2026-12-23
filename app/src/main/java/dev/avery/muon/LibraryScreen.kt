@@ -294,29 +294,45 @@ internal fun ArtistsView(artists: List<LibraryArtist>?, loading: Boolean, state:
     if (artists.isNullOrEmpty()) EmptyMessageList(
         if (loading || artists == null) "Loading artists…" else "No artists yet. Add music in Tauon, then refresh.")
     else ArtistTiles(artists, { it.key }, { it.name }, { it.tracks.size }, state, podium = order == ArtistOrder.MostSongs,
-        picture = { artist, side, shape -> ArtistAvatar(artist, side, endpoint, sharedPicture(artistPictureKey(artist.key)), shape, covers = 1) },
+        picture = { artist, side, mask -> ArtistAvatar(artist, side, endpoint, sharedPicture(artistPictureKey(artist.key)), mask.shape, covers = 1, mask) },
         open = open)
 }
 
 internal val ARTIST_TILE_INSET = 5.dp
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun artistShapes(): List<Shape> = listOf(MaterialShapes.Cookie9Sided.toShape(), MaterialShapes.Cookie4Sided.toShape(),
+    MaterialShapes.Cookie12Sided.toShape(), MaterialShapes.Cookie6Sided.toShape())
+
+private fun <T> List<T>.ofArtist(key: String): T = this[Math.floorMod(key.hashCode(), size)]
+
+/** An artist's own, on their tile and their page alike. */
+@Composable
+internal fun artistShape(key: String): Shape = artistShapes().ofArtist(key)
+
 /**
  * Artists in cookie shapes, each its own everywhere it is listed. With [podium] the first ones stand largest
  * ([artistTiers]). [lead] adds exactly [leadItems] items above them, which scroll with them.
  */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun <A : Any> ArtistTiles(artists: List<A>, key: (A) -> String, name: (A) -> String, songs: (A) -> Int, state: LazyListState,
-    podium: Boolean, picture: @Composable (A, Dp, Shape) -> Unit, leadItems: Int = 0, lead: LazyListScope.() -> Unit = {}, open: (A) -> Unit) {
-    // Shared by every tile, so scrolling builds no paths.
-    val shapes = listOf(MaterialShapes.Cookie9Sided.toShape(), MaterialShapes.Cookie4Sided.toShape(),
-        MaterialShapes.Cookie12Sided.toShape(), MaterialShapes.Cookie6Sided.toShape())
+    podium: Boolean, picture: @Composable (A, Dp, ShapeMask) -> Unit, leadItems: Int = 0, lead: LazyListScope.() -> Unit = {}, open: (A) -> Unit) {
+    val shapes = artistShapes()
+    val density = LocalDensity.current
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val width = maxWidth - ARTIST_TILE_INSET * 2
-        val columns = artistColumns(width.value, LocalDensity.current.fontScale)
+        val columns = artistColumns(width.value, density.fontScale)
         val tiers = remember(artists, podium, columns) { artistTiers(artists, podium, columns) }
         val starts = remember(tiers) { rowStarts(tiers.map { it.size }) }
         KeepPlace(state, leadItems, starts, columns.rest)
+        // Shared by every tile of a size, so scrolling draws no shapes.
+        val masks = remember(shapes, width, columns, density) {
+            listOf(columns.first, columns.second, columns.rest).map { across ->
+                val side = with(density) { (width / across - ARTIST_TILE_INSET * 2).roundToPx() }
+                shapes.map { ShapeMask(it, side) }
+            }
+        }
         LazyColumn(Modifier.fillMaxSize().scrollIndicator(rememberScrollIndicator(state),
             MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f), bottomInset = LocalUnderBars.current), state = state,
             contentPadding = PaddingValues(start = ARTIST_TILE_INSET, end = ARTIST_TILE_INSET, bottom = 12.dp + LocalUnderBars.current)) {
@@ -330,7 +346,7 @@ internal fun <A : Any> ArtistTiles(artists: List<A>, key: (A) -> String, name: (
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
                     tier.forEach { artist ->
                         ArtistTile(name(artist), songs(artist), rank, Modifier.width(cell), { open(artist) }) {
-                            picture(artist, cell - ARTIST_TILE_INSET * 2, shapes[Math.floorMod(key(artist).hashCode(), shapes.size)])
+                            picture(artist, cell - ARTIST_TILE_INSET * 2, masks[rank].ofArtist(key(artist)))
                         }
                     }
                 }
@@ -361,12 +377,12 @@ private fun ArtistTile(name: String, songs: Int, rank: Int, modifier: Modifier, 
  */
 @Composable
 internal fun ArtistAvatar(artist: LibraryArtist, side: Dp = 40.dp, endpoint: ServerEndpoint? = null,
-    modifier: Modifier = Modifier, shape: Shape = CircleShape, covers: Int = artistCovers(side)) {
+    modifier: Modifier = Modifier, shape: Shape = CircleShape, covers: Int = artistCovers(side), mask: ShapeMask? = null) {
     val shown = remember(artist.key, artist.tracks.size, endpoint, covers) {
         if (endpoint == null) emptyList()
         else artistCoverTracks(artist, covers).map { endpoint.url("/api1/pic/medium/${it.id}") }
     }
-    ArtistPicture(artist.key, artist.name, shown, side, modifier, shape)
+    ArtistPicture(artist.key, artist.name, shown, side, modifier, shape, mask)
 }
 
 /** How many covers a circle this wide has room for. */
@@ -375,7 +391,11 @@ internal fun artistCovers(side: Dp): Int = if (side >= 64.dp) 4 else 1
 /** [ArtistAvatar], given its [covers], at most [artistCovers] of them. */
 @Composable
 internal fun ArtistPicture(key: String, name: String, covers: List<String>, side: Dp, modifier: Modifier = Modifier,
-    shape: Shape = CircleShape) {
+    shape: Shape = CircleShape, mask: ShapeMask? = null) {
+    if (mask != null && covers.size == 1) {
+        Artwork(covers[0], modifier.size(side).clearAndSetSemantics {}, mask = mask)
+        return
+    }
     if (covers.isNotEmpty()) {
         CoverMosaic(covers, modifier.size(side).clip(shape).clearAndSetSemantics {})
         return
@@ -395,7 +415,7 @@ internal fun ArtistPicture(key: String, name: String, covers: List<String>, side
         contentAlignment = Alignment.Center) {
         CompositionLocalProvider(LocalContentColor provides content) {
             if (initials.isEmpty()) MuonIcon("artist", Modifier.size(side / 2))
-            else Text(initials, style = if (large) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.labelLarge,
+            else Text(initials, style = if (side >= 200.dp) MaterialTheme.typography.displayLarge else if (large) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.labelLarge,
                 fontWeight = if (large) FontWeight.Medium else null, maxLines = 1, softWrap = false)
         }
     }

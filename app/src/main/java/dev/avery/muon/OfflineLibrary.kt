@@ -16,7 +16,6 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -109,14 +108,15 @@ internal fun OfflineLibrary(library: SavedLibraryState, settings: LibrarySetting
     val pages = rememberTransition(state, label = "offline page")
     SharedTransitionLayout {
     val shared = this
-    pages.AnimatedContent(contentKey = { it.key },
+    val above = LocalAbovePage.current
+    pages.AnimatedContent(Modifier.reachingUp(above), contentKey = { it.key },
         transitionSpec = { libraryPageTransform(shift, backGesture = peek.active) }) { shownPage ->
         val leaving = transition.targetState != EnterExitState.Visible
         val entering = !leaving && transition.currentState != transition.targetState
         // Not during a Back gesture, as in the online Library (BackPeek.active).
         CompositionLocalProvider(LocalSharedMotion provides if (peek.active) null else SharedMotion(shared, this)) {
         Box(Modifier.fillMaxSize().leaving(leaving)
-            .then(if (peek.active) Modifier.peekPage(peek, shownPage, entering, direction) else Modifier)) {
+            .then(if (peek.active) Modifier.peekPage(peek, shownPage, entering, direction) else Modifier).padding(top = above)) {
             if (shownPage != LibraryPage.Top) {
                 val group = keptWhileLeaving(leaving, groups?.find(shownPage.groupKey()))
                 SavedGroupPage(group, artist = shownPage is LibraryPage.Artist, ready, back = { choose(null) },
@@ -240,7 +240,7 @@ private fun SavedAlbums(albums: List<SavedGroup>?, state: LazyListState, setting
 @Composable
 private fun SavedArtists(artists: List<SavedGroup>?, state: LazyListState, settings: LibrarySettings, note: OfflineNote, open: (String) -> Unit) =
     ArtistTiles(artists.orEmpty(), { it.key }, { it.name }, { it.copies.size }, state, podium = settings.artistOrder == ArtistOrder.MostSongs,
-        picture = { artist, side, shape -> SavedArtistPicture(artist, side, shape, covers = 1) }, leadItems = if (artists != null) 2 else 1, lead = {
+        picture = { artist, side, mask -> SavedArtistPicture(artist, side, mask.shape, mask) }, leadItems = if (artists != null) 2 else 1, lead = {
         noteItem(note, ARTIST_TILE_INSET)
         if (artists != null) item(key = "sort", contentType = "sort") {
             SortBar("${artists.size} ${if (artists.size == 1) "artist" else "artists"}", ArtistOrder.entries, settings.artistOrder, { it.label }, ARTIST_TILE_INSET) {
@@ -250,9 +250,9 @@ private fun SavedArtists(artists: List<SavedGroup>?, state: LazyListState, setti
     }) { open(it.key) }
 
 @Composable
-private fun SavedArtistPicture(artist: SavedGroup, side: Dp, shape: Shape = CircleShape, covers: Int = artistCovers(side)) {
-    val shown = remember(artist, covers) { artist.covers(covers) }
-    ArtistPicture(artist.key, artist.name, shown, side, sharedPicture(artistPictureKey(artist.key)), shape)
+private fun SavedArtistPicture(artist: SavedGroup, side: Dp, shape: Shape, mask: ShapeMask? = null) {
+    val cover = remember(artist) { artist.covers(1) }
+    ArtistPicture(artist.key, artist.name, cover, side, sharedPicture(artistPictureKey(artist.key)), shape, mask)
 }
 
 // [group] is null while the copies are being read.
@@ -266,6 +266,6 @@ private fun SavedGroupPage(group: SavedGroup?, artist: Boolean, ready: Boolean, 
         itemsIndexed(group?.copies.orEmpty(), key = { _, it -> it.ref.handle }, contentType = { _, _ -> "saved" }) { i, it -> row(it, i) }
     }
     if (artist) ArtistFrame(group?.name.orEmpty(), count, playable, rememberLazyListState(), "Back to artists", back, playAll,
-        picture = { side -> if (group != null) SavedArtistPicture(group, side) }, buttons, copies)
+        picture = { side -> if (group != null) SavedArtistPicture(group, side, artistShape(group.key)) }, buttons, copies)
     else AlbumFrame(group?.albumFace(), "", count.orEmpty(), playable, "Back to albums", back, playAll, buttons, copies)
 }
