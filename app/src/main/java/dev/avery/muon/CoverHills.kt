@@ -124,7 +124,7 @@ private class HillPaths(private val lobes: Int, private val at: HillCorner) {
 }
 
 // [radius] is at the crests and [depth] half the way down to the troughs.
-private fun wavyCircle(x: Float, y: Float, radius: Float, depth: Float, lobes: Int, turn: Float = 0f): Path {
+internal fun wavyCircle(x: Float, y: Float, radius: Float, depth: Float, lobes: Int, turn: Float = 0f): Path {
     val points = lobes * 4
     // A curve through the middles of its corners passes each at (previous + 6 corner + next) / 8, so they stand out by that.
     fun reach(waves: Int) = 8f / (6f + 2f * cos(2f * PI.toFloat() * waves / points))

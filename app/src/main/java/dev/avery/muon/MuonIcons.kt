@@ -50,6 +50,7 @@ internal fun iconRes(kind: String): Int = when (kind) {
     "forward" -> R.drawable.ic_forward
     "contrast" -> R.drawable.ic_contrast
     "tune" -> R.drawable.ic_tune
+    "bars" -> R.drawable.ic_bars
     else -> R.drawable.ic_settings
 }
 
@@ -60,5 +61,5 @@ internal val ICON_KINDS = listOf(
     "back", "collapse", "close", "queue", "lyrics",
     "play-next", "add-queue", "album", "artist", "delete", "drag-handle", "download",
     "more", "info", "sd-card", "history", "refresh",
-    "desktop", "desktop-off", "wifi", "loudness", "phone", "palette", "motion", "blur", "forward", "contrast", "tune",
+    "desktop", "desktop-off", "wifi", "loudness", "phone", "palette", "motion", "blur", "forward", "contrast", "tune", "bars",
 )

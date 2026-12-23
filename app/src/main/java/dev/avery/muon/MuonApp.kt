@@ -97,8 +97,9 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
         var playerView by rememberSaveable { mutableStateOf(PlayerView.Cover) }
         var backdropLab by remember { mutableStateOf(false) }
         LaunchedEffect(playerOpen) { if (!playerOpen) playerView = PlayerView.Cover }
-        // Opened from Settings while Tauon is reachable; offline, the saved copies are the library.
-        var savedOpen by rememberSaveable { mutableStateOf(false) }
+        // On this device opens here while Tauon is reachable; offline, the saved copies are the library.
+        var settingsPage by rememberSaveable { mutableStateOf<SettingsPage?>(null) }
+        val settingsPlace = rememberSettingsPlace()
         // On this device was opened from Search, so closing it goes back there.
         var savedFromSearch by rememberSaveable { mutableStateOf(false) }
         val library = rememberLibrarySettings()
@@ -283,10 +284,10 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
             }
         }
         BackHandler(target != BackTarget.None) { goBack() }
-        // Saved copies over Settings: Back closes them first, unless the player is over them.
-        BackHandler(savedOpen && tab == Tab.Settings && !overlayOpen) { savedOpen = false }
-        LaunchedEffect(savedOpen, tab) {
-            if (savedFromSearch && (tab != Tab.Settings || !savedOpen)) {
+        // A page over Settings: Back closes it first, unless the player is over it.
+        BackHandler(settingsPage != null && tab == Tab.Settings && !overlayOpen) { settingsPage = null }
+        LaunchedEffect(settingsPage, tab) {
+            if (savedFromSearch && (tab != Tab.Settings || settingsPage != SettingsPage.Saved)) {
                 if (tab == Tab.Settings) tab = Tab.Search
                 savedFromSearch = false
             }
@@ -296,7 +297,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
         // after the app's own handler, so the dispatcher gives it the press while it is enabled.
         BackHandler(sheet.previewing) { sheet.endPreview() }
         val playbackActions = rememberPlaybackActions(model, player, all, queueNotices)
-        val savedShown = (model.offline && tab != Tab.Settings) || (savedOpen && tab == Tab.Settings)
+        val savedShown = (model.offline && tab != Tab.Settings) || (settingsPage == SettingsPage.Saved && tab == Tab.Settings)
         SaveBatchCleanup()
         // Opening the list picks up a card put back in; background download/played changes coalesce and reload quietly.
         LaunchedEffect(savedShown) { if (savedShown) model.refreshSaved() }
@@ -515,7 +516,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                     val contextual = saveBatch?.let { SaveBatches.saveButtonVisible(it.sourceKey) } == true
                     SavingPill(connected && !model.offline && showGlobalPill(saveBatch?.active == true, contextual, savedShown),
                         saveBatch, Modifier.padding(bottom = if (SaveBatches.anyPageToolbar) PAGE_TOOLBAR_ROOM else 8.dp)) {
-                        tab = Tab.Settings; savedOpen = true; openedFromSearch = false
+                        tab = Tab.Settings; settingsPage = SettingsPage.Saved; openedFromSearch = false
                     }
                     SnackbarHost(snackbar) { data -> SurfaceSnackbar(queueNotices.observeAction(data), surface) }
                 } },
@@ -646,7 +647,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                         }
                         val screenTransition = rememberTransition(screenState, label = "screen")
                         val tabPeekScope = rememberCoroutineScope()
-                        PredictiveBackHandler(target == BackTarget.Tab && !(savedOpen && tab == Tab.Settings) &&
+                        PredictiveBackHandler(target == BackTarget.Tab && !(settingsPage != null && tab == Tab.Settings) &&
                             !(searchOpen && tab == Tab.Search) && !sheet.previewing) { events ->
                             val from: Tab? = tab
                             val gesture = tabPeek.begin(origin = from, destination = Tab.Library)
@@ -680,55 +681,59 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                             when (shown) {
                                 null -> ConnectScreen(model, art, sideways = rail, ::allowLocalNetwork)
                                 Tab.Settings -> {
-                                    // On this device sits a step below Settings, with a Library page's predictive Back.
+                                    // Its pages sit a step below Settings, with a Library page's predictive Back.
                                     val shift = with(LocalDensity.current) { LIBRARY_PAGE_SHIFT.roundToPx() }
-                                    val savedState = remember { SeekableTransitionState(savedOpen) }
-                                    val savedPeek = remember { BackPeek() }
-                                    LaunchedEffect(savedOpen) {
-                                        savedPeek.navigate(savedOpen) {
-                                            if (savedPeek.active) savedState.animatePreparedTo(savedOpen) else savedState.animateTo(savedOpen)
+                                    val stepState = remember { SeekableTransitionState(settingsPage) }
+                                    val stepPeek = remember { BackPeek() }
+                                    LaunchedEffect(settingsPage) {
+                                        stepPeek.navigate(settingsPage) {
+                                            if (stepPeek.active) stepState.animatePreparedTo(settingsPage) else stepState.animateTo(settingsPage)
                                         }
                                     }
-                                    val savedTransition = rememberTransition(savedState, label = "saved copies")
-                                    val savedPeekScope = rememberCoroutineScope()
+                                    val stepTransition = rememberTransition(stepState, label = "settings page")
+                                    val stepPeekScope = rememberCoroutineScope()
                                     // Registered after the app's own handlers, so it takes the gesture
-                                    // over Settings' plain Back while On this device is open.
-                                    PredictiveBackHandler(savedOpen && tab == Tab.Settings && !overlayOpen && !sheet.previewing) { events ->
-                                        val gesture = savedPeek.begin(origin = true, destination = false)
-                                        val toSettings: suspend () -> Unit = { savedState.animatePreparedTo(true) }
+                                    // over Settings' plain Back while one of its pages is open.
+                                    PredictiveBackHandler(settingsPage != null && tab == Tab.Settings && !overlayOpen && !sheet.previewing) { events ->
+                                        val from = settingsPage
+                                        val gesture = stepPeek.begin(origin = from, destination = null)
+                                        val toSettings: suspend () -> Unit = { stepState.animatePreparedTo(from) }
                                         try {
                                             events.collect { event ->
-                                                savedPeek.step(savedPeekScope, gesture, event.progress,
-                                                    toDestination = { savedState.animatePreparedTo(false) }, toOrigin = toSettings)
+                                                stepPeek.step(stepPeekScope, gesture, event.progress,
+                                                    toDestination = { stepState.animatePreparedTo(null) }, toOrigin = toSettings)
                                             }
-                                            if (savedPeek.owns(gesture)) { savedPeek.commit(savedPeekScope); savedOpen = false }
+                                            if (stepPeek.owns(gesture)) { stepPeek.commit(stepPeekScope); settingsPage = null }
                                         } catch (cancelled: CancellationException) {
-                                            savedPeek.cancelGesture(savedPeekScope, gesture, toSettings)
+                                            stepPeek.cancelGesture(stepPeekScope, gesture, toSettings)
                                             throw cancelled
                                         }
                                     }
-                                    savedTransition.AnimatedContent(transitionSpec = {
-                                        if (savedPeek.active) peekStepTransform(forward = targetState) else stepTransform(forward = targetState, shift)
+                                    stepTransition.AnimatedContent(transitionSpec = {
+                                        if (stepPeek.active) peekStepTransform(forward = targetState != null) else stepTransform(forward = targetState != null, shift)
                                     }) { open ->
                                         val leaving = transition.targetState != EnterExitState.Visible
                                         val entering = !leaving && transition.currentState != transition.targetState
                                         Box(Modifier.fillMaxSize().leaving(leaving)
-                                            .then(if (savedPeek.active) Modifier.peekPage(savedPeek, open, entering, direction) else Modifier)) {
-                                            if (open) SavedCopies(savedLibrary, song.item?.mediaId, listPlaying, player != null, model.offline, savedCardUnavailable,
-                                                playbackActions.playSaved, playbackActions.playAllSaved, playbackActions.removeSaved, model::refreshSaved, back = { savedOpen = false },
-                                                retryBlocker = playbackActions.retryBlockerFor, retry = playbackActions.retrySaved)
-                                            else SettingsScreen(model, appearance, openSaved = { savedOpen = true }, offlineNote.takeIf { model.offline }) {
-                                                player?.stop(); player?.clearMediaItems(); model.disconnect()
-                                                recovery.resetOnDisconnect()
-                                                // Nothing from the server just left is shown again or kept on disk.
-                                                val disk = ArtworkStore.disk(context)
-                                                scope.launch(Dispatchers.IO) { forgetArtwork(disk) }
-                                                openOrigin = null; openId = null; closeArtist(); closeAlbum()
-                                                songList = LazyListState(); artistList = LazyListState(); albumList = LazyListState()
-                                                playlistList = LazyListState()
-                                                libraryBar = TopAppBarState(-Float.MAX_VALUE, 0f, 0f)
-                                                playerOpen = false; tab = Tab.Library; openedFromSearch = false
-                                                searchOpen = false; savedOpen = false
+                                            .then(if (stepPeek.active) Modifier.peekPage(stepPeek, open, entering, direction) else Modifier)) {
+                                            when (open) {
+                                                SettingsPage.Saved -> SavedCopies(savedLibrary, song.item?.mediaId, listPlaying, player != null, model.offline, savedCardUnavailable,
+                                                    playbackActions.playSaved, playbackActions.playAllSaved, playbackActions.removeSaved, model::refreshSaved, back = { settingsPage = null },
+                                                    retryBlocker = playbackActions.retryBlockerFor, retry = playbackActions.retrySaved)
+                                                SettingsPage.Bars -> BarsPage(appearance) { settingsPage = null }
+                                                null -> SettingsScreen(model, appearance, settingsPlace, open = { settingsPage = it }, offlineNote.takeIf { model.offline }) {
+                                                    player?.stop(); player?.clearMediaItems(); model.disconnect()
+                                                    recovery.resetOnDisconnect()
+                                                    // Nothing from the server just left is shown again or kept on disk.
+                                                    val disk = ArtworkStore.disk(context)
+                                                    scope.launch(Dispatchers.IO) { forgetArtwork(disk) }
+                                                    openOrigin = null; openId = null; closeArtist(); closeAlbum()
+                                                    songList = LazyListState(); artistList = LazyListState(); albumList = LazyListState()
+                                                    playlistList = LazyListState()
+                                                    libraryBar = TopAppBarState(-Float.MAX_VALUE, 0f, 0f)
+                                                    playerOpen = false; tab = Tab.Library; openedFromSearch = false
+                                                    searchOpen = false; settingsPage = null; settingsPlace.open = null
+                                                }
                                             }
                                         }
                                     }
@@ -976,7 +981,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                         withLyrics.takeIf { it.isNotEmpty() }?.let { SearchShortcut("With lyrics", "Shuffle ${artistSongCount(it.size)}", covers(it)) { playbackActions.playAll(it, true, "lyrics") } },
                                         remixes.takeIf { it.isNotEmpty() }?.let { SearchShortcut("Remixes", artistSongCount(it.size), covers(it)) { query = REMIXES; searchOpen = true } },
                                         saved.takeIf { it.isNotEmpty() }?.let { SearchShortcut("On this phone", artistSongCount(it.size), savedCovers(it, 3)) {
-                                            tab = Tab.Settings; savedOpen = true; savedFromSearch = true; openedFromSearch = false
+                                            tab = Tab.Settings; settingsPage = SettingsPage.Saved; savedFromSearch = true; openedFromSearch = false
                                         } },
                                     ) }
                                     SearchScreen(query, { query = it }, searchOpen, { searchOpen = it }, search.searching,

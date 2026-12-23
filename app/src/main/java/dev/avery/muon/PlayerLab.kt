@@ -8,7 +8,8 @@ import kotlin.math.pow
 enum class PlayerLayout { Today, New }
 
 /** [Tap]: in the tray until the cover is tapped, then on the cover while the tray shows the next song. */
-enum class ClosedLyrics { Tap, Tray, Cover, Off }
+/** With [Tap], lyrics start in the tray, and a tap on the cover moves them onto it and back. */
+enum class ClosedLyrics { Tray, Tap, Cover, Off }
 
 /** What stays under an open Lyrics or Up next. */
 enum class OpenLayout { Volume, NoVolume, Full }
@@ -72,11 +73,18 @@ internal fun playerLayoutLabel(choice: PlayerLayout) = when (choice) {
     PlayerLayout.New -> "New"
 }
 
+internal fun closedLyricsNote(choice: ClosedLyrics) = when (choice) {
+    ClosedLyrics.Tray -> "The current line, under the buttons"
+    ClosedLyrics.Tap -> "Tap the cover to move lyrics"
+    ClosedLyrics.Cover -> "Always over the cover"
+    ClosedLyrics.Off -> "The next song shows instead"
+}
+
 internal fun closedLyricsLabel(choice: ClosedLyrics) = when (choice) {
-    ClosedLyrics.Tap -> "Tap cover"
+    ClosedLyrics.Tap -> "Both"
     ClosedLyrics.Tray -> "Tray"
     ClosedLyrics.Cover -> "Cover"
-    ClosedLyrics.Off -> "Off"
+    ClosedLyrics.Off -> "Hidden"
 }
 
 internal fun openLayoutLabel(choice: OpenLayout) = when (choice) {

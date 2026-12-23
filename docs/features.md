@@ -34,11 +34,11 @@ With floating bars, the Search tab widens into a field. Tapped, it takes over th
 - **Now Playing:**
   - It takes its colours from the song's cover and, with **Blur** on, sits on a blurred copy of it.
   - Swipe the cover sideways to skip; drag the top down, or use Back, to put the player away.
-  - A tray at the bottom shows the line being sung, or the next song when there are no timed lyrics. A long line wraps over the next one's place. Tap the tray or pull it up for Lyrics or Up next. Upright phones only; sideways, tap the cover to show the lyrics on it. **Tap cover** in the Now Playing lab does that upright too.
+  - A tray at the bottom shows the line being sung, or the next song when there are no timed lyrics. A long line wraps over the next one's place. Tap the tray or pull it up for Lyrics or Up next. Upright phones only; sideways, tap the cover to show the lyrics on it. **Both** in the Now Playing lab does that upright too.
   - The sliders icon opens the **Now Playing lab**: **Layout** switches back to the older design (**Today**) and picks what stays under open lyrics and Up next; **Lyrics** tunes the size, dimming and blur of lyrics on the cover and open, with five looks for open ones; **Backdrop** tunes what moves behind it. Its **Hills** are map lines around the big shape, which can sit under the cover, in the corner or twice, and kicks ripple out from it (Android 13 and up).
   - It has a seek bar, previous, play/pause, next, shuffle and repeat, a media volume slider and a ⋮ for the song menu. The played part of the seek bar is a wave that rolls while the song plays, and it turns wavy in place while a track buffers.
   - Previous restarts the song; pressed again within three seconds, or in a song's first three seconds, it goes to the song before.
-  - **Lyrics** shows the lyrics Tauon has stored. With **Find synced lyrics online** on, timed lyrics from LRCLIB show first. The button stands out when the song has lyrics.
+  - **Lyrics** shows the lyrics Tauon has stored. With **Synced lyrics** on, timed lyrics from LRCLIB show first. The button stands out when the song has lyrics.
   - **Up next** shows what's playing and what's next. Drag to reorder when shuffle is off. Swipe a song left to remove it, or right to play it next. With shuffle on, only removing works.
 - **Shuffle and repeat:** Repeat cycles Off, All and One. Both settings are remembered.
 - **In the background:** playback carries on with the screen off, from the notification and the lock screen. Unplugging headphones pauses it.
@@ -59,21 +59,23 @@ With floating bars, the Search tab widens into a field. Tapped, it takes over th
 
 ## Settings
 
-- **Connection:** the server, Refresh library, and Disconnect. Disconnect stops playback and forgets the server, but saved copies are kept.
-- **Playback:** **Even out volume** plays songs at a similar loudness, using the ReplayGain tags in your music files. It turns loud songs down and never turns quiet ones up. It's off by default. Once it's on, **Loudness** sets how loud that is: **Quiet** (-18 LUFS), **Normal** (-14 LUFS) or **Loud** (-11 LUFS, the default). Louder levels turn songs down less, so more of the quieter songs stay as they are. See [tagging](#even-out-volume) below.
-- **Lyrics:** **Find synced lyrics online** looks songs up on LRCLIB (lrclib.net) and falls back to Tauon. It sends the title, artist, album and length, and it's off by default.
-- **Storage:** On this device, the played-song cache and its limit, download quality and the SD card switch.
-- **Appearance:**
-  - **Material You** takes colours from your wallpaper (Android 12 and later). **Muon** uses the app's own palette.
-  - **Pure black** makes dark mode backgrounds true black for OLED screens.
-  - **Theme** is **Auto**, **Light** or **Dark**. Auto follows the system.
-  - **Navigation bar** is **Floating**, the default, or **Edge to edge**. Floating adds **Bar width**, **Tab height**, **Corners**, **Distance from edge**, **Gap** and **Tab labels** (**All**, **Current** or **None**). **Bars** are **Separate** or **Joined** into one pane. **Slide between tabs** lets you drag along the tabs, and **Bounce** sets how springy that is, and how the big shape lands in the Library's header. **Tuck in while scrolling** folds the mini player beside the current tab.
-  - **Blur** puts Now Playing on its blurred cover, blurs the library behind the player and the song menu, and frosts the mini player and navigation bar in portrait. Turn it off if the app stutters. The library blur and frosted bars need Android 12 or newer.
-  - **Bar surface** makes the bars **Frosted**, **Tinted** or **Solid**. Frosted uses more battery. Floating bars on Android 17 QPR2 can also be **Liquid**, the default there: glass that bends what is behind its edges. Other phones start with Frosted. For Liquid, start from **Clear**, **Soft** or **Deep**, then set **Bend**, **Glass blur**, **Tint** and **Shine**.
-  - **Now Playing backdrop** picks what moves behind Now Playing: **Static**, **Topo**, **Shapes** or **Hills**, the default. The sliders icon in Now Playing opens the **Now Playing lab**, which tunes it while a song plays.
-- **About:** **Open-source licenses** lists the projects Muon is built on, with the full text of each license.
+Each row opens in place, one at a time, and shows its current choice while closed.
 
-## Even out volume
+- **Theme** is first: **Auto**, **Light** or **Dark**, always at hand. Auto follows the system. Opened, it has the rest:
+  - **Color:** **Material You** takes colors from your wallpaper (Android 12 and later). **Muon** uses the app's own palette.
+  - **Pure black** makes dark mode backgrounds true black for OLED screens.
+  - **Blur** puts Now Playing on its blurred cover, blurs the library behind the player and the song menu, and frosts the mini player and navigation bar in portrait. Turn it off if the app stutters. The library blur and frosted bars need Android 12 or newer.
+- **Tauon desktop:** the server's address, **Refresh library**, and **Disconnect**. Disconnect stops playback and forgets the server, but saved copies are kept.
+- **Bars** are **Frosted**, **Tinted** or **Solid**, and **Floating** (the default) or **Edge to edge**. Moving pictures show each one. Frosted uses more battery. Floating bars on Android 17 QPR2 can also be **Liquid**, the default there: glass that bends what is behind its edges. Other phones start with Frosted. **Adjust bars** opens the details:
+  - Floating bars have **Bar width**, **Tab height**, **Corners**, **Distance from edge**, **Gap** and **Tab labels** (**All**, **Current** or **None**). **Bars** there are **Separate** or **Joined** into one pane. **Slide between tabs** lets you drag along the tabs, and **Bounce** sets how springy that is, and how the big shape lands in the Library's header. **Tuck in while scrolling** folds the mini player beside the current tab.
+  - Liquid glass starts from **Clear**, **Soft** or **Deep**, then has **Bend**, **Glass blur**, **Tint** and **Shine**.
+- **Now Playing:** what moves behind the player: **Album blur**, **Topo**, **Shapes** or **Hills**, the default. **Lyrics on the player** sets where lyrics show before you open them: in the **Tray** (the default), **Both** (a tap on the cover moves them there and back), on the **Cover**, or **Hidden**. The sliders icon in Now Playing opens the **Now Playing lab**, which tunes the rest while a song plays.
+- **Even volume** plays songs at a similar loudness, using the ReplayGain tags in your music files. It turns loud songs down and never turns quiet ones up. It's off by default. Once it's on, **Loudness** sets how loud that is: **Quiet** (-18 LUFS), **Normal** (-14 LUFS) or **Loud** (-11 LUFS, the default). Louder levels turn songs down less, so more of the quieter songs stay as they are. See [tagging](#even-volume) below.
+- **Synced lyrics** looks songs up on LRCLIB (lrclib.net) and falls back to Tauon. It sends the title, artist, album and length, and it's off by default.
+- **Storage:** On this device, the played-song cache and its limit, download quality and the SD card switch.
+- **Open-source licenses** lists the projects Muon is built on, with the full text of each license.
+
+## Even volume
 
 This needs ReplayGain tags in the music files on the desktop; Muon can't measure loudness itself. Tag the library with a ReplayGain tool such as `rsgain`, and tag new songs as you add them. Songs without tags are turned down by the library's typical amount, so they stay close to their neighbours.
 

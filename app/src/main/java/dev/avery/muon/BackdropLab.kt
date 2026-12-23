@@ -187,7 +187,7 @@ private fun BackdropLab(appearance: AppearanceSettings, playing: Boolean) {
         if (style != BackdropStyle.Hills) LabSwitch("Focus zone", appearance.backdropFocusZone,
             supporting = "Softens lines behind text and seekbar") { appearance.chooseBackdropFocusZone(it) }
         LabSwitch("Soft line ink", appearance.backdropSoftInk,
-            supporting = "Shifts line colour off primary controls") { appearance.chooseBackdropSoftInk(it) }
+            supporting = "Shifts line color off primary controls") { appearance.chooseBackdropSoftInk(it) }
     }
     if (moving && !hasTide(style, shape))
         LabSwitch("Lower blur", appearance.backdropLowerBlur && glassSupported, enabled = glassSupported,

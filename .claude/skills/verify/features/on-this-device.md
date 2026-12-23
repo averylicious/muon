@@ -25,7 +25,7 @@ Preconditions:
 
 - Baseline state (README). At least one saved copy and one cached song exist (Settings shows `<n> downloads` and a used cache).
 
-- **Open it.** From Settings, tap the row. Run `untuck`, `tap Settings --exact`, then `tap "On this device"`. The header `On this device` and the summary line `<n> songs · <size> · this phone`.
+- **Open it.** From Settings, tap the row. Run `untuck`, `tap Settings --exact`, `tap Storage --exact`, then `tap "On this device"`. The header `On this device` and the summary line `<n> songs · <size> · this phone`.
 - **Filter.** Run `tap Downloads --exact`, then `ui`. `Downloads  clickable checked`, `All  … unchecked`, and the count line reads `<shown> of <total> songs`. Tap `Cached` and check its count; tap `All` to return.
 - **Search.** Run `tap "Search saved songs"`, `type blame`. Only matching copies remain. Run `tap "Clear search"`.
 - **Details.** Run `tap <title> --hold`. The sheet shows `Kept as`, `Stored on` and `Plays from`. Run `back`.
