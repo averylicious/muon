@@ -7,7 +7,6 @@ import kotlin.math.pow
 
 enum class PlayerLayout { Today, New }
 
-/** [Tap]: in the tray until the cover is tapped, then on the cover while the tray shows the next song. */
 /** With [Tap], lyrics start in the tray, and a tap on the cover moves them onto it and back. */
 enum class ClosedLyrics { Tray, Tap, Cover, Off }
 

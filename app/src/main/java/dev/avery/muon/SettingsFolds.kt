@@ -45,7 +45,7 @@ import kotlin.math.roundToInt
 enum class SettingsFold { Tauon, Bars, NowPlaying, Volume, Lyrics, Storage }
 
 /** A page a step below Settings. */
-enum class SettingsPage { Saved, Bars }
+enum class SettingsPage { Saved, Bars, Player }
 
 /** Where Settings was left. Kept above the page, which goes while another tab or a page below it shows. */
 @OptIn(ExperimentalMaterial3Api::class)

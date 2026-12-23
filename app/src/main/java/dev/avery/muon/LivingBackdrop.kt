@@ -415,6 +415,16 @@ internal fun ObserveBeatWhileStarted() {
     }
 }
 
+/** [NowPlayingBackdrop] as it is set up in [appearance]. */
+@Composable
+internal fun PlayerBackdrop(appearance: AppearanceSettings, url: String?, playing: Boolean, modifier: Modifier = Modifier, style: BackdropStyle = appearance.backdropStyle,
+    lowerBlur: Boolean = appearance.backdropLowerBlur, readingView: Boolean = false, coverPlace: () -> Rect?) =
+    NowPlayingBackdrop(url, style, appearance.backdropGround, appearance.backdropOpacity, appearance.backdropTaperSec, appearance.backdropPlayRiseSec,
+        appearance.backdropBeatReactive, appearance.backdropBeatPulse, appearance.backdropBeatSpeed, appearance.backdropPauseFade,
+        appearance.backdropPauseBlur, appearance.backdropPauseBlurDp, playing, modifier, focusZone = appearance.backdropFocusZone,
+        softInk = appearance.backdropSoftInk, lowerBlur = lowerBlur, readingView = readingView, shape = appearance.backdropShape,
+        hills = appearance.hillLook, coverPlace = coverPlace)
+
 /**
  * Full-screen Now Playing's ground. Pure black stays still and bare; with Blur off no cover is drawn,
  * so Static shows nothing and the other styles the tonal ground.

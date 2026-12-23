@@ -1143,9 +1143,9 @@ private fun ArtworkGesture(p: PlaybackUi, player: MediaController?, shown: Int,
     }
 }
 
-private val TransportHeight = 64.dp
-private val TransportSideWidth = 72.dp
-private val PlaySide = 80.dp
+internal val TransportHeight = 64.dp
+internal val TransportSideWidth = 72.dp
+internal val PlaySide = 80.dp
 
 @Composable
 private fun ExpressiveTransport(p: PlaybackUi, player: MediaController?, toggles: Boolean, playing: () -> Boolean,

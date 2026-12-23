@@ -457,7 +457,9 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
             var barsTaken by remember { mutableStateOf(false) }
             val barsLent = settingsPage == SettingsPage.Bars && tab == Tab.Settings
             val editing = barsLent && barsTaken
-            val miniShown = miniWanted && !editing
+            // The player's preview has none.
+            val barsAway = editing || settingsPage == SettingsPage.Player && tab == Tab.Settings
+            val miniShown = miniWanted && !barsAway
             val joined by animateFloatAsState(if (floating && connected && look.joined && miniWanted) 1f else 0f, motionSpatialFull(), label = "joined")
             val barHeights = remember { BarHeights() }
             val miniShape = remember(look.round) { { BarShape(look.round, BarPart.Upper, joinWhile(joined, tuck)) } }
@@ -572,7 +574,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                     val navBar: @Composable () -> Unit = {
                         // Floating, whole and unfaded, as glass can be neither cut nor faded: up from below the screen,
                         // lifting the mini player (FloatingStack) as their room grows.
-                        AnimatedVisibility(visible = connected && !rail && !editing,
+                        AnimatedVisibility(visible = connected && !rail && !barsAway,
                             enter = if (barsLent) EnterTransition.None else if (floating) expandVertically(motionSpatialFull(), expandFrom = Alignment.Top, clip = false) + slideInVertically(motionSpatial()) { it }
                                 else slideInVertically(motionSpatial()) { it } + fadeIn(motionShort()),
                             exit = if (barsLent) ExitTransition.None else if (floating) shrinkVertically(motionSpatialFull(), shrinkTowards = Alignment.Top, clip = false) + slideOutVertically(motionSpatial()) { it }
@@ -740,6 +742,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                                     val loan = BarsLoan(tab.ordinal, arrived = !entering && !leaving, barsTaken) { barsTaken = it }
                                                     BarsEditor(appearance, Tab.entries.map { it.name }, { TabIcon(Tab.entries[it]) }, face.takeIf { song.item != null }, loan.takeIf { !rail }) { settingsPage = null }
                                                 }
+                                                SettingsPage.Player -> PlayerPreview(appearance, song.item) { settingsPage = null }
                                                 null -> SettingsScreen(model, appearance, settingsPlace, open = { settingsPage = it }, offlineNote.takeIf { model.offline }) {
                                                     player?.stop(); player?.clearMediaItems(); model.disconnect()
                                                     recovery.resetOnDisconnect()
@@ -1073,14 +1076,8 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
             val tinted = MaterialTheme.colorScheme
             SideEffect { PlaybackBeat.tellDrums = appearance.backdropTellDrums }
             PlayerHost(sheet, open = playerShown, backdrop = { modifier ->
-                    NowPlayingBackdrop(song.item?.mediaMetadata?.artworkUri?.toString(), appearance.backdropStyle,
-                        appearance.backdropGround, appearance.backdropOpacity, appearance.backdropTaperSec,
-                        appearance.backdropPlayRiseSec, appearance.backdropBeatReactive,
-                        appearance.backdropBeatPulse, appearance.backdropBeatSpeed, appearance.backdropPauseFade,
-                        appearance.backdropPauseBlur, appearance.backdropPauseBlurDp, playback.ui.playing, modifier,
-                        focusZone = appearance.backdropFocusZone, softInk = appearance.backdropSoftInk,
-                        lowerBlur = appearance.backdropLowerBlur, readingView = playerView != PlayerView.Cover,
-                        shape = appearance.backdropShape, hills = appearance.hillLook,
+                    PlayerBackdrop(appearance, song.item?.mediaMetadata?.artworkUri?.toString(), playback.ui.playing, modifier,
+                        readingView = playerView != PlayerView.Cover,
                         coverPlace = { if (playerView == PlayerView.Cover) morph.bigCover else morph.smallCover ?: morph.bigCover })
                 }, morph = morph,
                 // The mini player as the panel starts, in the cover's colours. Under glass that is its

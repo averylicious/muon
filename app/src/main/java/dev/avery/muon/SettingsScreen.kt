@@ -73,7 +73,7 @@ internal fun SettingsScreen(model: LibraryModel, appearance: AppearanceSettings,
             Column(verticalArrangement = Arrangement.spacedBy(FoldSpacing)) {
                 TauonFold(place, model) { confirmDisconnect = true }
                 BarsFold(place, appearance) { open(SettingsPage.Bars) }
-                NowPlayingFold(place, appearance)
+                NowPlayingFold(place, appearance) { open(SettingsPage.Player) }
                 VolumeFold(place)
                 LyricsFold(place)
                 StorageFold(place, openSaved = { open(SettingsPage.Saved) }, clearPlayed = { confirmClearPlayed = true }) { confirmClear = true }
@@ -171,7 +171,7 @@ private fun BarsFold(place: SettingsPlace, appearance: AppearanceSettings, adjus
 }
 
 @Composable
-private fun NowPlayingFold(place: SettingsPlace, appearance: AppearanceSettings) {
+private fun NowPlayingFold(place: SettingsPlace, appearance: AppearanceSettings, preview: () -> Unit) {
     val lab = appearance.playerLab
     val backdrop = backdropStyleLabel(appearance.backdropStyle)
     SettingsFoldCard(place, SettingsFold.NowPlaying, "music", "Now Playing",
@@ -182,13 +182,14 @@ private fun NowPlayingFold(place: SettingsPlace, appearance: AppearanceSettings)
             ClosedLyrics.Off -> "no lyrics"
         }) {
         FoldLabel("Backdrop")
-        BackdropPictures(appearance)
+        BackdropPictures(appearance.backdropStyle, height = 88.dp, appearance::chooseBackdropStyle)
         FoldNote(backdropStyleNote(appearance.backdropStyle))
         if (lab.new) {
             FoldLabel("Lyrics on the player")
             ClosedLyricsPictures(lab.closed) { appearance.changePlayerLab(lab.copy(closed = it)) }
             FoldNote(closedLyricsNote(lab.closed))
         }
+        FoldButton("Preview", Modifier.fillMaxWidth(), onClick = preview)
     }
 }
 
