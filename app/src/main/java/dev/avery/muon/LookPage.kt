@@ -25,15 +25,14 @@ internal fun barChoices(appearance: AppearanceSettings, sdk: Int = Build.VERSION
         effectiveBarSurface(appearance.barSurface, Expressive.blur, sdk, liquid), frostedAvailable(Expressive.blur, sdk), liquid)
 }
 
-private enum class LookFine { Bars, Glass }
-
 /** Everything about how Muon looks, a step below Settings. */
 @Composable
 internal fun LookPage(appearance: AppearanceSettings, back: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val bars = barChoices(appearance)
     val floating = appearance.navBar == NavBarStyle.Floating
-    var fine by rememberSaveable { mutableStateOf<LookFine?>(null) }
+    var barsOpen by rememberSaveable { mutableStateOf(false) }
+    var glassOpen by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp + LocalUnderBars.current),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -59,11 +58,9 @@ internal fun LookPage(appearance: AppearanceSettings, back: () -> Unit) {
         val liquid = bars.shown == BarSurface.Liquid
         if (floating) Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
             FoldCard("tune", "Adjust bars", "${(appearance.floatWidth * 100).roundToInt()}% wide, ${appearance.floatTabHeight} dp tabs",
-                open = fine == LookFine.Bars, first = true, last = !liquid || fine == LookFine.Glass,
-                toggle = { fine = if (fine == LookFine.Bars) null else LookFine.Bars }) { BarRows(appearance) }
+                open = barsOpen, first = true, last = !liquid || glassOpen, toggle = { barsOpen = !barsOpen }) { BarRows(appearance) }
             if (liquid) FoldCard("blur", "Adjust glass", "${appearance.liquid.blurDp.roundToInt()} dp blur, ${(appearance.liquid.tint * 100).roundToInt()}% tint",
-                open = fine == LookFine.Glass, first = fine == LookFine.Bars, last = true,
-                toggle = { fine = if (fine == LookFine.Glass) null else LookFine.Glass }) { SettingsGroup { LiquidRows(appearance, 0, 5) } }
+                open = glassOpen, first = barsOpen, last = true, toggle = { glassOpen = !glassOpen }) { SettingsGroup { LiquidRows(appearance, 0, 5) } }
         }
         LookCard("Now Playing backdrop") {
             BackdropPictures(appearance)
