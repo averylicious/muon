@@ -20,10 +20,12 @@ import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
 import kotlin.math.ceil
 
 /**
@@ -84,6 +86,19 @@ internal val GLASS_BLUR: Dp = 32.dp
  * them; zero where the scaffold keeps the bars' space free.
  */
 internal val LocalUnderBars = compositionLocalOf { 0.dp }
+
+/** The height of the status bar above a page, which a page's picture may reach up into ([reachingUp]). */
+internal val LocalAbovePage = compositionLocalOf { 0.dp }
+
+/**
+ * Extends this up by [room], for pages padded down by as much. A page that fades is drawn into a picture of its
+ * own bounds, which would cut off whatever stood above them.
+ */
+internal fun Modifier.reachingUp(room: Dp): Modifier = layout { measurable, constraints ->
+    val up = room.roundToPx()
+    val placeable = measurable.measure(constraints.offset(vertical = up))
+    layout(placeable.width, placeable.height - up) { placeable.place(0, -up) }
+}
 
 /** The [effectiveBarSurface] in force, for surfaces drawn deep inside a page. */
 internal val LocalBarSurface = compositionLocalOf { BarSurface.Solid }

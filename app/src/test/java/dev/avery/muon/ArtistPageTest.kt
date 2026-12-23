@@ -41,4 +41,22 @@ class ArtistPageTest {
         assertEquals(album.key, fromGrid.key)
         assertEquals(LibraryMotion.Back, libraryMotion(fromGrid, LibraryPage.Top))
     }
+
+    @Test fun thePictureRunsOffTheTopCornerAndTheNameStandsClearBelowIt() {
+        for ((width, above) in listOf(360f to 24f, 412f to 48f, 800f to 24f)) {
+            val corner = cornerPicture(width, above)
+            assertTrue(corner.top < -above)
+            assertTrue(corner.past > 0f)
+            // Its start edge leaves room for Back, and the name begins under its lowest point.
+            assertTrue(width + corner.past - corner.side > 56f)
+            assertTrue(corner.nameTop > corner.top + corner.side)
+        }
+    }
+
+    @Test fun theStatusBarDoesNotMoveThePictureInTheWindow() {
+        val low = cornerPicture(412f, 24f)
+        val high = cornerPicture(412f, 48f)
+        assertEquals(low.top + 24f, high.top + 48f, 0.01f)
+        assertEquals(low.side, high.side, 0f)
+    }
 }

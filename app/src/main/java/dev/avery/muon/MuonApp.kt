@@ -15,6 +15,7 @@ import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.app.ActivityCompat
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -576,6 +577,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                     // still scroll clear of them.
                     val direction = LocalLayoutDirection.current
                     CompositionLocalProvider(LocalUnderBars provides if (underBars) padding.calculateBottomPadding() else 0.dp,
+                        LocalAbovePage provides padding.calculateTopPadding(),
                         LocalBarSurface provides surface, LocalBarsDrop provides barsDrop,
                         LocalQueueSong provides playbackActions.queueFromSwipe.takeIf { player != null && connected },
                         LocalMenuIcon provides painterResource(iconRes("more"))) {
@@ -586,12 +588,13 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                         .fillMaxSize()) {
                         // It says so itself, in its lists, and shows when Tauon is being asked.
                         val offlineLibrary = model.offline && tab == Tab.Library
-                        AnimatedVisibility(controllerError != null,
+                        AnimatedVisibility(controllerError != null, Modifier.zIndex(1f),
                             enter = expandVertically(motionSpatialFull()) + fadeIn(motionShort()),
                             exit = shrinkVertically(motionSpatialFull()) + fadeOut(motionShort())) {
                             ErrorCard(controllerError.orEmpty())
                         }
-                        AnimatedVisibility(connected && model.error != null && tab != Tab.Settings && !offlineLibrary,
+                        // Over a page's picture that reaches up ([reachingUp]).
+                        AnimatedVisibility(connected && model.error != null && tab != Tab.Settings && !offlineLibrary, Modifier.zIndex(1f),
                             enter = expandVertically(motionSpatialFull()) + fadeIn(motionShort()),
                             exit = shrinkVertically(motionSpatialFull()) + fadeOut(motionShort())) {
                             // Without Android 17's local network access, Retry cannot help: the card asks for it instead.
@@ -627,7 +630,8 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                 throw cancelled
                             }
                         }
-                        screenTransition.AnimatedContent(transitionSpec = {
+                        val above = LocalAbovePage.current
+                        screenTransition.AnimatedContent(Modifier.reachingUp(above), transitionSpec = {
                             if (tabPeek.active) peekStepTransform(forward = targetState != Tab.Library)
                             // From Connect, the page comes up around the shape on its way to the header.
                             else if (initialState == null) (fadeIn(motionMedium()) +
@@ -640,7 +644,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                             val tabLeaving = transition.targetState != EnterExitState.Visible
                             val tabEntering = !tabLeaving && transition.currentState != transition.targetState
                             Box(Modifier.fillMaxSize().leaving(tabLeaving)
-                                .then(if (tabPeek.active) Modifier.peekPage(tabPeek, shown, tabEntering, direction) else Modifier)) {
+                                .then(if (tabPeek.active) Modifier.peekPage(tabPeek, shown, tabEntering, direction) else Modifier).padding(top = above)) {
                             when (shown) {
                                 null -> ConnectScreen(model, art, sideways = rail, ::allowLocalNetwork)
                                 Tab.Settings -> {
@@ -752,7 +756,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                     }
                                     SharedTransitionLayout {
                                     val shared = this
-                                    pageTransition.AnimatedContent(contentKey = { it.key },
+                                    pageTransition.AnimatedContent(Modifier.reachingUp(above), contentKey = { it.key },
                                         transitionSpec = { libraryPageTransform(shift, backGesture = peek.active) }) { shown ->
                                         val leaving = transition.targetState != EnterExitState.Visible
                                         val entering = !leaving && transition.currentState != transition.targetState
@@ -762,7 +766,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                         // gesture (BackPeek.active).
                                         CompositionLocalProvider(LocalSharedMotion provides if (peek.active) null else SharedMotion(shared, this)) {
                                         Box(Modifier.fillMaxSize().leaving(leaving)
-                                            .then(if (peek.active) Modifier.peekPage(peek, shown, entering, direction) else Modifier)) {
+                                            .then(if (peek.active) Modifier.peekPage(peek, shown, entering, direction) else Modifier).padding(top = above)) {
                                             when (shown) {
                                                 is LibraryPage.Album -> {
                                                     val album = keptWhileLeaving(closing,

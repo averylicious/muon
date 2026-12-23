@@ -15,6 +15,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -211,7 +212,7 @@ internal class CoverFrames<T : Any> {
 
 /** [seed] is the album's [coverSeed], for the hills it shows without a picture. */
 @Composable
-internal fun Artwork(url: String?, modifier: Modifier = Modifier, seed: Int = url.hashCode()) {
+internal fun Artwork(url: String?, modifier: Modifier = Modifier, seed: Int = url.hashCode(), mask: ShapeMask? = null) {
     val request = url?.let { ArtworkIdentities.request(it) }
     val frames = remember { CoverFrames<ImageBitmap>() }
     // Seeded from the cache during composition so art already decoded draws in the same frame
@@ -252,11 +253,18 @@ internal fun Artwork(url: String?, modifier: Modifier = Modifier, seed: Int = ur
     }
     val hills = rememberHillColors()
     val ground = MaterialTheme.colorScheme.surfaceVariant
+    val cover = remember(mask) { mask?.Cover() }
     Box(modifier.fillMaxSize().onSizeChanged { side.intValue = minOf(it.width, it.height) }.drawBehind {
-        drawRect(ground)
-        val progress = frames.progress
-        frames.leaving?.let { drawFrame(it.art, 1f - progress, hills, seed, frames.missing) }
-        drawFrame(frames.shown.art, progress, hills, seed, frames.missing)
+        fun DrawScope.layers() {
+            drawRect(ground)
+            val progress = frames.progress
+            frames.leaving?.let { drawFrame(it.art, 1f - progress, hills, seed, frames.missing) }
+            drawFrame(frames.shown.art, progress, hills, seed, frames.missing)
+        }
+        val art = frames.shown.art
+        if (mask == null || cover == null) layers()
+        else if (art != null && frames.leaving == null && mask.fits(size)) with(cover) { draw(art) }
+        else clipPath(with(mask) { path(size) }) { layers() }
     })
 }
 

@@ -1,5 +1,6 @@
 package dev.avery.muon
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -16,12 +17,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 
 /**
@@ -37,8 +40,8 @@ internal fun ArtistPage(artist: LibraryArtist?, name: String, albums: List<Libra
     val playable = artist?.tracks?.any { it.playable } == true && ready
     ArtistFrame(artist?.name ?: name, artist?.let { artistSummary(albums.size, it.tracks.size) }, playable, state, backLabel, back, playAll,
         picture = {
-            ArtistAvatar(artist ?: LibraryArtist("", name, emptyList()), side = it, endpoint = endpoint,
-                modifier = artist?.let { shown -> sharedPicture(artistPictureKey(shown.key)) } ?: Modifier)
+            if (artist != null) ArtistAvatar(artist, side = it, endpoint = endpoint,
+                modifier = sharedPicture(artistPictureKey(artist.key)), shape = artistShape(artist.key), covers = 1)
         },
         buttons = { PlayAllButtons(playable, playAll, artist?.tracks.orEmpty(), endpoint, it, saveKey) }) {
         if (artist == null) {
@@ -71,7 +74,22 @@ internal fun ArtistPage(artist: LibraryArtist?, name: String, albums: List<Libra
     }
 }
 
-/** An artist's page around its [content]. A null [summary] is not yet known. [buttons] is as in [AlbumFrame]. */
+/** Where an artist's picture stands, in dp from the page's top end corner; it runs off both edges. */
+internal data class CornerPicture(val side: Float, val past: Float, val top: Float) {
+    /** Where the name starts, just clear of the picture. */
+    val nameTop: Float get() = top + side + 4f
+}
+
+/** [above] is the status bar's height, which the picture reaches up under. */
+internal fun cornerPicture(width: Float, above: Float): CornerPicture {
+    val unit = minOf(width, 440f)
+    return CornerPicture(side = 0.984f * unit, past = 0.215f * unit, top = -0.287f * unit - above)
+}
+
+/**
+ * An artist's page around its [content], under their picture in the top corner, which scrolls with it. A null
+ * [summary] is not yet known. [buttons] is as in [AlbumFrame].
+ */
 @Composable
 internal fun ArtistFrame(name: String, summary: String?, playable: Boolean, state: LazyListState, backLabel: String, back: () -> Unit,
     playAll: (shuffle: Boolean) -> Unit, picture: @Composable (side: Dp) -> Unit, buttons: @Composable (PaddingValues) -> Unit,
@@ -79,18 +97,33 @@ internal fun ArtistFrame(name: String, summary: String?, playable: Boolean, stat
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // Sideways, Play and Shuffle join the name's column, so the albums and songs start higher.
         val sideways = sidewaysLayout(maxWidth.value, maxHeight.value)
+        val above = LocalAbovePage.current
+        val corner = cornerPicture(maxWidth.value, above.value)
+        if (!sideways) {
+            // Behind the list rather than in it, as the list is cut off below the status bar.
+            Box(Modifier.align(Alignment.TopEnd).offset(x = corner.past.dp).offset {
+                val header = state.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "header" }
+                IntOffset(0, corner.top.dp.roundToPx() + (header?.let { it.offset - BACK_ROW.roundToPx() } ?: -corner.side.dp.roundToPx()))
+            }) { picture(corner.side.dp) }
+            // Keeps the status bar's icons readable on any cover, and is lost on the page's own ground.
+            val ground = MaterialTheme.colorScheme.background
+            Spacer(Modifier.fillMaxWidth().offset(y = -above).height(above + 12.dp)
+                .background(Brush.verticalGradient(0f to ground.copy(alpha = 0.7f), 0.6f to ground.copy(alpha = 0.5f), 1f to ground.copy(alpha = 0f))))
+        }
         LazyColumn(Modifier.fillMaxSize(), state = state,
             contentPadding = PaddingValues(bottom = 16.dp + LocalUnderBars.current + PAGE_TOOLBAR_ROOM)) {
             item(key = "back", contentType = "back") {
-                IconButton(onClick = back, modifier = Modifier.padding(start = 8.dp)
+                IconButton(onClick = back, modifier = Modifier.height(BACK_ROW).padding(start = 8.dp)
                     .semantics { contentDescription = backLabel }) { MuonIcon("back") }
             }
             item(key = "header", contentType = "header") {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    picture(96.dp)
-                    Column(Modifier.weight(1f).padding(start = 16.dp)) {
-                        Text(artistLabel(name), style = MaterialTheme.typography.headlineMedium,
-                            fontWeight = FontWeight.Medium, maxLines = 3, overflow = TextOverflow.Ellipsis,
+                Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp)
+                    .padding(top = if (sideways) 8.dp else (corner.nameTop - BACK_ROW.value).coerceAtLeast(8f).dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    if (sideways) picture(96.dp)
+                    Column(Modifier.weight(1f).padding(start = if (sideways) 16.dp else 0.dp)) {
+                        Text(artistLabel(name), style = if (sideways) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.displayMedium,
+                            fontWeight = if (sideways) FontWeight.Medium else FontWeight.Bold, maxLines = 3, overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.semantics { heading() })
                         if (summary != null) Text(summary,
                             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -105,6 +138,8 @@ internal fun ArtistFrame(name: String, summary: String?, playable: Boolean, stat
         PageToolbar(state, actionsIndex = pageActionsIndex(sideways), enabled = playable, backLabel = backLabel, back = back, playAll = playAll)
     }
 }
+
+private val BACK_ROW = 48.dp
 
 @Composable
 internal fun SectionHeading(text: String) {
