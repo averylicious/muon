@@ -176,7 +176,7 @@ private class PacedSaveSession(
             cancelled = true
             !dispatchingWave
         }
-        if (stopNow) finish(SaveStopReason.Cancelled)
+        if (stopNow) finish(SaveStopReason.Cancelled) else store.saveDelivery.cancel()
     }
 
     private fun onMain(action: () -> Unit) {
@@ -317,6 +317,8 @@ private class PacedSaveSession(
             return
         }
 
+        // Cancelled while this wave was being prepared, before there was anything to retire.
+        if (synchronized(lock) { cancelled }) store.saveDelivery.cancel()
         requests.forEachIndexed { index, (request, _) ->
             val token = tokens[index]
             if (store.saveDelivery.pending(token)) {
@@ -341,8 +343,8 @@ private class PacedSaveSession(
             totalUnconfirmed += waveResult.unconfirmed
             totalRefused += waveResult.refused
             when {
-                remaining.isEmpty() -> stopReason = SaveStopReason.Done
                 cancelled -> stopReason = SaveStopReason.Cancelled
+                remaining.isEmpty() -> stopReason = SaveStopReason.Done
                 waveResult.accepted == 0 -> stopReason = SaveStopReason.Done
                 !shelf.available() -> stopReason = SaveStopReason.CardUnavailable
                 consecutiveFailures >= SAVE_MAX_CONSECUTIVE_FAILURES -> stopReason = SaveStopReason.RepeatedFailures

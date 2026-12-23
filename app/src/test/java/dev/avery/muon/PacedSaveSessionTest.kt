@@ -234,6 +234,29 @@ class PacedSaveSessionTest {
         assertTrue("No second wave is queued after Clear downloads", drain().filter { it.action == DownloadService.ACTION_ADD_DOWNLOAD }.isEmpty())
     }
 
+    @Test fun savesStillOnTheirWayWhenDownloadsAreClearedAddNothing() {
+        val service = service()
+        drain()
+        val tracks = (1..(SAVE_WINDOW_COUNT * 2)).map { i -> TauonTrack(i.toLong(), "Song $i", "Artist", "Album", 120_000, true, false) }
+        OfflineStore.add(app, ServerEndpoint.parse("192.168.1.20"), tracks, batchKey = "playlist:late")
+        awaitSaver()
+        val firstWave = drain().filter { it.action == DownloadService.ACTION_ADD_DOWNLOAD }
+        assertEquals(SAVE_WINDOW_COUNT, firstWave.size)
+        val (early, late) = firstWave.withIndex().partition { it.index < 2 }
+        early.forEach { (i, intent) -> service.get().onStartCommand(intent, 0, i + 1) }
+
+        OfflineStore.removeAll(app)
+        awaitSaver()
+        late.forEach { (i, intent) -> service.get().onStartCommand(intent, 0, i + 1) }
+        awaitSettledAndDrain(phone.manager)
+        awaitSaver()
+
+        assertTrue("${countDownloads()} rows", countDownloads() <= early.size)
+        assertFalse(store.savePreparation.get())
+        assertFalse(store.saveDelivery.busy)
+        assertTrue("No second wave", drain().none { it.action == DownloadService.ACTION_ADD_DOWNLOAD })
+    }
+
     @Test fun pausedManagerIdleDoesNotFloodNextWaveUntilDownloadsResume() {
         val service = service()
         phone.manager.pauseDownloads()
