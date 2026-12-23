@@ -222,7 +222,7 @@ internal fun BackdropPictures(appearance: AppearanceSettings) {
                         }
                     }
                     BackdropStyle.Hills -> {
-                        rings.forEachIndexed { i, ring -> drawPath(ring, colors.primary, alpha = 0.35f + 0.65f * ripple(at / RIPPLE_SEC - 0.1f * i), style = line) }
+                        rings.forEachIndexed { i, ring -> drawPath(ring, colors.primary, alpha = 0.35f + 0.65f * ripple(at / PICTURE_RIPPLE_SEC - 0.1f * i), style = line) }
                         rotate(at / 40f * 360f, Offset(60f, 14f)) { drawPath(hill, colors.primary) }
                     }
                 }
@@ -231,7 +231,7 @@ internal fun BackdropPictures(appearance: AppearanceSettings) {
     }
 }
 
-private const val RIPPLE_SEC = 4f
+private const val PICTURE_RIPPLE_SEC = 4f
 
 private fun ripple(phase: Float): Float {
     val t = phase.mod(1f)
