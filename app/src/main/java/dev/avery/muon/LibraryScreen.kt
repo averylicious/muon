@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
@@ -281,41 +282,73 @@ internal fun PlaylistRows(playlists: List<TauonPlaylist>, loading: Boolean, stat
 }
 
 /**
- * [artists] is null while the library is still being grouped or sorted. Each row is announced by the
- * artist's full name; the avatar is decoration.
+ * [artists] is null while the library is still being grouped or sorted.
  *
- * [state] is owned by the caller so the position outlives an open artist page. Rows are keyed, so a
- * refresh that moved the first visible artist finds it again; one that removed it keeps the index,
- * within the new length. The loading and empty message deliberately scrolls with its own state: a
- * moment of loading would otherwise clamp the kept position to its single row.
+ * [state] is owned by the caller so the position outlives an open artist page. The loading and empty message
+ * deliberately scrolls with its own state: a moment of loading would otherwise clamp the kept position to its
+ * single row.
  */
 @Composable
-internal fun ArtistRows(artists: List<LibraryArtist>?, loading: Boolean, state: LazyListState,
+internal fun ArtistsView(artists: List<LibraryArtist>?, loading: Boolean, state: LazyListState, order: ArtistOrder,
     endpoint: ServerEndpoint? = null, open: (LibraryArtist) -> Unit) {
     if (artists.isNullOrEmpty()) EmptyMessageList(
         if (loading || artists == null) "Loading artists…" else "No artists yet. Add music in Tauon, then refresh.")
-    else ArtistList(artists, { it.key }, { it.name }, { it.tracks.size }, state,
-        picture = { ArtistAvatar(it, endpoint = endpoint, modifier = sharedPicture(artistPictureKey(it.key))) }, open = open)
+    else ArtistTiles(artists, { it.key }, { it.name }, { it.tracks.size }, state, podium = order == ArtistOrder.MostSongs,
+        picture = { artist, side, shape -> ArtistAvatar(artist, side, endpoint, sharedPicture(artistPictureKey(artist.key)), shape, covers = 1) },
+        open = open)
 }
 
-/** [lead] stands above the artists and scrolls with them. */
+internal val ARTIST_TILE_INSET = 5.dp
+
+/**
+ * Artists in cookie shapes, each its own everywhere it is listed. With [podium] the first ones stand largest
+ * ([artistTiers]). [lead] adds exactly [leadItems] items above them, which scroll with them.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun <A : Any> ArtistList(artists: List<A>, key: (A) -> String, name: (A) -> String, songs: (A) -> Int, state: LazyListState,
-    picture: @Composable (A) -> Unit, lead: LazyListScope.() -> Unit = {}, open: (A) -> Unit) {
-    LazyColumn(Modifier.fillMaxSize().scrollIndicator(rememberScrollIndicator(state),
-        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f), bottomInset = LocalUnderBars.current), state = state,
-        contentPadding = PaddingValues(bottom = 12.dp + LocalUnderBars.current)) {
-        lead()
-        items(artists, key = key, contentType = { "artist" }) { artist ->
-            ListItem(
-                onClick = { open(artist) },
-                supportingContent = { Text(artistSongCount(songs(artist))) },
-                leadingContent = { picture(artist) },
-                colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.background),
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.semantics { onClick(label = "Open artist") { open(artist); true } },
-            ) { Text(artistLabel(name(artist)), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+internal fun <A : Any> ArtistTiles(artists: List<A>, key: (A) -> String, name: (A) -> String, songs: (A) -> Int, state: LazyListState,
+    podium: Boolean, picture: @Composable (A, Dp, Shape) -> Unit, leadItems: Int = 0, lead: LazyListScope.() -> Unit = {}, open: (A) -> Unit) {
+    // Shared by every tile, so scrolling builds no paths.
+    val shapes = listOf(MaterialShapes.Cookie9Sided.toShape(), MaterialShapes.Cookie4Sided.toShape(),
+        MaterialShapes.Cookie12Sided.toShape(), MaterialShapes.Cookie6Sided.toShape())
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val width = maxWidth - ARTIST_TILE_INSET * 2
+        val columns = artistColumns(width.value, LocalDensity.current.fontScale)
+        val tiers = remember(artists, podium, columns) { artistTiers(artists, podium, columns) }
+        val starts = remember(tiers) { rowStarts(tiers.map { it.size }) }
+        KeepPlace(state, leadItems, starts, columns.rest)
+        LazyColumn(Modifier.fillMaxSize().scrollIndicator(rememberScrollIndicator(state),
+            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f), bottomInset = LocalUnderBars.current), state = state,
+            contentPadding = PaddingValues(start = ARTIST_TILE_INSET, end = ARTIST_TILE_INSET, bottom = 12.dp + LocalUnderBars.current)) {
+            lead()
+            itemsIndexed(tiers, key = { _, tier -> "artists:" + key(tier.first()) },
+                contentType = { i, _ -> if (podium) minOf(i, 2) else 1 }) { i, tier ->
+                val rank = if (podium) minOf(i, 2) else 1
+                val across = when (rank) { 0 -> columns.first; 1 -> columns.second; else -> columns.rest }
+                val cell = width / across
+                // An unfinished row stands in the middle, as the rows above do.
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                    tier.forEach { artist ->
+                        ArtistTile(name(artist), songs(artist), rank, Modifier.width(cell), { open(artist) }) {
+                            picture(artist, cell - ARTIST_TILE_INSET * 2, shapes[Math.floorMod(key(artist).hashCode(), shapes.size)])
+                        }
+                    }
+                }
+            }
         }
+    }
+}
+
+@Composable
+private fun ArtistTile(name: String, songs: Int, rank: Int, modifier: Modifier, open: () -> Unit, picture: @Composable () -> Unit) {
+    val type = MaterialTheme.typography
+    Column(modifier.then(springyClick("Open artist", RoundedCornerShape(24.dp), open)).padding(ARTIST_TILE_INSET),
+        horizontalAlignment = Alignment.CenterHorizontally) {
+        picture()
+        Text(artistLabel(name), style = when (rank) { 0 -> type.titleLarge; 1 -> type.titleSmall; else -> type.labelMedium },
+            fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+        Text(artistSongCount(songs), style = if (rank == 0) type.bodyMedium else type.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -324,16 +357,16 @@ internal fun <A : Any> ArtistList(artists: List<A>, key: (A) -> String, name: (A
  * Tauon has no artist photos. With no covers it falls back to initials, or a generic artist icon for a
  * blank name.
  *
- * [side] is the circle's width; only the initials' circle grows with the font scale.
+ * [side] is its width; only the initials' circle grows with the font scale.
  */
 @Composable
 internal fun ArtistAvatar(artist: LibraryArtist, side: Dp = 40.dp, endpoint: ServerEndpoint? = null,
-    modifier: Modifier = Modifier) {
-    val covers = remember(artist.key, artist.tracks.size, endpoint, side) {
+    modifier: Modifier = Modifier, shape: Shape = CircleShape, covers: Int = artistCovers(side)) {
+    val shown = remember(artist.key, artist.tracks.size, endpoint, covers) {
         if (endpoint == null) emptyList()
-        else artistCoverTracks(artist, artistCovers(side)).map { endpoint.url("/api1/pic/medium/${it.id}") }
+        else artistCoverTracks(artist, covers).map { endpoint.url("/api1/pic/medium/${it.id}") }
     }
-    ArtistPicture(artist.key, artist.name, covers, side, modifier)
+    ArtistPicture(artist.key, artist.name, shown, side, modifier, shape)
 }
 
 /** How many covers a circle this wide has room for. */
@@ -341,9 +374,10 @@ internal fun artistCovers(side: Dp): Int = if (side >= 64.dp) 4 else 1
 
 /** [ArtistAvatar], given its [covers], at most [artistCovers] of them. */
 @Composable
-internal fun ArtistPicture(key: String, name: String, covers: List<String>, side: Dp, modifier: Modifier = Modifier) {
+internal fun ArtistPicture(key: String, name: String, covers: List<String>, side: Dp, modifier: Modifier = Modifier,
+    shape: Shape = CircleShape) {
     if (covers.isNotEmpty()) {
-        CoverMosaic(covers, modifier.size(side).clip(CircleShape).clearAndSetSemantics {})
+        CoverMosaic(covers, modifier.size(side).clip(shape).clearAndSetSemantics {})
         return
     }
     val colors = MaterialTheme.colorScheme
@@ -356,8 +390,8 @@ internal fun ArtistPicture(key: String, name: String, covers: List<String>, side
     val initials = artistInitials(name)
     // Grows with the text so the initials fit, but from 64 dp only a little: doubled, the circle would
     // squeeze the name beside it into a column.
-    val scaled = side * LocalDensity.current.fontScale.coerceIn(1f, if (large) 1.25f else 2f)
-    Box(modifier.size(scaled).clip(CircleShape).background(container).clearAndSetSemantics {},
+    val scaled = if (shape === CircleShape) side * LocalDensity.current.fontScale.coerceIn(1f, if (large) 1.25f else 2f) else side
+    Box(modifier.size(scaled).clip(shape).background(container).clearAndSetSemantics {},
         contentAlignment = Alignment.Center) {
         CompositionLocalProvider(LocalContentColor provides content) {
             if (initials.isEmpty()) MuonIcon("artist", Modifier.size(side / 2))

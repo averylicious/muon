@@ -8,13 +8,9 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyGridScope
-import androidx.compose.foundation.lazy.grid.LazyGridState
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -26,6 +22,7 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,42 +47,81 @@ internal fun LibraryAlbum.face(endpoint: ServerEndpoint?) = AlbumFace(key, title
 
 /**
  * [albums] is null while the library is still being grouped or sorted. [state] is owned by the caller
- * so the position outlives an open album. [recent] leads the grid as Jump back in when there are
+ * so the position outlives an open album. [recent] leads the view as Jump back in when there are
  * enough of them.
  */
 @Composable
-internal fun AlbumGrid(albums: List<LibraryAlbum>?, loading: Boolean, endpoint: ServerEndpoint?,
-    state: LazyGridState, recent: List<LibraryAlbum> = emptyList(), sortBar: (@Composable () -> Unit)? = null,
+internal fun AlbumsView(albums: List<LibraryAlbum>?, loading: Boolean, endpoint: ServerEndpoint?,
+    state: LazyListState, recent: List<LibraryAlbum> = emptyList(), sortBar: @Composable () -> Unit,
     open: (LibraryAlbum) -> Unit) {
     if (albums.isNullOrEmpty()) EmptyMessageList(
         if (loading || albums == null) "Loading albums…" else "No albums yet. Add music in Tauon, then refresh.")
-    else AlbumTiles(albums, { it.key }, { it.face(endpoint) }, state, lead = {
-        if (recent.size >= RECENT_ALBUMS_SHOWN_FROM) jumpBackIn(recent, endpoint, open)
-        sortBar?.let { bar -> item(key = "sort", span = { GridItemSpan(maxLineSpan) }, contentType = "sort") { bar() } }
-    }, open)
+    else {
+        val jump = recent.size >= RECENT_ALBUMS_SHOWN_FROM
+        AlbumTiles(albums, { it.key }, { it.face(endpoint) }, state, leadItems = if (jump) 2 else 1, lead = {
+            if (jump) jumpBackIn(recent, endpoint, open)
+            item(key = "sort", contentType = "sort") { sortBar() }
+        }, open)
+    }
 }
 
-/** [lead] stands above the tiles and scrolls with them. */
+internal val ALBUM_TILE_INSET = 5.dp
+
+/**
+ * Covers in two sizes ([mixedRows]). Each row is an ordinary list item, so opening, Back and the kept position
+ * work as in any list. [lead] adds exactly [leadItems] items above the tiles, which scroll with them.
+ */
 @Composable
-internal fun <A : Any> AlbumTiles(albums: List<A>, key: (A) -> String, face: (A) -> AlbumFace, state: LazyGridState,
-    lead: LazyGridScope.() -> Unit, open: (A) -> Unit) {
-    LazyVerticalGrid(GridCells.Adaptive(160.dp), Modifier.fillMaxSize(), state = state,
-        // Each tile carries 8 dp of its own padding, so a press lights a box with room around the title;
-        // the grid's own padding is smaller to match.
-        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 0.dp, bottom = 8.dp + LocalUnderBars.current)) {
-        lead()
-        items(albums, key = key, contentType = { "album" }) { item ->
-            val album = face(item)
-            Column(springyClick("Open album", RoundedCornerShape(24.dp)) { showWhole(state, album.key); open(item) }.padding(8.dp)) {
-                Artwork(album.cover, sharedPicture(albumPictureKey(album.key))
-                    .fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(16.dp)), album.seed)
-                Text(albumLabel(album.title), style = MaterialTheme.typography.titleSmall, maxLines = 1,
-                    overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 2.dp, top = 8.dp))
-                Text(artistLabel(displayCredits(album.artist)), style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(start = 2.dp, bottom = 4.dp))
+internal fun <A : Any> AlbumTiles(albums: List<A>, key: (A) -> String, face: (A) -> AlbumFace, state: LazyListState,
+    leadItems: Int, lead: LazyListScope.() -> Unit, open: (A) -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val columns = albumColumns(maxWidth.value - 2 * ALBUM_TILE_INSET.value, LocalDensity.current.fontScale)
+        val rows = remember(albums, columns) { mixedRows(albums, columns) }
+        val starts = remember(rows) { rowStarts(rows.map { it.items.size }) }
+        KeepPlace(state, leadItems, starts, columns)
+        // Each tile carries its own padding, so a press lights a box with room around the title; the list's is
+        // smaller to match.
+        LazyColumn(Modifier.fillMaxSize(), state = state,
+            contentPadding = PaddingValues(start = ALBUM_TILE_INSET, end = ALBUM_TILE_INSET, bottom = 8.dp + LocalUnderBars.current)) {
+            lead()
+            items(rows, key = { "albums:" + key(it.items.first()) }, contentType = { it.kind }) { row ->
+                val rowKey = "albums:" + key(row.items.first())
+                @Composable
+                fun Tile(album: A, modifier: Modifier, big: Boolean = false, lower: Boolean = false) =
+                    AlbumTile(face(album), big, modifier) { showWhole(state, rowKey, lower); open(album) }
+                val beside = columns - 2
+                Row(Modifier.fillMaxWidth()) {
+                    if (row.kind == TileRowKind.Plain) {
+                        row.items.forEach { Tile(it, Modifier.weight(1f)) }
+                        if (row.items.size < columns) Spacer(Modifier.weight((columns - row.items.size).toFloat()))
+                    } else {
+                        val big = if (row.kind == TileRowKind.BigStart) 0 else beside
+                        val small = row.items.filterIndexed { i, _ -> i != big }
+                        if (row.kind == TileRowKind.BigStart) Tile(row.items[big], Modifier.weight(2f), big = true)
+                        if (beside > 0) Column(Modifier.weight(beside.toFloat())) {
+                            Row { small.take(beside).forEach { Tile(it, Modifier.weight(1f)) } }
+                            Row { small.drop(beside).forEach { Tile(it, Modifier.weight(1f), lower = true) } }
+                        }
+                        if (row.kind == TileRowKind.BigEnd) Tile(row.items[big], Modifier.weight(2f), big = true)
+                    }
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun AlbumTile(album: AlbumFace, big: Boolean, modifier: Modifier, open: () -> Unit) {
+    val type = MaterialTheme.typography
+    Column(modifier.then(springyClick("Open album", RoundedCornerShape(if (big) 38.dp else 24.dp), open)).padding(ALBUM_TILE_INSET)) {
+        Artwork(album.cover, sharedPicture(albumPictureKey(album.key))
+            .fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(if (big) 34.dp else 20.dp)), album.seed)
+        Text(albumLabel(album.title), style = if (big) type.titleLarge else type.titleSmall,
+            fontWeight = if (big) FontWeight.SemiBold else null, maxLines = 1,
+            overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 4.dp, top = 8.dp))
+        Text(artistLabel(displayCredits(album.artist)), style = if (big) type.bodyLarge else type.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(start = 4.dp, bottom = 6.dp))
     }
 }
 
@@ -225,19 +261,19 @@ private fun AlbumTrackRow(index: Int, count: Int, track: TauonTrack, albumArtist
 }
 
 /**
- * For opening an album from the grid: first brings its tile fully into view when part of it is hidden
- * above the viewport: the cover flies from the whole tile, and Back flies it home to the whole tile.
- * Applied at the next layout, the same one the flight measures from.
+ * First brings the row fully into view when part of the opened tile is hidden above the viewport: the cover
+ * flies from the whole tile, and Back flies it home to the whole tile. Applied at the next layout, the same
+ * one the flight measures from.
  */
-private fun showWhole(state: LazyGridState, albumKey: String) {
-    val tile = state.layoutInfo.visibleItemsInfo.firstOrNull { it.key == albumKey }
-    if (tile != null && tileHiddenAbove(tile.offset.y)) state.requestScrollToItem(tile.index)
+private fun showWhole(state: LazyListState, rowKey: String, lower: Boolean) {
+    val row = state.layoutInfo.visibleItemsInfo.firstOrNull { it.key == rowKey } ?: return
+    if (tileHiddenAbove(row.offset + if (lower) row.size / 2 else 0)) state.requestScrollToItem(row.index)
 }
 
 /** Wide enough for a three-digit track number in labelLarge. */
 private val TRACK_NUMBER_SLOT = 32.dp
 
-/** [offsetY] is from the top of the grid's viewport. */
+/** [offsetY] is from the top of the list's viewport. */
 internal fun tileHiddenAbove(offsetY: Int): Boolean = offsetY < 0
 
 internal val PAGE_ACTIONS_PADDING = PaddingValues(horizontal = 20.dp, vertical = 12.dp)

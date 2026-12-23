@@ -15,8 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyGridScope
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -57,18 +56,18 @@ internal fun carouselLabelAlpha(size: Float, minSize: Float, maxSize: Float): Fl
 }
 
 /**
- * The covers do not carry the shared-element key, which the same album's tile in the grid below already
+ * The covers do not carry the shared-element key, which the same album's tile below already
  * holds.
  */
-internal fun LazyGridScope.jumpBackIn(albums: List<LibraryAlbum>, endpoint: ServerEndpoint?, open: (LibraryAlbum) -> Unit) {
-    item(key = "jump-back-in", span = { GridItemSpan(maxLineSpan) }, contentType = "jump-back-in") {
+internal fun LazyListScope.jumpBackIn(albums: List<LibraryAlbum>, endpoint: ServerEndpoint?, open: (LibraryAlbum) -> Unit) {
+    item(key = "jump-back-in", contentType = "jump-back-in") {
         Column(Modifier.padding(bottom = 8.dp)) {
             Text("Jump back in", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium,
-                modifier = Modifier.padding(start = 10.dp, top = 8.dp, bottom = 12.dp).semantics { heading() })
+                modifier = Modifier.padding(start = 17.dp, top = 8.dp, bottom = 12.dp).semantics { heading() })
             val count by rememberUpdatedState(albums.size)
             val state = rememberCarouselState { count }
             HorizontalMultiBrowseCarousel(state, preferredItemWidth = 176.dp,
-                modifier = Modifier.fillMaxWidth().height(176.dp).padding(horizontal = 8.dp), itemSpacing = 8.dp) { i ->
+                modifier = Modifier.fillMaxWidth().height(176.dp).padding(horizontal = 5.dp), itemSpacing = 8.dp) { i ->
                 val album = albums.getOrNull(i) ?: return@HorizontalMultiBrowseCarousel
                 Box(Modifier.fillMaxHeight().maskClip(RoundedCornerShape(24.dp))
                     .clickable(onClickLabel = "Open album") { open(album) }

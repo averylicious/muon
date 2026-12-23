@@ -13,7 +13,7 @@ The Library tab greets the user by time of day and shows the desktop library in 
 - `library-song-menu`: sheet with `Play`, `Play next`, `Add to queue`, `Go to album`, `Go to artist` (one per credited artist) and `Save a copy`. On an album's or artist's own page, the entry for that album or artist is left out.
 - `library-swipe-queue`: swipe a song toward the end for Play next, toward the start for Add to queue, with Undo. Rows on an album page don't swipe.
 - `library-refresh`: pull down to reload from the desktop.
-- `library-offline` (`OfflineLibrary.kt`, `SavedGroups.kt`, with the same tiles, artist rows and page frames as online): while Tauon is unreachable, `Your music,` `with you.`, `Offline · <n> songs on this phone`, a dashed shape, and `Songs`, `Albums` and `Artists` only. Each view starts with `Tauon isn't answering. Saved copies still play.` and `Retry`, or `Asking Tauon…` and `Stop`. `Search saved songs` opens a field over Songs; `Play <n>`, `Shuffle` and `Order: A–Z` sit above the rows, which end in `Download` or `Cached`. An album or artist opens a page of its copies, with `Back to albums` or `Back to artists`.
+- `library-offline` (`OfflineLibrary.kt`, `SavedGroups.kt`, with the same album and artist tiles and page frames as online): while Tauon is unreachable, `Your music,` `with you.`, `Offline · <n> songs on this phone`, a dashed shape, and `Songs`, `Albums` and `Artists` only. Each view starts with `Tauon isn't answering. Saved copies still play.` and `Retry`, or `Asking Tauon…` and `Stop`. `Search saved songs` opens a field over Songs; `Play <n>`, `Shuffle` and `Order: A–Z` sit above the rows, which end in `Download` or `Cached`. An album or artist opens a page of its copies, with `Back to albums` or `Back to artists`.
 
 ## How to get to it (user POV)
 
@@ -41,7 +41,7 @@ Preconditions:
 - A tap on a song row starts it and replaces the queue, with no Undo. Never tap the list by coordinates. For a touch that must do nothing, tap the greeting.
 - After a page or a long scroll, the floating bar can come back tucked. The tabs then vanish from the UI tree, so TalkBack can't reach them either, and only an unlabelled capsule shows left of the mini player. Run `untuck`.
 - The order button's description is `Order: <current>`, and the current label also appears as plain text beside it. `tap "Order:"` hits the button.
-- Album cards in the grid have text but no description, and the Jump back in covers have a description but no text. `tap <album title>` works for both.
+- Album and artist tiles have text but no description, and the Jump back in covers have a description but no text. `tap <album title>` works for both.
 - The order menu is a popup window. While it is open, `ui` lists only its options.
 - `Play`, `Shuffle`, `Play next` and `Add to queue` change the queue. With an empty queue, `Play next` and `Add to queue` start playing at once and offer no Undo. `Save copies` downloads the whole page. Tap it only when the task is about saving, and delete the copies in On this device afterwards.
 - Pull-to-refresh asks the desktop for the whole library again. Skip it unless the task is about refreshing.

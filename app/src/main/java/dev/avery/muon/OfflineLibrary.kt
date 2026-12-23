@@ -14,10 +14,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -30,6 +29,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.coroutines.cancellation.CancellationException
@@ -40,7 +40,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 /** Where the lists were, kept by the caller so they outlive an open page and a trip to another tab. */
-internal class OfflinePlaces(val songs: LazyListState, val albums: LazyGridState, val artists: LazyListState, val bar: TopAppBarState)
+internal class OfflinePlaces(val songs: LazyListState, val albums: LazyListState, val artists: LazyListState, val bar: TopAppBarState)
 
 /** Why the library is offline, and the one thing to do about it. */
 internal class OfflineNote(val text: String, val asking: Boolean, val action: String, val act: () -> Unit)
@@ -175,8 +175,9 @@ private fun OfflineNoteRow(note: OfflineNote, modifier: Modifier = Modifier) {
     }
 }
 
-private fun LazyListScope.noteItem(note: OfflineNote) =
-    item(key = "note", contentType = "note") { OfflineNoteRow(note, Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) }
+// [inset]: room the container already leaves, as in [SortBar].
+private fun LazyListScope.noteItem(note: OfflineNote, inset: Dp = 0.dp) =
+    item(key = "note", contentType = "note") { OfflineNoteRow(note, Modifier.padding(horizontal = 12.dp - inset, vertical = 6.dp)) }
 
 private class SavedMatches(val source: List<SavedEntry>, val entries: List<SavedEntry>)
 
@@ -226,11 +227,11 @@ private fun SavedSongs(items: List<SavedEntry>, library: SavedLibraryState, stat
 }
 
 @Composable
-private fun SavedAlbums(albums: List<SavedGroup>?, state: LazyGridState, settings: LibrarySettings, note: OfflineNote, open: (String) -> Unit) =
-    AlbumTiles(albums.orEmpty(), { it.key }, SavedGroup::albumFace, state, lead = {
-        item(key = "note", span = { GridItemSpan(maxLineSpan) }, contentType = "note") { OfflineNoteRow(note, Modifier.padding(vertical = 6.dp)) }
-        if (albums != null) item(key = "sort", span = { GridItemSpan(maxLineSpan) }, contentType = "sort") {
-            SortBar("${albums.size} ${if (albums.size == 1) "album" else "albums"}", AlbumOrder.entries, settings.albumOrder, { it.label }, 12.dp) {
+private fun SavedAlbums(albums: List<SavedGroup>?, state: LazyListState, settings: LibrarySettings, note: OfflineNote, open: (String) -> Unit) =
+    AlbumTiles(albums.orEmpty(), { it.key }, SavedGroup::albumFace, state, leadItems = if (albums != null) 2 else 1, lead = {
+        noteItem(note, ALBUM_TILE_INSET)
+        if (albums != null) item(key = "sort", contentType = "sort") {
+            SortBar("${albums.size} ${if (albums.size == 1) "album" else "albums"}", AlbumOrder.entries, settings.albumOrder, { it.label }, ALBUM_TILE_INSET) {
                 settings.chooseAlbumOrder(it)
             }
         }
@@ -238,19 +239,20 @@ private fun SavedAlbums(albums: List<SavedGroup>?, state: LazyGridState, setting
 
 @Composable
 private fun SavedArtists(artists: List<SavedGroup>?, state: LazyListState, settings: LibrarySettings, note: OfflineNote, open: (String) -> Unit) =
-    ArtistList(artists.orEmpty(), { it.key }, { it.name }, { it.copies.size }, state, picture = { SavedArtistPicture(it, 40.dp) }, lead = {
-        noteItem(note)
+    ArtistTiles(artists.orEmpty(), { it.key }, { it.name }, { it.copies.size }, state, podium = settings.artistOrder == ArtistOrder.MostSongs,
+        picture = { artist, side, shape -> SavedArtistPicture(artist, side, shape, covers = 1) }, leadItems = if (artists != null) 2 else 1, lead = {
+        noteItem(note, ARTIST_TILE_INSET)
         if (artists != null) item(key = "sort", contentType = "sort") {
-            SortBar("${artists.size} ${if (artists.size == 1) "artist" else "artists"}", ArtistOrder.entries, settings.artistOrder, { it.label }) {
+            SortBar("${artists.size} ${if (artists.size == 1) "artist" else "artists"}", ArtistOrder.entries, settings.artistOrder, { it.label }, ARTIST_TILE_INSET) {
                 settings.chooseArtistOrder(it)
             }
         }
     }) { open(it.key) }
 
 @Composable
-private fun SavedArtistPicture(artist: SavedGroup, side: Dp) {
-    val covers = remember(artist, side) { artist.covers(artistCovers(side)) }
-    ArtistPicture(artist.key, artist.name, covers, side, sharedPicture(artistPictureKey(artist.key)))
+private fun SavedArtistPicture(artist: SavedGroup, side: Dp, shape: Shape = CircleShape, covers: Int = artistCovers(side)) {
+    val shown = remember(artist, covers) { artist.covers(covers) }
+    ArtistPicture(artist.key, artist.name, shown, side, sharedPicture(artistPictureKey(artist.key)), shape)
 }
 
 // [group] is null while the copies are being read.
