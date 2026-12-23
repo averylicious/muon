@@ -679,6 +679,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                         transitionSpec = { libraryPageTransform(shift, backGesture = peek.active) }) { shown ->
                                         val leaving = transition.targetState != EnterExitState.Visible
                                         val entering = !leaving && transition.currentState != transition.targetState
+                                        val closing = pageClosing(leaving, entering, shown, page)
                                         val direction = LocalLayoutDirection.current
                                         // The pages share their pictures while one replaces another, but not during a Back
                                         // gesture (BackPeek.active).
@@ -687,9 +688,9 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                             .then(if (peek.active) Modifier.peekPage(peek, shown, entering, direction) else Modifier)) {
                                             when (shown) {
                                                 is LibraryPage.Album -> {
-                                                    val album = keptWhileLeaving(leaving,
+                                                    val album = keptWhileLeaving(closing,
                                                         openAlbum?.takeIf { it.key == shown.albumKey })
-                                                    val title = keptWhileLeaving(leaving, albumTitle.orEmpty())
+                                                    val title = keptWhileLeaving(closing, albumTitle.orEmpty())
                                                     val sourceKey = "album:${shown.albumKey}"
                                                     val albumTracks = album?.tracks.orEmpty()
                                                     val activeIndex = remember(albumTracks, model.endpoint, song.item?.mediaId,
@@ -711,9 +712,9 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                                     }
                                                 }
                                                 is LibraryPage.Artist -> {
-                                                    val artist = keptWhileLeaving(leaving,
+                                                    val artist = keptWhileLeaving(closing,
                                                         openArtist?.takeIf { it.key == shown.artistKey })
-                                                    val name = keptWhileLeaving(leaving, artistName.orEmpty())
+                                                    val name = keptWhileLeaving(closing, artistName.orEmpty())
                                                     val appearsOn = remember(artist, albums) {
                                                         if (artist == null || albums == null) emptyList() else artistAlbums(artist, albums)
                                                     }
@@ -726,7 +727,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                                     }
                                                     LibraryPane(model.busy, { model.connect() }) {
                                                         ArtistPage(artist, name, appearsOn, model.endpoint, activeIndex, listMoving,
-                                                            player != null, keptWhileLeaving(leaving, artistPageList),
+                                                            player != null, keptWhileLeaving(closing, artistPageList),
                                                             backLabel = if (openedFromSearch) "Back to search" else "Back to artists", saveKey = sourceKey,
                                                             actions = { actionTrack = it; actionList = artistTracks; actionSourceKey = sourceKey }, back = { closePage() },
                                                             playAll = { shuffle -> artist?.let { playbackActions.playAll(it.tracks, shuffle, sourceKey) } },
@@ -793,7 +794,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                                         }
                                                     }
                                                 is LibraryPage.Playlist -> {
-                                                    val open = keptWhileLeaving(leaving,
+                                                    val open = keptWhileLeaving(closing,
                                                         openList?.takeIf { it.id == shown.id })
                                                     if (open != null) Column {
                                                         val sourceKey = "playlist:${open.id}"
