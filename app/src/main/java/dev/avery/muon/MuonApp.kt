@@ -73,6 +73,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.media3.session.MediaController
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -98,6 +99,8 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
         LaunchedEffect(playerOpen) { if (!playerOpen) playerView = PlayerView.Cover }
         // Opened from Settings while Tauon is reachable; offline, the saved copies are the library.
         var savedOpen by rememberSaveable { mutableStateOf(false) }
+        // On this device was opened from Search, so closing it goes back there.
+        var savedFromSearch by rememberSaveable { mutableStateOf(false) }
         val library = rememberLibrarySettings()
         val context = LocalContext.current
         // Saved storage opens at launch; saves left unfinished by an earlier process stay stopped (RetainedDownloadIndex).
@@ -281,6 +284,12 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
         BackHandler(target != BackTarget.None) { goBack() }
         // Saved copies over Settings: Back closes them first, unless the player is over them.
         BackHandler(savedOpen && tab == Tab.Settings && !overlayOpen) { savedOpen = false }
+        LaunchedEffect(savedOpen, tab) {
+            if (savedFromSearch && (tab != Tab.Settings || !savedOpen)) {
+                if (tab == Tab.Settings) tab = Tab.Search
+                savedFromSearch = false
+            }
+        }
         // While the finger is carrying a closed player up, Back cancels that and nothing else: the
         // library underneath is hidden by the rising player and must not be navigated. Registered
         // after the app's own handler, so the dispatcher gives it the press while it is enabled.
@@ -927,12 +936,39 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                         activeTrackIndex(search.tracks, model.endpoint, song.item?.mediaId,
                                             song.occurrenceKey, "search", model.activeQueueOrigin)
                                     }
+                                    val best = remember(search.tracks, foundArtists, foundAlbums, search.completed) {
+                                        bestMatch(search.completed, foundArtists, foundAlbums, search.tracks)
+                                    }
+                                    val playMatch = { match: SearchMatch ->
+                                        keyboard?.hide(); recentSearches.remember(query)
+                                        when (match) {
+                                            is SearchMatch.Artist -> playbackActions.playAll(match.artist.tracks, false, "artist:${match.artist.key}")
+                                            is SearchMatch.Album -> playbackActions.playAll(match.album.tracks, false, "album:${match.album.key}")
+                                            // Plays on through the whole library, as its row below does.
+                                            is SearchMatch.Song -> songs?.let { playbackActions.startQueue(it, match.track, songsSource, null) }
+                                        }
+                                        Unit
+                                    }
+                                    val saved = (savedLibrary as? SavedLibraryState.Ready)?.items.orEmpty()
+                                    val kinds by produceState(emptyList<TauonTrack>() to emptyList<TauonTrack>(), all) {
+                                        value = withContext(Dispatchers.Default) { all.filter { it.hasLyrics && it.playable } to searchTracks(all, REMIXES) }
+                                    }
+                                    val (withLyrics, remixes) = kinds
+                                    fun covers(tracks: List<TauonTrack>) = playlistCoverTracks(tracks, 3).mapNotNull { model.endpoint?.url("/api1/pic/medium/${it.id}") }
+                                    val shortcuts = remember(songs, kinds, saved, model.endpoint, player != null) { if (player == null) emptyList() else listOfNotNull(
+                                        songs?.takeIf { it.isNotEmpty() }?.let { SearchShortcut("Surprise me", "Shuffle everything", covers(it)) { playbackActions.playAll(it, true, songsSource) } },
+                                        withLyrics.takeIf { it.isNotEmpty() }?.let { SearchShortcut("With lyrics", "Shuffle ${artistSongCount(it.size)}", covers(it)) { playbackActions.playAll(it, true, "lyrics") } },
+                                        remixes.takeIf { it.isNotEmpty() }?.let { SearchShortcut("Remixes", artistSongCount(it.size), covers(it)) { query = REMIXES; searchOpen = true } },
+                                        saved.takeIf { it.isNotEmpty() }?.let { SearchShortcut("On this phone", artistSongCount(it.size), savedCovers(it, 3)) {
+                                            tab = Tab.Settings; savedOpen = true; savedFromSearch = true; openedFromSearch = false
+                                        } },
+                                    ) }
                                     SearchScreen(query, { query = it }, searchOpen, { searchOpen = it }, search.searching,
                                         browseArtists, browseAlbums, model.endpoint, openArtistPage, openAlbumPage,
-                                        recent = recentSearches.items, submit = { recentSearches.remember(it) }, clearRecent = { recentSearches.clear() }) {
+                                        recent = recentSearches.items, submit = { recentSearches.remember(it) }, clearRecent = { recentSearches.clear() }, shortcuts = shortcuts) {
                                         TrackList(search.tracks, model.endpoint, searchActiveIndex, player != null && songs != null, listMoving, actions = { actionTrack = it; actionList = songs.orEmpty(); actionSourceKey = songsSource },
                                             emptyText = searchEmptyText(query, search.searching, search.completed), state = searchList,
-                                            header = { searchCollection(foundArtists, foundAlbums, model.endpoint, openArtistPage, openAlbumPage) }) { track, _ ->
+                                            header = { searchCollection(best, foundArtists, foundAlbums, model.endpoint, player != null && songs != null, playMatch, openArtistPage, openAlbumPage) }) { track, _ ->
                                             // A search finds where to start, not what to play: the song plays on
                                             // through the whole library in the Songs order, so Next and Shuffle
                                             // reach every song. While that order is still sorting, nothing starts.

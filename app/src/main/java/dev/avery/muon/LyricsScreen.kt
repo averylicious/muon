@@ -5,6 +5,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.TextLayoutResult
@@ -24,6 +25,7 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.Density
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -267,10 +269,13 @@ private fun SyncedLines(lines: List<LyricLine>, credit: String, position: () -> 
     }
     val colors = MaterialTheme.colorScheme
     val style = openLyricStyle(look)
+    // The others close in on the line being sung as the view opens.
+    fun Density.gather(distance: Int): Float = if (distance == 0) 0f else (flight?.openShift(now) ?: 0f) +
+        distance.coerceIn(-SPREAD_LINES, SPREAD_LINES) * LyricSpread.toPx() * (1f - (flight?.way() ?: 1f))
     LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(top = top, bottom = 320.dp)) {
         item(key = "credit", contentType = "credit") {
             Text(credit, style = MaterialTheme.typography.labelMedium, color = colors.primary,
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp))
+                modifier = Modifier.graphicsLayer { translationY = gather(-1 - now.coerceAtLeast(0)) }.padding(start = 16.dp, end = 16.dp, bottom = 12.dp))
         }
         itemsIndexed(lines, key = { i, _ -> i }, contentType = { _, _ -> "line" }) { i, line ->
             // Before the first line starts, none is set apart, so none is hidden either.
@@ -295,9 +300,7 @@ private fun SyncedLines(lines: List<LyricLine>, credit: String, position: () -> 
                                 transformOrigin = TransformOrigin(0f, 0f)
                                 scaleX = size; scaleY = size * flat
                                 this.alpha = if (sung && flight?.carries(i) == true) 0f else alpha
-                                // The others close in on the line being sung as the view opens.
-                                if (distance != 0) translationY = (flight?.openShift(now) ?: 0f) +
-                                    distance.coerceIn(-SPREAD_LINES, SPREAD_LINES) * LyricSpread.toPx() * (1f - (flight?.way() ?: 1f))
+                                translationY = gather(distance)
                             }
                         }
                     }
