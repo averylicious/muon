@@ -327,7 +327,7 @@ private fun StorageBar(downloads: Long, cache: Long, free: Long) {
                 val rest = 1f - downloadShare - cacheShare
                 if (rest > 0f) Spacer(Modifier.weight(rest))
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 Legend(colors.primary, "Downloads")
                 Legend(colors.primary.copy(alpha = 0.45f), "Played-song cache")
                 Legend(colors.surfaceVariant, "Free", outlined = true)
