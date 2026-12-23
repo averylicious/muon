@@ -58,6 +58,7 @@ def publish():
         + 'Download the APK directly or follow the [Obtainium setup guide]'
         + f'(https://github.com/{repo}/blob/{sha}/docs/obtainium.md). '
         + 'Repository access follows its current GitHub visibility; see the guide for token requirements.\n\n'
+        + f'[Open-source licenses](https://github.com/{repo}/blob/{sha}/docs/licenses/README.md) are also in the app, under Settings.\n\n'
         + 'Tauon remains trusted-LAN-only. No server exposure or Internet streaming is configured.\n'
     )
     # A failed listing must fail publication rather than being mistaken for "not found".

@@ -1,6 +1,6 @@
 # Settings
 
-Settings shows the version, then the server connection, playback loudness, online lyrics, storage, appearance and navigation bar options, and ends with a note about Tauon's trusted-network API. It is drawn by `SettingsScreen.kt`. The stored choices are in `Appearance.kt` (appearance, bars, blur), `LibraryModel.kt` (connection), `ReplayGain.kt` (loudness), `SyncedLyrics.kt` (online lyrics) and `OfflineStore.kt` (cache limit and SD card).
+Settings shows the version, then the server connection, playback loudness, online lyrics, storage, appearance and navigation bar options, open-source licenses, and ends with a note about Tauon's trusted-network API. It is drawn by `SettingsScreen.kt`. The stored choices are in `Appearance.kt` (appearance, bars, blur), `LibraryModel.kt` (connection), `ReplayGain.kt` (loudness), `SyncedLyrics.kt` (online lyrics) and `OfflineStore.kt` (cache limit and SD card).
 
 ## Sub-features
 
@@ -12,6 +12,7 @@ Settings shows the version, then the server connection, playback loudness, onlin
 - `settings-appearance`: `Material You` or `Muon` palette, `Pure black`. Light and dark follow the system.
 - `settings-nav`: `Navigation bar` `Edge to edge`/`Floating`; with Floating, `Bar width` and `Tab height` sliders and `Tuck in while scrolling`.
 - `settings-blur`: `Blur` switch, `Bar surface` `Frosted`/`Tinted`/`Solid`, `Android 17 backdrop blur` (only on Android 17 QPR2 with `Frosted`).
+- `settings-about`: `Open-source licenses` opens a sheet with a line about Tauon and LRCLIB, then `Third-party notices` and one row a license. A tap opens or closes its text in place, and its state reads `Open` or `Closed`.
 
 ## How to get to it (user POV)
 

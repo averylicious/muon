@@ -63,6 +63,7 @@ At rest, Search shows your recent searches, top artists and recent albums. Typin
   - **Navigation bar** is **Edge to edge** or **Floating**. Floating adds **Bar width**, **Tab height** and **Tuck in while scrolling**, which folds the mini player beside the current tab.
   - **Blur** puts Now Playing on its blurred cover, blurs the library behind the player and the song menu, and frosts the mini player and navigation bar in portrait. Turn it off if the app stutters. The library blur and frosted bars need Android 12 or newer.
   - **Bar surface** makes the bars **Frosted**, **Tinted** or **Solid**. Frosted uses more battery.
+- **About:** **Open-source licenses** lists the projects Muon is built on, with the full text of each license.
 
 ## Even out volume
 
