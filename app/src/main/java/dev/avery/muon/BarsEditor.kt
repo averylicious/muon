@@ -1,6 +1,8 @@
 package dev.avery.muon
 
 import android.os.Build
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -24,11 +26,17 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.blur.BlurRadiusSpec
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.inset
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -38,7 +46,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /** The bars as they are being tried out. Nothing is stored until [AppearanceSettings.keepBars]. */
@@ -120,26 +131,69 @@ private enum class LiquidStart(val label: String, val glass: LiquidGlass) {
 
 private enum class EditorPage(val label: String) { Style("Style"), Shape("Shape"), Glass("Glass"), Behavior("Behavior") }
 
+/** The mini player with the song in it. It fills itself, seen through as much as [tint], and wears what [dress] makes for that colour. */
+internal typealias EditedMini = @Composable (tint: Float, floating: Boolean, dress: @Composable (Color) -> Modifier) -> Unit
+
+/** How the editor comes by the app's bars. They are [taken] from the bottom of the screen once the page has [arrived], and given back before it closes. */
+internal class BarsLoan(val arrived: Boolean, val taken: Boolean, val take: (Boolean) -> Unit)
+
 /**
  * The bars at their real size, over a stand-in for the library, with their controls. They are the app's own
- * bars, given a [BarsDraft] in place of what is stored. [labels] and [icon] are the tabs'.
+ * bars, given a [BarsDraft] in place of what is stored. [labels] and [icon] are the tabs', and [mini] is null
+ * with no song. With a [loan] they fly here from their place and back; without one, sideways, they are just here.
  */
 @Composable
-internal fun BarsEditor(appearance: AppearanceSettings, labels: List<String>, icon: @Composable (Int) -> Unit, close: () -> Unit) {
+internal fun BarsEditor(appearance: AppearanceSettings, labels: List<String>, icon: @Composable (Int) -> Unit, mini: EditedMini?, loan: BarsLoan?, close: () -> Unit) {
     val stored = remember { appearance.barsDraft() }
     var draft by remember { mutableStateOf(stored) }
     var page by remember { mutableStateOf(EditorPage.Style) }
     var dial by remember { mutableStateOf(BarDial.Width) }
-    val stage: @Composable (Modifier) -> Unit = { BarsStage(draft, { draft = it }, dial.takeIf { page == EditorPage.Shape && draft.floating }, page == EditorPage.Behavior, labels, it, icon) }
+    val flight = remember { Animatable(if (loan == null) 1f else 0f) }
+    val scope = rememberCoroutineScope()
+    var leaving by remember { mutableStateOf(false) }
+    val lender by rememberUpdatedState(loan)
+    LaunchedEffect(loan?.arrived) {
+        if (loan?.arrived == true && !leaving) { loan.take(true); flight.animateTo(1f, motionBounce(draft.look.bounce)) }
+    }
+    DisposableEffect(Unit) { onDispose { lender?.take(false) } }
+    fun leave(keep: Boolean) {
+        if (leaving) return
+        leaving = true
+        scope.launch {
+            // Straight down: past its place there is only the edge of the screen.
+            if (loan != null) flight.animateTo(0f, motionSpatialFull())
+            if (keep) appearance.keepBars(draft)
+            lender?.take(false)
+            // Back in place before the page goes, or they would slide in as if new.
+            withFrameNanos {}
+            close()
+        }
+    }
+    PredictiveBackHandler(!leaving) { events ->
+        try {
+            events.collect { if (loan != null) flight.snapTo(1f - BACK_LOWERS * it.progress) }
+            leave(keep = false)
+        } catch (cancelled: CancellationException) {
+            scope.launch { flight.animateTo(1f, motionBounce(draft.look.bounce)) }
+            throw cancelled
+        }
+    }
+    val stage: @Composable (Modifier) -> Unit = {
+        BarsStage(draft, { draft = it }, dial.takeIf { page == EditorPage.Shape && draft.floating && !leaving }, page == EditorPage.Behavior && !leaving, labels, mini,
+            here = loan == null || loan.taken, { flight.value }, it, icon)
+    }
     val controls: @Composable (Modifier) -> Unit = { BarsControls(draft, { draft = it }, page, { page = it }, dial, { dial = it }, it) }
-    Column(Modifier.fillMaxSize().padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = LocalUnderBars.current + 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        PreviewHeader("Bars", changed = draft != stored, close) { appearance.keepBars(draft); close() }
+    // Without the bars' own room, which comes and goes with them.
+    val under = if (LocalUnderBars.current > 0.dp) WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() else 0.dp
+    Column(Modifier.fillMaxSize().padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = under + 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        PreviewHeader("Bars", changed = draft != stored && !leaving, { leave(keep = false) }) { leave(keep = true) }
         BoxWithConstraints(Modifier.weight(1f)) {
             if (maxWidth > maxHeight) Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 stage(Modifier.weight(1f).fillMaxHeight())
                 controls(Modifier.weight(1f).align(Alignment.CenterVertically))
             } else Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                stage(Modifier.weight(1f).fillMaxWidth())
+                // Over the controls, which the bars cross on their way.
+                stage(Modifier.weight(1f).fillMaxWidth().zIndex(1f))
                 controls(Modifier.fillMaxWidth())
             }
         }
@@ -274,7 +328,8 @@ private fun ToggleTile(label: String, on: Boolean, modifier: Modifier, toggle: (
 
 // [dial] can be dragged on the bars; with [acts] they play what they do on their own.
 @Composable
-private fun BarsStage(draft: BarsDraft, change: (BarsDraft) -> Unit, dial: BarDial?, acts: Boolean, labels: List<String>, modifier: Modifier, icon: @Composable (Int) -> Unit) {
+private fun BarsStage(draft: BarsDraft, change: (BarsDraft) -> Unit, dial: BarDial?, acts: Boolean, labels: List<String>, mini: EditedMini?, here: Boolean, flight: () -> Float,
+    modifier: Modifier, icon: @Composable (Int) -> Unit) {
     val colors = MaterialTheme.colorScheme
     val dark = colors.background.luminance() < 0.5f
     val surface = barChoices(draft).shown
@@ -304,34 +359,53 @@ private fun BarsStage(draft: BarsDraft, change: (BarsDraft) -> Unit, dial: BarDi
     val miniShape = remember(round) { { BarShape(round, BarPart.Upper, joinWhile(joined, tuck)) } }
     val tabsShape = remember(round) { { BarShape(round, BarPart.Lower, joinWhile(joined, tuck)) } }
     val shape = RoundedCornerShape(36.dp)
-    Box(modifier.border(1.5.dp, colors.outlineVariant, shape).clip(shape)) {
-        LibraryStandIn(Modifier.fillMaxSize().frostSource(frost))
-        CompositionLocalProvider(LocalLiquidGlass provides liquid) {
-            val miniColor = colors.surfaceVariant.copy(alpha = tint)
+    val screen = LocalWindowInfo.current.containerSize
+    val inset = WindowInsets.navigationBars.getBottom(LocalDensity.current)
+    var place by remember { mutableStateOf<Rect?>(null) }
+    Box(modifier.onGloballyPositioned { place = it.boundsInWindow() }) {
+        LibraryStandIn(Modifier.fillMaxSize().clip(shape).frostSource(frost).border(1.5.dp, colors.outlineVariant, shape))
+        // Moved without a fade, which would blank the glass.
+        if (here) Box(Modifier.fillMaxSize().graphicsLayer {
+            val to = place ?: return@graphicsLayer
+            val away = 1f - flight()
+            val margins = if (draft.floating) FLOAT_MARGIN.toPx() * 2f else 0f
+            translationY = away * (screen.height - inset - to.bottom)
+            val grown = 1f + away * ((screen.width - margins) / (to.width - margins) - 1f)
+            scaleX = grown
+            scaleY = grown
+            transformOrigin = TransformOrigin(0.5f, 1f)
+        }) { CompositionLocalProvider(LocalLiquidGlass provides liquid) {
+            val standIn: EditedMini = { seen, _, dress -> MiniStandIn(dress(colors.surfaceVariant.copy(alpha = seen))) }
+            val song = mini ?: standIn
             val tabsColor = colors.surfaceContainer.copy(alpha = tint)
             if (draft.floating) FloatingStack({ tuck }, draft.tuckIn, draft.look.gapDp.dp, { joined }, heights,
                 Modifier.align(Alignment.BottomCenter).padding(start = FLOAT_MARGIN, end = FLOAT_MARGIN, bottom = draft.look.edgeDp.dp).backdropGroup(merged, GLASS_BLUR, glass = liquid, dark = dark),
                 draft.width, draft.tabHeight.dp,
                 mini = {
-                    MiniStandIn(Modifier.barClip(miniShape).frostedBehind(frost, frost?.bars, colors.background).backdropMember(merged, miniShape)
-                        .barFace(miniShape, heights, miniColor, tabsColor, capsuleEdge()))
+                    song(tint, true) { color ->
+                        Modifier.barClip(miniShape).frostedBehind(frost, frost?.bars, colors.background).backdropMember(merged, miniShape)
+                            .barFace(miniShape, heights, color, tabsColor, capsuleEdge())
+                    }
                 }, tabs = {
                     FloatingTabs(labels, selected, { selected = it }, Modifier.barClip(tabsShape).frostedBehind(frost, frost?.tabs, colors.background).backdropMember(merged, tabsShape)
                         .barFace(tabsShape, heights, tabsColor, tabsColor, capsuleEdge()),
                         look = draft.look, group = merged, height = draft.tabHeight.dp, tuck = tuck, only = if (draft.tuckIn) tuck else 0f, icon = icon)
                 })
-            else Column(Modifier.align(Alignment.BottomCenter).frostedBehind(frost, frost?.bars, colors.background).backdropBlur(BlurRadiusSpec.uniform(GLASS_BLUR), RectangleShape, enabled = systemBlur)) {
-                MiniStandIn(Modifier.background(miniColor, RoundedCornerShape(topStart = MINI_PLAYER_CORNER, topEnd = MINI_PLAYER_CORNER)))
+            else Column(Modifier.align(Alignment.BottomCenter).clip(RoundedCornerShape(bottomStart = 36.dp, bottomEnd = 36.dp)).frostedBehind(frost, frost?.bars, colors.background).backdropBlur(BlurRadiusSpec.uniform(GLASS_BLUR), RectangleShape, enabled = systemBlur)) {
+                song(tint, false) { color -> Modifier.background(color, RoundedCornerShape(topStart = MINI_PLAYER_CORNER, topEnd = MINI_PLAYER_CORNER)) }
                 ShortNavigationBar(containerColor = colors.background.copy(alpha = tint), windowInsets = WindowInsets(0, 0, 0, 0)) {
                     labels.forEachIndexed { i, label -> ShortNavigationBarItem(selected = i == selected, onClick = { selected = i }, icon = { icon(i) }, label = { Text(label) }) }
                 }
             }
-        }
-        if (dial != null) BarHandle(dial, draft, change, heights)
+        } }
+        if (dial != null && here) BarHandle(dial, draft, change, heights)
     }
 }
 
 private const val ACT_MS = 900L
+
+// How far a Back gesture held to its end lowers the bars towards their place.
+private const val BACK_LOWERS = 0.3f
 
 // On the bar where the size it changes shows. The slider does the same for a screen reader.
 @Composable
