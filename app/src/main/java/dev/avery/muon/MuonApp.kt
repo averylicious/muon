@@ -446,7 +446,11 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
             LaunchedEffect(tab, floating, connected, typingSearch) { tucked = false; tuckScroll.reset() }
             val tuck by animateFloatAsState(if (floating && connected && tucked && !typingSearch) 1f else 0f, motionSpatialFull(), label = "tuck")
             val look = appearance.barLook
-            val joined by animateFloatAsState(if (floating && connected && look.joined && song.item != null) 1f else 0f, motionSpatialFull(), label = "joined")
+            val ime = WindowInsets.ime
+            val keyboardUp by remember(ime, navDensity) { derivedStateOf { ime.getBottom(navDensity) > 0 } }
+            // The mini player makes room while a search is typed.
+            val miniShown = song.item != null && !(typingSearch && keyboardUp)
+            val joined by animateFloatAsState(if (floating && connected && look.joined && miniShown) 1f else 0f, motionSpatialFull(), label = "joined")
             val barHeights = remember { BarHeights() }
             val miniShape = remember(look.round) { { BarShape(look.round, BarPart.Upper, joinWhile(joined, tuck)) } }
             val tabsShape = remember(look.round) { { BarShape(look.round, BarPart.Lower, joinWhile(joined, tuck)) } }
@@ -524,13 +528,10 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                         WindowInsets.systemBars.only(WindowInsetsSides.End + WindowInsetsSides.Bottom)) else Modifier
                     val tabsColor = colors.surfaceContainer.copy(alpha = barTint)
                     val barKeyboard = LocalSoftwareKeyboardController.current
-                    val ime = WindowInsets.ime
-                    val imeDensity = LocalDensity.current
-                    val keyboardUp by remember(ime, imeDensity) { derivedStateOf { ime.getBottom(imeDensity) > 0 } }
                     val miniBar: @Composable () -> Unit = {
                         // Sideways, the player is a panel beside the list instead. Kept while the player is open, which
                         // grows out of it and shrinks back into it (PlayerMorph).
-                        AnimatedVisibility(visible = song.item != null && !(rail && connected) && !(typingSearch && keyboardUp),
+                        AnimatedVisibility(visible = miniShown && !(rail && connected),
                             enter = slideInVertically(motionSpatial()) { it } + fadeIn(motionShort()),
                             exit = if (miniPlayerExitAnimated(playback.snapHideMiniPlayer))
                                 slideOutVertically(motionSpatial()) { it } + fadeOut(motionShort())
