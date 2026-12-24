@@ -7,6 +7,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -22,6 +23,7 @@ import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -106,6 +108,55 @@ internal class PlayerMorph(private val sheet: PlayerSheet) {
     var floating by mutableStateOf(false)
     /** [BarLook.round] of that mini player. */
     var floatRound by mutableFloatStateOf(1f)
+    /** Pixels in a dp. */
+    var dp = 1f
+    var rtl = false
+    private var titles: LayoutCoordinates? = null
+    /** The width Now Playing's titles have, in pixels, and the size their copy takes of it ([MorphingTitles]). */
+    var titlesRoom by mutableIntStateOf(0)
+        private set
+    var titlesSize by mutableStateOf(IntSize.Zero)
+
+    // Null unless everything Back carries is on screen, and somewhere to carry it to.
+    private fun holdPlaces(): HoldPlaces? {
+        if (travel() == null || titlesSize == IntSize.Zero) return null
+        val root = root.live() ?: return null
+        val mini = miniBox() ?: return null
+        val miniCover = miniCover.live() ?: return null
+        val body = body.live() ?: return null
+        val cover = cover.live() ?: return null
+        val titles = body.localBoundingBoxOf(titles.live() ?: return null, clipBounds = false)
+        val width = titlesSize.width.toFloat()
+        val left = if (rtl) titles.right - width else titles.left
+        return HoldPlaces(Size(root.size.width.toFloat(), root.size.height.toFloat()), mini, root.localBoundingBoxOf(miniCover, clipBounds = false),
+            body.localBoundingBoxOf(cover, clipBounds = false), Rect(left, titles.top, left + width, titles.top + titlesSize.height),
+            miniTop = if (floating) barRadius(mini.height, floatRound, LEAST_BAR_CORNER.value * dp) else MINI_PLAYER_CORNER.value * dp,
+            miniBottom = if (floating) barRadius(mini.height, floatRound, LEAST_BAR_CORNER.value * dp) else 0f, dp = dp, rtl = rtl)
+    }
+
+    fun canHold(): Boolean = sheet.position.value == 0f && holdPlaces() != null
+
+    /** Null unless Back has the player in hand, or let go of it and it is still on its way. */
+    fun held(): HeldPlayer? {
+        val held = sheet.held.value
+        if (held <= 0f) return null
+        return holdPlaces()?.let { heldPlayer(it, held, sheet.position.value, sheet.heldSide, sheet.heldDrift) }
+    }
+
+    /** For what fills the panel: it shrinks along with it. */
+    fun GraphicsLayerScope.shrinkHeld() {
+        val held = held() ?: return
+        transformOrigin = TransformOrigin(0f, 0f)
+        translationX = held.panel.left + held.left
+        scaleX = held.scale
+        scaleY = held.scale
+    }
+
+    /** From where the mini player is to where the panel is, sideways. */
+    fun faceShift(): Float = held()?.let { it.panel.left - (miniBox()?.left ?: 0f) } ?: 0f
+
+    fun titlesModifier(): Modifier = Modifier.onGloballyPositioned { titles = it; titlesRoom = it.size.width }
+        .graphicsLayer { alpha = if (held() != null) 0f else 1f }
 
     private fun LayoutCoordinates?.live(): LayoutCoordinates? = this?.takeIf { it.isAttached }
 
@@ -158,10 +209,11 @@ internal class PlayerMorph(private val sheet: PlayerSheet) {
     /** In proportion to growth, so a drag that has barely begun, or has come back down, dims nothing. */
     fun scrimFactor(): Float {
         if (travel() == null) return 1f
-        return 1f - sheet.position.value
+        return 1f - libraryPosition(sheet.position.value, sheet.held.value)
     }
 
     fun contentAlpha(): Float {
+        held()?.let { return it.controlsAlpha }
         val position = sheet.position.value
         if (position <= 0f || travel() == null) return 1f
         return morphContentAlpha(1f - position)
@@ -173,7 +225,9 @@ internal class PlayerMorph(private val sheet: PlayerSheet) {
      */
     fun frame(): MorphFrame? {
         val position = sheet.position.value
-        if (position <= 0f || position >= 1f) return null
+        if (position >= 1f) return null
+        held()?.let { return MorphFrame(it.cover, 1f - position, it.panel.top, it.panel.bottom) }
+        if (position <= 0f) return null
         val travel = travel() ?: return null
         val root = root.live() ?: return null
         val mini = mini.live() ?: return null
