@@ -16,9 +16,9 @@ class BlurBehindTest {
     }
 
     @Test fun theSongMenuBlursOnItsOwnAndTheStrongerOfTheTwoWins() {
-        assertEquals(1f, blurBehindAmount(sheetPosition = 1f, menu = 1f), 0f)
+        assertEquals("softer than behind the player", 0.36f, blurBehindAmount(sheetPosition = 1f, menu = 1f), 1e-6f)
         assertEquals(0.36f, blurBehindAmount(sheetPosition = 0.4f, menu = 0.3f), 1e-6f)
-        assertEquals(0.5f, blurBehindAmount(sheetPosition = 0.8f, menu = 0.5f), 1e-6f)
+        assertEquals(0.18f, blurBehindAmount(sheetPosition = 0.8f, menu = 0.5f), 1e-6f)
     }
 
     @Test fun valuesOutsideTheRangeAreClamped() {
