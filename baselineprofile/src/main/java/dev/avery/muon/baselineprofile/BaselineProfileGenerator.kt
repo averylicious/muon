@@ -65,7 +65,7 @@ class BaselineProfileGenerator {
         scroll()
         visit("Albums", "Back to albums")
         visit("Artists", "Back to artists")
-        show(By.text("Playlists"), By.descStartsWith("Play "), "Playlists")
+        choose("Playlists")
         look("Back to playlists") {
             // A few playlists fit without scrolling, so the tile is found by its Play button, in its cover's corner.
             val play = need(By.descStartsWith("Play "), "A playlist").visibleBounds
@@ -78,8 +78,7 @@ class BaselineProfileGenerator {
         show(By.text("Settings"), By.text("Tauon desktop"), "Settings")
         scroll()
         show(By.text("Library"), By.text("Songs"), "Library")
-        need(By.text("Songs"), "Songs").click()
-        device.waitForIdle()
+        choose("Songs")
 
         show(By.desc("Close sheet"), "The song menu") { first("song").longClick() }
         leave(By.desc("Close sheet"), "The song menu") { device.pressBack() }
@@ -122,11 +121,13 @@ class BaselineProfileGenerator {
     }
 
     private fun visit(view: String, back: String) {
-        need(By.text(view), view).click()
-        device.waitForIdle()
+        choose(view)
         scroll()
         look(back) { first(view).click() }
     }
+
+    // Right after Back, a tap is lost on the page that is still landing.
+    private fun choose(name: String) = show(By.text(name), By.text(name).checked(true), name)
 
     // Short pages have nothing to scroll.
     private fun look(back: String, enter: () -> Unit) {
