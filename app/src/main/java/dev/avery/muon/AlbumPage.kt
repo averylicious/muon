@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -93,62 +94,68 @@ private const val RINGS = 7
 @Composable
 internal fun AlbumFrame(face: AlbumFace?, title: String, facts: List<String>, playable: Boolean, backLabel: String, back: () -> Unit,
     playAll: (shuffle: Boolean) -> Unit, credits: (@Composable () -> Unit)? = null, buttons: @Composable (PaddingValues) -> Unit,
-    songs: LazyListScope.() -> Unit) = CoverTheme(face?.cover) {
-    val colors = MaterialTheme.colorScheme
-    val state = rememberLazyListState()
-    val above = LocalAbovePage.current
-    val name = albumLabel(face?.title ?: title)
-    // Asked for inside the header, so a cover scrolled away has no flight.
-    val picture: @Composable () -> Modifier = { face?.let { sharedPicture(albumPictureKey(it.key)) } ?: Modifier }
-    val artist: @Composable () -> Unit = credits ?: {
-        if (face != null) Text(artistLabel(displayCredits(face.artist)), style = MaterialTheme.typography.titleMedium, color = colors.onSurfaceVariant,
-            maxLines = 2, overflow = TextOverflow.Ellipsis)
-    }
-    val heading: @Composable (Modifier) -> Unit = { modifier ->
-        Text(name, style = MaterialTheme.typography.displayMedium, fontWeight = FontWeight.Bold, maxLines = 3, overflow = TextOverflow.Ellipsis,
-            modifier = modifier.semantics { heading() })
-    }
-    // The page is cut off below the status bar, so its ground reaches up behind it.
-    BoxWithConstraints(Modifier.fillMaxSize().drawBehind {
-        drawRect(colors.background, Offset(0f, -above.toPx()), Size(size.width, size.height + above.toPx()))
-    }) {
-        val sideways = sidewaysLayout(maxWidth.value, maxHeight.value)
-        val cover = if (sideways) (maxHeight * 0.42f).coerceIn(96.dp, 176.dp) else (maxWidth * COVER_SHARE).coerceAtMost(320.dp)
-        AlbumRings(state, cover, sideways)
-        LazyColumn(Modifier.fillMaxSize(), state = state, contentPadding = PaddingValues(bottom = 16.dp + LocalUnderBars.current)) {
-            item(key = "header", contentType = "header") {
-                if (sideways) Row(Modifier.fillMaxWidth().padding(start = 72.dp, end = 20.dp, top = PAGE_TOP, bottom = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Artwork(face?.cover, picture().size(cover).clip(RoundedCornerShape(28.dp)), face?.seed ?: 0)
-                    Column(Modifier.weight(1f).padding(start = 20.dp)) {
-                        Text(name, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, maxLines = 2,
-                            overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
-                        if (facts.isNotEmpty()) Text(facts.joinToString(", "), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-                        Box(Modifier.padding(top = 8.dp)) { artist() }
-                        buttons(PaddingValues(top = 12.dp))
-                    }
-                } else Column(Modifier.fillMaxWidth()) {
-                    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = PAGE_TOP), verticalAlignment = Alignment.Bottom) {
-                        Column(Modifier.weight(1f).padding(end = 12.dp, bottom = 18.dp)) {
-                            facts.forEach { Text(it, style = MaterialTheme.typography.titleSmall, color = colors.onSurfaceVariant) }
-                        }
-                        Box(Modifier.graphicsLayer {
-                            // Gives way a little as it scrolls off.
-                            scaleX = 1f - 0.12f * pageScrolled(state, 260.dp.toPx())
-                            scaleY = scaleX
-                            transformOrigin = TransformOrigin(1f, 1f)
-                        }) {
-                            Artwork(face?.cover, picture().size(cover).shadow(12.dp, RoundedCornerShape(COVER_CORNER)), face?.seed ?: 0)
-                        }
-                    }
-                    heading(Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp))
-                    Box(Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 4.dp)) { artist() }
-                }
-            }
-            if (!sideways) item(key = "actions", contentType = "actions") { buttons(PAGE_ACTIONS_PADDING) }
-            songs()
+    songs: LazyListScope.() -> Unit) = BoxWithConstraints(Modifier.fillMaxSize()) {
+    val sideways = sidewaysLayout(maxWidth.value, maxHeight.value)
+    val cover = if (sideways) (maxHeight * 0.42f).coerceIn(96.dp, 176.dp) else (maxWidth * COVER_SHARE).coerceAtMost(320.dp)
+    // Between the tabs and the player a ground of its own would end in hard edges.
+    CoverTheme(face?.cover, ground = MaterialTheme.colorScheme.background.takeIf { sideways }) {
+        val colors = MaterialTheme.colorScheme
+        val state = rememberLazyListState()
+        val above = LocalAbovePage.current
+        val name = albumLabel(face?.title ?: title)
+        // Asked for inside the header, so a cover scrolled away has no flight.
+        val picture: @Composable () -> Modifier = { face?.let { sharedPicture(albumPictureKey(it.key)) } ?: Modifier }
+        val artist: @Composable () -> Unit = credits ?: {
+            if (face != null) Text(artistLabel(displayCredits(face.artist)), style = MaterialTheme.typography.titleMedium, color = colors.onSurfaceVariant,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-        PageBar(state, name, playable, backLabel, back, { Artwork(face?.cover, Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)), face?.seed ?: 0) }) { playAll(false) }
+        val heading: @Composable (Modifier) -> Unit = { modifier ->
+            Text(name, style = MaterialTheme.typography.displayMedium, fontWeight = FontWeight.Bold, maxLines = 3, overflow = TextOverflow.Ellipsis,
+                modifier = modifier.semantics { heading() })
+        }
+        // The page is cut off below the status bar, so its ground reaches up behind it.
+        Box(Modifier.fillMaxSize().drawBehind {
+            drawRect(colors.background, Offset(0f, -above.toPx()), Size(size.width, size.height + above.toPx()))
+        }) {
+            AlbumRings(state, cover, sideways)
+            LazyColumn(Modifier.fillMaxSize().reachingUp(above), state = state, contentPadding = PaddingValues(top = above, bottom = 16.dp + LocalUnderBars.current)) {
+                item(key = "header", contentType = "header") {
+                    if (sideways) Row(Modifier.fillMaxWidth().padding(start = 72.dp, end = 20.dp, top = PAGE_TOP, bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Artwork(face?.cover, picture().size(cover).clip(RoundedCornerShape(28.dp)), face?.seed ?: 0)
+                        Column(Modifier.weight(1f).padding(start = 20.dp)) {
+                            Text(name, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, maxLines = 2,
+                                overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
+                            if (facts.isNotEmpty()) Text(facts.joinToString(", "), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                            Box(Modifier.padding(top = 8.dp)) { artist() }
+                            buttons(PaddingValues(top = 12.dp))
+                        }
+                    } else Column(Modifier.fillMaxWidth()) {
+                        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = PAGE_TOP), verticalAlignment = Alignment.Bottom) {
+                            Column(Modifier.weight(1f).padding(end = 12.dp, bottom = 18.dp)) {
+                                facts.forEach { Text(it, style = MaterialTheme.typography.titleSmall, color = colors.onSurfaceVariant) }
+                            }
+                            Box(Modifier.graphicsLayer {
+                                // Gives way a little as it scrolls off.
+                                scaleX = 1f - 0.12f * pageScrolled(state, 260.dp.toPx())
+                                scaleY = scaleX
+                                transformOrigin = TransformOrigin(1f, 1f)
+                            }) {
+                                Artwork(face?.cover, picture().size(cover).shadow(12.dp, RoundedCornerShape(COVER_CORNER)), face?.seed ?: 0)
+                            }
+                        }
+                        heading(Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp))
+                        Box(Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 4.dp)) { artist() }
+                    }
+                }
+                if (!sideways) item(key = "actions", contentType = "actions") { buttons(PAGE_ACTIONS_PADDING) }
+                songs()
+            }
+            // As the name reaches the bar.
+            PageBar(state, if (sideways) cover / 2 else cover - 42.dp, name, playable, backLabel, back, cover = {
+                Artwork(face?.cover, Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)), face?.seed ?: 0)
+            }) { playAll(false) }
+        }
     }
 }
 
@@ -156,7 +163,7 @@ internal fun AlbumFrame(face: AlbumFace?, title: String, facts: List<String>, pl
 private fun pageScrolled(state: LazyListState, over: Float): Float =
     if (state.firstVisibleItemIndex > 0) 1f else (state.firstVisibleItemScrollOffset / over).coerceIn(0f, 1f)
 
-// Contour lines around the cover, as around the Library's shape. Behind the list, which is cut off below the status bar.
+// Contour lines around the cover, as around the Library's shape.
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun AlbumRings(state: LazyListState, cover: Dp, sideways: Boolean) {
@@ -184,20 +191,21 @@ private fun AlbumRings(state: LazyListState, cover: Dp, sideways: Boolean) {
 
 private val BAR_HEIGHT = 60.dp
 
-/** Over a page's list. Back stays; the [cover], [name] and Play join it once the list's first item has scrolled away. */
+/** Over a page's list. Back stays; the [cover], [name] and Play join it once the list's first item has scrolled [after]. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun BoxScope.PageBar(state: LazyListState, name: String, playable: Boolean, backLabel: String, back: () -> Unit,
+internal fun BoxScope.PageBar(state: LazyListState, after: Dp, name: String, playable: Boolean, backLabel: String, back: () -> Unit,
     cover: @Composable () -> Unit = {}, play: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val above = LocalAbovePage.current
-    val gone by remember(state) { derivedStateOf { state.firstVisibleItemIndex > 0 } }
+    val past = with(LocalDensity.current) { after.roundToPx() }
+    val gone by remember(state, past) { derivedStateOf { state.firstVisibleItemIndex > 0 || state.firstVisibleItemScrollOffset > past } }
     val shown by animateFloatAsState(if (gone) 1f else 0f, motionSpatialFull(), label = "page bar")
     Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(BAR_HEIGHT).drawBehind {
-        drawRect(colors.background, Offset(0f, -above.toPx()), Size(size.width, size.height + above.toPx()), alpha = shown)
+        drawRect(colors.background, Offset(0f, -above.toPx()), Size(size.width, size.height + above.toPx()), alpha = shown.coerceIn(0f, 1f))
     }) {
         if (shown > 0f) Row(Modifier.fillMaxSize().leaving(!gone).padding(start = 68.dp, end = 14.dp).graphicsLayer {
-            alpha = shown
+            alpha = shown.coerceIn(0f, 1f)
             translationY = 10.dp.toPx() * (1f - shown)
         }, verticalAlignment = Alignment.CenterVertically) {
             cover()

@@ -63,7 +63,7 @@ private const val ART_FADE_SPEED = 2.5f
 private const val REST_AFTER_MS = 30_000L
 private const val REST_TAPER_SEC = 2.5f
 private const val REST_WAKE_SEC = 0.5f
-private const val HEADER_FRAME_NANOS = 15_000_000L
+internal const val HEADER_FRAME_NANOS = 15_000_000L
 // A frame after a long stall moves things as far as this, rather than by the whole stall.
 private const val ART_MAX_FRAME_SEC = 0.05f
 internal const val ART_LINES = 9

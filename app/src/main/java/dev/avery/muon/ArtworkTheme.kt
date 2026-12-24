@@ -28,13 +28,14 @@ import kotlin.math.abs
  * text keeps its contrast whatever the cover.
  */
 @Composable
-internal fun ArtworkTheme(item: MediaItem?, content: @Composable () -> Unit) = CoverTheme(item?.mediaMetadata?.artworkUri?.toString(), content)
+internal fun ArtworkTheme(item: MediaItem?, content: @Composable () -> Unit) = CoverTheme(item?.mediaMetadata?.artworkUri?.toString(), content = content)
 
 // So a cover shown in a second place, or again, wears its colours from the first frame.
 private object KnownSeeds : LruCache<ArtworkRequest, Int>(16)
 
+/** In the cover's colors, on a [ground] of its own if given. */
 @Composable
-internal fun CoverTheme(url: String?, content: @Composable () -> Unit) {
+internal fun CoverTheme(url: String?, ground: Color? = null, content: @Composable () -> Unit) {
     val base = MaterialTheme.colorScheme
     val request = url?.let { ArtworkIdentities.request(it) }
     val context = LocalContext.current
@@ -50,7 +51,7 @@ internal fun CoverTheme(url: String?, content: @Composable () -> Unit) {
     // Between URLs the old colour fades; a URL reused for another song must not keep the last song's.
     val usableSeed = seed.takeUnless { seededRequest?.url == request?.url && seededRequest != request }
     val dark = base.background.luminance() < 0.5f
-    val target = usableSeed?.let { artworkScheme(base, it, dark, pureBlack = base.background == Color.Black) } ?: base
+    val target = usableSeed?.let { artworkScheme(base, it, dark, pureBlack = base.background == Color.Black).let { own -> if (ground == null) own else own.copy(background = ground) } } ?: base
     MaterialTheme(colorScheme = animated(target), typography = MaterialTheme.typography, content = content)
 }
 

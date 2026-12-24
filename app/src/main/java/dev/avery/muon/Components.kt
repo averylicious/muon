@@ -16,11 +16,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 
+internal val BUSY_STRIP_HEIGHT = 4.dp
+
 /** Occupies its space whether or not it is showing, so a refresh starting or ending shifts nothing. */
 @Composable
-internal fun BusyStrip(busy: Boolean) {
-    Box(Modifier.fillMaxWidth().height(4.dp)) {
-        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().height(4.dp))
+internal fun BusyStrip(busy: Boolean, modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxWidth().height(BUSY_STRIP_HEIGHT)) {
+        if (busy) LinearProgressIndicator(Modifier.fillMaxSize())
     }
 }
 

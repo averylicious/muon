@@ -628,7 +628,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                     // still scroll clear of them.
                     val direction = LocalLayoutDirection.current
                     CompositionLocalProvider(LocalUnderBars provides if (underBars) padding.calculateBottomPadding() else 0.dp,
-                        LocalAbovePage provides padding.calculateTopPadding(),
+                        LocalAbovePage provides padding.calculateTopPadding() + BUSY_STRIP_HEIGHT,
                         LocalBarSurface provides surface, LocalBarsDrop provides barsDrop,
                         LocalQueueSong provides playbackActions.queueFromSwipe.takeIf { player != null && connected },
                         LocalSongLook provides appearance.songLook, LocalViewConfiguration provides rememberSoonerHold(),
@@ -658,7 +658,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                             if (!LocalNetworkState.granted) OfflineNoteRow(OfflineNote(OfflineStep.NoAccess) { allowLocalNetwork() }, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
                             else ErrorCard(model.error.orEmpty(), "Retry") { model.connect() }
                         }
-                        BusyStrip(model.busy && connected && !saysOffline)
+                        BusyStrip(model.busy && connected && !saysOffline, Modifier.zIndex(1f))
                         // Tabs are siblings, so tapping one fades with a small lift; Back from Settings or Search
                         // plays the same predictive step back to Library as a page does.
                         val screen = if (connected) tab else null
@@ -852,6 +852,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                                         AlbumPage(album, title, model.endpoint, activeIndex, listMoving, player != null, by, more,
                                                             saveKey = sourceKey, backLabel = when {
                                                                 shown.fromArtist != null -> "Back to artist"
+                                                                shown.under > 0 -> "Back to album"
                                                                 openedFromSearch -> "Back to search"
                                                                 else -> "Back to albums"
                                                             },
@@ -878,7 +879,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                                     LibraryPane(model.busy, { model.connect() }) {
                                                         ArtistPage(artist, name, appearsOn, model.endpoint, activeIndex, listMoving,
                                                             player != null, keptWhileLeaving(closing, artistPageList),
-                                                            backLabel = if (openedFromSearch) "Back to search" else "Back to artists", saveKey = sourceKey,
+                                                            backLabel = if (shown.under > 0) "Back to album" else if (openedFromSearch) "Back to search" else "Back to artists", saveKey = sourceKey,
                                                             actions = { actionTrack = it; actionList = artistTracks; actionSourceKey = sourceKey }, back = { closePage() },
                                                             playAll = { shuffle -> artist?.let { playbackActions.playAll(it.tracks, shuffle, sourceKey) } },
                                                             // Opened over this page, so Back returns here.

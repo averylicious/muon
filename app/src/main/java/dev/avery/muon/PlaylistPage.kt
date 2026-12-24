@@ -84,7 +84,7 @@ internal fun PlaylistPage(playlist: TauonPlaylist, tracks: List<TauonTrack>, end
             }
             if (!sideways) item(key = "actions", contentType = "actions") { PlayAllButtons(playable, playAll, tracks, endpoint, saveKey = saveKey) }
         }
-        PageBar(state, playlist.name, playable, "Back to playlists", back) { playAll(false) }
+        PageBar(state, nameTop - 60.dp, playlist.name, playable, "Back to playlists", back) { playAll(false) }
     }
 }
 
@@ -150,6 +150,8 @@ private fun wallDrift(moving: () -> Boolean): FloatState {
             var last = withFrameNanos { it }
             while (wanted() || pace > 0.01f) {
                 val now = withFrameNanos { it }
+                // Slow enough that half a fast screen's frames do.
+                if (now - last < HEADER_FRAME_NANOS) continue
                 val seconds = ((now - last) / 1e9f).coerceAtMost(0.05f)
                 last = now
                 pace += ((if (wanted()) 1f else 0f) - pace) * (seconds * 3f).coerceAtMost(1f)

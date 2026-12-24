@@ -202,28 +202,34 @@ internal fun PlayAllButtons(enabled: Boolean, playAll: (shuffle: Boolean) -> Uni
     val size = remember(saveable) { downloadEstimate(saveable).takeIf { it > 0 }?.let(::formatBytes) }
     val shapes = ButtonDefaults.shapes(CircleShape, RoundedCornerShape(16.dp))
     val height = Modifier.heightIn(min = 56.dp)
-    Row(Modifier.fillMaxWidth().padding(padding), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Button(onClick = { playAll(false) }, enabled = enabled, shapes = shapes, modifier = Modifier.weight(1f).then(height)) {
-            MuonIcon("play", Modifier.size(20.dp)); Spacer(Modifier.width(8.dp))
-            Text("Play", style = MaterialTheme.typography.titleMedium, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-        }
-        FilledTonalButton(onClick = { playAll(true) }, enabled = enabled, shapes = shapes, contentPadding = PaddingValues(0.dp),
-            modifier = Modifier.width(72.dp).then(height).semantics { contentDescription = "Shuffle" }) { MuonIcon("shuffle", Modifier.size(22.dp)) }
-        if (canSave) {
-            val batch = SaveBatches.batch?.takeIf { saveKey != null && it.sourceKey == saveKey }
-            val token = remember { Any() }
-            DisposableEffect(token) { onDispose { SaveBatches.saveButtonShown(token, null) } }
-            // While its batch runs, another tap would only save the same songs twice.
-            FilledTonalButton(onClick = { if (batch?.active != true) endpoint?.let { OfflineStore.add(context, it, saveable, saveKey) } },
-                shapes = shapes, contentPadding = PaddingValues(start = 12.dp, end = if (size == null) 12.dp else 18.dp),
-                modifier = height.onGloballyPositioned { SaveBatches.saveButtonShown(token, saveKey?.takeIf { _ -> mostlyOnScreen(it) }) }
-                    .semantics {
-                        contentDescription = if (size == null) "Save copies" else "Save copies, about $size"
-                        if (batch != null && batch.active) stateDescription = "Saving ${batch.doneCount} of ${batch.totalCount}"
-                        else if (batch != null && batch.justFinished) stateDescription = "Saved"
-                    }) {
-                Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) { SaveCopiesIcon(batch) }
-                if (size != null) Text(size, maxLines = 1, softWrap = false, modifier = Modifier.padding(start = 4.dp).clearAndSetSemantics {})
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(padding)) {
+        // Beside a cover, with the phone sideways, Play needs the room more than the size does.
+        val narrow = maxWidth < 320.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { playAll(false) }, enabled = enabled, shapes = shapes, contentPadding = PaddingValues(horizontal = 12.dp),
+                modifier = Modifier.weight(1f).then(height)) {
+                MuonIcon("play", Modifier.size(20.dp)); Spacer(Modifier.width(8.dp))
+                Text("Play", style = MaterialTheme.typography.titleMedium, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+            }
+            FilledTonalButton(onClick = { playAll(true) }, enabled = enabled, shapes = shapes, contentPadding = PaddingValues(0.dp),
+                modifier = Modifier.width(if (narrow) 56.dp else 72.dp).then(height).semantics { contentDescription = "Shuffle" }) { MuonIcon("shuffle", Modifier.size(22.dp)) }
+            if (canSave) {
+                val sized = size != null && !narrow
+                val batch = SaveBatches.batch?.takeIf { saveKey != null && it.sourceKey == saveKey }
+                val token = remember { Any() }
+                DisposableEffect(token) { onDispose { SaveBatches.saveButtonShown(token, null) } }
+                // While its batch runs, another tap would only save the same songs twice.
+                FilledTonalButton(onClick = { if (batch?.active != true) endpoint?.let { OfflineStore.add(context, it, saveable, saveKey) } },
+                    shapes = shapes, contentPadding = PaddingValues(start = 12.dp, end = if (!sized) 12.dp else 18.dp),
+                    modifier = height.onGloballyPositioned { SaveBatches.saveButtonShown(token, saveKey?.takeIf { _ -> mostlyOnScreen(it) }) }
+                        .semantics {
+                            contentDescription = if (size == null) "Save copies" else "Save copies, about $size"
+                            if (batch != null && batch.active) stateDescription = "Saving ${batch.doneCount} of ${batch.totalCount}"
+                            else if (batch != null && batch.justFinished) stateDescription = "Saved"
+                        }) {
+                    Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) { SaveCopiesIcon(batch) }
+                    if (sized) Text(size.orEmpty(), maxLines = 1, softWrap = false, modifier = Modifier.padding(start = 4.dp).clearAndSetSemantics {})
+                }
             }
         }
     }
