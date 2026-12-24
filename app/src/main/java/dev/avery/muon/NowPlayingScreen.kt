@@ -125,7 +125,7 @@ internal val PLAYER_VIEW_EDGE: Dp = 24.dp
 @Composable
 internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: () -> Int,
     player: MediaController?, dismiss: PlayerSheet?, collapse: () -> Unit,
-    morph: PlayerMorph? = null, lyricsAvailable: Boolean = false, more: (() -> Unit)? = null,
+    morph: PlayerMorph? = null, lyricsAvailable: Boolean = false, more: (() -> Unit)? = null, songMenu: PlayerMenu? = null,
     tune: (() -> Unit)? = null, glassControls: Boolean = false,
     view: PlayerView = PlayerView.Cover, setView: (PlayerView) -> Unit = {}, viewBack: Boolean = false,
     lab: PlayerLab = PlayerLab(layout = PlayerLayout.Today),
@@ -137,13 +137,15 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
     onRetryStream: () -> Unit = { player?.prepare(); player?.play() },
     onRecoveryPlay: () -> Unit = { player?.play() },
     lyricsBody: @Composable () -> Unit = {}, queueBody: @Composable () -> Unit = {}) {
+    var asideOpen by rememberSaveable { mutableStateOf(false) }
+    // Set where the cover has the room; elsewhere the menu is a sheet.
+    var asideHere by remember { mutableStateOf(false) }
+    LaunchedEffect(view, dismiss == null, asideHere, songMenu == null) { if (view != PlayerView.Cover || dismiss == null || !asideHere || songMenu == null) asideOpen = false }
     val menu: (@Composable RowScope.() -> Unit)? = if (more != null || tune != null) ({
         if (tune != null) IconButton(onClick = tune, modifier = Modifier.semantics { contentDescription = "Now Playing lab" }) {
             MuonIcon("tune", Modifier.size(20.dp))
         }
-        if (more != null) IconButton(onClick = more, modifier = Modifier.semantics { contentDescription = "More options for this song" }) {
-            MuonIcon("more", Modifier.size(20.dp))
-        }
+        if (more != null) PlayerMenuButton(asideOpen) { if (asideHere && songMenu != null && view == PlayerView.Cover) asideOpen = !asideOpen else more() }
     }) else null
     if (p.item == null) return
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -286,10 +288,16 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
                                 modifier = sharedPart("bar", shared)) { away() }
                             Box((if (scrollable) Modifier.height(160.dp) else Modifier.weight(1f)).fillMaxWidth(),
                                 contentAlignment = Alignment.Center) {
-                                // The cover the mini player's flies to while the player grows (PlayerMorph).
-                                SwipeableArtwork(p, player, revision, sharedPart("cover", shared)
-                                    .widthIn(max = 400.dp).aspectRatio(1f).then(morph?.run { placed(big = true).then(coverModifier()) } ?: Modifier),
-                                    overlay = coverLyrics, tap = coverTap)
+                                BoxWithConstraints(Modifier.widthIn(max = 400.dp).aspectRatio(1f)) {
+                                    val fits = !scrollable && asideFits(maxWidth.value, fontScale)
+                                    SideEffect { asideHere = fits }
+                                    CoverAside(songMenu, asideOpen, { asideOpen = false }, Modifier.fillMaxSize()) {
+                                        // The cover the mini player's flies to while the player grows (PlayerMorph).
+                                        SwipeableArtwork(p, player, revision, sharedPart("cover", shared)
+                                            .fillMaxSize().then(morph?.run { placed(big = true).then(coverModifier()) } ?: Modifier),
+                                            overlay = coverLyrics.takeIf { !asideOpen }, tap = if (asideOpen) ({ asideOpen = false }) else coverTap)
+                                    }
+                                }
                             }
                             PlayerTitles(p, shared)
                             Column(Modifier.fillMaxWidth().backdropGroup(bottomGlass, GlassControlBlur, GLASS_CONTROL_SATURATION),

@@ -11,6 +11,7 @@ The mini player sits above the tabs with the current song, a play button and Nex
 - `np-tray`: with timed lyrics, the tray shows the line being sung as `desc=Lyrics`, and its round button is `desc=Up next`. Without them it shows the next song as `desc=Up next`, and the button is `desc=Lyrics`.
 - `np-cover-lyrics`: with timed lyrics, a tap on the cover moves them onto it, and another tap moves them back. Upright this needs the first `Lyrics while closed` choice in the [lab](./backdrop-lab.md); sideways it works by default.
 - `np-lyrics`: `Lyrics` view. Timed lyrics are one tappable row per line, and a tap seeks there. Plain lyrics are one block of text under a line that names their source.
+- `np-menu`: upright on the cover, `desc=More options for this song` moves the cover into its corner and shows the album, each artist, `Play again next`, `Add to queue` and `Save a copy`. The cover, the button or Back closes it. Sideways, with large text and over Lyrics or Up next, it is the Library's song menu without `Play`.
 - `np-up-next`: `Up next` view: `Next up`, `<n> songs, <h> hours <m> min`, rows with `More options for <title>`. A tap on a row plays it. Its ⋮ offers `Play next` and `Remove from queue`.
 - `np-close`: `Collapse the player`, or dragging the top bar down, returns to the mini player. Back does too, but from Lyrics or Up next it returns to the cover first.
 

@@ -1110,6 +1110,12 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                 NowPlayingOverlay(song, position, revision, player, sheet.takeIf { playerShown },
                     lyricsAvailable = playingLyrics,
                     more = playingTrack?.let { track -> { actionTrack = track; actionList = emptyList(); actionFromPlayer = true } },
+                    songMenu = playingTrack?.takeIf { it.playable && player != null }?.let { track ->
+                        PlayerMenu(track, model.endpoint, songAlbum(track, albums), songArtists(track, artists), canSave = model.endpoint != null && !model.offline,
+                            queue = { next -> playbackActions.queueSong(track, next) },
+                            save = { model.endpoint?.let { endpoint -> OfflineStore.add(context, endpoint, listOf(track)) } },
+                            goToAlbum = { playerOpen = false; goToAlbum(it) }, goToArtist = { playerOpen = false; goToArtist(it) })
+                    },
                     tune = { backdropLab = true },
                     glassControls = appearance.backdropGlassControls, lab = appearance.playerLab,
                     // Guarded, so a drag that ends after the player has gone cannot put away
