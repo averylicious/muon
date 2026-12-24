@@ -603,7 +603,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                             // Floating, a container colour: the page's own would vanish into the list as Solid.
                             if (floating) FloatingTabs(Tab.entries.map { it.name }, tab.ordinal,
                                 look = look, group = glassGroup.takeIf { mergedGlass }, select = { tab = Tab.entries[it]; openedFromSearch = false }, height = appearance.floatTabHeight.dp,
-                                tuck = tuck, only = if (appearance.tuckIn) tuck else 0f, expand = { tucked = false; tuckScroll.reset() },
+                                tuck = { tuck }, tuckIn = appearance.tuckIn, expand = { tucked = false; tuckScroll.reset() },
                                 search = SearchTab(Tab.Search.ordinal, tab == Tab.Search, typingSearch, if (model.offline) SAVED_SEARCH_HINT else SEARCH_HINT, query, { query = it },
                                     submit = { recentSearches.remember(it); barKeyboard?.hide() }, setOpen = { searchOpen = it }),
                                 modifier = Modifier.barClip(tabsShape).frostedBehind(frost, frost?.tabs, colors.background)
