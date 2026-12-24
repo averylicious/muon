@@ -1,8 +1,12 @@
 package dev.avery.muon
 
 import android.content.Context
+import android.graphics.Canvas as AndroidCanvas
+import android.graphics.LinearGradient
 import android.graphics.Matrix
+import android.graphics.Paint as AndroidPaint
 import android.graphics.RuntimeShader
+import android.graphics.Shader as AndroidShader
 import android.os.Build
 import android.provider.Settings
 import androidx.annotation.RequiresApi
@@ -37,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
@@ -52,15 +57,19 @@ import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
+import androidx.graphics.shapes.Cubic
 import androidx.graphics.shapes.Morph
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -78,6 +87,7 @@ import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -955,7 +965,7 @@ half4 main(float2 fragCoord) {
 // Pairs for welcomeBodies(), in its order: each outline morphs to its partner on a bump and back on the
 // next. The great circle stays a circle.
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
-private fun welcomeMorphs(): Array<Morph> = arrayOf(
+internal fun welcomeMorphs(): Array<Morph> = arrayOf(
     Morph(MaterialShapes.Cookie12Sided, MaterialShapes.Cookie9Sided),
     Morph(MaterialShapes.Circle, MaterialShapes.Circle),
     Morph(MaterialShapes.Clover8Leaf, MaterialShapes.Clover4Leaf),
@@ -964,12 +974,301 @@ private fun welcomeMorphs(): Array<Morph> = arrayOf(
 
 // A bump squeezes the outline inward and it springs back: never past the bound the field keeps clear.
 private const val SHAPE_BUMP_SQUEEZE = 0.02f
+private const val SHAPE_CIRCLE_BODY = 1
+private const val SHAPE_AA_FEATHER_PX = 0.55f
+private const val SHAPE_MESH_POINTS = 240
+private const val BIG_SHAPE_MESH_POINTS = 320
+private const val SHAPE_MAX_POINTS = 512
 
 private val ShapeStrokeThin = 1.5.dp
 private val ShapeStrokeBold = 2.2.dp
 
-// Each outline is built in the shapes' unit box and only rebuilt while it morphs; every frame it is
-// mapped into pixels before stroking, so the line stays its width in dp however large the shape.
+/**
+ * Closed unit-box contour sampled from a [Morph] with preallocated AA triangle buffers for GPU
+ * `Canvas.drawVertices`, avoiding per-frame CPU path mask rasterization and texture uploads.
+ */
+internal class ShapeContourMesh {
+    var count = 0
+        private set
+    var starShaped = false
+        private set
+    var vertFloatCount = 0
+        private set
+    var indexCount = 0
+        private set
+    var px = FloatArray(0)
+        private set
+    var py = FloatArray(0)
+        private set
+    var nx = FloatArray(0)
+        private set
+    var ny = FloatArray(0)
+        private set
+    var verts = FloatArray(0)
+        private set
+    var colors = IntArray(0)
+        private set
+    var indices = ShortArray(0)
+        private set
+
+    private var indexCountFor = -1
+    private var indexForFill = false
+
+    fun sample(cubics: List<Cubic>, targetPoints: Int = SHAPE_MESH_POINTS) {
+        if (cubics.isEmpty()) {
+            count = 0
+            starShaped = false
+            return
+        }
+        val segs = (targetPoints / cubics.size).coerceIn(3, 12)
+        val cap = minOf(cubics.size * segs, SHAPE_MAX_POINTS)
+        if (px.size < cap) {
+            px = FloatArray(cap)
+            py = FloatArray(cap)
+            nx = FloatArray(cap)
+            ny = FloatArray(cap)
+        }
+        var n = 0
+        for (c in cubics) {
+            for (s in 0 until segs) {
+                val t = s.toFloat() / segs
+                val u = 1f - t
+                val a = u * u * u
+                val b = 3f * u * u * t
+                val d = 3f * u * t * t
+                val e = t * t * t
+                val x = a * c.anchor0X + b * c.control0X + d * c.control1X + e * c.anchor1X - 0.5f
+                val y = a * c.anchor0Y + b * c.control0Y + d * c.control1Y + e * c.anchor1Y - 0.5f
+                if (n > 0 && abs(x - px[n - 1]) < 1e-4f && abs(y - py[n - 1]) < 1e-4f) continue
+                if (n < cap) {
+                    px[n] = x
+                    py[n] = y
+                    n++
+                }
+            }
+        }
+        while (n > 2 && abs(px[n - 1] - px[0]) < 1e-4f && abs(py[n - 1] - py[0]) < 1e-4f) n--
+        count = n
+        if (n < 3) {
+            starShaped = false
+            return
+        }
+        var area2 = 0f
+        for (i in 0 until n) {
+            val j = if (i + 1 == n) 0 else i + 1
+            area2 += px[i] * py[j] - px[j] * py[i]
+        }
+        val sign = if (area2 >= 0f) 1f else -1f
+        var star = abs(area2) > 1e-4f
+        for (i in 0 until n) {
+            val prev = if (i == 0) n - 1 else i - 1
+            val next = if (i + 1 == n) 0 else i + 1
+            if (star && (px[i] * py[next] - py[i] * px[next]) * sign <= 1e-6f) star = false
+            val dx0 = px[i] - px[prev]
+            val dy0 = py[i] - py[prev]
+            val len0 = hypot(dx0, dy0).coerceAtLeast(1e-6f)
+            val n0x = sign * dy0 / len0
+            val n0y = -sign * dx0 / len0
+            val dx1 = px[next] - px[i]
+            val dy1 = py[next] - py[i]
+            val len1 = hypot(dx1, dy1).coerceAtLeast(1e-6f)
+            val n1x = sign * dy1 / len1
+            val n1y = -sign * dx1 / len1
+            val mx = n0x + n1x
+            val my = n0y + n1y
+            val mLen = hypot(mx, my)
+            if (mLen < 1e-5f) {
+                nx[i] = n1x
+                ny[i] = n1y
+            } else {
+                val bx = mx / mLen
+                val by = my / mLen
+                val miter = (1f / (bx * n1x + by * n1y).coerceAtLeast(0.5f)).coerceAtMost(2f)
+                nx[i] = bx * miter
+                ny[i] = by * miter
+            }
+        }
+        starShaped = star
+    }
+
+    private fun ensureMeshBuffers(numVerts: Int, numIndices: Int, filled: Boolean) {
+        val neededFloats = numVerts * 2
+        if (verts.size < neededFloats) verts = FloatArray(neededFloats)
+        // API 28 software canvas validates colors.size against vertexCount (2 * numVerts).
+        if (colors.size < neededFloats) colors = IntArray(neededFloats)
+        if (indexCountFor == count && indexForFill == filled && indices.size >= numIndices) return
+        if (indices.size < numIndices) indices = ShortArray(numIndices)
+        val idx = indices
+        var o = 0
+        val n = count
+        if (filled) {
+            for (i in 0 until n) {
+                val j = if (i + 1 == n) 0 else i + 1
+                val iIn = (1 + i * 2).toShort()
+                val iOut = (2 + i * 2).toShort()
+                val jIn = (1 + j * 2).toShort()
+                val jOut = (2 + j * 2).toShort()
+                idx[o++] = 0
+                idx[o++] = iIn
+                idx[o++] = jIn
+                idx[o++] = iIn
+                idx[o++] = iOut
+                idx[o++] = jOut
+                idx[o++] = iIn
+                idx[o++] = jOut
+                idx[o++] = jIn
+            }
+        } else {
+            for (i in 0 until n) {
+                val j = if (i + 1 == n) 0 else i + 1
+                val bi = i * 4
+                val bj = j * 4
+                for (band in 0..2) {
+                    val a0 = (bi + band).toShort()
+                    val a1 = (bi + band + 1).toShort()
+                    val b0 = (bj + band).toShort()
+                    val b1 = (bj + band + 1).toShort()
+                    idx[o++] = a0
+                    idx[o++] = a1
+                    idx[o++] = b1
+                    idx[o++] = a0
+                    idx[o++] = b1
+                    idx[o++] = b0
+                }
+            }
+        }
+        indexCountFor = n
+        indexForFill = filled
+    }
+
+    fun buildStroke(cx: Float, cy: Float, side: Float, angleDeg: Float, strokePx: Float, rgb24: Int, alpha: Float): Boolean {
+        val n = count
+        if (n < 3 || strokePx <= 0f || alpha <= 0f) {
+            vertFloatCount = 0
+            indexCount = 0
+            return false
+        }
+        val numVerts = n * 4
+        val numIndices = n * 18
+        ensureMeshBuffers(numVerts, numIndices, filled = false)
+        val rad = angleDeg * (PI / 180.0)
+        val c = cos(rad).toFloat()
+        val s = sin(rad).toFloat()
+        val sc = side * c
+        val ss = side * s
+        val hw = strokePx * 0.5f
+        val aa = min(SHAPE_AA_FEATHER_PX, hw)
+        val r0 = hw + aa
+        val r1 = hw - aa
+        val r2 = -r1
+        val r3 = -r0
+        val solid = ((alpha.coerceIn(0f, 1f) * 255f).roundToInt() shl 24) or rgb24
+        val clear = rgb24
+        val v = verts
+        val col = colors
+        val pxArr = px; val pyArr = py; val nxArr = nx; val nyArr = ny
+        var vi = 0
+        var ci = 0
+        for (i in 0 until n) {
+            val x = cx + pxArr[i] * sc - pyArr[i] * ss
+            val y = cy + pxArr[i] * ss + pyArr[i] * sc
+            val ox = nxArr[i] * c - nyArr[i] * s
+            val oy = nxArr[i] * s + nyArr[i] * c
+            v[vi++] = x + ox * r0; v[vi++] = y + oy * r0; col[ci++] = clear
+            v[vi++] = x + ox * r1; v[vi++] = y + oy * r1; col[ci++] = solid
+            v[vi++] = x + ox * r2; v[vi++] = y + oy * r2; col[ci++] = solid
+            v[vi++] = x + ox * r3; v[vi++] = y + oy * r3; col[ci++] = clear
+        }
+        vertFloatCount = vi
+        indexCount = numIndices
+        return true
+    }
+
+    fun buildFill(cx: Float, cy: Float, side: Float, angleDeg: Float, rgb24: Int, alpha: Float): Boolean {
+        val n = count
+        if (!starShaped || n < 3 || alpha <= 0f) {
+            vertFloatCount = 0
+            indexCount = 0
+            return false
+        }
+        val numVerts = 1 + n * 2
+        val numIndices = n * 9
+        ensureMeshBuffers(numVerts, numIndices, filled = true)
+        val rad = angleDeg * (PI / 180.0)
+        val c = cos(rad).toFloat()
+        val s = sin(rad).toFloat()
+        val sc = side * c
+        val ss = side * s
+        val solid = ((alpha.coerceIn(0f, 1f) * 255f).roundToInt() shl 24) or rgb24
+        val clear = rgb24
+        val v = verts
+        val col = colors
+        val pxArr = px; val pyArr = py; val nxArr = nx; val nyArr = ny
+        v[0] = cx; v[1] = cy; col[0] = solid
+        var vi = 2
+        var ci = 1
+        for (i in 0 until n) {
+            val x = cx + pxArr[i] * sc - pyArr[i] * ss
+            val y = cy + pxArr[i] * ss + pyArr[i] * sc
+            val ox = nxArr[i] * c - nyArr[i] * s
+            val oy = nxArr[i] * s + nyArr[i] * c
+            v[vi++] = x - ox * SHAPE_AA_FEATHER_PX; v[vi++] = y - oy * SHAPE_AA_FEATHER_PX; col[ci++] = solid
+            v[vi++] = x + ox * SHAPE_AA_FEATHER_PX; v[vi++] = y + oy * SHAPE_AA_FEATHER_PX; col[ci++] = clear
+        }
+        vertFloatCount = vi
+        indexCount = numIndices
+        return true
+    }
+}
+
+/** Preallocated triangle strip mesh for Tide's two swells with a 1 px AA crest fringe. */
+internal class TideSwellMesh(private val steps: Int = TIDE_STEPS) {
+    val vertFloatCount = (steps + 1) * 3 * 2
+    val indexCount = steps * 12
+    val verts = FloatArray(vertFloatCount)
+    val colors = IntArray(vertFloatCount)
+    val indices = ShortArray(indexCount).also { idx ->
+        var o = 0
+        for (k in 0 until steps) {
+            val a = k * 3
+            val b = (k + 1) * 3
+            for (row in 0..1) {
+                val a0 = (a + row).toShort()
+                val a1 = (a + row + 1).toShort()
+                val b0 = (b + row).toShort()
+                val b1 = (b + row + 1).toShort()
+                idx[o++] = a0; idx[o++] = a1; idx[o++] = b1
+                idx[o++] = a0; idx[o++] = b1; idx[o++] = b0
+            }
+        }
+    }
+
+    fun build(width: Float, height: Float, swell: Swell, phase: Float, macro: Float, punch: Float, rgb24: Int, alpha: Float) {
+        val solid = ((alpha.coerceIn(0f, 1f) * 255f).roundToInt() shl 24) or rgb24
+        val clear = rgb24
+        var vi = 0
+        var ci = 0
+        val invSteps = 1f / steps
+        for (step in 0..steps) {
+            val u = step * invSteps
+            val x = u * width
+            val y = tideEdge(swell, u, phase, macro, punch) * height
+            verts[vi++] = x; verts[vi++] = y - SHAPE_AA_FEATHER_PX; colors[ci++] = clear
+            verts[vi++] = x; verts[vi++] = y + SHAPE_AA_FEATHER_PX; colors[ci++] = solid
+            verts[vi++] = x; verts[vi++] = height; colors[ci++] = solid
+        }
+    }
+}
+
+private fun focusZoneShader(color: Color, height: Float, readingView: Boolean): LinearGradient {
+    val c = color.toArgb()
+    val muted = color.copy(alpha = color.alpha * 0.34f).toArgb()
+    val colors = intArrayOf(c, c, muted, muted, c, c)
+    val stops = if (readingView) floatArrayOf(0f, 0.12f, 0.18f, 0.84f, 0.94f, 1f)
+        else floatArrayOf(0f, 0.50f, 0.61f, 0.84f, 0.96f, 1f)
+    return LinearGradient(0f, 0f, 0f, max(height, 1f), colors, stops, AndroidShader.TileMode.CLAMP)
+}
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun LivingShapes(clock: BackdropClock, colors: ColorScheme, opacity: Float, overWash: Boolean,
@@ -983,10 +1282,12 @@ private fun LivingShapes(clock: BackdropClock, colors: ColorScheme, opacity: Flo
         }
     }
     val (morphs, field) = ready ?: return
-    val outlines = remember { Array(morphs.size) { Path() } }
+    val meshes = remember { Array(morphs.size) { ShapeContourMesh() } }
     val built = remember { FloatArray(morphs.size) { -1f } }
-    val placed = remember { Path() }
-    val matrix = remember { Matrix() }
+    val fallbackOutline = remember { Path() }
+    val fallbackPlaced = remember { Path() }
+    val fallbackMatrix = remember { Matrix() }
+    val vertexPaint = remember { AndroidPaint() }
     val stepped = remember { LongArray(1) }
     val drawnPhase = remember { FloatArray(1) }
     val primaryTint = if (softInk) lerp(colors.outline, colors.primary, 0.50f) else colors.primary
@@ -994,19 +1295,24 @@ private fun LivingShapes(clock: BackdropClock, colors: ColorScheme, opacity: Flo
     // solid shapes in the line colours would compete with the controls.
     val first = if (filled) colors.primaryContainer else primaryTint
     val second = if (filled) colors.secondaryContainer else colors.secondary
-    val tints = arrayOf(first, second, first, second)
+    val tints = remember(first, second) { arrayOf(first, second, first, second) }
+    val rgb = remember(first, second) { IntArray(4) { tints[it].toArgb() and 0x00FFFFFF } }
+    val tintAlphas = remember(first, second) { FloatArray(4) { tints[it].alpha } }
     val weight = ((opacity - BACKDROP_OPACITY_MIN) / (BACKDROP_OPACITY_MAX - BACKDROP_OPACITY_MIN)).coerceIn(0f, 1f)
     Spacer(Modifier.fillMaxSize().drawWithCache {
         field.resize(size.width, size.height)
         val baseStrokePx = lerp(ShapeStrokeThin, ShapeStrokeBold, weight).toPx()
         val punchStrokePx = 0.5.dp.toPx()
         val unit = min(size.width, size.height)
-        val focusBrushes = if (focusZone) Array(tints.size) { idx ->
-            val c = tints[idx]
+        val focusCircleBrush = if (focusZone) {
+            val c = tints[SHAPE_CIRCLE_BODY]
             val muted = c.copy(alpha = 0.34f)
             if (readingView) Brush.verticalGradient(0f to c, 0.12f to c, 0.18f to muted, 0.84f to muted, 0.94f to c, 1f to c)
             else Brush.verticalGradient(0f to c, 0.50f to c, 0.61f to muted, 0.84f to muted, 0.96f to c, 1f to c)
         } else null
+        val focusShaders = if (focusZone) Array(tints.size) { focusZoneShader(tints[it], size.height, readingView) } else null
+        var lastCircleStrokePx = -1f
+        var cachedCircleStroke = Stroke(width = baseStrokePx, cap = StrokeCap.Round, join = StrokeJoin.Round)
         onDrawBehind {
             // Phase is state that moves every frame the backdrop does, so reading it redraws the shapes then.
             val phase = clock.phase
@@ -1019,26 +1325,56 @@ private fun LivingShapes(clock: BackdropClock, colors: ColorScheme, opacity: Flo
             }
             val punch = clock.beat
             val macro = clock.macro
-            val drawStyle = if (filled) Fill
-                else Stroke(width = baseStrokePx + punchStrokePx * punch, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            val strokePx = baseStrokePx + punchStrokePx * punch
             for (i in field.bodies.indices) {
                 val body = field.bodies[i]
+                val side = 2f * body.radius * unit * (1f - SHAPE_BUMP_SQUEEZE * body.bumpGlow)
+                val cx = body.x * unit
+                val cy = body.y * unit
+                val alpha = shapeLineAlpha(opacity, overWash, punch, body.bumpGlow, macro)
+                if (alpha <= 0f) continue
+                if (i == SHAPE_CIRCLE_BODY) {
+                    val style = if (filled) Fill else {
+                        if (strokePx != lastCircleStrokePx) {
+                            lastCircleStrokePx = strokePx
+                            cachedCircleStroke = Stroke(width = strokePx, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                        }
+                        cachedCircleStroke
+                    }
+                    if (focusCircleBrush != null) drawCircle(focusCircleBrush, radius = 0.5f * side, center = Offset(cx, cy), alpha = alpha, style = style)
+                    else drawCircle(tints[i], radius = 0.5f * side, center = Offset(cx, cy), alpha = alpha, style = style)
+                    continue
+                }
                 // Flexes toward the morph partner on kicks and settles back cleanly without expanding past clearance.
                 val flexDir = if (body.progress < 0.5f) 1f else -1f
                 val progress = (body.progress + flexDir * 0.08f * punch).coerceIn(0f, 1f)
+                val mesh = meshes[i]
                 if (progress != built[i]) {
-                    morphs[i].toPath(progress, outlines[i])
+                    mesh.sample(morphs[i].asCubics(progress), SHAPE_MESH_POINTS)
                     built[i] = progress
                 }
-                val side = 2f * body.radius * unit * (1f - SHAPE_BUMP_SQUEEZE * body.bumpGlow)
-                matrix.setTranslate(-0.5f, -0.5f)
-                matrix.postScale(side, side)
-                matrix.postRotate(body.angle)
-                matrix.postTranslate(body.x * unit, body.y * unit)
-                outlines[i].asAndroidPath().transform(matrix, placed.asAndroidPath())
-                val alpha = shapeLineAlpha(opacity, overWash, punch, body.bumpGlow, macro)
-                if (focusBrushes != null) drawPath(placed, focusBrushes[i], alpha = alpha, style = drawStyle)
-                else drawPath(placed, tints[i], alpha = alpha, style = drawStyle)
+                // With a shader on Paint, Skia modulates shader color by vertex color, so white RGB preserves exact gradient stops.
+                val vertexRgb = if (focusShaders != null) 0x00FFFFFF else rgb[i]
+                val vertexAlpha = if (focusShaders != null) alpha else alpha * tintAlphas[i]
+                val readyMesh = if (filled) mesh.buildFill(cx, cy, side, body.angle, vertexRgb, vertexAlpha)
+                    else mesh.buildStroke(cx, cy, side, body.angle, strokePx, vertexRgb, vertexAlpha)
+                if (readyMesh) {
+                    vertexPaint.shader = focusShaders?.get(i)
+                    drawIntoCanvas {
+                        it.nativeCanvas.drawVertices(
+                            AndroidCanvas.VertexMode.TRIANGLES, mesh.vertFloatCount,
+                            mesh.verts, 0, null, 0, mesh.colors, 0, mesh.indices, 0, mesh.indexCount, vertexPaint,
+                        )
+                    }
+                } else if (filled && !mesh.starShaped) {
+                    morphs[i].toPath(progress, fallbackOutline)
+                    fallbackMatrix.setTranslate(-0.5f, -0.5f)
+                    fallbackMatrix.postScale(side, side)
+                    fallbackMatrix.postRotate(body.angle)
+                    fallbackMatrix.postTranslate(cx, cy)
+                    fallbackOutline.asAndroidPath().transform(fallbackMatrix, fallbackPlaced.asAndroidPath())
+                    drawPath(fallbackPlaced, tints[i], alpha = alpha, style = Fill)
+                }
             }
         }
     })
@@ -1079,40 +1415,56 @@ internal fun BigShape(clock: BackdropClock, colors: ColorScheme, opacity: Float,
         value = withContext(Dispatchers.Default) { Morph(MaterialShapes.Cookie9Sided, MaterialShapes.SoftBurst) }
     }
     val shape = morph ?: return
-    val outline = remember { Path() }
-    val placed = remember { Path() }
-    val matrix = remember { Matrix() }
+    val mesh = remember { ShapeContourMesh() }
+    val tideMesh = remember { TideSwellMesh() }
+    val vertexPaint = remember { AndroidPaint() }
+    val fallbackOutline = remember { Path() }
+    val fallbackPlaced = remember { Path() }
+    val fallbackMatrix = remember { Matrix() }
     val built = remember { FloatArray(1) { -1f } }
-    val swell = remember { Path() }
     val fill = colors.primaryContainer
+    val fillRgb = remember(fill) { fill.toArgb() and 0x00FFFFFF }
     Spacer(Modifier.fillMaxSize().drawBehind {
         val phase = clock.phase
         val punch = clock.beat
         val drift = 0.5f - 0.5f * cos(2f * PI.toFloat() * phase / BIG_SHAPE_MORPH_CYCLE_SEC)
         val progress = (drift + BIG_SHAPE_KICK_MORPH * punch * (if (drift < 0.5f) 1f else -1f)).coerceIn(0f, 1f)
         if (progress != built[0]) {
-            shape.toPath(progress, outline)
+            mesh.sample(shape.asCubics(progress), BIG_SHAPE_MESH_POINTS)
             built[0] = progress
         }
         val side = size.width * 1.3f * (1f + BIG_SHAPE_KICK_SWELL * punch)
-        matrix.setTranslate(-0.5f, -0.5f)
-        matrix.postScale(side, side)
-        matrix.postRotate(phase * BIG_SHAPE_TURN_DEG_PER_SEC)
-        matrix.postTranslate(size.width * 0.92f, size.height * 0.12f)
-        outline.asAndroidPath().transform(matrix, placed.asAndroidPath())
+        val cx = size.width * 0.92f
+        val cy = size.height * 0.12f
+        val angle = phase * BIG_SHAPE_TURN_DEG_PER_SEC
         val alpha = shapeLineAlpha(opacity, overWash, punch, 0f, clock.macro)
-        drawPath(placed, fill, alpha = alpha)
-        if (tide) for (edge in Swell.entries) {
-            swell.rewind()
-            swell.moveTo(0f, size.height)
-            for (step in 0..TIDE_STEPS) {
-                val x = step.toFloat() / TIDE_STEPS
-                swell.lineTo(x * size.width, tideEdge(edge, x, phase, clock.macro, punch) * size.height)
+        val fillAlpha = alpha * fill.alpha
+        if (fillAlpha <= 0f) return@drawBehind
+        if (mesh.buildFill(cx, cy, side, angle, fillRgb, fillAlpha)) {
+            drawIntoCanvas {
+                it.nativeCanvas.drawVertices(
+                    AndroidCanvas.VertexMode.TRIANGLES, mesh.vertFloatCount,
+                    mesh.verts, 0, null, 0, mesh.colors, 0, mesh.indices, 0, mesh.indexCount, vertexPaint,
+                )
             }
-            swell.lineTo(size.width, size.height)
-            swell.close()
+        } else if (!mesh.starShaped) {
+            shape.toPath(progress, fallbackOutline)
+            fallbackMatrix.setTranslate(-0.5f, -0.5f)
+            fallbackMatrix.postScale(side, side)
+            fallbackMatrix.postRotate(angle)
+            fallbackMatrix.postTranslate(cx, cy)
+            fallbackOutline.asAndroidPath().transform(fallbackMatrix, fallbackPlaced.asAndroidPath())
+            drawPath(fallbackPlaced, fill, alpha = alpha)
+        }
+        if (tide) for (edge in Swell.entries) {
             // Fainter than the buttons that sit on it.
-            drawPath(swell, fill, alpha = alpha * TIDE_ALPHA)
+            tideMesh.build(size.width, size.height, edge, phase, clock.macro, punch, fillRgb, fillAlpha * TIDE_ALPHA)
+            drawIntoCanvas {
+                it.nativeCanvas.drawVertices(
+                    AndroidCanvas.VertexMode.TRIANGLES, tideMesh.vertFloatCount,
+                    tideMesh.verts, 0, null, 0, tideMesh.colors, 0, tideMesh.indices, 0, tideMesh.indexCount, vertexPaint,
+                )
+            }
         }
     })
 }

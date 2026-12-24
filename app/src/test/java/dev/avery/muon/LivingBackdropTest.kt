@@ -1,9 +1,12 @@
 package dev.avery.muon
 
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.graphics.shapes.Morph
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -373,5 +376,52 @@ class LivingBackdropTest {
         assertTrue(inc.gw > inc.gh)
         assertTrue("uField" in TOPO_SHADER && "fieldHermite" in TOPO_SHADER)
         assertTrue("uField" in HILL_SHADER && "fieldHermite" in HILL_SHADER)
+    }
+
+    @OptIn(ExperimentalMaterial3ExpressiveApi::class)
+    @Test fun shapeContourMeshesStayStarShapedOutwardAndInBounds() {
+        val pairs = welcomeMorphs().toList() + Morph(MaterialShapes.Cookie9Sided, MaterialShapes.SoftBurst)
+        val mesh = ShapeContourMesh()
+        for ((pairIdx, morph) in pairs.withIndex()) {
+            for (p in listOf(0f, 0.25f, 0.5f, 0.75f, 1f)) {
+                mesh.sample(morph.asCubics(p))
+                assertTrue("pair $pairIdx at $p count=${mesh.count}", mesh.count >= 24)
+                // Outward normal at the farthest vertex from the centre must point away from it.
+                var farIdx = 0
+                var farDist2 = -1f
+                for (i in 0 until mesh.count) {
+                    val d2 = mesh.px[i] * mesh.px[i] + mesh.py[i] * mesh.py[i]
+                    if (d2 > farDist2) { farDist2 = d2; farIdx = i }
+                }
+                val dot = mesh.px[farIdx] * mesh.nx[farIdx] + mesh.py[farIdx] * mesh.ny[farIdx]
+                assertTrue("pair $pairIdx at $p outward dot=$dot", dot > 0f)
+                assertTrue(mesh.buildStroke(540f, 1200f, 800f, 25f, 6f, 0x112233, 0.8f))
+                val strokeVerts = mesh.vertFloatCount / 2
+                assertEquals(mesh.count * 4, strokeVerts)
+                assertTrue("API 28 colors buffer padding", mesh.colors.size >= mesh.vertFloatCount)
+                for (k in 0 until mesh.indexCount) assertTrue(mesh.indices[k].toInt() in 0 until strokeVerts)
+                // Edge vertices keep the same RGB as solid ones with zero alpha.
+                assertEquals(0x00112233, mesh.colors[0])
+                assertEquals(0xCC112233.toInt(), mesh.colors[1])
+                if (mesh.starShaped) {
+                    assertTrue(mesh.buildFill(540f, 1200f, 800f, 25f, 0x112233, 0.8f))
+                    val fillVerts = mesh.vertFloatCount / 2
+                    assertEquals(1 + mesh.count * 2, fillVerts)
+                    assertTrue("API 28 colors buffer padding", mesh.colors.size >= mesh.vertFloatCount)
+                    for (k in 0 until mesh.indexCount) assertTrue(mesh.indices[k].toInt() in 0 until fillVerts)
+                }
+            }
+        }
+    }
+
+    @Test fun tideSwellMeshBuildsValidAaBandAndBody() {
+        val mesh = TideSwellMesh()
+        mesh.build(1080f, 2400f, Swell.Back, phase = 2f, macro = 0.5f, punch = 0.25f, rgb24 = 0x445566, alpha = 0.5f)
+        val numVerts = mesh.vertFloatCount / 2
+        assertTrue(mesh.colors.size >= mesh.vertFloatCount)
+        assertEquals(0x00445566, mesh.colors[0])
+        assertEquals(0x80445566.toInt(), mesh.colors[1])
+        assertEquals(0x80445566.toInt(), mesh.colors[2])
+        for (k in 0 until mesh.indexCount) assertTrue(mesh.indices[k].toInt() in 0 until numVerts)
     }
 }
