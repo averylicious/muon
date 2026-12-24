@@ -1,5 +1,7 @@
 package dev.avery.muon
 
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -127,5 +129,13 @@ class FloatingNavTest {
         assertEquals(58f to 184f, dropletAt(1f, cells))
         assertEquals(29f to 121f, dropletAt(0.5f, cells))
         assertEquals(242f to 58f, dropletAt(2f, cells))
+    }
+
+    /** Measured as `Modifier.padding` and the tabs are: each part is rounded on its own. */
+    @Test fun theRoomKeptForTheTabsIsExactlyWhatTheyTake() {
+        for (scale in listOf(1f, 1.5f, 2f, 2.625f, 2.75f, 3f, 3.5f)) for (tab in 44..72) {
+            val rest = with(Density(scale)) { tab.dp.roundToPx() + 6.dp.roundToPx() + 6.dp.roundToPx() }
+            assertEquals("$tab dp at $scale", rest, Density(scale).floatingTabsHeight(tab.dp))
+        }
     }
 }

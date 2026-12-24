@@ -346,7 +346,7 @@ private fun BarsStage(draft: BarsDraft, change: (BarsDraft) -> Unit, dial: BarDi
                 }, tabs = {
                     FloatingTabs(labels, selected, { selected = it }, Modifier.barClip(tabsShape).frostedBehind(frost, frost?.tabs, colors.background).backdropMember(merged, tabsShape)
                         .barFace(tabsShape, heights, tabsColor, tabsColor, capsuleEdge()),
-                        look = draft.look, group = merged, height = draft.tabHeight.dp, tuck = tuck, only = if (draft.tuckIn) tuck else 0f, icon = icon)
+                        look = draft.look, group = merged, height = draft.tabHeight.dp, tuck = { tuck }, tuckIn = draft.tuckIn, icon = icon)
                 })
             else Column(Modifier.align(Alignment.BottomCenter).clip(RoundedCornerShape(bottomStart = 36.dp, bottomEnd = 36.dp)).frostedBehind(frost, frost?.bars, colors.background).backdropBlur(BlurRadiusSpec.uniform(GLASS_BLUR), RectangleShape, enabled = systemBlur)) {
                 song(tint, false) { color -> Modifier.background(color, RoundedCornerShape(topStart = MINI_PLAYER_CORNER, topEnd = MINI_PLAYER_CORNER)) }

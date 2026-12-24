@@ -11,14 +11,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -29,6 +26,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,7 +39,10 @@ import androidx.compose.runtime.Stable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -56,6 +57,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
@@ -136,6 +138,9 @@ internal class TuckScroll(private val tuckPx: Float, private val untuckPx: Float
     }
 }
 
+/** The untucked tabs capsule's, in pixels. */
+internal fun Density.floatingTabsHeight(tab: Dp): Int = tab.roundToPx() + TABS_PADDING.roundToPx() * 2
+
 // Tabs a second.
 private const val DROPLET_FULL_STRETCH = 9f
 
@@ -173,89 +178,104 @@ internal class SearchTab(val index: Int, val chosen: Boolean, val open: Boolean,
 /** The tab under the droplet when it is let go at [place], counted in tabs from the first. */
 internal fun droppedTab(place: Float, tabs: Int): Int = place.roundToInt().coerceIn(0, tabs - 1)
 
+// Follows the bar's corner at whatever height the tab has now, so tucking builds no new shape.
+private data class TabShape(private val round: Float) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val tab = with(density) { size.height.toDp() }
+        return RoundedCornerShape(innerCorner(tab + TABS_PADDING * 2, TABS_PADDING, round)).createOutline(size, layoutDirection, density)
+    }
+}
+
 /**
- * [tuck] (0 to 1) shortens the tabs and fades their labels away; [only] (0 to 1) also folds every tab
- * but the selected one away. Folded tabs keep their semantics, so TalkBack can still reach them.
+ * [tuck] (0 to 1) shortens the tabs and fades their labels away; with [tuckIn] it also folds every tab
+ * but the selected one away. It is read while laying out and drawing only: it moves as a list starts to scroll. Folded tabs keep their semantics, so TalkBack can still reach them.
  * While mostly folded, activating any tab calls [expand] instead: the one showing is already selected,
  * so selecting it would do nothing. [group] is the glass the bar is part of, which the droplet bends too.
  */
 @Composable
 internal fun FloatingTabs(labels: List<String>, selected: Int, select: (Int) -> Unit,
-    modifier: Modifier = Modifier, look: BarLook = BarLook(), group: BackdropGroup? = null, height: Dp = FLOAT_TAB_HEIGHT_DEFAULT_DP.dp, tuck: Float = 0f, only: Float = 0f,
+    modifier: Modifier = Modifier, look: BarLook = BarLook(), group: BackdropGroup? = null, height: Dp = FLOAT_TAB_HEIGHT_DEFAULT_DP.dp, tuck: () -> Float = { 0f }, tuckIn: Boolean = false,
     expand: () -> Unit = {}, search: SearchTab? = null, icon: @Composable (Int) -> Unit) {
     val colors = MaterialTheme.colorScheme
-    val tabHeight = lerp(height, tuckedTabHeight(height), tuck)
-    // A weight must stay above zero.
-    val folded = (1f - only).coerceAtLeast(0.001f)
+    val tabHeight = { lerp(height, tuckedTabHeight(height), tuck()) }
+    val only = { if (tuckIn) tuck() else 0f }
     // Counted in tabs, not pixels, so a change of the bar's width moves nothing on its own.
     val place = remember { Animatable(selected.toFloat()) }
     var held by remember { mutableStateOf(false) }
     val settle = motionBounce<Float>(look.bounce)
     LaunchedEffect(selected) { if (!held) place.animateTo(selected.toFloat(), settle) }
     val grip by animateFloatAsState(if (held) 1f else 0f, motionSpatial(), label = "grip")
-    val cornerSize = innerCorner(tabHeight + TABS_PADDING * 2, TABS_PADDING, look.round)
-    val corner = RoundedCornerShape(cornerSize)
+    val corner = TabShape(look.round)
     val dark = colors.background.luminance() < 0.5f
     val typing = search?.open == true
     // Opened by a tap on it, so to be typed in, rather than by a shortcut that brings its own words.
     val tapped = remember { mutableStateOf(false) }
-    val rest = animateFloatAsState(if (search?.chosen == true) 1f else 0f, motionSpatialFull(), label = "search rest").value.coerceIn(0f, 1f) * (1f - tuck)
+    val restUntucked = animateFloatAsState(if (search?.chosen == true) 1f else 0f, motionSpatialFull(), label = "search rest").value.coerceIn(0f, 1f)
+    val rest = { restUntucked * (1f - tuck()) }
+    val fieldless by remember(tuck, restUntucked) { derivedStateOf { restUntucked * (1f - tuck()) == 0f } }
+    val untucked by remember(tuck) { derivedStateOf { tuck() == 0f } }
     val open = animateFloatAsState(if (typing) 1f else 0f, motionSpatialFull(), label = "search open").value.coerceIn(0f, 1f)
     // What is typed must stay readable over a list, however clear the glass is.
     Surface(color = colors.surfaceContainerHigh.copy(alpha = FIELD_FILL * open), contentColor = colors.onSurface, modifier = modifier.fillMaxWidth()) {
-        BoxWithConstraints(Modifier.padding(TABS_PADDING).then(if (look.slide && tuck == 0f && !typing) Modifier.slideTabs(labels.size, place, settle,
+        Box(Modifier.padding(TABS_PADDING).then(if (look.slide && untucked && !typing) Modifier.slideTabs(labels.size, place, settle,
             hold = { held = it }, select = { if (it != selected) select(it) }) else Modifier)) {
-            fun widths(folded: Float) = tabWidths(maxWidth.value, labels.size, selected, folded, tabHeight.value, search?.index ?: 0, rest, open)
-            val cells = widths(folded)
-            val whole = widths(1f)
+            fun widths(total: Dp, folded: Float) = tabWidths(total.value, labels.size, selected, folded, tabHeight().value, search?.index ?: 0, rest(), open)
             // A cell's width only while the tabs share the capsule evenly, so it fades as they fold.
             Box(Modifier.layout { measurable, constraints ->
-                val (start, width) = dropletAt(place.value, whole)
-                val droplet = measurable.measure(Constraints.fixed(width.dp.roundToPx().coerceAtLeast(0), tabHeight.roundToPx()))
+                val (start, width) = dropletAt(place.value, widths(constraints.maxWidth.toDp(), 1f))
+                val droplet = measurable.measure(Constraints.fixed(width.dp.roundToPx().coerceAtLeast(0), tabHeight().roundToPx()))
                 layout(droplet.width, droplet.height) { droplet.placeRelative(start.dp.roundToPx(), 0) }
             }.graphicsLayer {
                 // Open, the bar itself is the field.
-                alpha = (1f - only) * (1f - open)
+                alpha = (1f - only()) * (1f - open)
                 val stretch = if (place.value == place.targetValue) 0f else (abs(place.velocity) / DROPLET_FULL_STRETCH).coerceAtMost(1f)
                 scaleX = 1f + look.bounce * (0.16f * stretch + 0.1f * grip)
                 scaleY = 1f + look.bounce * (0.1f * grip - 0.2f * stretch)
             }
                 .then(LocalLiquidGlass.current?.let {
-                    Modifier.backdropPill(group, cornerSize, 1f - only).background(pillFill(colors.primary, dark), corner).border(pillRim(it, dark), corner)
+                    Modifier.backdropPill(group, { innerCorner(tabHeight() + TABS_PADDING * 2, TABS_PADDING, look.round) }, { 1f - only() }).background(pillFill(colors.primary, dark), corner).border(pillRim(it, dark), corner)
                 } ?: Modifier.background(colors.primary.copy(alpha = 0.16f), corner)))
-            Row(Modifier.fillMaxWidth().selectableGroup()) {
+            Layout({
                 labels.forEachIndexed { index, label ->
                     val chosen = index == selected
                     val labelled = look.labels == TabLabels.All || look.labels == TabLabels.Chosen && chosen
                     val shown by animateFloatAsState(if (labelled) 1f else 0f, motionSpatialFull(), label = "tab label")
-                    val asField = if (index == search?.index) rest else 0f
+                    val asField = { if (index == search?.index) rest() else 0f }
                     // Outside the fades: a fully faded part has no name for a screen reader.
-                    Box(Modifier.width(cells[index].dp).height(tabHeight).clip(corner)
-                        .then(if (typing || labelled && rest == 0f) Modifier else Modifier.semantics { contentDescription = label })
+                    Box(Modifier.clip(corner)
+                        .then(if (typing || labelled && fieldless) Modifier else Modifier.semantics { contentDescription = label })
                         .then(when {
                             typing -> Modifier
                             // A chosen tab offers a screen reader nothing to tap, but this one opens.
                             chosen && index == search?.index -> Modifier.semantics { this.selected = true }.clickable(onClickLabel = "Type a search") {
-                                if (only > 0.5f) expand() else { tapped.value = true; search.setOpen(true) }
+                                if (only() > 0.5f) expand() else { tapped.value = true; search.setOpen(true) }
                             }
-                            else -> Modifier.selectable(selected = chosen, role = Role.Tab) { if (only > 0.5f) expand() else select(index) }
+                            else -> Modifier.selectable(selected = chosen, role = Role.Tab) { if (only() > 0.5f) expand() else select(index) }
                         })) {
-                    Column(Modifier.fillMaxSize().graphicsLayer { alpha = if (chosen) 1f - asField else (1f - only) * (1f - open) },
+                    Column(Modifier.fillMaxSize().graphicsLayer { alpha = if (chosen) 1f - asField() else (1f - only()) * (1f - open) },
                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                         // Over glass the quieter colour is lost on a busy cover; the droplet still marks the chosen tab.
                         val ink = if (chosen || LocalLiquidGlass.current != null) colors.onSurface else colors.onSurfaceVariant
                         CompositionLocalProvider(LocalContentColor provides ink) {
                             icon(index)
                             Text(label, style = MaterialTheme.typography.labelMedium.overGlass(), maxLines = 1, softWrap = false,
-                                modifier = (if (labelled && rest == 0f) Modifier else Modifier.clearAndSetSemantics {})
-                                    .graphicsLayer { alpha = (1f - tuck) * shown * (1f - rest) }.layout { measurable, constraints ->
+                                modifier = (if (labelled && fieldless) Modifier else Modifier.clearAndSetSemantics {})
+                                    .graphicsLayer { alpha = (1f - tuck()) * shown * (1f - rest()) }.layout { measurable, constraints ->
                                     val placeable = measurable.measure(constraints)
-                                    layout(placeable.width, (placeable.height * (1f - tuck) * shown * (1f - rest)).roundToInt()) { placeable.place(0, 0) }
+                                    layout(placeable.width, (placeable.height * (1f - tuck()) * shown * (1f - rest())).roundToInt()) { placeable.place(0, 0) }
                                 })
                         }
                     }
-                    if (search != null && asField > 0f) SearchField(search, open, tapped, Modifier.fillMaxSize().graphicsLayer { alpha = asField })
+                    if (search != null && index == search.index && !fieldless) SearchField(search, open, tapped, Modifier.fillMaxSize().graphicsLayer { alpha = asField() })
                     }
+                }
+            }, Modifier.fillMaxWidth().selectableGroup()) { tabs, constraints ->
+                val cells = widths(constraints.maxWidth.toDp(), (1f - only()).coerceAtLeast(0f))
+                val high = tabHeight().roundToPx()
+                val placed = tabs.mapIndexed { i, tab -> tab.measure(Constraints.fixed(cells[i].dp.roundToPx().coerceAtLeast(0), high)) }
+                layout(constraints.maxWidth, high) {
+                    var x = 0
+                    placed.forEach { it.placeRelative(x, 0); x += it.width }
                 }
             }
         }
@@ -370,7 +390,9 @@ internal fun FloatingStack(tuck: () -> Float, tuckIn: Boolean, gap: Dp, joined: 
         val miniPlaced = measurables.first { it.layoutId == MINI }.measure(Constraints.fixedWidth(miniWidth))
         // No tabs, as on Connect, take no room. Coming in, they take all of it at once, so the lists' end padding settles
         // before they do, while the mini player rides up on the height they have so far.
-        val tabsFull = maxOf(tabsPlaced.height, (tabHeight + TABS_PADDING * 2).roundToPx())
+        // Rounded as the tabs' own padding is. A pixel less than they stand at rest, and starting to tuck would change the lists' end
+        // padding, which composes the whole page again.
+        val tabsFull = maxOf(tabsPlaced.height, floatingTabsHeight(tabHeight))
         val tabsRoom = if (tabsPlaced.height == 0) 0 else tabsFull
         val gapShare = tabsGapShare(tabsPlaced.height, tabsFull)
         val height = (if (miniPlaced.height > 0) miniPlaced.height + (if (tabsRoom > 0) gapAtRest else 0) else 0) + tabsRoom

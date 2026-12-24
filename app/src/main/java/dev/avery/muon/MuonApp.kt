@@ -2,6 +2,7 @@ package dev.avery.muon
 
 import androidx.activity.BackEventCompat
 import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.SeekableTransitionState
 import androidx.compose.animation.core.rememberTransition
@@ -82,6 +83,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -466,7 +468,13 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
             }
             val typingSearch = searchInBar && searchOpen && tab == Tab.Search
             LaunchedEffect(tab, floating, connected, typingSearch) { tucked = false; tuckScroll.reset() }
-            val tuck by animateFloatAsState(if (floating && connected && tucked && !typingSearch) 1f else 0f, motionSpatialFull(), label = "tuck")
+            val mayTuck by rememberUpdatedState(floating && connected && !typingSearch)
+            val tuckAt = remember { Animatable(0f) }
+            // Not read here: [tucked] flips as a list starts to scroll, and would compose the whole app again in that frame.
+            LaunchedEffect(Unit) {
+                snapshotFlow { mayTuck && tucked }.collectLatest { tuckAt.animateTo(if (it) 1f else 0f, motionSpatialFull()) }
+            }
+            val tuck by tuckAt.asState()
             val look = appearance.barLook
             val ime = WindowInsets.ime
             val keyboardUp by remember(ime, navDensity) { derivedStateOf { ime.getBottom(navDensity) > 0 } }
@@ -603,7 +611,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                             // Floating, a container colour: the page's own would vanish into the list as Solid.
                             if (floating) FloatingTabs(Tab.entries.map { it.name }, tab.ordinal,
                                 look = look, group = glassGroup.takeIf { mergedGlass }, select = { tab = Tab.entries[it]; openedFromSearch = false }, height = appearance.floatTabHeight.dp,
-                                tuck = tuck, only = if (appearance.tuckIn) tuck else 0f, expand = { tucked = false; tuckScroll.reset() },
+                                tuck = { tuck }, tuckIn = appearance.tuckIn, expand = { tucked = false; tuckScroll.reset() },
                                 search = SearchTab(Tab.Search.ordinal, tab == Tab.Search, typingSearch, if (model.offline) SAVED_SEARCH_HINT else SEARCH_HINT, query, { query = it },
                                     submit = { recentSearches.remember(it); barKeyboard?.hide() }, setOpen = { searchOpen = it }),
                                 modifier = Modifier.barClip(tabsShape).frostedBehind(frost, frost?.tabs, colors.background)

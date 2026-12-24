@@ -156,16 +156,17 @@ private data class FixedShape(val shape: Shape) : () -> Shape {
 internal fun Modifier.backdropMember(group: BackdropGroup?, shape: () -> Shape): Modifier =
     if (group == null || !backdropOnThisPhone) this else then(BackdropMemberElement(group, shape))
 
-/** A lens inside a member, for glass only: it moves over the group's one pane and adds none. [strength] is a [GlassPill]'s. */
-internal fun Modifier.backdropPill(group: BackdropGroup?, corner: Dp, strength: Float): Modifier =
+/** A lens inside a member, for glass only: it moves over the group's one pane and adds none. [corner] and [strength],
+ * a [GlassPill]'s, are read while drawing. */
+internal fun Modifier.backdropPill(group: BackdropGroup?, corner: () -> Dp, strength: () -> Float): Modifier =
     if (group == null || !backdropOnThisPhone) this else then(BackdropPillElement(group, corner, strength))
 
-private data class BackdropPillElement(val group: BackdropGroup, val corner: Dp, val strength: Float) : ModifierNodeElement<BackdropPillNode>() {
+private data class BackdropPillElement(val group: BackdropGroup, val corner: () -> Dp, val strength: () -> Float) : ModifierNodeElement<BackdropPillNode>() {
     override fun create() = BackdropPillNode(group, corner, strength)
     override fun update(node: BackdropPillNode) = node.update(group, corner, strength)
 }
 
-internal class BackdropPillNode(private var group: BackdropGroup, corner: Dp, strength: Float) : Modifier.Node(), GlobalPositionAwareModifierNode {
+internal class BackdropPillNode(private var group: BackdropGroup, corner: () -> Dp, strength: () -> Float) : Modifier.Node(), GlobalPositionAwareModifierNode {
     var corner = corner
         private set
     var strength = strength
@@ -185,7 +186,7 @@ internal class BackdropPillNode(private var group: BackdropGroup, corner: Dp, st
         group.invalidate()
     }
 
-    fun update(group: BackdropGroup, corner: Dp, strength: Float) {
+    fun update(group: BackdropGroup, corner: () -> Dp, strength: () -> Float) {
         if (group !== this.group) {
             leave()
             this.group = group
@@ -343,10 +344,10 @@ private class BackdropGroupNode(private var group: BackdropGroup, private var ra
     }
 
     private fun ContentDrawScope.pill(host: LayoutCoordinates?, union: Rect): GlassPill? {
-        val node = group.pill?.takeIf { it.strength > 0f } ?: return null
+        val node = group.pill?.takeIf { it.strength() > 0f } ?: return null
         val coords = node.coordinates?.takeIf { it.isAttached } ?: return null
         val rect = host?.localBoundingBoxOf(coords, clipBounds = false)?.takeIf { it.width > 0f && it.height > 0f } ?: return null
-        return GlassPill(GlassPane(rect.translate(-union.topLeft), node.corner.toPx().coerceAtMost(rect.minDimension / 2f)), node.strength)
+        return GlassPill(GlassPane(rect.translate(-union.topLeft), node.corner().toPx().coerceAtMost(rect.minDimension / 2f)), node.strength())
     }
 
     // Only around the bars: under them it would darken the glass.
