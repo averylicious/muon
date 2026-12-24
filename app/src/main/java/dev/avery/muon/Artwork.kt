@@ -155,11 +155,7 @@ private fun cachedArtwork(request: ArtworkRequest): LoadedArtwork? {
     return null
 }
 
-/**
- * Shares an in-flight load for the same URL, identity and size so concurrent composables do not fetch
- * or decode it twice. Cancelling one caller leaves the load running for others; cancelling the last
- * caller cancels the underlying work so nothing is published.
- */
+/** Shares an in-flight load per URL, identity and size; only cancelling the last caller cancels the load. */
 private suspend fun fetchArtwork(request: ArtworkRequest, size: Int, disk: ArtworkDiskCache, seedTheme: Boolean = false): Bitmap? {
     val key = request.memoryKey(size)
     val cached = ArtworkIdentities.ifCurrent(request) { artCache.get(key) }
