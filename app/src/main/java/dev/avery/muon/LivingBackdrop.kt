@@ -418,12 +418,13 @@ internal fun ObserveBeatWhileStarted() {
 /** [NowPlayingBackdrop] as it is set up in [appearance]. */
 @Composable
 internal fun PlayerBackdrop(appearance: AppearanceSettings, url: String?, playing: Boolean, modifier: Modifier = Modifier, style: BackdropStyle = appearance.backdropStyle,
-    lowerBlur: Boolean = appearance.backdropLowerBlur, readingView: Boolean = false, coverPlace: () -> Rect?) =
+    lowerBlur: Boolean = appearance.backdropLowerBlur, readingView: Boolean = false, coverPlace: () -> Rect?,
+    coverHole: () -> Rect? = { null }) =
     NowPlayingBackdrop(url, style, appearance.backdropGround, appearance.backdropOpacity, appearance.backdropTaperSec, appearance.backdropPlayRiseSec,
         appearance.backdropBeatReactive, appearance.backdropBeatPulse, appearance.backdropBeatSpeed, appearance.backdropPauseFade,
         appearance.backdropPauseBlur, appearance.backdropPauseBlurDp, playing, modifier, focusZone = appearance.backdropFocusZone,
         softInk = appearance.backdropSoftInk, lowerBlur = lowerBlur, readingView = readingView, shape = appearance.backdropShape,
-        hills = appearance.hillLook, coverPlace = coverPlace)
+        hills = appearance.hillLook, coverPlace = coverPlace, coverHole = coverHole)
 
 /**
  * Full-screen Now Playing's ground. Pure black stays still and bare; with Blur off no cover is drawn,
@@ -435,7 +436,7 @@ internal fun NowPlayingBackdrop(url: String?, style: BackdropStyle, ground: Back
     beatSpeed: Boolean, pauseFade: BackdropPauseFade, pauseBlur: Boolean, pauseBlurDp: Float, playing: Boolean,
     modifier: Modifier = Modifier, focusZone: Boolean = false, softInk: Boolean = false,
     lowerBlur: Boolean = false, readingView: Boolean = false, shape: BackdropShape = BackdropShape.Outline,
-    hills: HillLook = HillLook(), coverPlace: () -> Rect? = { null }) {
+    hills: HillLook = HillLook(), coverPlace: () -> Rect? = { null }, coverHole: () -> Rect? = { null }) {
     val colors = MaterialTheme.colorScheme
     if (colors.background == Color.Black) return
     val cover = showCoverBackdrop(Expressive.blur, colors.background)
@@ -447,6 +448,7 @@ internal fun NowPlayingBackdrop(url: String?, style: BackdropStyle, ground: Back
     val clock = rememberBackdropClock(playing, taperSec, playRiseSec, beatReactive, beatPulse, beatSpeed)
     val washed = cover && resolveBackdropGround(ground, dark) == BackdropGround.VibrantCover
     val lineInk = backdropLineInk(colors, softInk)
+    val lowerBlurActive = lowerBlur && !hasTide(style, shape) && backdropOnThisPhone && Expressive.blur
     Box(modifier.fillMaxSize().clearAndSetSemantics {}) {
         if (washed) CoverWash(url, dark, clock)
         // The hills light their own ground.
@@ -462,11 +464,18 @@ internal fun NowPlayingBackdrop(url: String?, style: BackdropStyle, ground: Back
                         tide = shape == BackdropShape.Tide)
                 }
                 BackdropStyle.Hills -> HillBackdrop(clock, colors, hills, opacity, overWash = washed, softInk = softInk,
-                    pulsing = beatReactive && beatPulse, reading = readingView, cover = coverPlace)
+                    pulsing = beatReactive && beatPulse, reading = readingView, cover = coverPlace,
+                    coverHole = {
+                        // A PauseLayer blur samples across the cover's border, so only skip while unblurred.
+                        val pauseSoft = pauseBlur && Expressive.blur && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                            pauseBlurDp(clock.energy, true, pauseBlurDp) >= 0.5f
+                        if (pauseSoft) null else coverHole()
+                    },
+                    lowerBlur = lowerBlurActive)
                 BackdropStyle.Static -> Unit
             }
         }
-        if (lowerBlur && !hasTide(style, shape) && backdropOnThisPhone && Expressive.blur) {
+        if (lowerBlurActive) {
             Spacer(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.46f)
                 .fadedBackdropBlur(8.dp, holdUntil = 0.55f, enabled = true, fromBottom = true))
         }

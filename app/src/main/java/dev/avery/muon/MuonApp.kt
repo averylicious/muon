@@ -1135,7 +1135,8 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
             PlayerHost(sheet, open = playerShown, backdrop = { modifier ->
                     PlayerBackdrop(appearance, song.item?.mediaMetadata?.artworkUri?.toString(), playback.ui.playing, modifier,
                         readingView = playerView != PlayerView.Cover,
-                        coverPlace = { if (playerView == PlayerView.Cover) morph.bigCover else morph.smallCover ?: morph.bigCover })
+                        coverPlace = { if (playerView == PlayerView.Cover) morph.bigCover else morph.smallCover ?: morph.bigCover },
+                        coverHole = { if (playerShown) morph.settledCover() else null })
                 }, morph = morph,
                 // The mini player as the panel starts, in the cover's colours. Under glass that is its
                 // translucent tint over the same blurred library (frostedPanel), thickening to Now Playing's
