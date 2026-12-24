@@ -57,6 +57,7 @@ class MainActivity : ComponentActivity() {
         // Safe meanwhile: a released controller ignores commands and answers with empty defaults, nothing
         // is drawn while stopped, and the position ticker stops with the connection (PlaybackState).
         future?.let { MediaController.releaseFuture(it) }; future = null
+        if (!isChangingConfigurations) shrinkArtworkMemory()
         super.onStop()
     }
 }
