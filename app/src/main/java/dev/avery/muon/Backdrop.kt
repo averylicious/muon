@@ -28,9 +28,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.ClipOp
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
@@ -53,8 +54,11 @@ import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
 import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.roundToInt
 
 /**
@@ -212,6 +216,45 @@ internal fun Modifier.backdropGroup(group: BackdropGroup?, radius: Dp, saturatio
 internal fun unionOf(rects: List<Rect>): Rect? = rects.filter { it.width > 0f && it.height > 0f }
     .reduceOrNull { a, b -> Rect(minOf(a.left, b.left), minOf(a.top, b.top), maxOf(a.right, b.right), maxOf(a.bottom, b.bottom)) }
 
+/**
+ * Single rounded rect matching [placed] when one bar stands alone or two joined bars meet flush with
+ * square inner corners. Returning a single rect lets Skia clip analytically on the GPU instead of
+ * rasterizing a compound path mask.
+ */
+internal fun singleJoinedRoundRect(placed: List<Pair<Rect, RoundRect>>): RoundRect? {
+    if (placed.size == 1) {
+        val (rect, rr) = placed[0]
+        return RoundRect(
+            Rect(rect.left + rr.left, rect.top + rr.top, rect.left + rr.right, rect.top + rr.bottom),
+            rr.topLeftCornerRadius, rr.topRightCornerRadius, rr.bottomRightCornerRadius, rr.bottomLeftCornerRadius,
+        )
+    }
+    if (placed.size != 2) return null
+    val sorted = placed.sortedBy { it.first.top }
+    val (upperRect, upper) = sorted[0]
+    val (lowerRect, lower) = sorted[1]
+    if (lowerRect.top - upperRect.bottom >= 0.5f || upperRect.left != lowerRect.left || upperRect.right != lowerRect.right) return null
+    if (upper.bottomLeftCornerRadius != CornerRadius.Zero || upper.bottomRightCornerRadius != CornerRadius.Zero ||
+        lower.topLeftCornerRadius != CornerRadius.Zero || lower.topRightCornerRadius != CornerRadius.Zero) return null
+    return RoundRect(
+        Rect(upperRect.left + upper.left, upperRect.top + upper.top, upperRect.left + upper.right, lowerRect.top + lower.bottom),
+        upper.topLeftCornerRadius, upper.topRightCornerRadius, lower.bottomRightCornerRadius, lower.bottomLeftCornerRadius,
+    )
+}
+
+/** Bounds in host coordinates covering a shadow blurred by [blurRadiusPx] and shifted by [offsetYPx]. */
+internal fun shadowLayerBounds(union: Rect, blurRadiusPx: Float, offsetYPx: Float): IntRect {
+    val pad = ceil(blurRadiusPx * 2.5f).toInt()
+    val dyTop = minOf(0, floor(offsetYPx).toInt())
+    val dyBottom = maxOf(0, ceil(offsetYPx).toInt())
+    return IntRect(
+        floor(union.left).toInt() - pad,
+        floor(union.top).toInt() - pad + dyTop,
+        ceil(union.right).toInt() + pad,
+        ceil(union.bottom).toInt() + pad + dyBottom,
+    )
+}
+
 private data class BackdropMemberElement(val group: BackdropGroup, val shape: () -> Shape) : ModifierNodeElement<BackdropMemberNode>() {
     override fun create() = BackdropMemberNode(group, shape)
     override fun update(node: BackdropMemberNode) = node.update(group, shape)
@@ -260,12 +303,18 @@ private data class BackdropGroupElement(val group: BackdropGroup, val radius: Dp
 @RequiresApi(Build.VERSION_CODES.BAKLAVA)
 private class BackdropGroupNode(private var group: BackdropGroup, private var radius: Dp, private var saturation: Float,
     private var glass: LiquidGlass?, private var dark: Boolean) : Modifier.Node(), DrawModifierNode, GlobalPositionAwareModifierNode {
+    private data class ShadowKey(val panes: List<GlassPane>, val dark: Boolean, val density: Float, val outlines: List<Pair<Rect, Outline>>)
+
     private var coordinates: LayoutCoordinates? = null
     private var backdrop: Backdrop? = null
     private var backdropDensity = 0f
     private var lens: LiquidLens? = null
     private var lensKey: LensKey? = null
     private val shadow = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    private var shadowNode: RenderNode? = null
+    private var shadowKey: ShadowKey? = null
+    private var shadowOrigin = IntOffset.Zero
+    private var cachedOutlines: List<Pair<Rect, Outline>>? = null
     private val edge = Path()
     private val outline = Path()
     private val shape = android.graphics.Path()
@@ -277,6 +326,10 @@ private class BackdropGroupNode(private var group: BackdropGroup, private var ra
     override fun onDetach() {
         if (group.host === this) group.host = null
         coordinates = null
+        shadowNode?.discardDisplayList()
+        shadowNode = null
+        shadowKey = null
+        cachedOutlines = null
     }
 
     override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
@@ -286,7 +339,10 @@ private class BackdropGroupNode(private var group: BackdropGroup, private var ra
 
     fun update(group: BackdropGroup, radius: Dp, saturation: Float, glass: LiquidGlass?, dark: Boolean) {
         var changed = glass != this.glass || dark != this.dark
-        if ((glass == null) != (this.glass == null)) { backdrop = null; lensKey = null }
+        if ((glass == null) != (this.glass == null)) {
+            backdrop = null; lensKey = null
+            shadowNode?.discardDisplayList(); shadowNode = null; shadowKey = null
+        }
         this.glass = glass
         this.dark = dark
         if (group !== this.group) {
@@ -314,20 +370,29 @@ private class BackdropGroupNode(private var group: BackdropGroup, private var ra
         }
         val union = unionOf(placed.map { it.first })
         if (union != null) {
-            edge.rewind()
-            for ((rect, memberShape) in placed) {
-                outline.rewind()
-                outline.addOutline(memberShape.createOutline(rect.size, layoutDirection, this))
-                edge.addPath(outline, rect.topLeft)
+            val outlines = placed.map { (rect, memberShape) -> rect to memberShape.createOutline(rect.size, layoutDirection, this) }
+            val cacheable = outlines.all { it.second !is Outline.Generic }
+            if (!cacheable || outlines != cachedOutlines) {
+                edge.rewind()
+                val single = if (outlines.all { it.second is Outline.Rounded }) {
+                    singleJoinedRoundRect(outlines.map { (rect, memberOutline) -> rect to (memberOutline as Outline.Rounded).roundRect })
+                } else null
+                if (single != null) edge.addOutline(Outline.Rounded(single))
+                else for ((rect, memberOutline) in outlines) {
+                    outline.rewind()
+                    outline.addOutline(memberOutline)
+                    edge.addPath(outline, rect.topLeft)
+                }
+                // The node's outline is in its own coordinates, which start at the union's corner.
+                shape.set(edge.asAndroidPath())
+                shape.offset(-union.left, -union.top)
+                cachedOutlines = if (cacheable) outlines else null
             }
-            // The node's outline is in its own coordinates, which start at the union's corner.
-            shape.set(edge.asAndroidPath())
-            shape.offset(-union.left, -union.top)
             val liquid = glass
             if (liquid != null) {
                 val panes = placed.map { (rect, shape) -> GlassPane(rect.translate(-union.topLeft), cornerRadius(rect, shape)) }
                 val whole = panes.joined()
-                castShadow(whole.map { it.copy(bounds = it.bounds.translate(union.topLeft)) })
+                castShadow(union, whole.map { it.copy(bounds = it.bounds.translate(union.topLeft)) }, outlines, cacheable)
                 val key = LensKey(liquid, whole, pill(host, union), density, dark)
                 if (backdrop == null || key != lensKey) {
                     val effect = (lens ?: LiquidLens().also { lens = it }).effect(key)
@@ -350,12 +415,27 @@ private class BackdropGroupNode(private var group: BackdropGroup, private var ra
         return GlassPill(GlassPane(rect.translate(-union.topLeft), node.corner().toPx().coerceAtMost(rect.minDimension / 2f)), node.strength())
     }
 
-    // Only around the bars: under them it would darken the glass.
-    private fun ContentDrawScope.castShadow(panes: List<GlassPane>) {
-        clipPath(edge, ClipOp.Difference) {
-            val canvas = drawContext.canvas.nativeCanvas
-            shadow.setShadowLayer(24.dp.toPx(), 0f, 8.dp.toPx(), Color(0xFF280C06).copy(alpha = if (dark) 0.5f else 0.2f).toArgb())
-            for ((bounds, radius) in panes) canvas.drawRoundRect(bounds.left, bounds.top, bounds.right, bounds.bottom, radius, radius, shadow)
+    // Only around the bars: under them it would darken the glass. Cached in a compositing layer so static bars
+    // do not re-blur and upload the shadow mask on every frame.
+    private fun ContentDrawScope.castShadow(union: Rect, panes: List<GlassPane>, outlines: List<Pair<Rect, Outline>>, cacheable: Boolean) {
+        val key = if (cacheable) ShadowKey(panes, dark, density, outlines) else null
+        val node = shadowNode ?: RenderNode("bars-shadow").apply { setUseCompositingLayer(true, null) }.also { shadowNode = it }
+        if (key == null || key != shadowKey || !node.hasDisplayList()) {
+            val blurPx = 24.dp.toPx()
+            val offsetYPx = 8.dp.toPx()
+            val bounds = shadowLayerBounds(union, blurPx, offsetYPx)
+            node.setPosition(0, 0, bounds.width, bounds.height)
+            val canvas = node.beginRecording()
+            canvas.translate(-bounds.left.toFloat(), -bounds.top.toFloat())
+            canvas.clipOutPath(edge.asAndroidPath())
+            shadow.setShadowLayer(blurPx, 0f, offsetYPx, Color(0xFF280C06).copy(alpha = if (dark) 0.5f else 0.2f).toArgb())
+            for ((pane, radius) in panes) canvas.drawRoundRect(pane.left, pane.top, pane.right, pane.bottom, radius, radius, shadow)
+            node.endRecording()
+            shadowKey = key
+            shadowOrigin = bounds.topLeft
+        }
+        translate(shadowOrigin.x.toFloat(), shadowOrigin.y.toFloat()) {
+            drawContext.canvas.nativeCanvas.drawRenderNode(node)
         }
     }
 

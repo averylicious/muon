@@ -1,5 +1,6 @@
 package dev.avery.muon
 
+import android.graphics.Bitmap
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -24,9 +25,11 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.asAndroidPath
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.contentDescription
@@ -37,6 +40,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import kotlin.math.ceil
+import kotlin.math.roundToInt
 
 /** An album's page in the Library. [album] is null while this library's albums are still being grouped: the page then waits with its [title]. */
 @Composable
@@ -166,6 +171,47 @@ internal fun AlbumFrame(face: AlbumFace?, title: String, facts: List<String>, pl
 private fun pageScrolled(state: LazyListState, over: Float): Float =
     if (state.firstVisibleItemIndex > 0) 1f else (state.firstVisibleItemScrollOffset / over).coerceIn(0f, 1f)
 
+private const val MAX_RINGS_MASK_HEIGHT = 4096
+
+/** Height in pixels needed to hold all [RINGS] around [middleY] without clipping the outermost stroke. */
+internal fun albumRingsHeight(middleY: Float, side: Float, strokePx: Float): Int {
+    val maxSpan = side * (1.28f + 0.27f * (RINGS - 1))
+    return ceil(middleY + maxSpan / 2f + strokePx).toInt().coerceIn(1, MAX_RINGS_MASK_HEIGHT)
+}
+
+private data class RingsMaskKey(val width: Int, val height: Int, val side: Float, val across: Float, val middleY: Float, val strokePx: Float)
+
+// Stroked giant cookies fall back to CPU mask uploads whenever their matrix changes; baking all seven into
+// one ALPHA_8 mask lets slides, scrolls and colour changes composite a single cached texture.
+private object AlbumRingsCache {
+    private var key: RingsMaskKey? = null
+    private var bitmap: Bitmap? = null
+
+    @Synchronized
+    fun get(wanted: RingsMaskKey, path: android.graphics.Path): Bitmap {
+        if (key == wanted) bitmap?.let { return it }
+        val fresh = Bitmap.createBitmap(wanted.width, wanted.height, Bitmap.Config.ALPHA_8)
+        val canvas = android.graphics.Canvas(fresh)
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            style = android.graphics.Paint.Style.STROKE
+        }
+        for (n in 0 until RINGS) {
+            val span = wanted.side * (1.28f + 0.27f * n)
+            paint.strokeWidth = wanted.strokePx / span
+            paint.color = android.graphics.Color.argb(((0.5f - 0.06f * n) * 255f).roundToInt(), 255, 255, 255)
+            canvas.save()
+            canvas.translate(wanted.across - span / 2f, wanted.middleY - span / 2f)
+            canvas.rotate(10f * n, span / 2f, span / 2f)
+            canvas.scale(span, span)
+            canvas.drawPath(path, paint)
+            canvas.restore()
+        }
+        key = wanted
+        bitmap = fresh
+        return fresh
+    }
+}
+
 // Contour lines around the cover, as around the Library's shape.
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -173,21 +219,24 @@ private fun AlbumRings(state: LazyListState, cover: Dp, sideways: Boolean) {
     val color = MaterialTheme.colorScheme.outline
     val path = MaterialShapes.Cookie9Sided.toPath()
     val atEnd = (LocalLayoutDirection.current == LayoutDirection.Ltr) != sideways
+    val drawPaint = remember { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG) }
     Spacer(Modifier.fillMaxSize().drawWithCache {
+        val width = ceil(size.width).toInt()
         val side = cover.toPx()
-        val middle = Offset(if (sideways) 72.dp.toPx() + side / 2 else 16.dp.toPx() + side / 2, PAGE_TOP.toPx() + side / 2)
-        val across = if (atEnd) size.width - middle.x else middle.x
+        val strokePx = 1.2.dp.toPx()
+        val middleY = PAGE_TOP.toPx() + side / 2f
+        val middleX = (if (sideways) 72.dp.toPx() else 16.dp.toPx()) + side / 2f
+        val across = if (atEnd) size.width - middleX else middleX
+        val mask = if (width > 0 && side > 0f) {
+            val height = albumRingsHeight(middleY, side, strokePx)
+            AlbumRingsCache.get(RingsMaskKey(width, height, side, across, middleY, strokePx), path.asAndroidPath())
+        } else null
         onDrawBehind {
-            if (state.firstVisibleItemIndex > 0) return@onDrawBehind
-            val up = state.firstVisibleItemScrollOffset
-            for (n in 0 until RINGS) {
-                val span = side * (1.28f + 0.27f * n)
-                withTransform({
-                    translate(across - span / 2, middle.y - span / 2 - up)
-                    rotate(10f * n, Offset(span / 2, span / 2))
-                    scale(span, span, Offset.Zero)
-                }) { drawPath(path, color, alpha = 0.5f - 0.06f * n, style = Stroke(1.2.dp.toPx() / span)) }
-            }
+            if (mask == null || state.firstVisibleItemIndex > 0) return@onDrawBehind
+            val up = state.firstVisibleItemScrollOffset.toFloat()
+            if (up >= mask.height) return@onDrawBehind
+            drawPaint.color = color.toArgb()
+            drawIntoCanvas { it.nativeCanvas.drawBitmap(mask, 0f, -up, drawPaint) }
         }
     })
 }

@@ -66,4 +66,15 @@ class LibraryAlbumsTest {
         assertEquals(listOf(true, false, true), AlbumKind.entries.map { it.lists(1) })
         assertEquals(listOf(true, true, false), AlbumKind.entries.map { it.lists(2) })
     }
+
+    @Test fun albumRingsHeightClearsTheOutermostRingAndStaysBounded() {
+        val side = 680f
+        val middleY = 351f
+        val stroke = 3.15f
+        val height = albumRingsHeight(middleY, side, stroke)
+        assertTrue(height >= (middleY + side * 2.90f / 2f + stroke).toInt())
+        assertTrue(height < 1400)
+        assertEquals(1, albumRingsHeight(0f, 0f, 0f))
+        assertEquals(4096, albumRingsHeight(3000f, 2000f, 10f))
+    }
 }
