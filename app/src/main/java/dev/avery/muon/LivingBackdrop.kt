@@ -83,6 +83,8 @@ import kotlin.math.sqrt
 
 // A resume or a long stall counts as this long, so the phase never leaps.
 private const val BACKDROP_MAX_FRAME_SEC = 0.1f
+// Two frames of a 120 Hz screen are longer than this and one is not, with room for uneven frame times.
+private const val SAVER_FRAME_NANOS = 13_000_000L
 internal const val BACKDROP_REST_ENERGY = 0.001f
 
 /**
@@ -320,7 +322,7 @@ internal fun systemAnimationsOn(context: Context): Boolean =
 // costs no frames until Play.
 @Composable
 private fun rememberBackdropClock(playing: Boolean, taperSec: Float, playRiseSec: Float, beatReactive: Boolean,
-    beatPulse: Boolean, beatSpeed: Boolean): BackdropClock {
+    beatPulse: Boolean, beatSpeed: Boolean, saver: Boolean): BackdropClock {
     val context = LocalContext.current
     val clock = remember { BackdropClock(if (playing) 1f else 0f) }
     val taper by rememberUpdatedState(taperSec)
@@ -335,6 +337,7 @@ private fun rememberBackdropClock(playing: Boolean, taperSec: Float, playRiseSec
     val accents = remember { AccentEnvelope() }
     val snaps = remember { snapEnvelope() }
     val isPlaying by rememberUpdatedState(playing)
+    val saving by rememberUpdatedState(savesBackdropPower(saver, rememberPowerSaveMode()))
     // One loop runs from Play until a pause comes to rest; Play and Pause in between only steer it, since
     // relaunching it holds the backdrop still for the frames a new effect takes to start.
     val running by remember { derivedStateOf { isPlaying || clock.energy > 0f } }
@@ -344,6 +347,7 @@ private fun rememberBackdropClock(playing: Boolean, taperSec: Float, playRiseSec
         var heardFor = 0f
         while (isPlaying || clock.energy > 0f) {
             val now = withFrameNanos { it }
+            if (saving && now - last < SAVER_FRAME_NANOS) continue
             val dt = (now - last) / 1_000_000_000f
             last = now
             clock.energy = stepBackdropEnergy(clock.energy, isPlaying, dt, taper, rise)
@@ -427,7 +431,7 @@ internal fun PlayerBackdrop(appearance: AppearanceSettings, url: String?, playin
         appearance.backdropBeatReactive, appearance.backdropBeatPulse, appearance.backdropBeatSpeed, appearance.backdropPauseFade,
         appearance.backdropPauseBlur, appearance.backdropPauseBlurDp, playing, modifier, focusZone = appearance.backdropFocusZone,
         softInk = appearance.backdropSoftInk, lowerBlur = lowerBlur, readingView = readingView, shape = appearance.backdropShape,
-        hills = appearance.hillLook, coverPlace = coverPlace)
+        hills = appearance.hillLook, saver = appearance.backdropSaver, coverPlace = coverPlace)
 
 /**
  * Full-screen Now Playing's ground. Pure black stays still and bare; with Blur off no cover is drawn,
@@ -439,7 +443,7 @@ internal fun NowPlayingBackdrop(url: String?, style: BackdropStyle, ground: Back
     beatSpeed: Boolean, pauseFade: BackdropPauseFade, pauseBlur: Boolean, pauseBlurDp: Float, playing: Boolean,
     modifier: Modifier = Modifier, focusZone: Boolean = false, softInk: Boolean = false,
     lowerBlur: Boolean = false, readingView: Boolean = false, shape: BackdropShape = BackdropShape.Outline,
-    hills: HillLook = HillLook(), coverPlace: () -> Rect? = { null }) {
+    hills: HillLook = HillLook(), saver: Boolean = true, coverPlace: () -> Rect? = { null }) {
     val colors = MaterialTheme.colorScheme
     if (colors.background == Color.Black) return
     val cover = showCoverBackdrop(Expressive.blur, colors.background)
@@ -448,7 +452,7 @@ internal fun NowPlayingBackdrop(url: String?, style: BackdropStyle, ground: Back
         return
     }
     val dark = colors.background.luminance() < 0.5f
-    val clock = rememberBackdropClock(playing, taperSec, playRiseSec, beatReactive, beatPulse, beatSpeed)
+    val clock = rememberBackdropClock(playing, taperSec, playRiseSec, beatReactive, beatPulse, beatSpeed, saver)
     val washed = cover && resolveBackdropGround(ground, dark) == BackdropGround.VibrantCover
     val lineInk = backdropLineInk(colors, softInk)
     Box(modifier.fillMaxSize().clearAndSetSemantics {}) {

@@ -184,6 +184,7 @@ private fun NowPlayingFold(place: SettingsPlace, appearance: AppearanceSettings,
         FoldLabel("Backdrop")
         BackdropPictures(appearance.backdropStyle, height = 88.dp, appearance::chooseBackdropStyle)
         FoldNote(backdropStyleNote(appearance.backdropStyle))
+        if (rememberFastScreen()) BackdropSaverRow(appearance)
         if (lab.new) {
             FoldLabel("Lyrics on the player")
             ClosedLyricsPictures(lab.closed) { appearance.changePlayerLab(lab.copy(closed = it)) }
@@ -191,6 +192,25 @@ private fun NowPlayingFold(place: SettingsPlace, appearance: AppearanceSettings,
         }
         FoldButton("Preview", Modifier.fillMaxWidth(), onClick = preview)
     }
+}
+
+@Composable
+private fun BackdropSaverRow(appearance: AppearanceSettings) {
+    val powerSave = rememberPowerSaveMode()
+    var asking by rememberSaveable { mutableStateOf(false) }
+    val on = savesBackdropPower(appearance.backdropSaver, powerSave)
+    val usable = appearance.backdropStyle != BackdropStyle.Static && !powerSave
+    SettingsGroup {
+        SettingsRow(index = 0, count = 1, headline = "Backdrop battery saver",
+            supporting = backdropSaverNote(appearance.backdropStyle, appearance.backdropSaver, powerSave), enabled = usable,
+            trailing = { Switch(checked = on, onCheckedChange = null, enabled = usable) },
+            toggled = on, onToggle = { if (it) appearance.chooseBackdropSaver(true) else asking = true })
+    }
+    if (asking) AlertDialog(onDismissRequest = { asking = false },
+        title = { Text("Turn off backdrop battery saver?") },
+        text = { Text("The backdrop moves more smoothly, but drains the battery faster while Now Playing is open.") },
+        confirmButton = { TextButton(onClick = { asking = false; appearance.chooseBackdropSaver(false) }) { Text("Turn off") } },
+        dismissButton = { TextButton(onClick = { asking = false }) { Text("Keep on") } })
 }
 
 @Composable
