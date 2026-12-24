@@ -15,6 +15,11 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.ViewConfiguration
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -47,7 +52,7 @@ internal fun queuedMessage(title: String, next: Boolean): String {
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun SongActionsSheet(track: TauonTrack, endpoint: ServerEndpoint?, canQueue: Boolean,
+internal fun SongActionsSheet(track: TauonTrack, endpoint: ServerEndpoint?, rise: MenuRise, canQueue: Boolean,
     album: LibraryAlbum?, artists: List<LibraryArtist>, dismiss: () -> Unit,
     queue: (next: Boolean) -> Unit, goToAlbum: (LibraryAlbum) -> Unit, goToArtist: (LibraryArtist) -> Unit,
     canSave: Boolean = false, save: () -> Unit = {}, play: (() -> Unit)? = null) {
@@ -67,7 +72,11 @@ internal fun SongActionsSheet(track: TauonTrack, endpoint: ServerEndpoint?, canQ
         // Clear, as the cover stands above the sheet's own edge, which the content draws.
         ModalBottomSheet(onDismissRequest = dismiss, sheetState = sheet, shape = RectangleShape, containerColor = Color.Transparent,
             contentColor = colors.onSurface, dragHandle = null, contentWindowInsets = { WindowInsets(0) }) {
-            Box {
+            DisposableEffect(rise) { onDispose { rise.share = 0f } }
+            Box(Modifier.onGloballyPositioned {
+                val floor = it.findRootCoordinates().size.height
+                rise.share = if (it.size.height > 0) ((floor - it.positionInRoot().y) / it.size.height).coerceIn(0f, 1f) else 0f
+            }) {
                 Column(Modifier.padding(top = MENU_COVER_RISE).fillMaxWidth().clip(RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp))
                     .background(if (colors.isDark()) colors.surfaceContainerLow else colors.surfaceContainer)
                     .verticalScroll(rememberScrollState()).navigationBarsPadding().padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
@@ -154,5 +163,19 @@ internal fun MenuTile(label: String, detail: String?, place: GroupPlace, leads: 
             maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
+
+/** Android waits 400 ms before a hold counts, which feels slow for a menu. A longer wait the user has set for themselves stays. */
+@Composable
+internal fun rememberSoonerHold(): ViewConfiguration {
+    val base = LocalViewConfiguration.current
+    return remember(base) {
+        object : ViewConfiguration by base {
+            override val longPressTimeoutMillis get() = base.longPressTimeoutMillis.let { if (it > ANDROID_HOLD_MILLIS) it else minOf(it, HOLD_MILLIS) }
+        }
+    }
+}
+
+private const val ANDROID_HOLD_MILLIS = 400L
+private const val HOLD_MILLIS = 290L
 
 internal fun ColorScheme.isDark(): Boolean = background.luminance() < 0.5f

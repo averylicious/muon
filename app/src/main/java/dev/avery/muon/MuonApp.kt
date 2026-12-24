@@ -7,6 +7,7 @@ import androidx.compose.animation.core.rememberTransition
 import android.os.Build
 import android.os.SystemClock
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalViewConfiguration
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
@@ -387,8 +388,8 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
             val panelShown = rail && connected && song.item != null && !(tab == Tab.Settings && (settingsPage == SettingsPage.Bars || settingsPage == SettingsPage.Player))
             // The library and the side panel soften under the rising player and behind the song menu. Draw
             // phase only (BlurBehind.kt).
-            val menuBlur by animateFloatAsState(if (actionTrack != null) 1f else 0f, motionMedium(), label = "menu blur")
-            val behind = Modifier.blurBehind(sheet) { menuBlur }
+            val menuRise = remember { MenuRise() }
+            val behind = Modifier.blurBehind(sheet) { menuRise.share }
             // Bar surface (FrostedGlass.kt): with the bars along the bottom, Frosted and Tinted let the
             // lists scroll on under the mini player and navigation bar, blurred or sharp; Solid covers them.
             val surface = effectiveBarSurface(appearance.barSurface, Expressive.blur, Build.VERSION.SDK_INT,
@@ -620,7 +621,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                         LocalAbovePage provides padding.calculateTopPadding(),
                         LocalBarSurface provides surface, LocalBarsDrop provides barsDrop,
                         LocalQueueSong provides playbackActions.queueFromSwipe.takeIf { player != null && connected },
-                        LocalSongLook provides appearance.songLook,
+                        LocalSongLook provides appearance.songLook, LocalViewConfiguration provides rememberSoonerHold(),
                         LocalMenuIcon provides painterResource(iconRes("more"))) {
                     Column(Modifier.frostSource(frost).nestedScroll(tuckOnScroll)
                         .then(if (underBars) Modifier.padding(start = padding.calculateStartPadding(direction),
@@ -1055,7 +1056,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                 val fromPlayer = actionFromPlayer
                 // What the page on show already is, it does not offer to go to.
                 val here = libraryPage(openList?.id, artistPage, artistKey, albumPage, albumKey).takeIf { tab == Tab.Library && !fromPlayer }
-                SongActionsSheet(track, model.endpoint, canQueue = player != null && track.playable,
+                SongActionsSheet(track, model.endpoint, menuRise, canQueue = player != null && track.playable,
                     album = songAlbum(track, albums)?.takeIf { !(here is LibraryPage.Album && here.albumKey == it.key) },
                     artists = songArtists(track, artists).filter { !(here is LibraryPage.Artist && here.artistKey == it.key) },
                     dismiss = { actionTrack = null; actionFromPlayer = false }, queue = { next -> playbackActions.queueSong(track, next) },
