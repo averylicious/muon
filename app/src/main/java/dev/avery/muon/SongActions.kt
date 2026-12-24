@@ -114,11 +114,11 @@ internal fun SongActionsSheet(track: TauonTrack, endpoint: ServerEndpoint?, canQ
 private val MENU_COVER = 116.dp
 private val MENU_COVER_RISE = 40.dp
 
-private class MenuAction(val icon: String, val label: String, val detail: String? = null, val leads: Boolean = false, val run: () -> Unit)
+internal class MenuAction(val icon: String, val label: String, val detail: String? = null, val leads: Boolean = false, val run: () -> Unit)
 
 // In a circle of its own; the one that leads is already on a filled tile.
 @Composable
-private fun MenuIcon(icon: String, leads: Boolean) {
+internal fun MenuIcon(icon: String, leads: Boolean = false) {
     val colors = MaterialTheme.colorScheme
     Box(Modifier.size(42.dp).background(if (leads) Color.Transparent else colors.secondaryContainer, CircleShape), contentAlignment = Alignment.Center) {
         CompositionLocalProvider(LocalContentColor provides if (leads) colors.onPrimary else colors.onSecondaryContainer) { MuonIcon(icon, Modifier.size(22.dp)) }
@@ -130,7 +130,7 @@ private fun MenuIcon(icon: String, leads: Boolean) {
  * is only a name, which then also gets an arrow.
  */
 @Composable
-internal fun MenuTile(label: String, detail: String?, place: GroupPlace, leads: Boolean = false, says: String? = null, onClick: () -> Unit,
+internal fun MenuTile(label: String, detail: String?, place: GroupPlace, leads: Boolean = false, says: String? = null, modifier: Modifier = Modifier, onClick: () -> Unit,
     leading: @Composable () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val quiet = if (leads) colors.onPrimary else colors.onSurfaceVariant
@@ -148,7 +148,7 @@ internal fun MenuTile(label: String, detail: String?, place: GroupPlace, leads: 
         },
         contentPadding = PaddingValues(start = 11.dp, end = 18.dp, top = if (leads) 12.dp else 9.dp, bottom = if (leads) 12.dp else 9.dp),
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.padding(top = if (place.startsGroup) 0.dp else GROUP_GAP).fillMaxWidth()
+        modifier = Modifier.padding(top = if (place.startsGroup) 0.dp else GROUP_GAP).then(modifier).fillMaxWidth()
             .then(if (says != null) Modifier.semantics { contentDescription = says } else Modifier)) {
         Text(label, style = MaterialTheme.typography.titleMedium, fontWeight = if (leads) FontWeight.Bold else FontWeight.SemiBold,
             maxLines = 1, overflow = TextOverflow.Ellipsis)

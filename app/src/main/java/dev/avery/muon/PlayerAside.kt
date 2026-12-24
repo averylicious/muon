@@ -5,7 +5,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -22,12 +21,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.IconToggleButton
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -36,7 +34,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -54,7 +51,7 @@ internal class PlayerMenu(val track: TauonTrack, val endpoint: ServerEndpoint?, 
 
 // The cover's share of its size once it has stepped aside, which leaves three rows' room under it.
 private const val ASIDE_COVER = 0.386f
-private val ASIDE_GAP = 8.dp
+private val ASIDE_GAP = 10.dp
 
 /** Smaller than this the menu's rows would not fit beside and under the cover, and it opens as a sheet. */
 internal fun asideFits(side: Float, fontScale: Float): Boolean = side >= 320f && fontScale <= 1.3f
@@ -86,21 +83,31 @@ internal fun CoverAside(menu: PlayerMenu?, open: Boolean, close: () -> Unit, mod
     BoxWithConstraints(modifier) {
         val side = maxWidth
         val small = side * ASIDE_COVER
-        if (menu != null && open) {
+        // Until the cover is back, as the rows slip away behind it.
+        val shown by remember { derivedStateOf { aside.value > 0.02f } }
+        if (menu != null && (open || shown)) {
             val places = listOfNotNull(menu.album?.let { AsidePlace.Album(it) }) + menu.artists.map { AsidePlace.Artist(it) }
-            Column(Modifier.align(Alignment.TopEnd).padding(start = small + ASIDE_GAP).height(small).fillMaxWidth()
-                .clip(RoundedCornerShape(24.dp)).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(ASIDE_GAP)) {
-                // Two fill the cover's height; with more, the rest scroll.
-                val height = (small - ASIDE_GAP) / 2
+            Column(Modifier.align(Alignment.TopEnd).leaving(!open).padding(start = small + ASIDE_GAP).height(small).fillMaxWidth()
+                .clip(RoundedCornerShape(GROUP_END)).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(GROUP_GAP)) {
+                // Two fill the cover's height. With more they scroll, and the third shows enough to tell.
+                val height = if (places.size > 2) small / 2.4f else (small - GROUP_GAP) / 2
                 places.forEachIndexed { i, place ->
-                    Box(Modifier.comingIn(i + 1, fromSide = true)) { PlaceTile(place, menu, height, close) }
+                    Box(comingIn(open, i + 1, fromSide = true)) { PlaceTile(place, menu, height, groupPlace(i, places.size), close) }
                 }
             }
-            Column(Modifier.align(Alignment.BottomCenter).padding(top = small + ASIDE_GAP).fillMaxWidth().comingIn(3, fromSide = false)
-                .clip(RoundedCornerShape(28.dp)).background(tileColor()).padding(8.dp)) {
-                AsideRow("play-next", "Play again next") { close(); menu.queue(true) }
-                AsideRow("add-queue", "Add to queue") { close(); menu.queue(false) }
-                if (menu.canSave) AsideRow("download", "Save a copy", formatBytes(downloadEstimate(listOf(menu.track)))) { close(); menu.save() }
+            val actions = listOfNotNull(
+                MenuAction("play-next", "Play again next") { menu.queue(true) },
+                MenuAction("add-queue", "Add to queue") { menu.queue(false) },
+                if (menu.canSave) MenuAction("download", "Save a copy", formatBytes(downloadEstimate(listOf(menu.track))), run = menu.save) else null)
+            // Three rows fill what is left under the cover.
+            val row = (maxHeight - small - ASIDE_GAP - GROUP_GAP * 2) / 3
+            Column(Modifier.align(Alignment.TopCenter).leaving(!open).padding(top = small + ASIDE_GAP)) {
+                actions.forEachIndexed { i, action ->
+                    Box(comingIn(open, i + 3, fromSide = false)) {
+                        MenuTile(action.label, action.detail, groupPlace(i, actions.size), modifier = Modifier.heightIn(min = row),
+                            onClick = { close(); action.run() }) { MenuIcon(action.icon) }
+                    }
+                }
             }
         }
         Box(Modifier.fillMaxSize().graphicsLayer {
@@ -110,7 +117,7 @@ internal fun CoverAside(menu: PlayerMenu?, open: Boolean, close: () -> Unit, mod
             scaleX = lerp(1f, ASIDE_COVER, at)
             scaleY = scaleX
             // Undoes the scale, so the small cover is as round as the tiles beside it.
-            shape = RoundedCornerShape((24.dp / scaleX) * at.coerceIn(0f, 1f))
+            shape = RoundedCornerShape((GROUP_END / scaleX) * at.coerceIn(0f, 1f))
             clip = true
         }) { cover() }
     }
@@ -124,16 +131,16 @@ private sealed interface AsidePlace {
 @Composable
 private fun tileColor() = MaterialTheme.colorScheme.run { if (isDark()) surfaceContainerHigh else surfaceContainerLow }
 
-// Each comes in a little after the one before it.
+// Each comes in a little after the one before it, and all leave at once.
 @Composable
-private fun Modifier.comingIn(turn: Int, fromSide: Boolean): Modifier {
+private fun comingIn(open: Boolean, turn: Int, fromSide: Boolean): Modifier {
     val way = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
     val shown = remember { Animatable(0f) }
-    LaunchedEffect(Unit) {
-        delay(turn * 50L)
-        shown.animateTo(1f, AsideMotion)
+    LaunchedEffect(open) {
+        if (open) delay(turn * 50L)
+        shown.animateTo(if (open) 1f else 0f, if (open) AsideMotion else motionMedium())
     }
-    return graphicsLayer {
+    return Modifier.graphicsLayer {
         val left = 1f - shown.value
         alpha = (shown.value * 1.6f).coerceIn(0f, 1f)
         if (fromSide) translationX = -70.dp.toPx() * left * way else translationY = -60.dp.toPx() * left
@@ -143,14 +150,14 @@ private fun Modifier.comingIn(turn: Int, fromSide: Boolean): Modifier {
 }
 
 @Composable
-private fun PlaceTile(place: AsidePlace, menu: PlayerMenu, height: Dp, close: () -> Unit) {
+private fun PlaceTile(place: AsidePlace, menu: PlayerMenu, height: Dp, at: GroupPlace, close: () -> Unit) {
     val name = when (place) { is AsidePlace.Album -> albumLabel(place.album.title); is AsidePlace.Artist -> artistLabel(place.artist.name) }
     val kind = when {
         place is AsidePlace.Artist -> "Artist"
         AlbumKind.Singles.lists((place as AsidePlace.Album).album.tracks.size) -> "Single"
         else -> "Album"
     }
-    val shape = RoundedCornerShape(24.dp)
+    val shape = groupShape(at, false)
     Box(springyClick(if (place is AsidePlace.Artist) "Go to artist" else "Go to album", shape) {
         close()
         when (place) { is AsidePlace.Album -> menu.goToAlbum(place.album); is AsidePlace.Artist -> menu.goToArtist(place.artist) }
@@ -166,16 +173,5 @@ private fun PlaceTile(place: AsidePlace, menu: PlayerMenu, height: Dp, close: ()
                 Text(name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-    }
-}
-
-@Composable
-private fun AsideRow(icon: String, label: String, detail: String? = null, run: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).clickable(role = Role.Button, onClick = run).heightIn(min = 60.dp).padding(horizontal = 14.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        CompositionLocalProvider(LocalContentColor provides colors.primary) { MuonIcon(icon) }
-        Text(label, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        if (detail != null) Text(detail, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant, maxLines = 1)
     }
 }
