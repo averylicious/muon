@@ -55,7 +55,7 @@ jobs:
           echo "MUON_DEBUG_KEYSTORE=$RUNNER_TEMP/muon-signing/debug.keystore" >> "$GITHUB_ENV"
 
       - name: Build
-        run: ./gradlew --no-daemon --console=plain :app:assembleBenchmark :baselineprofile:assembleBenchmark
+        run: python3 tools/gradle_retry.py ./gradlew --no-daemon --console=plain :app:assembleBenchmark :baselineprofile:assembleBenchmark
 
       - name: Collect APKs
         run: |

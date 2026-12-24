@@ -131,7 +131,7 @@ jobs:
 
       - name: Run unit tests and lint
         run: >-
-          ./gradlew --no-daemon --console=plain
+          python3 tools/gradle_retry.py ./gradlew --no-daemon --console=plain
           :app:testDebugUnitTest :app:testReleaseUnitTest
           :app:lintDebug :app:lintRelease
 
@@ -199,7 +199,7 @@ jobs:
 
       - name: Build APKs signed with the debug key
         run: >-
-          ./gradlew --no-daemon --console=plain
+          python3 tools/gradle_retry.py ./gradlew --no-daemon --console=plain
           :app:assembleDebug :app:assembleRelease
 
       - name: Verify APK signatures and prepare artifacts
@@ -318,7 +318,7 @@ jobs:
         env:
           MUON_RELEASE_PASSWORD: ${{ secrets.MUON_RELEASE_PASSWORD }}
         run: >-
-          ./gradlew --no-daemon --console=plain
+          python3 tools/gradle_retry.py ./gradlew --no-daemon --console=plain
           :app:assembleDebug :app:assembleRelease
 
       - name: Verify APK signatures and prepare artifacts
