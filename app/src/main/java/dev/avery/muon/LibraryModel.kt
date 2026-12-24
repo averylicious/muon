@@ -102,12 +102,14 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
                 val load = combineLoad(lists, loaded, previous)
                 // Nothing to show counts as a failed connection.
                 if (lists.isNotEmpty() && load.tracks.isEmpty()) throw firstFailure ?: IllegalStateException("No playlists loaded")
+                val previousTracks = librarySnapshot.tracks.takeIf { endpoint?.origin == e.origin && !offline }
                 val merged = withContext(Dispatchers.Default) {
-                    ArrayList(libraryTracks(load.tracks, load.playlists.asSequence().map { it.id }.asIterable()))
+                    val fresh = libraryTracks(load.tracks, load.playlists.asSequence().map { it.id }.asIterable())
+                    if (previousTracks != null && fresh == previousTracks) previousTracks else fresh
                 }
                 ensureCurrent()
                 endpoint = e; playlists = load.playlists; tracksByPlaylist = load.tracks
-                librarySnapshot = LibrarySnapshot(merged)
+                if (merged !== librarySnapshot.tracks) librarySnapshot = LibrarySnapshot(merged)
                 offline = false; awaitedServer = null; OfflineStore.phoneOnlyView = false
                 address = e.origin; prefs.edit().putString("origin", e.origin).apply()
                 if (load.failed > 0) error = partialLoadMessage(load.failed, lists.size)

@@ -99,9 +99,10 @@ class LibraryConnectionCancellationTest {
         }
     }
 
-    @Test fun allTracksIsBuiltOncePerLoadAndReplacedOnReload() {
-        val trackBody = """{"tracks":[{"id":1,"title":"A","artist":"Art","album":"Alb","duration":120,"has_lyrics":false},{"id":2,"title":"B","artist":"Art","album":"Alb","duration":130,"has_lyrics":false}]}"""
-        Api(holdVersion = 0, tracklistBody = trackBody).use { api ->
+    @Test fun allTracksIsBuiltOncePerLoadAndKeptOnUnchangedReload() {
+        val body1 = """{"tracks":[{"id":1,"title":"A","artist":"Art","album":"Alb","duration":120,"has_lyrics":false},{"id":2,"title":"B","artist":"Art","album":"Alb","duration":130,"has_lyrics":false}]}"""
+        val body2 = """{"tracks":[{"id":1,"title":"A","artist":"Art","album":"Alb","duration":120,"has_lyrics":false},{"id":3,"title":"C","artist":"Art","album":"Alb","duration":140,"has_lyrics":false}]}"""
+        Api(holdVersion = 0, tracklistBody = body1).use { api ->
             model.address = api.origin
             model.connect(); pump { !model.busy }
             val first = model.allTracks
@@ -110,13 +111,19 @@ class LibraryConnectionCancellationTest {
             assertSame(first, model.allTracks)
             assertSame(firstSnapshot, model.librarySnapshot)
 
-            // Reloading the same tracks publishes a new snapshot identity, built once for that load.
+            // An unchanged refresh keeps the same snapshot instead of regrouping the whole library.
             model.connect(); pump { !model.busy }
-            val second = model.allTracks
-            assertEquals(first, second)
-            assertNotSame(first, second)
+            assertSame(first, model.allTracks)
+            assertSame(firstSnapshot, model.librarySnapshot)
+
+            // A changed tracklist publishes a fresh snapshot.
+            api.tracklistBody = body2
+            model.connect(); pump { !model.busy }
+            val changed = model.allTracks
+            assertEquals(listOf(1L, 3L), changed.map { it.id })
+            assertNotSame(first, changed)
             assertNotEquals(firstSnapshot, model.librarySnapshot)
-            assertSame(second, model.allTracks)
+            assertSame(changed, model.allTracks)
 
             model.disconnect()
             assertTrue(model.allTracks.isEmpty())
@@ -134,7 +141,7 @@ class LibraryConnectionCancellationTest {
     }
 
     /** Serial local API; one chosen version body waits for the client's actual socket close. */
-    private class Api(private val holdVersion: Int, private val tracklistBody: String = "{\"tracks\":[]}") : Closeable {
+    private class Api(private val holdVersion: Int, @Volatile var tracklistBody: String = "{\"tracks\":[]}") : Closeable {
         private val server = ServerSocket(0, 4, InetAddress.getByName("127.0.0.1"))
         private val active = AtomicReference<Socket?>()
         private val closing = AtomicBoolean()
