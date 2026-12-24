@@ -151,6 +151,7 @@ internal fun AlbumFrame(face: AlbumFace?, title: String, facts: List<String>, pl
                 if (!sideways) item(key = "actions", contentType = "actions") { buttons(PAGE_ACTIONS_PADDING) }
                 songs()
             }
+            StatusBarGround()
             // As the name reaches the bar.
             PageBar(state, if (sideways) cover / 2 else cover - 42.dp, name, playable, backLabel, back, cover = {
                 Artwork(face?.cover, Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)), face?.seed ?: 0)

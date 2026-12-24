@@ -79,7 +79,7 @@ internal fun PlaylistPage(playlist: TauonPlaylist, tracks: List<TauonTrack>, end
                         Text(summary, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(top = 6.dp))
                     }
-                    if (sideways) Box(Modifier.weight(1f)) { PlayAllButtons(playable, playAll, tracks, endpoint, PaddingValues(start = 20.dp), saveKey) }
+                    if (sideways) Box(Modifier.weight(1.2f)) { PlayAllButtons(playable, playAll, tracks, endpoint, PaddingValues(start = 20.dp), saveKey) }
                 }
             }
             if (!sideways) item(key = "actions", contentType = "actions") { PlayAllButtons(playable, playAll, tracks, endpoint, saveKey = saveKey) }
