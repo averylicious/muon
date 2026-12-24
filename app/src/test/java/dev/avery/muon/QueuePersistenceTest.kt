@@ -1,7 +1,11 @@
 package dev.avery.muon
 
 import android.net.Uri
+import androidx.annotation.OptIn
+import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.offline.Download
 import org.junit.Assert.*
 import org.junit.Rule
@@ -9,8 +13,12 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import java.io.File
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], manifest = Config.NONE)
@@ -118,5 +126,86 @@ class QueuePersistenceTest {
     @Test fun miniPlayerExitAnimationIsDisabledWhenControllerReconnectsEmpty() {
         assertTrue(miniPlayerExitAnimated(snapHideOnReconnect = false))
         assertFalse(miniPlayerExitAnimated(snapHideOnReconnect = true))
+    }
+
+    @OptIn(UnstableApi::class)
+    @Test fun capturePersistedQueueReadsOnlyTheSavedWindow() {
+        val endpoint = ServerEndpoint.parse("http://192.168.1.10:7814")
+        val backing = ExoPlayer.Builder(RuntimeEnvironment.getApplication()).build()
+        try {
+            val readIndices = ArrayList<Int>()
+            val recording = object : ForwardingPlayer(backing) {
+                override fun getMediaItemCount(): Int = 1_500
+                override fun getCurrentMediaItemIndex(): Int = 800
+                override fun getCurrentPosition(): Long = 12_345L
+                override fun getMediaItemAt(index: Int): MediaItem {
+                    readIndices += index
+                    return TauonTrack(index.toLong(), "S$index", "A", "Al", 1000L, true, false).mediaItem(endpoint)
+                }
+            }
+            val captured = requireNotNull(capturePersistedQueue(recording))
+            assertEquals(MAX_PERSISTED_QUEUE_ITEMS, captured.items.size)
+            assertEquals(500, captured.index)
+            assertEquals(12_345L, captured.positionMs)
+            assertEquals((300 until 1_300).toList(), readIndices)
+            assertEquals(downloadId(endpoint.origin, 800L), captured.items[captured.index].mediaId)
+        } finally {
+            backing.release()
+        }
+    }
+
+    @Test fun latestQueueWriterCoalescesIntermediateSnapshotsAndPreservesFinalClear() {
+        val endpoint = ServerEndpoint.parse("http://192.168.1.10:7814")
+        fun snapshot(id: Long) = PersistedQueue(
+            listOf(TauonTrack(id, "S$id", "A", "Al", 1000L, true, false).mediaItem(endpoint)),
+            index = 0,
+            positionMs = id * 1_000L,
+        )
+
+        val firstStarted = CountDownLatch(1)
+        val releaseFirst = CountDownLatch(1)
+        val written = CopyOnWriteArrayList<Long?>()
+        val writer = LatestQueueWriter({ queue ->
+            val marker = queue?.positionMs
+            written += marker
+            if (marker == 1_000L) {
+                firstStarted.countDown()
+                releaseFirst.await(5, TimeUnit.SECONDS)
+            }
+        })
+        writer.submit(snapshot(1))
+        assertTrue(firstStarted.await(5, TimeUnit.SECONDS))
+        writer.submit(snapshot(2))
+        writer.submit(snapshot(3))
+        writer.submit(snapshot(4))
+        releaseFirst.countDown()
+        writer.close()
+        assertEquals(listOf<Long?>(1_000L, 4_000L), written.toList())
+
+        val clearStarted = CountDownLatch(1)
+        val releaseClear = CountDownLatch(1)
+        val cleared = CopyOnWriteArrayList<Long?>()
+        val clearWriter = LatestQueueWriter({ queue ->
+            val marker = queue?.positionMs
+            cleared += marker
+            if (marker == 1_000L) {
+                clearStarted.countDown()
+                releaseClear.await(5, TimeUnit.SECONDS)
+            }
+        })
+        clearWriter.submit(snapshot(1))
+        assertTrue(clearStarted.await(5, TimeUnit.SECONDS))
+        clearWriter.submit(snapshot(2))
+        clearWriter.submit(null)
+        releaseClear.countDown()
+        clearWriter.close()
+        assertEquals(listOf<Long?>(1_000L, null), cleared.toList())
+    }
+
+    @Test fun precompiledLivePathRegexMatchesExactNumericFilePathsOnly() {
+        assertTrue(isValidPersistedUri("http://192.168.1.10:7814/0", Uri.parse("http://192.168.1.10:7814/api1/file/0")))
+        assertFalse(isValidPersistedUri("http://192.168.1.10:7814/1", Uri.parse("http://192.168.1.10:7814/api1/file/")))
+        assertFalse(isValidPersistedUri("http://192.168.1.10:7814/1", Uri.parse("http://192.168.1.10:7814/api1/file/12a")))
+        assertFalse(isValidPersistedUri("http://192.168.1.10:7814/1", Uri.parse("http://192.168.1.10:7814/api1/file/12/extra")))
     }
 }

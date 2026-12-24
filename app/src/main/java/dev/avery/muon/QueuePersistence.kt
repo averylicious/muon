@@ -10,9 +10,14 @@ import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 import java.util.Base64
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.TimeUnit
 
 internal const val MAX_PERSISTED_QUEUE_ITEMS = 1_000
 internal const val MAX_PERSISTED_QUEUE_BYTES = 2 * 1024 * 1024
+internal val LIVE_FILE_PATH = Regex("/api1/file/[0-9]+")
 
 internal data class PersistedQueue(
     val items: List<MediaItem>,
@@ -20,22 +25,97 @@ internal data class PersistedQueue(
     val positionMs: Long,
 )
 
-/** Windows large queues around [index] so disk and restore work stay bounded. */
-internal fun windowQueue(items: List<MediaItem>, index: Int, limit: Int = MAX_PERSISTED_QUEUE_ITEMS): Pair<List<MediaItem>, Int> {
-    if (items.isEmpty()) return emptyList<MediaItem>() to 0
-    val clamped = index.coerceIn(0, items.lastIndex)
-    if (items.size <= limit) return items to clamped
+internal data class QueueWindow(
+    val start: Int,
+    val count: Int,
+    val index: Int,
+)
+
+internal fun queueWindow(totalCount: Int, index: Int, limit: Int = MAX_PERSISTED_QUEUE_ITEMS): QueueWindow {
+    if (totalCount <= 0 || limit <= 0) return QueueWindow(0, 0, 0)
+    val clamped = index.coerceIn(0, totalCount - 1)
+    if (totalCount <= limit) return QueueWindow(0, totalCount, clamped)
     val half = limit / 2
-    val start = (clamped - half).coerceIn(0, items.size - limit)
-    return items.subList(start, start + limit) to (clamped - start)
+    val start = (clamped - half).coerceIn(0, totalCount - limit)
+    return QueueWindow(start, limit, clamped - start)
 }
 
-internal fun capturePersistedQueue(player: Player): PersistedQueue? {
+/** Windows large queues around [index] so disk and restore work stay bounded. */
+internal fun windowQueue(items: List<MediaItem>, index: Int, limit: Int = MAX_PERSISTED_QUEUE_ITEMS): Pair<List<MediaItem>, Int> {
+    val window = queueWindow(items.size, index, limit)
+    if (window.count == 0) return emptyList<MediaItem>() to 0
+    return items.subList(window.start, window.start + window.count) to window.index
+}
+
+internal fun capturePersistedQueue(player: Player): PersistedQueue? =
+    capturePersistedQueue(player, MAX_PERSISTED_QUEUE_ITEMS)
+
+internal fun capturePersistedQueue(player: Player, limit: Int): PersistedQueue? {
     val count = player.mediaItemCount
     if (count <= 0) return null
-    val all = List(count) { player.getMediaItemAt(it) }
-    val (windowed, index) = windowQueue(all, player.currentMediaItemIndex)
-    return PersistedQueue(windowed, index, player.currentPosition.coerceAtLeast(0L))
+    val window = queueWindow(count, player.currentMediaItemIndex, limit)
+    if (window.count == 0) return null
+    val windowed = List(window.count) { offset -> player.getMediaItemAt(window.start + offset) }
+    return PersistedQueue(windowed, window.index, player.currentPosition.coerceAtLeast(0L))
+}
+
+/** Coalesces rapid queue snapshots on one worker so only the newest unsaved state hits disk. */
+internal class LatestQueueWriter(
+    private val write: (PersistedQueue?) -> Unit,
+    private val executor: ExecutorService = Executors.newSingleThreadExecutor(),
+) {
+    private val lock = Any()
+    private var hasPending = false
+    private var pending: PersistedQueue? = null
+    private var scheduled = false
+    private var closed = false
+
+    fun submit(queue: PersistedQueue?) {
+        synchronized(lock) {
+            if (closed) return
+            pending = queue
+            hasPending = true
+            if (scheduled) return
+            scheduled = true
+            try {
+                executor.execute(::drain)
+            } catch (_: RejectedExecutionException) {
+                scheduled = false
+                hasPending = false
+                pending = null
+            }
+        }
+    }
+
+    private fun drain() {
+        var exitedNormally = false
+        try {
+            while (true) {
+                val next = synchronized(lock) {
+                    if (!hasPending) {
+                        scheduled = false
+                        exitedNormally = true
+                        return
+                    }
+                    hasPending = false
+                    val value = pending
+                    pending = null
+                    value
+                }
+                write(next)
+            }
+        } finally {
+            if (!exitedNormally) synchronized(lock) { scheduled = false }
+        }
+    }
+
+    fun close(timeoutMs: Long = 1_500L) {
+        synchronized(lock) {
+            closed = true
+            executor.shutdown()
+        }
+        runCatching { executor.awaitTermination(timeoutMs, TimeUnit.MILLISECONDS) }
+    }
 }
 
 /** Matches [PlaybackSessionCallback.onAddMediaItems] URI admission rules before restoring a queue. */
@@ -46,7 +126,7 @@ internal fun isValidPersistedUri(mediaId: String, uri: Uri): Boolean {
     }
     val endpoint = runCatching { ServerEndpoint.parse("${uri.scheme}://${uri.encodedAuthority}") }.getOrNull() ?: return false
     return uri.toString().startsWith(endpoint.origin + "/api1/file/") &&
-        uri.path.orEmpty().matches(Regex("/api1/file/[0-9]+")) &&
+        LIVE_FILE_PATH.matches(uri.path.orEmpty()) &&
         uri.query == null && uri.fragment == null
 }
 
