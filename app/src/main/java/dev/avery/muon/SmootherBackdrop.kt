@@ -15,14 +15,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.content.ContextCompat
 
-/** Android's Battery Saver wins while it is on. [saver], the user's own choice, is left as it is for after. */
-internal fun savesBackdropPower(saver: Boolean, powerSave: Boolean): Boolean = saver || powerSave
+/** Android's Battery Saver wins while it is on. [smoother], the user's own choice, is left as it is for after. */
+internal fun smoothsBackdrop(smoother: Boolean, powerSave: Boolean): Boolean = smoother && !powerSave
 
-internal fun backdropSaverNote(style: BackdropStyle, saver: Boolean, powerSave: Boolean): String = when {
+internal fun smootherBackdropNote(style: BackdropStyle, smoother: Boolean, powerSave: Boolean): String? = when {
     style == BackdropStyle.Static -> "Album blur doesn't move"
     powerSave -> "Android's Battery Saver is on"
-    saver -> "Runs at 60 fps"
-    else -> "Smoother, uses more battery"
+    // Off says nothing: a line there would be read as what turning it on does.
+    else -> if (smoother) "Uses more battery" else null
 }
 
 /** Whether Android's Battery Saver is on, as it changes. */
@@ -43,7 +43,7 @@ internal fun rememberPowerSaveMode(): Boolean {
     return on
 }
 
-/** Whether the screen can go faster than the saver holds the backdrop to. */
+/** Whether the screen can go faster than a backdrop held to 60 frames a second. */
 @Composable
 internal fun rememberFastScreen(): Boolean {
     val view = LocalView.current
