@@ -41,12 +41,16 @@ internal fun ArtistPage(artist: LibraryArtist?, name: String, albums: List<Libra
     val colors = MaterialTheme.colorScheme
     if (artist != null) FlightFaceOf(FlightFace(artistLabel(artist.name), MaterialTheme.typography.displayMedium, artistSummary(albums.size, artist.tracks.size),
         colors, corner = null) { side, modifier ->
-        ArtistAvatar(artist, side, endpoint, modifier, artistShape(artist.key), covers = 1)
+        val mask = rememberArtistMask(artist.key, side)
+        ArtistAvatar(artist, side, endpoint, modifier, mask.shape, covers = 1, mask = mask)
     })
     ArtistFrame(artist?.name ?: name, artist?.let { artistSummary(albums.size, it.tracks.size) }, playable, state, backLabel, back, playAll,
         picture = {
-            if (artist != null) ArtistAvatar(artist, side = it, pictures = endpoint,
-                modifier = sharedPicture(artistPictureKey(artist.key)), shape = artistShape(artist.key), covers = 1)
+            if (artist != null) {
+                val mask = rememberArtistMask(artist.key, it)
+                ArtistAvatar(artist, side = it, pictures = endpoint,
+                    modifier = sharedPicture(artistPictureKey(artist.key)), shape = mask.shape, covers = 1, mask = mask)
+            }
         },
         buttons = { PlayAllButtons(playable, playAll, artist?.tracks.orEmpty(), endpoint, it, saveKey) }) {
         if (artist == null) {

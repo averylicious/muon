@@ -16,7 +16,6 @@ import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -89,6 +88,17 @@ internal fun QueueScreen(player: MediaController?, revision: () -> Int, sounding
     val icons = remember(dragHandle, more) { QueueRowIcons(dragHandle, more) }
     val currentPlayer by rememberUpdatedState(player)
     val colors = MaterialTheme.colorScheme
+    val defaultRowShapes = ListItemDefaults.shapes()
+    val defaultRowColors = ListItemDefaults.segmentedColors()
+    // A held row keeps the group's ground: only its lift and corners change.
+    val rowColors = remember(defaultRowColors, colors) {
+        defaultRowColors.copy(containerColor = colors.surfaceContainerLow, contentColor = colors.onSurface,
+            leadingContentColor = colors.onSurfaceVariant, supportingContentColor = colors.onSurfaceVariant,
+            trailingContentColor = colors.onSurfaceVariant,
+            draggedContainerColor = colors.surfaceContainerLow, draggedContentColor = colors.onSurface,
+            draggedLeadingContentColor = colors.onSurfaceVariant, draggedSupportingContentColor = colors.onSurfaceVariant,
+            draggedTrailingContentColor = colors.onSurfaceVariant)
+    }
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
     val editable = player?.isCommandAvailable(Player.COMMAND_CHANGE_MEDIA_ITEMS) == true
     // The first [QUEUE_WINDOW] songs, unless asked for all; a removal pulls the next one into view.
@@ -270,10 +280,9 @@ internal fun QueueScreen(player: MediaController?, revision: () -> Int, sounding
                     else "End of queue", color = colors.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 24.dp, vertical = 16.dp))
             }
-            items(rows, key = { "next:${it.key}" }, contentType = { "next" }) { entry ->
+            itemsIndexed(rows, key = { _, it -> "next:${it.key}" }, contentType = { _, _ -> "next" }) { position, entry ->
                 val state = rememberSwipeToDismissBoxState()
                 val held = entry.key == dragKey
-                val position = rows.indexOf(entry)
                 val place = groupPlace(position, rows.size)
                 val shape = groupShape(place, current = false)
                 val gap = if (place.startsGroup) Modifier else Modifier.padding(top = GROUP_GAP)
@@ -295,7 +304,9 @@ internal fun QueueScreen(player: MediaController?, revision: () -> Int, sounding
                         } else remove(entry) { scope.launch { state.reset() } }
                     },
                     backgroundContent = {
-                        val toEnd = state.dismissDirection == SwipeToDismissBoxValue.StartToEnd
+                        val direction = state.dismissDirection
+                        if (direction == SwipeToDismissBoxValue.Settled) return@SwipeToDismissBox
+                        val toEnd = direction == SwipeToDismissBoxValue.StartToEnd
                         val next = swipePlaysNext && toEnd
                         Box(Modifier.fillMaxSize().padding(horizontal = GROUP_INSET).clip(shape)
                             .background(if (next) colors.primary else colors.errorContainer).padding(horizontal = 24.dp),
@@ -313,7 +324,7 @@ internal fun QueueScreen(player: MediaController?, revision: () -> Int, sounding
                     }
                     val dragBy by rememberUpdatedState { dy: Float -> dragOffset += dy; settleSwaps() }
                     val endDrag by rememberUpdatedState { drop() }
-                    UpNextQueueRow(entry.item, icons, shape = shape, held = held,
+                    UpNextQueueRow(entry.item, icons, shape = shape, defaultShapes = defaultRowShapes, rowColors = rowColors, held = held,
                         play = {
                             val p = player
                             if (p != null && queueEntryCurrent(p, snapshot.stamp, revision(), entry.index, entry.item)) {
@@ -395,9 +406,9 @@ private fun NowPlayingQueueRow(item: MediaItem, sounding: Boolean) {
  * They follow [held], not the handle's gesture, so a drag the queue ends for any reason drops the row too.
  */
 @Composable
-private fun UpNextQueueRow(item: MediaItem, icons: QueueRowIcons, shape: Shape, held: Boolean, play: () -> Unit,
+private fun UpNextQueueRow(item: MediaItem, icons: QueueRowIcons, shape: Shape, defaultShapes: ListItemShapes,
+    rowColors: ListItemColors, held: Boolean, play: () -> Unit,
     remove: (() -> Unit)?, playNext: (() -> Unit)?, moveUp: (() -> Unit)?, moveDown: (() -> Unit)?, handle: Modifier?) {
-    val colors = MaterialTheme.colorScheme
     val meta = item.mediaMetadata
     val title = meta.title?.toString().orEmpty().ifBlank { "Untitled" }
     val source = remember { MutableInteractionSource() }
@@ -407,18 +418,7 @@ private fun UpNextQueueRow(item: MediaItem, icons: QueueRowIcons, shape: Shape, 
         source.emit(start)
         try { awaitCancellation() } finally { source.tryEmit(DragInteraction.Stop(start)) }
     }
-    val defaultShapes = ListItemDefaults.shapes()
     val shapes = remember(defaultShapes, shape) { defaultShapes.copy(shape = shape) }
-    val defaultColors = ListItemDefaults.segmentedColors()
-    // A held row keeps the group's ground: only its lift and corners change.
-    val rowColors = remember(defaultColors, colors) {
-        defaultColors.copy(containerColor = colors.surfaceContainerLow, contentColor = colors.onSurface,
-            leadingContentColor = colors.onSurfaceVariant, supportingContentColor = colors.onSurfaceVariant,
-            trailingContentColor = colors.onSurfaceVariant,
-            draggedContainerColor = colors.surfaceContainerLow, draggedContentColor = colors.onSurface,
-            draggedLeadingContentColor = colors.onSurfaceVariant, draggedSupportingContentColor = colors.onSurfaceVariant,
-            draggedTrailingContentColor = colors.onSurfaceVariant)
-    }
     val artist = meta.artist?.toString().orEmpty()
     SegmentedListItem(onClick = play, shapes = shapes, colors = rowColors, interactionSource = source,
         modifier = Modifier.fillMaxWidth().padding(horizontal = GROUP_INSET).semantics {

@@ -75,11 +75,13 @@ internal fun AlbumPage(album: LibraryAlbum?, title: String, endpoint: ServerEndp
 @Composable
 private fun ArtistChips(artists: List<LibraryArtist>, endpoint: ServerEndpoint?, open: (LibraryArtist) -> Unit) {
     val colors = MaterialTheme.colorScheme
+    val masks = rememberArtistMasks(32.dp)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         artists.forEach { artist ->
+            val mask = masks.forArtist(artist.key)
             Row(springyClick("Go to artist", CircleShape) { open(artist) }.background(colors.secondaryContainer)
                 .heightIn(min = 44.dp).padding(start = 6.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                ArtistAvatar(artist, 32.dp, endpoint, shape = artistShape(artist.key))
+                ArtistAvatar(artist, 32.dp, endpoint, shape = mask.shape, mask = mask)
                 Text(artistLabel(artist.name), color = colors.onSecondaryContainer, style = MaterialTheme.typography.titleSmall,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 9.dp))
             }
