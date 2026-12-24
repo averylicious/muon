@@ -173,13 +173,16 @@ private fun pageScrolled(state: LazyListState, over: Float): Float =
 
 private const val MAX_RINGS_MASK_HEIGHT = 4096
 
-/** Height in pixels needed to hold all [RINGS] around [middleY] without clipping the outermost stroke. */
-internal fun albumRingsHeight(middleY: Float, side: Float, strokePx: Float): Int {
+/** Pixels above the page's top edge and total mask height needed to hold all [RINGS] without clipping. */
+internal fun albumRingsMaskBounds(abovePx: Float, middleY: Float, side: Float, strokePx: Float): Pair<Int, Int> {
+    val topReach = ceil(abovePx.coerceAtLeast(0f)).toInt()
     val maxSpan = side * (1.28f + 0.27f * (RINGS - 1))
-    return ceil(middleY + maxSpan / 2f + strokePx).toInt().coerceIn(1, MAX_RINGS_MASK_HEIGHT)
+    // An odd-sided normalized polygon's centroid sits slightly off (0.5, 0.5), so rotation extends past 0.5 * span.
+    val bottom = ceil(middleY + maxSpan * 0.53f + strokePx).toInt().coerceAtLeast(0)
+    return topReach to (topReach + bottom).coerceIn(1, MAX_RINGS_MASK_HEIGHT)
 }
 
-private data class RingsMaskKey(val width: Int, val height: Int, val side: Float, val across: Float, val middleY: Float, val strokePx: Float)
+private data class RingsMaskKey(val width: Int, val topReach: Int, val height: Int, val side: Float, val across: Float, val middleY: Float, val strokePx: Float)
 
 // Stroked giant cookies fall back to CPU mask uploads whenever their matrix changes; baking all seven into
 // one ALPHA_8 mask lets slides, scrolls and colour changes composite a single cached texture.
@@ -200,7 +203,7 @@ private object AlbumRingsCache {
             paint.strokeWidth = wanted.strokePx / span
             paint.color = android.graphics.Color.argb(((0.5f - 0.06f * n) * 255f).roundToInt(), 255, 255, 255)
             canvas.save()
-            canvas.translate(wanted.across - span / 2f, wanted.middleY - span / 2f)
+            canvas.translate(wanted.across - span / 2f, wanted.middleY + wanted.topReach - span / 2f)
             canvas.rotate(10f * n, span / 2f, span / 2f)
             canvas.scale(span, span)
             canvas.drawPath(path, paint)
@@ -217,6 +220,7 @@ private object AlbumRingsCache {
 @Composable
 private fun AlbumRings(state: LazyListState, cover: Dp, sideways: Boolean) {
     val color = MaterialTheme.colorScheme.outline
+    val above = LocalAbovePage.current
     val path = MaterialShapes.Cookie9Sided.toPath()
     val atEnd = (LocalLayoutDirection.current == LayoutDirection.Ltr) != sideways
     val drawPaint = remember { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG) }
@@ -227,16 +231,16 @@ private fun AlbumRings(state: LazyListState, cover: Dp, sideways: Boolean) {
         val middleY = PAGE_TOP.toPx() + side / 2f
         val middleX = (if (sideways) 72.dp.toPx() else 16.dp.toPx()) + side / 2f
         val across = if (atEnd) size.width - middleX else middleX
+        val (topReach, height) = albumRingsMaskBounds(above.toPx(), middleY, side, strokePx)
         val mask = if (width > 0 && side > 0f) {
-            val height = albumRingsHeight(middleY, side, strokePx)
-            AlbumRingsCache.get(RingsMaskKey(width, height, side, across, middleY, strokePx), path.asAndroidPath())
+            AlbumRingsCache.get(RingsMaskKey(width, topReach, height, side, across, middleY, strokePx), path.asAndroidPath())
         } else null
         onDrawBehind {
             if (mask == null || state.firstVisibleItemIndex > 0) return@onDrawBehind
             val up = state.firstVisibleItemScrollOffset.toFloat()
             if (up >= mask.height) return@onDrawBehind
             drawPaint.color = color.toArgb()
-            drawIntoCanvas { it.nativeCanvas.drawBitmap(mask, 0f, -up, drawPaint) }
+            drawIntoCanvas { it.nativeCanvas.drawBitmap(mask, 0f, -topReach - up, drawPaint) }
         }
     })
 }

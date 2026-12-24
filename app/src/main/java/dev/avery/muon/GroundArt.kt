@@ -481,8 +481,9 @@ private class ArtMasks {
         linesMask?.let { if (abs(it.strokePx - strokePx) <= 0.05f && artMaskFits(actualRadius, it.radius, exact)) return it }
         val wanted = artMaskBakeRadius(targetRadius, actualRadius, exact)
         val outerRadius = wanted * lineRadius((ART_LINES - 1).toFloat())
-        val worldDiameter = 2f * outerRadius + 2f * strokePx
-        val side = artMaskSide(outerRadius, strokePx)
+        val pad = strokePx + 4f
+        val worldDiameter = 2f * outerRadius + 2f * pad
+        val side = artMaskSide(outerRadius, pad)
         val bakeScale = side / worldDiameter
         val bitmap = Bitmap.createBitmap(side, side, Bitmap.Config.ALPHA_8)
         val canvas = android.graphics.Canvas(bitmap)
