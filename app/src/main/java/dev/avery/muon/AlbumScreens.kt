@@ -113,7 +113,7 @@ private fun AlbumTile(album: AlbumFace, songs: Int, big: Boolean, modifier: Modi
     val type = MaterialTheme.typography
     Column(modifier.then(springyClick("Open album", RoundedCornerShape(if (big) 38.dp else 24.dp), open)).padding(ALBUM_TILE_INSET)) {
         Artwork(album.cover, sharedPicture(albumPictureKey(album.key), if (big) 34.dp else 20.dp)
-            .fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(if (big) 34.dp else 20.dp)), album.seed)
+            .fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(if (big) 34.dp else 20.dp)), album.seed, seedTheme = true)
         val words = flightWords(albumPictureKey(album.key))
         Text(albumLabel(album.title), style = if (big) type.titleLarge else type.titleSmall,
             fontWeight = if (big) FontWeight.SemiBold else null, maxLines = 1,

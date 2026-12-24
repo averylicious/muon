@@ -186,7 +186,7 @@ internal fun AlbumTile(album: LibraryAlbum, pictures: CoverSource?,
     // Padded inside its own press box, so a press lights room around the title as well as the cover.
     Column(modifier.then(springyClick("Open album", RoundedCornerShape(24.dp), open)).padding(8.dp)) {
         Artwork(albumArt(pictures, album), cover.then(sharedPicture(albumPictureKey(album.key), 16.dp))
-            .fillMaxWidth().aspectRatio(1f).clip(COVER_SHAPE), coverSeed(album.title, album.artist))
+            .fillMaxWidth().aspectRatio(1f).clip(COVER_SHAPE), coverSeed(album.title, album.artist), seedTheme = true)
         val words = flightWords(albumPictureKey(album.key))
         Text(albumLabel(album.title), style = MaterialTheme.typography.titleSmall, maxLines = 1,
             overflow = TextOverflow.Ellipsis, modifier = words.padding(start = 2.dp, top = 8.dp))

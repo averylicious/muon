@@ -132,6 +132,34 @@ class ArtworkRequestIntegrationTest {
         }
     }
 
+    @Test fun scaleForSeedNormalizesLargerBitmapsTo128PxShorterSide() {
+        val small = android.graphics.Bitmap.createBitmap(128, 128, android.graphics.Bitmap.Config.ARGB_8888)
+        assertSame(small, scaleForSeed(small))
+
+        val wide = android.graphics.Bitmap.createBitmap(512, 384, android.graphics.Bitmap.Config.ARGB_8888)
+        val scaled = scaleForSeed(wide)
+        assertNotSame(wide, scaled)
+        assertEquals(128, minOf(scaled.width, scaled.height))
+        assertEquals(171, maxOf(scaled.width, scaled.height))
+        scaled.recycle()
+
+        // Same cover at 512 px and 128 px yields the same hue and saturation via rememberCoverSeed.
+        val large = android.graphics.Bitmap.createBitmap(512, 512, android.graphics.Bitmap.Config.ARGB_8888)
+        val vivid = hsl(215f, 0.72f, 0.5f)
+        val grey = 0xFF808080.toInt()
+        large.setPixels(IntArray(512 * 512) { i -> if (i % 512 < 256) vivid else grey }, 0, 512, 0, 0, 512, 512)
+        val ref128 = android.graphics.Bitmap.createScaledBitmap(large, 128, 128, true)
+        ArtworkIdentities.publish(mapOf("http://a/512" to "v1", "http://a/128" to "v1"))
+        val req512 = ArtworkIdentities.request("http://a/512")
+        val req128 = ArtworkIdentities.request("http://a/128")
+        rememberCoverSeed(req512, large)
+        rememberCoverSeed(req128, ref128)
+        val (h512, s512) = hueAndSaturation(requireNotNull(knownCoverSeed(req512)))
+        val (h128, s128) = hueAndSaturation(requireNotNull(knownCoverSeed(req128)))
+        assertEquals(h128, h512, 1f)
+        assertEquals(s128, s512, 0.02f)
+    }
+
     private fun png() = requireNotNull(javaClass.getResourceAsStream(
         "/fixtures/notification-art-64.png")).use { it.readBytes() }
 

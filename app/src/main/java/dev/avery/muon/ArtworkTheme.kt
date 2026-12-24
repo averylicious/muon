@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /**
  * Only the hue, and up to a limit its saturation, come from the cover: the tones are fixed per role, so
@@ -36,9 +37,34 @@ private object KnownSeeds : LruCache<ArtworkRequest, Int>(256)
 
 internal fun knownCoverSeed(request: ArtworkRequest): Int? = KnownSeeds[request]
 
+/**
+ * Scales [bitmap] down to shorter side [target] in halving steps (matching [artworkSampleSize]) so
+ * [bitmapSeed] sees the same 128 px sampling whichever decoded size loaded first. Returns [bitmap]
+ * itself when already at or below [target]; callers must recycle any newly created copy.
+ */
+internal fun scaleForSeed(bitmap: Bitmap, target: Int = MINI_PLAYER_ARTWORK_SIZE): Bitmap {
+    var current = bitmap
+    while (minOf(current.width, current.height) >= target * 2) {
+        val next = Bitmap.createScaledBitmap(current, (current.width / 2).coerceAtLeast(1), (current.height / 2).coerceAtLeast(1), true)
+        if (current !== bitmap && next !== current) current.recycle()
+        current = next
+    }
+    val shorter = minOf(current.width, current.height)
+    if (shorter <= target) return current
+    val scale = target.toFloat() / shorter
+    val final = Bitmap.createScaledBitmap(current,
+        (current.width * scale).roundToInt().coerceAtLeast(1),
+        (current.height * scale).roundToInt().coerceAtLeast(1), true)
+    if (current !== bitmap && final !== current) current.recycle()
+    return final
+}
+
 internal fun rememberCoverSeed(request: ArtworkRequest, bitmap: Bitmap) {
     if (KnownSeeds[request] != null) return
-    val colour = bitmapSeed(bitmap) ?: return
+    val colour = runCatching {
+        val sampled = scaleForSeed(bitmap)
+        try { bitmapSeed(sampled) } finally { if (sampled !== bitmap) sampled.recycle() }
+    }.getOrNull() ?: return
     ArtworkIdentities.ifCurrent(request) { KnownSeeds.put(request, colour) }
 }
 
