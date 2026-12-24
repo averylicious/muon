@@ -253,9 +253,10 @@ internal fun peekTarget(previewed: Boolean, progress: Float): Boolean = when {
 }
 
 /** Null at the top, and where Back leaves the Library (a page opened from Search). */
-internal fun libraryBackPage(page: LibraryPage, fromSearch: Boolean): LibraryPage? = when {
+internal fun libraryBackPage(page: LibraryPage, fromSearch: Boolean, passed: PassedPage? = null): LibraryPage? = when {
     page == LibraryPage.Top -> null
-    page is LibraryPage.Album && page.fromArtist != null -> LibraryPage.Artist(page.fromArtist)
+    page is LibraryPage.Album && page.fromArtist != null -> LibraryPage.Artist(page.fromArtist, page.under)
+    passed != null -> passed.page((page as? LibraryPage.Album)?.under?.minus(1) ?: (page as? LibraryPage.Artist)?.under?.minus(1) ?: 0)
     fromSearch -> null
     else -> LibraryPage.Top
 }
@@ -264,8 +265,8 @@ internal fun libraryBackPage(page: LibraryPage, fromSearch: Boolean): LibraryPag
  * Search is another tab and is not composed under the Library, so there is no page to show underneath:
  * the page leaves over the app's ground.
  */
-internal fun libraryBackLeavesForSearch(page: LibraryPage, fromSearch: Boolean): Boolean =
-    fromSearch && page != LibraryPage.Top && libraryBackPage(page, fromSearch) == null
+internal fun libraryBackLeavesForSearch(page: LibraryPage, fromSearch: Boolean, passed: PassedPage? = null): Boolean =
+    fromSearch && page != LibraryPage.Top && libraryBackPage(page, fromSearch, passed) == null
 
 private fun fraction(progress: Float): Float = if (progress.isNaN()) 0f else progress.coerceIn(0f, 1f)
 

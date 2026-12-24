@@ -70,4 +70,20 @@ class LibraryPagesTest {
         val album = LibraryPage.Album("album:b", fromArtist = "artist:a")
         assertFalse(pageClosing(leaving = false, arriving = true, shown = artist, open = album))
     }
+
+    @Test fun backReturnsThroughEveryAlbumItCameBy() {
+        val first = PassedPage(null, null, "album:a", "A")
+        val second = LibraryPage.Album("album:b", under = 1)
+        assertEquals(LibraryPage.Album("album:a"), libraryBackPage(second, fromSearch = false, passed = first))
+        assertEquals(LibraryMotion.Forward, libraryMotion(LibraryPage.Album("album:a"), second))
+        assertEquals(LibraryMotion.Back, libraryMotion(second, LibraryPage.Album("album:a")))
+        assertEquals("before Search", LibraryPage.Album("album:a"), libraryBackPage(second, fromSearch = true, passed = first))
+    }
+
+    @Test fun anAlbumOverAnArtistReturnsToThatArtistFirst() {
+        val passed = PassedPage("artist:x", "X", "album:a", "A")
+        val album = LibraryPage.Album("album:b", fromArtist = "artist:y", under = 1)
+        assertEquals(LibraryPage.Artist("artist:y", under = 1), libraryBackPage(album, fromSearch = false, passed = passed))
+        assertEquals(LibraryPage.Album("album:a", fromArtist = "artist:x"), libraryBackPage(LibraryPage.Artist("artist:y", under = 1), fromSearch = false, passed = passed))
+    }
 }

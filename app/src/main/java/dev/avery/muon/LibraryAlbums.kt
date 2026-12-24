@@ -42,6 +42,15 @@ internal fun sortAlbums(albums: List<LibraryAlbum>, order: AlbumOrder,
 internal fun albumSummary(tracks: List<TauonTrack>): String =
     queueSummary(tracks.size, queueLength(tracks.map { it.durationMs.takeIf { d -> d > 0 } }))
 
+/** A line each. */
+internal fun albumFacts(tracks: List<TauonTrack>): List<String> = albumSummary(tracks).split(", ")
+
+/** Those of the album's own credits that perform in the library, in credit order. */
+internal fun albumArtists(album: LibraryAlbum, artists: List<LibraryArtist>?): List<LibraryArtist> {
+    if (artists == null || album.artist.isBlank()) return emptyList()
+    return artistKeys(album.artist).mapNotNull { key -> artists.firstOrNull { it.key == key } }
+}
+
 internal class AlbumGroups(val origin: String, val snapshot: LibrarySnapshot, val albums: List<LibraryAlbum>)
 
 /** Null while grouping; see [currentArtists]. */

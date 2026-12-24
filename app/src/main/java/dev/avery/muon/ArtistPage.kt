@@ -50,7 +50,6 @@ internal fun ArtistPage(artist: LibraryArtist?, name: String, albums: List<Libra
             }
             return@ArtistFrame
         }
-        item(key = "download", contentType = "download") { DownloadAll(artist.tracks, endpoint) }
         if (albums.isNotEmpty()) {
             item(key = "albums-label", contentType = "label") { SectionHeading("Albums") }
             item(key = "albums", contentType = "albums") {
@@ -105,10 +104,7 @@ internal fun ArtistFrame(name: String, summary: String?, playable: Boolean, stat
                 val header = state.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "header" }
                 IntOffset(0, corner.top.dp.roundToPx() + (header?.let { it.offset - BACK_ROW.roundToPx() } ?: -corner.side.dp.roundToPx()))
             }) { picture(corner.side.dp) }
-            // Keeps the status bar's icons readable on any cover, and is lost on the page's own ground.
-            val ground = MaterialTheme.colorScheme.background
-            Spacer(Modifier.fillMaxWidth().offset(y = -above).height(above + 12.dp)
-                .background(Brush.verticalGradient(0f to ground.copy(alpha = 0.7f), 0.6f to ground.copy(alpha = 0.5f), 1f to ground.copy(alpha = 0f))))
+            StatusBarGround()
         }
         LazyColumn(Modifier.fillMaxSize(), state = state,
             contentPadding = PaddingValues(bottom = 16.dp + LocalUnderBars.current + PAGE_TOOLBAR_ROOM)) {
@@ -140,6 +136,15 @@ internal fun ArtistFrame(name: String, summary: String?, playable: Boolean, stat
 }
 
 private val BACK_ROW = 48.dp
+
+// Keeps the status bar's icons readable on any cover, and is lost on the page's own ground.
+@Composable
+internal fun StatusBarGround() {
+    val above = LocalAbovePage.current
+    val ground = MaterialTheme.colorScheme.background
+    Spacer(Modifier.fillMaxWidth().offset(y = -above).height(above + 12.dp)
+        .background(Brush.verticalGradient(0f to ground.copy(alpha = 0.7f), 0.6f to ground.copy(alpha = 0.5f), 1f to ground.copy(alpha = 0f))))
+}
 
 @Composable
 internal fun SectionHeading(text: String) {
