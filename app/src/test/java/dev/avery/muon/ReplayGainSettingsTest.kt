@@ -44,18 +44,22 @@ class ReplayGainSettingsTest {
         assertEquals(volumeForGain(-6f), settings.volumeFor(null), 0.00001f)
     }
 
-    @Test fun recreationKeepsTheSwitchAndEndpointSpecificGainWithoutTouchingOtherPreferences() {
+    @Test fun recreationKeepsTheSwitchAndSavedGainWithoutTouchingOtherPreferences() {
+        val saved = SavedRef.download(SavedShelf.Phone, "saved-a", "saved-a")!!.handle
         prefs.edit().putString("unrelated", "kept").commit()
         val original = ReplayGainSettings(prefs)
         original.choose(true)
+        original.remember(saved, -10f)
         original.remember(A, -6f)
         original.remember(B, -18f)
         val restored = ReplayGainSettings(prefs)
         assertTrue(restored.enabled)
-        assertEquals(-6f, restored.gainFor(A)!!, 0f)
-        assertEquals(-18f, restored.gainFor(B)!!, 0f)
-        assertEquals(volumeForGain(-12f), restored.volumeFor(A), 0.00001f)
-        assertEquals(volumeForGain(-12f), restored.volumeFor(B), 0.00001f)
+        assertEquals(-10f, restored.gainFor(saved)!!, 0f)
+        assertNull(restored.gainFor(A))
+        assertNull(restored.gainFor(B))
+        assertEquals(volumeForGain(-10f), restored.volumeFor(saved), 0.00001f)
+        assertEquals(volumeForGain(-10f), restored.volumeFor(A), 0.00001f)
+        assertEquals(volumeForGain(-10f), restored.volumeFor(B), 0.00001f)
         assertEquals(volumeForGain(-6f), restored.volumeFor(A, TrackLoudness(-6f)), 0.00001f)
         assertEquals(volumeForGain(-18f), restored.volumeFor(B, TrackLoudness(-18f)), 0.00001f)
         assertEquals("kept", prefs.getString("unrelated", null))
@@ -75,9 +79,10 @@ class ReplayGainSettingsTest {
     }
 
     @Test fun aSeparateSettingsOwnerReloadsTheToggleAndRetainsRememberedGain() {
+        val saved = SavedRef.download(SavedShelf.Phone, "saved-owner", "saved-owner")!!.handle
         val ui = ReplayGainSettings(prefs)
         val serviceSettings = ReplayGainSettings(prefs)
-        serviceSettings.remember(A, -12f)
+        serviceSettings.remember(saved, -12f)
         ui.choose(true)
         serviceSettings.reload()
         assertTrue(serviceSettings.enabled)
@@ -86,17 +91,18 @@ class ReplayGainSettingsTest {
         serviceSettings.reload()
         assertFalse(serviceSettings.enabled)
         assertEquals(1f, serviceSettings.volumeFor(A), 0f)
-        assertEquals(-12f, serviceSettings.gainFor(A)!!, 0f)
+        assertEquals(-12f, serviceSettings.gainFor(saved)!!, 0f)
     }
 
     @Test fun aWrongTypedSwitchUsesTheOffDefaultAndCanBeReplacedByAUserToggle() {
+        val saved = SavedRef.download(SavedShelf.Phone, "saved-switch", "saved-switch")!!.handle
         prefs.edit().putString(ReplayGainSettings.KEY_ENABLED, "true")
-            .putFloat("gain:" + A, -12f).putString("unrelated", "kept").commit()
+            .putFloat("gain:" + saved, -12f).putString("unrelated", "kept").commit()
         val settings = ReplayGainSettings(prefs)
         assertFalse(settings.enabled)
         assertEquals(1f, settings.volumeFor(A), 0f)
         assertEquals("true", prefs.getString(ReplayGainSettings.KEY_ENABLED, null))
-        assertEquals(-12f, settings.gainFor(A)!!, 0f)
+        assertEquals(-12f, settings.gainFor(saved)!!, 0f)
         settings.choose(true)
         val restored = ReplayGainSettings(prefs)
         assertTrue(restored.enabled)
@@ -113,24 +119,24 @@ class ReplayGainSettingsTest {
         assertFalse(settings.enabled)
         assertEquals(1f, settings.volumeFor(A), 0f)
         assertEquals(1, prefs.getInt(ReplayGainSettings.KEY_ENABLED, 0))
-        assertEquals(-6f, settings.gainFor(A)!!, 0f)
+        assertEquals(-6f, settings.playbackGainFor(A, null)!!, 0f)
         settings.choose(true)
         settings.reload()
         assertTrue(settings.enabled)
     }
 
     @Test fun wrongTypedGainUsesTheExistingMedianThenAParsedGainReplacesOnlyThatEntry() {
+        val saved = SavedRef.download(SavedShelf.Phone, "saved-wrong", "saved-wrong")!!.handle
         prefs.edit().putBoolean(ReplayGainSettings.KEY_ENABLED, true)
-            .putString("gain:" + A, "-6").putFloat("gain:" + B, -12f)
+            .putString("gain:" + saved, "-6").putFloat("gain:" + B, -12f)
             .putString("unrelated", "kept").commit()
         val settings = ReplayGainSettings(prefs)
-        assertNull(settings.gainFor(A))
-        assertEquals(volumeForGain(-12f), settings.volumeFor(A), 0.00001f)
-        assertEquals("-6", prefs.getString("gain:" + A, null))
-        settings.remember(A, -6f)
+        assertNull(settings.gainFor(saved))
+        assertEquals(volumeForGain(-12f), settings.volumeFor(saved), 0.00001f)
+        assertEquals("-6", prefs.getString("gain:" + saved, null))
+        settings.remember(saved, -6f)
         val restored = ReplayGainSettings(prefs)
-        assertEquals(-6f, restored.gainFor(A)!!, 0f)
-        assertEquals(-12f, restored.gainFor(B)!!, 0f)
+        assertEquals(-6f, restored.gainFor(saved)!!, 0f)
         assertEquals(volumeForGain(-9f), restored.volumeFor("unknown"), 0.00001f)
         assertEquals("kept", prefs.getString("unrelated", null))
     }
@@ -157,8 +163,8 @@ class ReplayGainSettingsTest {
                 Tracks(listOf(audioGroup("-9 dB", false))))) {
             assertEquals(-18f, restored.playbackGainFor(A, selectedTrackLoudness(current))!!, 0f)
         }
-        assertEquals(-30f, restored.gainFor(A)!!, 0f)
-        assertEquals(-6f, restored.gainFor(B)!!, 0f)
+        assertNull(restored.gainFor(A))
+        assertNull(restored.gainFor(B))
         assertTrue(restored.enabled)
     }
 
@@ -172,10 +178,9 @@ class ReplayGainSettingsTest {
         assertEquals(-24f, settings.playbackGainFor(saved, null)!!, 0f)
         assertEquals(-3f, settings.playbackGainFor(saved, TrackLoudness(-3f))!!, 0f)
         assertEquals(-12f, settings.playbackGainFor(malformed, null)!!, 0f)
-        // A malformed prefix has an old exact hint, so distinguish it from the median below.
         settings.remember(malformed, -40f)
         assertEquals(-24f, settings.playbackGainFor(malformed, null)!!, 0f)
-        assertEquals(-40f, settings.gainFor(malformed)!!, 0f)
+        assertNull(settings.gainFor(malformed))
         // Gain selection also works while off; the service still chooses unity when disabled.
         assertFalse(settings.enabled)
         assertEquals(1f, settings.volumeFor(saved), 0f)
@@ -201,7 +206,7 @@ class ReplayGainSettingsTest {
             assertEquals(volumeForGain(-12f), settings.volumeFor(saved), 0.00001f)
             assertEquals(volumeForGain(-3f), settings.volumeFor(saved, TrackLoudness(-3f)), 0.00001f)
             assertEquals(bad.toBits(), prefs.getFloat("gain:" + saved, 0f).toBits())
-            assertEquals(-12f, settings.gainFor(B)!!, 0f)
+            assertEquals(-12f, settings.playbackGainFor("unknown", null)!!, 0f)
             assertEquals("kept", prefs.getString("unrelated", null))
             settings.choose(false)
             assertEquals(1f, settings.volumeFor(saved), 0f)
@@ -282,6 +287,105 @@ class ReplayGainSettingsTest {
             assertEquals(1f, settings.volumeFor("untagged"), 0f)
         }
         assertEquals(5f, settings.gainFor(saved)!!, 0f)
+    }
+
+    @Test fun livePlaybackReadsAllPreferencesAtMostOnceAndAvoidsDiskRewritesOnceMedianStabilizes() {
+        var allReads = 0
+        var editCalls = 0
+        val counting = object : SharedPreferences by prefs {
+            override fun getAll(): MutableMap<String, *> {
+                allReads++
+                return prefs.all
+            }
+            override fun edit(): SharedPreferences.Editor {
+                editCalls++
+                return prefs.edit()
+            }
+        }
+        val settings = ReplayGainSettings(counting, maxSavedGains = 16, maxLiveSamples = 16)
+        settings.remember("http://192.168.1.20:7814/1", -9f)
+        assertEquals(1, allReads)
+        assertEquals(1, editCalls)
+        // Playing 200 live songs with stable gains near -9 dB must never rescan prefs.all or keep rewriting the file.
+        for (i in 2..200) {
+            settings.remember("http://192.168.1.20:7814/$i", -9f)
+            assertEquals(-9f, settings.playbackGainFor("http://192.168.1.20:7814/untagged", null)!!, 0f)
+        }
+        assertEquals(1, allReads)
+        assertEquals(1, editCalls)
+        assertTrue(prefs.all.keys.none { it.startsWith("gain:http://") })
+        val stored = prefs.getString(ReplayGainSettings.KEY_RECENT_GAINS, null).orEmpty().split(',')
+        assertTrue("Stored live samples stayed bounded: ${stored.size}", stored.size <= 16)
+    }
+
+    @Test fun savedCopyExactGainsSurviveLivePlaybackAndRespectSavedCap() {
+        val saved = (1..6).map { SavedRef.download(SavedShelf.Phone, "saved/$it", "saved/$it")!!.handle }
+        val settings = ReplayGainSettings(prefs, maxSavedGains = 4, maxLiveSamples = 8)
+        for (i in 0 until 4) settings.remember(saved[i], -(i + 1) * 2f)
+        // Hundreds of live songs must never evict existing saved copies.
+        for (i in 1..100) settings.remember("http://192.168.1.20:7814/$i", -15f)
+        for (i in 0 until 4) assertEquals(-(i + 1) * 2f, settings.gainFor(saved[i])!!, 0f)
+        // Exceeding maxSavedGains evicts the oldest saved copy from memory and preferences.
+        settings.remember(saved[4], -10f)
+        settings.remember(saved[5], -12f)
+        val restored = ReplayGainSettings(prefs, maxSavedGains = 4, maxLiveSamples = 8)
+        assertNull(restored.gainFor(saved[0]))
+        assertNull(restored.gainFor(saved[1]))
+        assertEquals(-6f, restored.gainFor(saved[2])!!, 0f)
+        assertEquals(-8f, restored.gainFor(saved[3])!!, 0f)
+        assertEquals(-10f, restored.gainFor(saved[4])!!, 0f)
+        assertEquals(-12f, restored.gainFor(saved[5])!!, 0f)
+        assertFalse(prefs.contains("gain:${saved[0]}"))
+        assertFalse(prefs.contains("gain:${saved[1]}"))
+    }
+
+    @Test fun legacyLivePreferencesKeepTypicalEstimateAndCleanUpSafelyOnFirstWrite() {
+        val savedPhone = SavedRef.download(SavedShelf.Phone, "saved/phone-1", "saved/phone-1")!!.handle
+        val savedCard = SavedRef.download(SavedShelf.Card, "saved/card-1", "saved/card-1")!!.handle
+        val edit = prefs.edit()
+            .putBoolean(ReplayGainSettings.KEY_ENABLED, true)
+            .putString("unrelated", "kept")
+            .putFloat("gain:$savedPhone", -14f)
+            .putFloat("gain:$savedCard", -4f)
+        for (i in 1..200) edit.putFloat("gain:http://192.168.1.20:7814/$i", -8f)
+        assertTrue(edit.commit())
+
+        val settings = ReplayGainSettings(prefs)
+        assertEquals(-14f, settings.gainFor(savedPhone)!!, 0f)
+        assertEquals(-4f, settings.gainFor(savedCard)!!, 0f)
+        assertEquals(-8f, settings.playbackGainFor("http://192.168.1.20:7814/999", null)!!, 0f)
+        // Reading alone leaves legacy keys untouched.
+        assertTrue(prefs.contains("gain:http://192.168.1.20:7814/1"))
+
+        // First write cleans legacy live keys while keeping saved copies, typical estimate, and unrelated keys.
+        settings.remember("http://192.168.1.20:7814/201", -8f)
+        assertTrue(prefs.all.keys.none { it.startsWith("gain:http://") })
+        assertTrue(prefs.contains("gain:$savedPhone"))
+        assertTrue(prefs.contains("gain:$savedCard"))
+        assertEquals("kept", prefs.getString("unrelated", null))
+
+        val restored = ReplayGainSettings(prefs)
+        assertEquals(-14f, restored.gainFor(savedPhone)!!, 0f)
+        assertEquals(-4f, restored.gainFor(savedCard)!!, 0f)
+        assertEquals(-8f, restored.playbackGainFor("http://192.168.1.20:7814/999", null)!!, 0f)
+    }
+
+    @Test fun forgetSavedRemovesOnlyConfirmedGoneCopiesAndUpdatesFallback() {
+        val phoneKept = SavedRef.download(SavedShelf.Phone, "saved/kept", "saved/kept")!!.handle
+        val phoneGone = SavedRef.download(SavedShelf.Phone, "saved/gone", "saved/gone")!!.handle
+        val cardKept = SavedRef.download(SavedShelf.Card, "saved/card", "saved/card")!!.handle
+        val settings = ReplayGainSettings(prefs)
+        settings.remember(phoneKept, -6f)
+        settings.remember(phoneGone, -30f)
+        settings.remember(cardKept, -10f)
+        assertEquals(setOf(phoneKept, phoneGone, cardKept), settings.savedHandles().toSet())
+
+        settings.forgetSaved(listOf(phoneGone))
+        assertNull(settings.gainFor(phoneGone))
+        assertFalse(prefs.contains("gain:$phoneGone"))
+        assertEquals(-6f, settings.gainFor(phoneKept)!!, 0f)
+        assertEquals(-10f, settings.gainFor(cardKept)!!, 0f)
+        assertEquals(-8f, settings.playbackGainFor("http://192.168.1.20:7814/untagged", null)!!, 0f)
     }
 
     private fun audioGroup(tag: String?, selected: Boolean): Tracks.Group {

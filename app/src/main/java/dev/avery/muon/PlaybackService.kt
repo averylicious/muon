@@ -83,7 +83,28 @@ open class PlaybackService : MediaSessionService() {
         })
         val loudnessPrefs = getSharedPreferences(ReplayGainSettings.FILE, MODE_PRIVATE)
         val loudness = ReplayGainSettings(loudnessPrefs)
+        val mainHandler = Handler(player.applicationLooper)
+        var prunedSavedLoudness = false
+        fun maybePruneSavedLoudness() {
+            if (prunedSavedLoudness) return
+            val store = OfflineStore.current() ?: return
+            prunedSavedLoudness = true
+            val handles = loudness.savedHandles()
+            if (handles.isEmpty()) return
+            runCatching {
+                admission.execute {
+                    val gone = handles.filter { handle ->
+                        val ref = SavedRef.parse(handle) ?: return@filter false
+                        isSavedCopyConfirmedGone(store, ref)
+                    }
+                    if (gone.isNotEmpty()) mainHandler.post {
+                        if (session != null) loudness.forgetSaved(gone)
+                    }
+                }
+            }
+        }
         fun applyLoudness() {
+            maybePruneSavedLoudness()
             val item = player.currentMediaItem
             val id = item?.mediaId
             // ExoPlayer publishes its current Tracks before dispatching these callbacks; repeat-one can
@@ -92,7 +113,7 @@ open class PlaybackService : MediaSessionService() {
             val found = selectedTrackLoudness(tracks)
             if (id != null && found != null) loudness.remember(id, found.gainDb)
             val gain = loudness.playbackGainFor(id, found)
-            player.volume = loudness.volumeFor(id, found)
+            player.volume = if (!loudness.enabled) 1f else gain?.let(::volumeForGain) ?: 1f
             PlaybackBeat.setReplayGainDb(gain ?: 0f)
             val selectedAudio = tracks.groups.any { it.type == C.TRACK_TYPE_AUDIO && it.isSelected }
             // Empty/unselected tracks mean loading, not missing tags.
