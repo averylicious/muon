@@ -92,7 +92,7 @@ private fun Greeting(subtitle: String?, offline: Boolean) {
     if (collapsed) {
         Text("Library", style = MaterialTheme.typography.barTitle,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
-    } else Column {
+    } else Column(Modifier.padding(bottom = if (subtitle == null) 10.dp else 0.dp)) {
         val hour by rememberHourOfDay()
         AnimatedContent(greetingFor(hour, offline), transitionSpec = {
             (fadeIn(motionMedium()) + slideInVertically(motionSpatial()) { it / 3 })
@@ -290,7 +290,7 @@ internal fun PlaylistsView(playlists: List<TauonPlaylist>, loading: Boolean, sta
         val columns = playlistColumns(maxWidth.value - 2 * PLAYLIST_TILE_INSET.value, LocalDensity.current.fontScale)
         LazyColumn(Modifier.fillMaxSize().scrollIndicator(rememberScrollIndicator(state),
             MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f), bottomInset = LocalUnderBars.current), state = state,
-            contentPadding = PaddingValues(start = PLAYLIST_TILE_INSET, end = PLAYLIST_TILE_INSET, bottom = 12.dp + LocalUnderBars.current)) {
+            contentPadding = PaddingValues(start = PLAYLIST_TILE_INSET, end = PLAYLIST_TILE_INSET, top = 6.dp, bottom = 12.dp + LocalUnderBars.current)) {
             itemsIndexed(listed.chunked(columns), key = { _, row -> row.first().id }, contentType = { _, _ -> "playlists" }) { i, row ->
                 Row(Modifier.fillMaxWidth().then(arriving(state, i))) {
                     row.forEach { playlist ->
