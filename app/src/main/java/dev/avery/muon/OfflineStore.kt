@@ -39,7 +39,6 @@ internal object OfflineStore {
         val playedExtras: PlayedExtras? = null) {
         var bootstrapPending = 0 // Application looper only.
         var bootstrapFailed = false
-        internal var summary: DownloadSummaryTracker? = null
         /** Also holds the played-song copies. */
         val phoneCache: SimpleCache get() = phone.cache
         /** Only one bounded new-save preparation may wait on/run in the saver at a time. */

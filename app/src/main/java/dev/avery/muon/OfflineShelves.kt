@@ -181,27 +181,50 @@ internal fun bindPreparedStorage(
         return Shelf(cache, manager, prepared.service, prepared.present)
     }
     val phone = shelf(ready.phone)
-    lateinit var made: OfflineStore.Store
-    val summary = DownloadSummaryTracker(
-        phone = phone,
-        otherCard = { made.card },
-        removeOwnExtras = { id ->
+    // Completed request IDs and their sizes; application looper only.
+    val completed = HashMap<String, Long>()
+    var totalBytes = 0L
+    fun publish() {
+        DownloadMarks.done = completed.size.toLong()
+        DownloadMarks.bytes = totalBytes
+    }
+    fun record(download: DownloadStatus) {
+        val id = download.id
+        DownloadMarks.revision++
+        if (download.state == Download.STATE_COMPLETED) {
+            val previous = completed.put(id, download.bytesDownloaded)
+            totalBytes += download.bytesDownloaded - (previous ?: 0L)
+        } else {
+            if (id !in completed) return
+            // An older same-ID row on the other shelf can still hold it complete: it stays downloaded.
+            if (listOfNotNull(phone, OfflineStore.current()?.card).any { it.completed(id) }) return
+            completed.remove(id)?.let { totalBytes -= it }
+        }
+        // No cover is fetched here for an older download: one fetched now by its track number could
+        // be another song's. A new save fetches its own when it is asked for (see [OfflineStore.add]).
+        publish()
+    }
+    fun removed(download: Download) {
+        val id = download.request.id
+        DownloadMarks.revision++
+        val rows = listOfNotNull(phone, OfflineStore.current()?.card)
+            .map { runCatching { it.manager.downloadIndex.getDownload(id) } }
+        // Still kept complete under the same ID on the other shelf.
+        if (rows.any { it.getOrNull()?.state == Download.STATE_COMPLETED }) return
+        // Only a cover this entry owns goes with it, and only once no row of its ID is left anywhere.
+        // An older download's cover was kept per track number and may belong to other copies, so it is
+        // left where it is.
+        if (id.startsWith(NEW_SAVE_PREFIX) && rows.all { it.isSuccess && it.getOrNull() == null }) {
             artwork.remove(id)
             lyricsWork.remove(id)
-        },
-        publishMarks = { done, bytes ->
-            DownloadMarks.revision++
-            DownloadMarks.done = done
-            DownloadMarks.bytes = bytes
-        },
+        }
+        completed.remove(id)?.let { totalBytes -= it }
+        publish()
+    }
+    val made = OfflineStore.Store(
+        phone, art, played, prefs, database, ::record, ::removed, artwork, claims,
+        ready.lyrics, lyricsWork, ready.extras,
     )
-    made = OfflineStore.Store(
-        phone, art, played, prefs, database,
-        { summary.record(null, it) },
-        { summary.removed(null, it) },
-        artwork, claims, ready.lyrics, lyricsWork, ready.extras,
-    )
-    made.summary = summary
     ready.card?.let { made.card = shelf(it); made.cardFolder = ready.cardFolder }
     watch(phone, made, main)
     made.card?.let { watch(it, made, main) }
@@ -223,8 +246,7 @@ internal fun watchShelf(shelf: Shelf, store: OfflineStore.Store, main: Handler) 
         override fun onDownloadChanged(m: DownloadManager, download: Download, finalException: Exception?) {
             changed?.add(download.request.id)
             shelf.serviceCommandBudget.onDownloadSettled(m, download)
-            val status = DownloadStatus.of(download)
-            store.summary?.record(shelf, status) ?: store.record(status)
+            store.record(DownloadStatus.of(download))
             if (saveSettled(download.state)) SaveBatches.settled(download.request.id)
         }
         override fun onDownloadRemoved(m: DownloadManager, download: Download) {
@@ -232,7 +254,7 @@ internal fun watchShelf(shelf: Shelf, store: OfflineStore.Store, main: Handler) 
             shelf.serviceCommandBudget.onDownloadRemoved(m, download)
             SaveBatches.settled(download.request.id)
             OfflineStore.confirmRemovalCallback(shelf.manager.downloadIndex, download.request.id, {
-                store.summary?.removed(shelf, download) ?: store.removed(download)
+                store.removed(download)
             }) {
                 DownloadMarks.countsKnown = false; DownloadMarks.bytesKnown = false
                 DownloadMarks.summary = DownloadSummaryStatus.Unavailable
@@ -242,8 +264,7 @@ internal fun watchShelf(shelf: Shelf, store: OfflineStore.Store, main: Handler) 
     fun finish(statuses: List<DownloadStatus>?) {
         if (statuses != null) {
             val newer = requireNotNull(changed)
-            val batch = statuses.filter { it.id !in newer }
-            store.summary?.recordBatch(shelf, batch) ?: batch.forEach(store.record)
+            for (status in statuses) if (status.id !in newer) store.record(status)
         }
         changed = null
         store.bootstrapFailed = store.bootstrapFailed || statuses == null
@@ -268,93 +289,4 @@ internal fun watchShelf(shelf: Shelf, store: OfflineStore.Store, main: Handler) 
             main.post { finish(statuses) }
         }
     } finally { bootstrap.shutdown() }
-}
-
-/**
- * Tracks completed download counts and running byte total on the main looper, reading at most the
- * other shelf once when a same-ID row could still exist there.
- */
-internal class DownloadSummaryTracker(
-    private val phone: Shelf,
-    private val otherCard: () -> Shelf?,
-    private val removeOwnExtras: (String) -> Unit,
-    private val publishMarks: (done: Long, bytes: Long) -> Unit,
-) {
-    private enum class RowState { Absent, Unfinished, Completed, Unknown }
-
-    private val completed = HashMap<String, Long>()
-    private var totalBytes = 0L
-
-    fun record(source: Shelf?, status: DownloadStatus) {
-        applyStatus(source, status)
-        publishMarks(completed.size.toLong(), totalBytes)
-    }
-
-    fun recordBatch(source: Shelf?, statuses: List<DownloadStatus>) {
-        if (statuses.isEmpty()) return
-        for (status in statuses) applyStatus(source, status)
-        publishMarks(completed.size.toLong(), totalBytes)
-    }
-
-    fun removed(source: Shelf?, download: Download) {
-        val id = download.request.id
-        val needsOwnCleanup = id.startsWith(NEW_SAVE_PREFIX)
-        val inCompleted = id in completed
-        if (!inCompleted && !needsOwnCleanup) {
-            publishMarks(completed.size.toLong(), totalBytes)
-            return
-        }
-        val otherState = otherRowState(source, id)
-        if (otherState == RowState.Completed) {
-            publishMarks(completed.size.toLong(), totalBytes)
-            return
-        }
-        // Only a cover/lyrics this entry owns goes with it, and only once no row of its ID is left anywhere.
-        if (needsOwnCleanup && otherState == RowState.Absent) removeOwnExtras(id)
-        if (inCompleted) completed.remove(id)?.let { totalBytes -= it }
-        publishMarks(completed.size.toLong(), totalBytes)
-    }
-
-    private fun applyStatus(source: Shelf?, status: DownloadStatus) {
-        val id = status.id
-        if (status.state == Download.STATE_COMPLETED) {
-            val previous = completed.put(id, status.bytesDownloaded)
-            totalBytes += status.bytesDownloaded - (previous ?: 0L)
-            return
-        }
-        if (id !in completed) return
-        if (otherRowState(source, id) == RowState.Completed) return
-        completed.remove(id)?.let { totalBytes -= it }
-    }
-
-    private fun otherRowState(source: Shelf?, id: String): RowState {
-        val card = otherCard()
-        if (source != null) {
-            val other = when {
-                source === phone -> card
-                card != null && source === card -> phone
-                else -> null
-            }
-            return other?.let { readRow(it, id) } ?: RowState.Absent
-        }
-        var anyHeld = false
-        for (shelf in listOfNotNull(phone, card)) {
-            when (readRow(shelf, id)) {
-                RowState.Completed -> return RowState.Completed
-                RowState.Unfinished, RowState.Unknown -> anyHeld = true
-                RowState.Absent -> Unit
-            }
-        }
-        return if (anyHeld) RowState.Unfinished else RowState.Absent
-    }
-
-    private fun readRow(shelf: Shelf, id: String): RowState = try {
-        when (shelf.manager.downloadIndex.getDownload(id)?.state) {
-            null -> RowState.Absent
-            Download.STATE_COMPLETED -> RowState.Completed
-            else -> RowState.Unfinished
-        }
-    } catch (_: Exception) {
-        RowState.Unknown
-    }
 }
