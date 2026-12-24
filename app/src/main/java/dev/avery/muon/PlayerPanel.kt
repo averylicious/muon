@@ -207,17 +207,22 @@ private fun PanelList(p: PlaybackUi, position: () -> Long, revision: () -> Int, 
         }
     }
 
+// A button keeps to its [PanelPlace]. Material would make it at least 48 dp each way, and the place then cuts its round ends off.
+@Composable
+private fun AsPlaced(button: @Composable () -> Unit) = CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified, button)
+
 // On covers without much colour the scheme's own tonal container is lost on the panel.
 @Composable
 private fun panelTonal(): Color = MaterialTheme.colorScheme.run { lerp(secondaryContainer, primary, if (background.luminance() < 0.5f) 0.06f else 0.16f) }
 
 @Composable
-private fun PanelButton(part: PanelPart, icon: String, label: String, enabled: Boolean, act: () -> Unit) =
+private fun PanelButton(part: PanelPart, icon: String, label: String, enabled: Boolean, act: () -> Unit) = AsPlaced {
     FilledTonalIconButton(onClick = act, enabled = enabled, shape = RectangleShape, colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = panelTonal()),
         modifier = Modifier.layoutId(part).semantics { contentDescription = label }) { MuonIcon(icon) }
+}
 
 @Composable
-private fun PanelToggle(part: PanelPart, icon: String, label: String, on: Boolean, act: () -> Unit) {
+private fun PanelToggle(part: PanelPart, icon: String, label: String, on: Boolean, act: () -> Unit) = AsPlaced {
     val colors = MaterialTheme.colorScheme
     FilledTonalIconToggleButton(checked = on, onCheckedChange = { act() }, shape = RectangleShape,
         colors = IconButtonDefaults.filledTonalIconToggleButtonColors(containerColor = panelTonal(), contentColor = colors.onSecondaryContainer,
