@@ -829,8 +829,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                                     if (startY.isNaN()) {
                                                         startY = event.touchY
                                                         flight.start(from, to)
-                                                        // Beneath, for the card to land on.
-                                                        peekScope.launch { pageState.seekTo(0f, to) }
+                                                        flight.layBeneath(pageState)
                                                     }
                                                     flight.hold(playerViewBackFraction(event.progress),
                                                         side = if (event.swipeEdge == BackEventCompat.EDGE_RIGHT) -1 else 1, drift = event.touchY - startY)
