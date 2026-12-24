@@ -46,6 +46,7 @@ import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.layer.CompositingStrategy as LayerCompositing
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.node.DrawModifierNode
@@ -999,11 +1000,11 @@ private class SoftEdgesNode(private var top: Boolean, private var blur: Boolean)
         val g = geo
         if (g.topBand == 0 && g.bottomBand == 0) { drawContent(); return }
         val bottomY = size.height - g.bottomBand
-        if (bottomY > g.topBand) clipRect(0f, g.topBand.toFloat(), size.width, bottomY) { drawContent() }
+        if (bottomY > g.topBand) clipRect(0f, g.topBand.toFloat(), size.width, bottomY) { this@draw.drawContent() }
         val ctx = graphicsContext ?: requireGraphicsContext().also { graphicsContext = it }
         if (g.topBand > 0) {
             val layer = topLayer ?: ctx.createGraphicsLayer().also { topLayer = it }
-            layer.compositingStrategy = CompositingStrategy.Offscreen
+            layer.compositingStrategy = LayerCompositing.Offscreen
             layer.clip = true
             layer.renderEffect = topEffect
             layer.record(IntSize(w, g.topBand)) {
@@ -1014,7 +1015,7 @@ private class SoftEdgesNode(private var top: Boolean, private var blur: Boolean)
         }
         if (g.bottomBand > 0) {
             val layer = bottomLayer ?: ctx.createGraphicsLayer().also { bottomLayer = it }
-            layer.compositingStrategy = CompositingStrategy.Offscreen
+            layer.compositingStrategy = LayerCompositing.Offscreen
             layer.clip = true
             layer.renderEffect = bottomEffect
             layer.record(IntSize(w, g.bottomBand)) {
