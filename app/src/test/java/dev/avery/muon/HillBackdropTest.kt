@@ -150,7 +150,7 @@ class HillBackdropTest {
     }
 
     @Test fun theShaderTakesAsManySlotsAsTheTrailFills() {
-        assertTrue("uKicks[$RIPPLE_SLOTS]" in HILL_SHADER)
-        assertTrue("i < $RIPPLE_SLOTS;" in HILL_SHADER)
+        assertEquals(0, RIPPLE_SLOTS % 4)
+        for (g in 0 until RIPPLE_SLOTS / 4) assertTrue("uKicks$g" in HILL_SHADER)
     }
 }

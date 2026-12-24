@@ -29,10 +29,12 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.util.lerp
 import kotlinx.coroutines.flow.first
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sin
 
 /** Under [BackdropStyle.Hills]: what stands on the land. */
 enum class HillSpot { None, Cover, Corner, Two }
@@ -304,14 +306,21 @@ private fun Hills(clock: BackdropClock, colors: ColorScheme, look: HillLook, opa
             shader.setFloatUniform("uTurn", t * LAND_TURN_PER_SEC, 1.3f * t * LAND_TURN_PER_SEC)
             shader.setFloatUniform("uRise", LAND_LEVELS * hillRise(clock.macro, pulsing) * (1f - 0.35f * motion.reading))
             shader.setFloatUniform("uLines", strength * (1f - 0.3f * motion.reading))
-            shader.setFloatUniform("uKicks", kicks)
+            shader.setFloatUniform("uKicks0", kicks[0], kicks[1], kicks[2], kicks[3])
+            shader.setFloatUniform("uKicks1", kicks[4], kicks[5], kicks[6], kicks[7])
+            shader.setFloatUniform("uKicks2", kicks[8], kicks[9], kicks[10], kicks[11])
             shader.setFloatUniform("uSnap", if (look.snaps) (clock.snap * look.kick).coerceAtMost(1f) else 0f)
             shader.setFloatUniform("uKickLevels", KICK_LEVELS)
             val a = motion[0]
             val b = motion[1]
             val swell = 1f + HILL_SWELL * kick
-            shader.setFloatUniform("uHillA", a.x, a.y, a.radius * swell, 0.07f * t)
-            shader.setFloatUniform("uHillB", b.x, b.y, b.radius * swell, -0.09f * t)
+            val ra = a.radius * swell
+            val rb = b.radius * swell
+            val wa = 0.07f * t
+            val wb = -0.09f * t
+            shader.setFloatUniform("uHillA", a.x, a.y, if (ra > 1f) ra / HILL_CREST_SCALE else 0f)
+            shader.setFloatUniform("uHillB", b.x, b.y, if (rb > 1f) rb / HILL_CREST_SCALE else 0f)
+            shader.setFloatUniform("uHillRot", cos(wa), sin(wa), cos(wb), sin(wb))
             val from = if (a.radius > 0f) a else coverDp()?.let { HillTop(it.center.x, it.center.y, 0.5f * it.width) } ?: NO_HILL
             shader.setFloatUniform("uFrom", from.x, from.y, from.radius)
             shader.setFloatUniform("uRipple", if (look.ripple) (RIPPLE_SLOTS - 1) / rippleReach(from, dp.width, dp.height) else 0f)
@@ -323,6 +332,7 @@ private fun Hills(clock: BackdropClock, colors: ColorScheme, look: HillLook, opa
 private const val LAND_DP_PER_SEC = 3.2f
 private const val LAND_TURN_PER_SEC = 0.045f
 private const val LAND_LEVELS = 6.6f
+private const val HILL_CREST_SCALE = 1.062f
 
 /**
  * Heights are in contour levels: a line runs wherever one is whole. The land is two octaves of simplex noise
@@ -338,13 +348,16 @@ uniform float uLines;
 uniform float2 uLight;
 uniform float2 uDim;
 uniform float uMarks;
-uniform float uKicks[12];
+uniform float4 uKicks0;
+uniform float4 uKicks1;
+uniform float4 uKicks2;
 uniform float uKickLevels;
 uniform float uSnap;
 uniform float uRipple;
 uniform float3 uFrom;
-uniform float4 uHillA;
-uniform float4 uHillB;
+uniform float3 uHillA;
+uniform float3 uHillB;
+uniform float4 uHillRot;
 uniform float3 uInk;
 uniform float3 uPale;
 uniform float4 uShape;
@@ -376,60 +389,115 @@ float3 land(float2 p, float turn) {
     return 130.0 * float3(dot(w4, d), dot(w4, gx) - 8.0 * dot(w3 * d, x), dot(w4, gy) - 8.0 * dot(w3 * d, y));
 }
 
-// Distance in dp outside a hilltop; its bumps fade as the lines leave it. The radius is at the crests.
-float outside(float4 hill, float2 p) {
+// Distance in dp outside a hilltop and its gradient; its bumps fade as the lines leave it.
+// hill.z is crest radius / 1.062; rot is (cos w, sin w). Triple-angle avoids atan/cos.
+float3 outsideGrad(float3 hill, float2 rot, float2 p) {
     float2 d = p - hill.xy;
-    float r = length(d);
-    float bump = 0.062 * cos(9.0 * (atan(d.y, d.x) - hill.w));
-    float q = r - hill.z * (1.0 + bump) / 1.062;
-    if (q <= 0.0) return q;
-    return max(r - hill.z * (1.0 + bump * exp(-q / 150.0)) / 1.062, min(q, 8.0));
+    float r2 = dot(d, d);
+    float invR = inversesqrt(max(r2, 1e-6));
+    float r = r2 * invR;
+    float2 u = d * invR;
+    float c1 = u.x * rot.x + u.y * rot.y;
+    float c3 = c1 * (4.0 * c1 * c1 - 3.0);
+    float c9 = c3 * (4.0 * c3 * c3 - 3.0);
+    float R = hill.z;
+    float bump = 0.062 * c9;
+    float q = r - R * (1.0 + bump);
+    if (q <= 0.0) return float3(q, 0.0, 0.0);
+    float s1 = u.y * rot.x - u.x * rot.y;
+    float s3 = s1 * (3.0 - 4.0 * s1 * s1);
+    float s9 = s3 * (3.0 - 4.0 * s3 * s3);
+    float2 tang = float2(-u.y, u.x);
+    float db = 0.558 * R * s9 * invR;
+    float e = exp(-q * (1.0 / 150.0));
+    float f = r - R * (1.0 + bump * e);
+    float m = min(q, 8.0);
+    if (f >= m) {
+        float k = (R * bump * e) * (1.0 / 150.0);
+        return float3(f, (1.0 + k) * u + ((e + k) * db) * tang);
+    }
+    return (q < 8.0) ? float3(q, u + db * tang) : float3(8.0, 0.0, 0.0);
 }
 
-float height(float level, float qa, float qb) {
-    float near = min(qa, qb);
-    if (near <= 0.0) return 6.55;
-    if (near <= 8.0) return 6.55 - near / 18.0;
-    float wa = smoothstep(8.0, 230.0, qa);
-    float wb = smoothstep(8.0, 230.0, qb);
-    float free = level + 7.55 * (exp(-qa / 108.0) + exp(-qb / 108.0));
-    return free * wa * wb + (1.0 - wa) * (6.55 - qa / 18.0) + (1.0 - wb) * (6.55 - qb / 18.0);
+float outsideDist(float3 hill, float2 rot, float2 p) {
+    float2 d = p - hill.xy;
+    float r2 = dot(d, d);
+    float invR = inversesqrt(max(r2, 1e-6));
+    float r = r2 * invR;
+    float c1 = (d.x * rot.x + d.y * rot.y) * invR;
+    float c3 = c1 * (4.0 * c1 * c1 - 3.0);
+    float c9 = c3 * (4.0 * c3 * c3 - 3.0);
+    float bump = 0.062 * c9;
+    float q = r - hill.z * (1.0 + bump);
+    if (q <= 0.0) return q;
+    return max(r - hill.z * (1.0 + bump * exp(-q * (1.0 / 150.0))), min(q, 8.0));
 }
 
 float kickAt(float lag) {
-    float sum = 0.0;
-    for (int i = 0; i < 12; i++) sum += uKicks[i] * max(0.0, 1.0 - abs(lag - float(i)));
-    return sum;
+    return dot(uKicks0, max(float4(0.0), 1.0 - abs(lag - float4(0.0, 1.0, 2.0, 3.0))))
+         + dot(uKicks1, max(float4(0.0), 1.0 - abs(lag - float4(4.0, 5.0, 6.0, 7.0))))
+         + dot(uKicks2, max(float4(0.0), 1.0 - abs(lag - float4(8.0, 9.0, 10.0, 11.0))));
 }
 
 half4 main(float2 fragCoord) {
-    float2 p = fragCoord / uDensity;
     float px = 1.0 / uDensity;
-    float2 dx = float2(px, 0.0);
-    float2 dy = float2(0.0, px);
-    bool hasA = uHillA.z > 1.0;
-    bool hasB = uHillB.z > 1.0;
-    float qa = hasA ? outside(uHillA, p) : 1e5;
-    float qb = hasB ? outside(uHillB, p) : 1e5;
+    float2 p = fragCoord * px;
+    bool hasA = uHillA.z > 0.0;
+    bool hasB = uHillB.z > 0.0;
+    float3 oa = hasA ? outsideGrad(uHillA, uHillRot.xy, p) : float3(1e5, 0.0, 0.0);
+    float3 ob = hasB ? outsideGrad(uHillB, uHillRot.zw, p) : float3(1e5, 0.0, 0.0);
+    float qa = oa.x;
+    float qb = ob.x;
     float near = min(qa, qb);
     if (near < -px) return half4(half3(uShape.rgb * uShape.a), half(uShape.a));
 
     float2 q = p + uDrift;
-    float3 n1 = land(q / 390.0 * float2(1.0, 1.1), uTurn.x);
-    float3 n2 = land(q / 190.0 + float2(3.3, -1.7), uTurn.y);
-    float level = uRise * (0.75 * n1.x + 0.25 * n2.x);
-    float2 climb = uRise * px * (0.75 * n1.yz * float2(1.0, 1.1) / 390.0 + 0.25 * n2.yz / 190.0);
-    float base = height(level, qa, qb);
-    float hx = height(level + climb.x, hasA ? outside(uHillA, p + dx) : 1e5, hasB ? outside(uHillB, p + dx) : 1e5) - base;
-    float hy = height(level + climb.y, hasA ? outside(uHillA, p + dy) : 1e5, hasB ? outside(uHillB, p + dy) : 1e5) - base;
-    float slope = max(length(float2(hx, hy)), 1e-5);
+    float base;
+    float2 grad;
+    if (near <= 0.0) {
+        base = 6.55;
+        grad = float2(0.0);
+    } else if (near <= 8.0) {
+        base = 6.55 - near * (1.0 / 18.0);
+        grad = (qa <= qb ? oa.yz : ob.yz) * (-px / 18.0);
+    } else {
+        float3 n1 = land(q * float2(1.0 / 390.0, 1.1 / 390.0), uTurn.x);
+        float3 n2 = land(q * (1.0 / 190.0) + float2(3.3, -1.7), uTurn.y);
+        float level = uRise * (0.75 * n1.x + 0.25 * n2.x);
+        float2 climb = uRise * px * (n1.yz * float2(0.75 / 390.0, 0.75 * 1.1 / 390.0) + n2.yz * (0.25 / 190.0));
+        if (!hasA && !hasB) {
+            base = level;
+            grad = climb;
+        } else {
+            float ea = hasA ? exp(-qa * (1.0 / 108.0)) : 0.0;
+            float eb = hasB ? exp(-qb * (1.0 / 108.0)) : 0.0;
+            float ta = hasA ? clamp((qa - 8.0) * (1.0 / 222.0), 0.0, 1.0) : 1.0;
+            float tb = hasB ? clamp((qb - 8.0) * (1.0 / 222.0), 0.0, 1.0) : 1.0;
+            float wa = ta * ta * (3.0 - 2.0 * ta);
+            float wb = tb * tb * (3.0 - 2.0 * tb);
+            float dwa = (6.0 / 222.0) * ta * (1.0 - ta);
+            float dwb = (6.0 / 222.0) * tb * (1.0 - tb);
+            float free = level + 7.55 * (ea + eb);
+            float ga = 6.55 - qa * (1.0 / 18.0);
+            float gb = 6.55 - qb * (1.0 / 18.0);
+            float wab = wa * wb;
+            base = free * wab + (1.0 - wa) * ga + (1.0 - wb) * gb;
+            float dha = hasA ? (wab * (-7.55 / 108.0) * ea + (free * wb - ga) * dwa - (1.0 - wa) * (1.0 / 18.0)) : 0.0;
+            float dhb = hasB ? (wab * (-7.55 / 108.0) * eb + (free * wa - gb) * dwb - (1.0 - wb) * (1.0 / 18.0)) : 0.0;
+            grad = wab * climb + px * (dha * oa.yz + dhb * ob.yz);
+        }
+    }
+    float slope = max(length(grad), 1e-5);
 
     // A kick lifts the ground, so its lines move away from the tops and come back.
-    float away = max(0.0, length(p - uFrom.xy) - uFrom.z);
-    float kick = kickAt(min(away * uRipple, 11.0));
-    float v = base + uKickLevels * kick * clamp(near / 18.0, 0.0, 1.0);
+    float kick = uKicks0.x;
+    if (uRipple > 0.0) {
+        float away = max(0.0, length(p - uFrom.xy) - uFrom.z);
+        kick = kickAt(min(away * uRipple, 11.0));
+    }
+    float v = base + uKickLevels * kick * clamp(near * (1.0 / 18.0), 0.0, 1.0);
 
-    float up = clamp((v + 5.5) / 12.0, 0.0, 1.0);
+    float up = clamp((v + 5.5) * (1.0 / 12.0), 0.0, 1.0);
     float glow = up * (0.42 + 0.58 * smoothstep(0.0, 120.0, near)) * (1.0 - 0.6 * smoothstep(uDim.x, uDim.y, p.y));
     float shade = uLight.x * glow * (0.55 + 0.45 * glow);
     float3 color = mix(uPale, uInk, uLight.y * glow * glow) * shade;
@@ -438,16 +506,16 @@ half4 main(float2 fragCoord) {
     float alpha = clamp(shade + grain * step(0.001, shade) / 255.0, 0.0, 1.0);
 
     float k = floor(v + 0.5);
-    float bold = 1.0 - step(0.5, k - 4.0 * floor(k / 4.0));
+    float bold = 1.0 - step(0.5, k - 4.0 * floor(k * 0.25));
     float width = mix(1.1 + 0.3 * uSnap, 1.9 + 0.8 * kick, bold) * uDensity;
     float line = 1.0 - smoothstep(0.5 * width - 0.5, 0.5 * width + 0.5, abs(v - k) / slope);
     line *= mix(0.26 + 0.42 * uSnap, 0.50 + 0.20 * kick, bold) * (0.5 + 0.7 * up);
 
-    float2 m = q / 96.0;
+    float2 m = q * (1.0 / 96.0);
     float2 tick = abs(fract(m) - 0.5) * 96.0;
     if (uMarks > 0.5 && max(tick.x, tick.y) < 6.0) {
         float2 mid = (floor(m) + 0.5) * 96.0 - uDrift;
-        float room = min(hasA ? outside(uHillA, mid) : 1e5, hasB ? outside(uHillB, mid) : 1e5);
+        float room = min(hasA ? outsideDist(uHillA, uHillRot.xy, mid) : 1e5, hasB ? outsideDist(uHillB, uHillRot.zw, mid) : 1e5);
         float2 r = tick * uDensity;
         float arms = (1.0 - smoothstep(0.6 * uDensity - 0.5, 0.6 * uDensity + 0.5, min(r.x, r.y)))
             * (1.0 - smoothstep(4.5 * uDensity - 0.5, 4.5 * uDensity + 0.5, max(r.x, r.y)));
