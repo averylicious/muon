@@ -207,21 +207,6 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
         CompositionLocalProvider(LocalLyricFlight provides flight.takeIf { lab.new && !sideways }) {
         SharedTransitionLayout(Modifier.fillMaxSize().onGloballyPositioned { ground.at = it }) {
             val shareScope = this
-            val liveView = rememberUpdatedState(view)
-            val liveScrollable = rememberUpdatedState(scrollable)
-            DisposableEffect(morph, layouts, shareScope) {
-                val reader = {
-                    liveView.value == PlayerView.Cover &&
-                        layouts.currentState == PlayerView.Cover &&
-                        layouts.targetState == PlayerView.Cover &&
-                        layouts.fraction == 0f &&
-                        !shareScope.isTransitionActive &&
-                        !liveScrollable.value &&
-                        !asideOpen
-                }
-                if (morph != null) morph.coverViewRest = reader
-                onDispose { if (morph?.coverViewRest === reader) morph.coverViewRest = null }
-            }
             rememberTransition(layouts, label = "player view").AnimatedContent(Modifier.fillMaxSize(),
                 contentKey = { it == PlayerView.Cover },
                 transitionSpec = { fadeIn(playerViewTween(PLAYER_VIEW_MILLIS / 2, PLAYER_VIEW_MILLIS / 4)) togetherWith
@@ -243,7 +228,7 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
                     sideways && shown == PlayerView.Cover -> Row(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.CenterVertically) {
                         SwipeableArtwork(p, player, revision, sharedPart("cover", shared).size(sidewaysCoverSize).then(morph?.placed(big = true) ?: Modifier),
-                            overlay = coverLyrics, tap = coverTap, morph = morph)
+                            overlay = coverLyrics, tap = coverTap)
                         BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
                             val tight = maxWidth < 360.dp
                             // At least the pane's height, so the controls are centred beside the cover
@@ -306,12 +291,12 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
                                 BoxWithConstraints(Modifier.widthIn(max = 400.dp).aspectRatio(1f)) {
                                     val fits = !scrollable && asideFits(maxWidth.value, fontScale)
                                     DisposableEffect(fits) { asideHere = fits; onDispose { asideHere = false } }
-                                    CoverAside(songMenu, asideOpen, { asideOpen = false }, Modifier.fillMaxSize(), morph = morph) {
+                                    CoverAside(songMenu, asideOpen, { asideOpen = false }, Modifier.fillMaxSize()) {
                                         // The cover the mini player's flies to while the player grows (PlayerMorph).
                                         SwipeableArtwork(p, player, revision, sharedPart("cover", shared)
                                             .fillMaxSize().then(morph?.run { placed(big = true).then(coverModifier()) } ?: Modifier),
                                             overlay = coverLyrics.takeIf { !asideOpen }, tap = if (asideOpen) ({ asideOpen = false }) else coverTap,
-                                            tapLabel = if (asideOpen) "Close menu" else COVER_TAP_LABEL, morph = morph)
+                                            tapLabel = if (asideOpen) "Close menu" else COVER_TAP_LABEL)
                                     }
                                 }
                             }
@@ -1011,8 +996,7 @@ private fun neighbours(player: MediaController?, target: SwipeTarget?): Neighbou
  */
 @Composable
 internal fun SwipeableArtwork(p: PlaybackUi, player: MediaController?, revision: () -> Int,
-    modifier: Modifier = Modifier, overlay: (@Composable (offset: () -> Float) -> Unit)? = null, tap: (() -> Unit)? = null,
-    tapLabel: String = COVER_TAP_LABEL, morph: PlayerMorph? = null) {
+    modifier: Modifier = Modifier, overlay: (@Composable (offset: () -> Float) -> Unit)? = null, tap: (() -> Unit)? = null, tapLabel: String = COVER_TAP_LABEL) {
     // One gesture per controller and event revision. When the player moves on, the gesture below
     // is disposed and rebuilt: its pointer coroutine is cancelled, its settling job dies with its
     // scope, and it returns centred with fresh covers — even if the finger never moved. A finger
@@ -1032,7 +1016,7 @@ internal fun SwipeableArtwork(p: PlaybackUi, player: MediaController?, revision:
             } else null,
         )
     }
-    key(player, shown) { ArtworkGesture(p, player, shown, revision, accessible, overlay, morph) }
+    key(player, shown) { ArtworkGesture(p, player, shown, revision, accessible, overlay) }
 }
 
 internal const val COVER_TAP_LABEL = "Show or hide lyrics"
@@ -1056,13 +1040,8 @@ internal val CoverShape: Shape = object : Shape {
  */
 @Composable
 private fun ArtworkGesture(p: PlaybackUi, player: MediaController?, shown: Int,
-    revision: () -> Int, modifier: Modifier, overlay: (@Composable (offset: () -> Float) -> Unit)?, morph: PlayerMorph?) {
+    revision: () -> Int, modifier: Modifier, overlay: (@Composable (offset: () -> Float) -> Unit)?) {
     val offset = remember { Animatable(0f) }
-    DisposableEffect(morph, offset) {
-        val reader = { offset.value }
-        if (morph != null) morph.coverSwipe = reader
-        onDispose { if (morph?.coverSwipe === reader) morph.coverSwipe = null }
-    }
     val controller = rememberUpdatedState(player)
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()

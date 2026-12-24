@@ -23,7 +23,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -238,55 +237,21 @@ internal class KickTrail {
     private companion object { const val SLOTS = 32 }
 }
 
-private const val CORNER_INSET_FACTOR = 0.29289322f
-private const val COVER_HOLE_MARGIN_DP = 2f
-private const val COVER_HOLE_MIN_DP = 64f
-private const val LOWER_BLUR_TOP_FRACTION = 0.54f
-private const val LOWER_BLUR_MARGIN_DP = 12f
-
-/**
- * Largest integer-pixel rectangle safely inside a rounded [cover] rect (in pixels), kept above any
- * [lowerBlur] blur zone. Returns null when too small to be worth splitting the draw into four strips.
- */
-internal fun opaqueCoverHole(cover: Rect, screen: Size, density: Float, lowerBlur: Boolean): Rect? {
-    if (cover.width <= 0f || cover.height <= 0f || screen.width <= 0f || screen.height <= 0f || density <= 0f) return null
-    val cornerPx = coverCorner(cover.width, NOW_PLAYING_COVER_CORNER.value * density)
-    val inset = cornerPx * CORNER_INSET_FACTOR + COVER_HOLE_MARGIN_DP * density
-    val left = ceil(max(0f, cover.left + inset))
-    val top = ceil(max(0f, cover.top + inset))
-    val right = floor(min(screen.width, cover.right - inset))
-    val maxBottom = if (lowerBlur) min(screen.height, screen.height * LOWER_BLUR_TOP_FRACTION - LOWER_BLUR_MARGIN_DP * density)
-        else screen.height
-    val bottom = floor(min(maxBottom, cover.bottom - inset))
-    val minPx = COVER_HOLE_MIN_DP * density
-    if (right - left < minPx || bottom - top < minPx) return null
-    return Rect(left, top, right, bottom)
-}
-
-/** Non-overlapping strips covering [screen] outside [hole]. */
-internal fun surroundRects(screen: Size, hole: Rect): List<Rect> = buildList(4) {
-    if (hole.top > 0f) add(Rect(0f, 0f, screen.width, hole.top))
-    if (hole.bottom < screen.height) add(Rect(0f, hole.bottom, screen.width, screen.height))
-    if (hole.left > 0f) add(Rect(0f, hole.top, hole.left, hole.bottom))
-    if (hole.right < screen.width) add(Rect(hole.right, hole.top, screen.width, hole.bottom))
-}
-
 /**
  * Contours of open land with the big shape as a hilltop, ground and all. [cover] is the cover on show in
  * pixels, read as it moves. Needs [RuntimeShader]; before Android 13 the big shape shows alone.
  */
 @Composable
 internal fun HillBackdrop(clock: BackdropClock, colors: ColorScheme, look: HillLook, opacity: Float, overWash: Boolean,
-    softInk: Boolean, pulsing: Boolean, reading: Boolean, cover: () -> Rect?,
-    coverHole: () -> Rect? = { null }, lowerBlur: Boolean = false) {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) Hills(clock, colors, look, opacity, overWash, softInk, pulsing, reading, cover, coverHole, lowerBlur)
+    softInk: Boolean, pulsing: Boolean, reading: Boolean, cover: () -> Rect?) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) Hills(clock, colors, look, opacity, overWash, softInk, pulsing, reading, cover)
     else if (look.spot != HillSpot.None) BigShape(clock, colors, opacity, overWash, tide = false)
 }
 
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
 @Composable
 private fun Hills(clock: BackdropClock, colors: ColorScheme, look: HillLook, opacity: Float, overWash: Boolean,
-    softInk: Boolean, pulsing: Boolean, reading: Boolean, cover: () -> Rect?, coverHole: () -> Rect?, lowerBlur: Boolean) {
+    softInk: Boolean, pulsing: Boolean, reading: Boolean, cover: () -> Rect?) {
     // A shader the device's compiler rejects leaves the ground bare rather than crashing the player.
     val shader = remember { runCatching { RuntimeShader(HILL_SHADER) }.getOrNull() } ?: return
     val brush = remember(shader) { ShaderBrush(shader) }
@@ -303,8 +268,6 @@ private fun Hills(clock: BackdropClock, colors: ColorScheme, look: HillLook, opa
     val spot by rememberUpdatedState(look.spot)
     val open by rememberUpdatedState(reading)
     val coverPx by rememberUpdatedState(cover)
-    val coverHolePx by rememberUpdatedState(coverHole)
-    val lowerBlurOn by rememberUpdatedState(lowerBlur)
     fun coverDp(): Rect? = coverPx()?.let { Rect(it.left / density, it.top / density, it.right / density, it.bottom / density) }
     // Without a cover to stand under, a hill stays where it is.
     fun tops(): List<HillTop> = hillTops(spot, screen.width, screen.height, coverDp(), open) ?: listOf(motion[0])
@@ -379,15 +342,7 @@ private fun Hills(clock: BackdropClock, colors: ColorScheme, look: HillLook, opa
             val from = if (a.radius > 0f) a else coverDp()?.let { HillTop(it.center.x, it.center.y, 0.5f * it.width) } ?: NO_HILL
             shader.setFloatUniform("uFrom", from.x, from.y, from.radius)
             shader.setFloatUniform("uRipple", if (look.ripple) (RIPPLE_SLOTS - 1) / rippleReach(from, dp.width, dp.height) else 0f)
-            val hole = coverHolePx()?.let { opaqueCoverHole(it, size, density, lowerBlurOn) }
-            if (hole == null) {
-                drawRect(brush)
-            } else {
-                if (hole.top > 0f) drawRect(brush, Offset.Zero, Size(size.width, hole.top))
-                if (hole.bottom < size.height) drawRect(brush, Offset(0f, hole.bottom), Size(size.width, size.height - hole.bottom))
-                if (hole.left > 0f) drawRect(brush, Offset(0f, hole.top), Size(hole.left, hole.height))
-                if (hole.right < size.width) drawRect(brush, Offset(hole.right, hole.top), Size(size.width - hole.right, hole.height))
-            }
+            drawRect(brush)
         }
     })
 }

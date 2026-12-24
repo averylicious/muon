@@ -24,7 +24,6 @@ import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -76,15 +75,9 @@ internal fun PlayerMenuButton(open: Boolean, toggle: () -> Unit) {
  * scaled, never laid out again, and what it does by itself, such as swiping, goes on.
  */
 @Composable
-internal fun CoverAside(menu: PlayerMenu?, open: Boolean, close: () -> Unit, modifier: Modifier,
-    morph: PlayerMorph? = null, cover: @Composable () -> Unit) {
+internal fun CoverAside(menu: PlayerMenu?, open: Boolean, close: () -> Unit, modifier: Modifier, cover: @Composable () -> Unit) {
     val aside = remember { Animatable(if (open) 1f else 0f) }
     LaunchedEffect(open) { aside.animateTo(if (open) 1f else 0f, AsideMotion) }
-    DisposableEffect(morph, aside) {
-        val reader = { aside.value }
-        if (morph != null) morph.coverAside = reader
-        onDispose { if (morph?.coverAside === reader) morph.coverAside = null }
-    }
     BackHandler(open, close)
     val away = LocalLayoutDirection.current == LayoutDirection.Rtl
     BoxWithConstraints(modifier) {

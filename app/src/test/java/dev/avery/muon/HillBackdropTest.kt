@@ -1,7 +1,6 @@
 package dev.avery.muon
 
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.Size
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -158,51 +157,6 @@ class HillBackdropTest {
     @Test fun theShaderTakesAsManySlotsAsTheTrailFills() {
         assertEquals(0, RIPPLE_SLOTS % 4)
         for (g in 0 until RIPPLE_SLOTS / 4) assertTrue("uKicks$g" in HILL_SHADER)
-    }
-
-    @Test fun coverHoleStaysStrictlyInsideRoundedCorners() {
-        val density = 2.625f
-        val screen = Size(1080f, 2400f)
-        val coverPx = Rect(big.left * density, big.top * density, big.right * density, big.bottom * density)
-        val hole = opaqueCoverHole(coverPx, screen, density, lowerBlur = false)!!
-        val cornerPx = coverCorner(coverPx.width, NOW_PLAYING_COVER_CORNER.value * density)
-        // Every corner of hole must lie strictly inside the rounded corner arc with margin to spare.
-        val corners = listOf(
-            hole.left to hole.top to (coverPx.left + cornerPx to coverPx.top + cornerPx),
-            hole.right to hole.top to (coverPx.right - cornerPx to coverPx.top + cornerPx),
-            hole.left to hole.bottom to (coverPx.left + cornerPx to coverPx.bottom - cornerPx),
-            hole.right to hole.bottom to (coverPx.right - cornerPx to coverPx.bottom - cornerPx),
-        )
-        for ((pt, center) in corners) {
-            val dist = hypot(pt.first - center.first, pt.second - center.second)
-            assertTrue("corner $pt too close to rounded arc: $dist vs $cornerPx", dist < cornerPx - density)
-        }
-        // Skips a substantial portion (> 30%) of the portrait screen.
-        val savedShare = (hole.width * hole.height) / (screen.width * screen.height)
-        assertTrue("expected > 30% saved, got $savedShare", savedShare > 0.30f)
-    }
-
-    @Test fun coverHoleStaysClearOfLowerBlurAndTinyCovers() {
-        val density = 2.625f
-        val screen = Size(1080f, 2400f)
-        val lowCover = Rect(60f, 900f, 1020f, 1860f)
-        val hole = opaqueCoverHole(lowCover, screen, density, lowerBlur = true)!!
-        assertTrue(hole.bottom <= screen.height * 0.54f - 12f * density)
-        val tinyPx = Rect(small.left * density, small.top * density, small.right * density, small.bottom * density)
-        assertNull(opaqueCoverHole(tinyPx, screen, density, lowerBlur = false))
-    }
-
-    @Test fun surroundRectsPartitionScreenMinusHoleExactly() {
-        val screen = Size(1080f, 2400f)
-        val hole = Rect(87f, 310f, 991f, 1214f)
-        val strips = surroundRects(screen, hole)
-        assertEquals(4, strips.size)
-        val totalArea = strips.sumOf { (it.width * it.height).toDouble() } + (hole.width * hole.height).toDouble()
-        assertEquals((screen.width * screen.height).toDouble(), totalArea, 0.01)
-        for (i in strips.indices) {
-            assertTrue(!strips[i].overlaps(hole))
-            for (j in i + 1 until strips.size) assertTrue(!strips[i].overlaps(strips[j]))
-        }
     }
 
     @Test fun floatHalfUnitRoundTripAndDekkerSplitAreAccurate() {

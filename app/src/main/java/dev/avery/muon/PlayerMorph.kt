@@ -271,20 +271,6 @@ internal class PlayerMorph(private val sheet: PlayerSheet) {
 
     fun coverModifier(): Modifier = Modifier.onGloballyPositioned { cover = it; coverSize = it.size }
         .graphicsLayer { alpha = if (frame() != null) 0f else 1f }
-
-    internal var coverViewRest by mutableStateOf<(() -> Boolean)?>(null)
-    internal var coverSwipe by mutableStateOf<(() -> Float)?>(null)
-    internal var coverAside by mutableStateOf<(() -> Float)?>(null)
-
-    /** Big cover bounds in pixels only while stationary and opaque on screen; null whenever it may move or fade. */
-    fun settledCover(): Rect? {
-        val rect = bigCover ?: return null
-        if (sheet.position.value != 0f || sheet.held.value != 0f || frame() != null || contentAlpha() < 1f) return null
-        if (coverViewRest?.invoke() != true) return null
-        if (coverSwipe?.invoke() != 0f) return null
-        if ((coverAside?.invoke() ?: 0f) != 0f) return null
-        return rect
-    }
 }
 
 internal class MorphFrame(val cover: Rect, val open: Float, val top: Float, val bottom: Float)
