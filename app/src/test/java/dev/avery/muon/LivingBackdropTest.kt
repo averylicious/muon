@@ -4,6 +4,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
@@ -330,5 +331,47 @@ class LivingBackdropTest {
         val colors = darkColorScheme()
         assertEquals(colors.surfaceVariant, miniPlayerTint(colors, vibrant = false))
         assertNotEquals(colors.surfaceVariant, miniPlayerTint(colors, vibrant = true))
+    }
+
+    @Test fun topoSimplexGradMatchesFiniteDifferences() {
+        val center = FloatArray(3)
+        val dxPlus = FloatArray(3)
+        val dxMinus = FloatArray(3)
+        val dyPlus = FloatArray(3)
+        val dyMinus = FloatArray(3)
+        val eps = 1e-3f
+        for ((x, y) in listOf(0.17f to -0.43f, 2.91f to 1.37f, -4.25f to 5.62f, 11.4f to -8.8f)) {
+            evalTopoSimplexGrad(x, y, center)
+            evalTopoSimplexGrad(x + eps, y, dxPlus)
+            evalTopoSimplexGrad(x - eps, y, dxMinus)
+            evalTopoSimplexGrad(x, y + eps, dyPlus)
+            evalTopoSimplexGrad(x, y - eps, dyMinus)
+            assertEquals("dx at ($x,$y)", (dxPlus[0] - dxMinus[0]) / (2f * eps), center[1], 1e-2f)
+            assertEquals("dy at ($x,$y)", (dyPlus[0] - dyMinus[0]) / (2f * eps), center[2], 1e-2f)
+        }
+    }
+
+    @Test fun topoGridIncrementalShiftsMatchColdRecomputeAndStayInSafeRange() {
+        val inc = TopoFieldGrid()
+        val times = listOf(0.0f, 0.001f, 0.6f, 1.2f, 2.5f, 12.0f, -3.5f)
+        for ((idx, t) in times.withIndex()) {
+            inc.update(1080f, 2400f, t)
+            val cold = TopoFieldGrid()
+            cold.update(1080f, 2400f, t)
+            assertEquals(cold.gw, inc.gw)
+            assertEquals(cold.gh, inc.gh)
+            assertEquals(cold.originCellX, inc.originCellX)
+            assertEquals(cold.originCellY, inc.originCellY)
+            assertArrayEquals("mismatch at step $idx (t=$t)", cold.shorts, inc.shorts)
+            if (idx == 1) assertEquals(0, inc.lastEvaluatedCells)
+            for (j in inc.shorts.indices) {
+                val v = halfToFloatUnit(inc.shorts[j])
+                assertTrue("channel $j out of safe range: $v", v > 0.10f && v < 0.90f)
+            }
+        }
+        inc.update(2400f, 1080f, 12.0f)
+        assertTrue(inc.gw > inc.gh)
+        assertTrue("uField" in TOPO_SHADER && "fieldHermite" in TOPO_SHADER)
+        assertTrue("uField" in HILL_SHADER && "fieldHermite" in HILL_SHADER)
     }
 }

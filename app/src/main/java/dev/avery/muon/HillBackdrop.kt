@@ -425,6 +425,147 @@ internal fun evalLandOctaveBasis(px: Float, py: Float, out: FloatArray) {
     out[5] = 130f * dys
 }
 
+internal fun shiftFloatGrid(data: FloatArray, gw: Int, gh: Int, stride: Int, dx: Int, dy: Int) {
+    val copyCols = gw - abs(dx)
+    val srcX = max(0, dx)
+    val dstX = max(0, -dx)
+    val count = copyCols * stride
+    val rowStride = gw * stride
+    if (dy >= 0) {
+        for (y in 0 until gh - dy) {
+            System.arraycopy(data, (y + dy) * rowStride + srcX * stride, data, y * rowStride + dstX * stride, count)
+        }
+    } else {
+        for (y in gh - 1 downTo -dy) {
+            System.arraycopy(data, (y + dy) * rowStride + srcX * stride, data, y * rowStride + dstX * stride, count)
+        }
+    }
+}
+
+internal fun packHermiteShorts(out: ShortArray, index: Int, vNorm: Float, gxEnc: Float, gyEnc: Float) {
+    val rHalf = (vNorm.toRawBits() - 0x37FFF000) ushr 13
+    val rVal = Float.fromBits((rHalf shl 13) + 0x38000000)
+    val aEnc = 0.5f + (vNorm - rVal) * 1024f
+    out[index] = rHalf.toShort()
+    out[index + 1] = ((gxEnc.toRawBits() - 0x37FFF000) ushr 13).toShort()
+    out[index + 2] = ((gyEnc.toRawBits() - 0x37FFF000) ushr 13).toShort()
+    out[index + 3] = ((aEnc.toRawBits() - 0x37FFF000) ushr 13).toShort()
+}
+
+// HWUI wraps mutable bitmaps into SkImage without copying pixels; rotating avoids mutating an in-flight frame.
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+internal class FieldBitmapRing {
+    private var bytes: ByteBuffer? = null
+    private var shortBuf: ShortBuffer? = null
+    private val bitmaps = arrayOfNulls<Bitmap>(LAND_RING_SIZE)
+    private var slot = 0
+    private var width = 0
+    private var height = 0
+
+    val ready: Boolean get() = bitmaps[0] != null
+
+    fun upload(shader: RuntimeShader, uniform: String, gw: Int, gh: Int, shorts: ShortArray) {
+        if (bitmaps[0] == null || gw != width || gh != height) {
+            // Drop references without recycle() so SkPixelRef keeps any in-flight RenderThread frame intact.
+            bitmaps.fill(null)
+            val buf = ByteBuffer.allocateDirect(gw * gh * 8).order(ByteOrder.nativeOrder())
+            bytes = buf
+            shortBuf = buf.asShortBuffer()
+            for (i in 0 until LAND_RING_SIZE) {
+                bitmaps[i] = Bitmap.createBitmap(gw, gh, Bitmap.Config.RGBA_F16).apply { isPremultiplied = false }
+            }
+            width = gw
+            height = gh
+            slot = 0
+        }
+        val sb = shortBuf!!
+        val bb = bytes!!
+        sb.clear()
+        sb.put(shorts)
+        bb.rewind()
+        val bmp = bitmaps[slot]!!
+        slot = nextLandSlot(slot)
+        bmp.copyPixelsFromBuffer(bb)
+        // Fresh BitmapShader forces Skia to see the updated pixels instead of a cached SkImage snapshot.
+        val fieldShader = BitmapShader(bmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
+            filterMode = BitmapShader.FILTER_MODE_NEAREST
+        }
+        shader.setInputBuffer(uniform, fieldShader)
+    }
+
+    fun release() {
+        // Leave pixel storage to SkPixelRef refcounting so a queued RenderThread frame cannot hit a recycled bitmap.
+        bitmaps.fill(null)
+        bytes = null
+        shortBuf = null
+        slot = 0
+        width = 0
+        height = 0
+    }
+}
+
+/** Shared AGSL bicubic Hermite sampler over an RGBA_F16 `uField` grid (21-bit R+A value, G/B slopes). */
+internal const val FIELD_HERMITE_AGSL = """
+float3 fieldHermite(float2 g, float invStep) {
+    float2 gi = floor(g);
+    float2 f = g - gi;
+    float2 tc = gi + 0.5;
+    float4 c00 = float4(uField.eval(tc));
+    float4 c10 = float4(uField.eval(tc + float2(1.0, 0.0)));
+    float4 c01 = float4(uField.eval(tc + float2(0.0, 1.0)));
+    float4 c11 = float4(uField.eval(tc + float2(1.0, 1.0)));
+
+    float f00 = ((c00.r - 0.5) + (c00.a - 0.5) * (1.0 / 1024.0)) * 4.0;
+    float f10 = ((c10.r - 0.5) + (c10.a - 0.5) * (1.0 / 1024.0)) * 4.0;
+    float f01 = ((c01.r - 0.5) + (c01.a - 0.5) * (1.0 / 1024.0)) * 4.0;
+    float f11 = ((c11.r - 0.5) + (c11.a - 0.5) * (1.0 / 1024.0)) * 4.0;
+    float fx00 = (c00.g - 0.5) * 2.0;
+    float fx10 = (c10.g - 0.5) * 2.0;
+    float fx01 = (c01.g - 0.5) * 2.0;
+    float fx11 = (c11.g - 0.5) * 2.0;
+    float fy00 = (c00.b - 0.5) * 2.0;
+    float fy10 = (c10.b - 0.5) * 2.0;
+    float fy01 = (c01.b - 0.5) * 2.0;
+    float fy11 = (c11.b - 0.5) * 2.0;
+
+    float fu = f.x;
+    float fv = f.y;
+    float fu2 = fu * fu;
+    float fv2 = fv * fv;
+    float bu0 = (2.0 * fu - 3.0) * fu2 + 1.0;
+    float bu1 = (3.0 - 2.0 * fu) * fu2;
+    float bu2 = ((fu - 2.0) * fu + 1.0) * fu;
+    float bu3 = (fu - 1.0) * fu2;
+    float bv0 = (2.0 * fv - 3.0) * fv2 + 1.0;
+    float bv1 = (3.0 - 2.0 * fv) * fv2;
+    float bv2 = ((fv - 2.0) * fv + 1.0) * fv;
+    float bv3 = (fv - 1.0) * fv2;
+
+    float r0 = bu0 * f00 + bu1 * f10 + bu2 * fx00 + bu3 * fx10;
+    float r1 = bu0 * f01 + bu1 * f11 + bu2 * fx01 + bu3 * fx11;
+    float dy0 = bu0 * fy00 + bu1 * fy10;
+    float dy1 = bu0 * fy01 + bu1 * fy11;
+    float val = bv0 * r0 + bv1 * r1 + bv2 * dy0 + bv3 * dy1;
+
+    float dbu0 = 6.0 * fu * (fu - 1.0);
+    float dbu1 = -dbu0;
+    float dbu2 = (3.0 * fu - 4.0) * fu + 1.0;
+    float dbu3 = (3.0 * fu - 2.0) * fu;
+    float dbv0 = 6.0 * fv * (fv - 1.0);
+    float dbv1 = -dbv0;
+    float dbv2 = (3.0 * fv - 4.0) * fv + 1.0;
+    float dbv3 = (3.0 * fv - 2.0) * fv;
+
+    float dr0 = dbu0 * f00 + dbu1 * f10 + dbu2 * fx00 + dbu3 * fx10;
+    float dr1 = dbu0 * f01 + dbu1 * f11 + dbu2 * fx01 + dbu3 * fx11;
+    float ddy0 = dbu0 * fy00 + dbu1 * fy10;
+    float ddy1 = dbu0 * fy01 + dbu1 * fy11;
+    float gx = (bv0 * dr0 + bv1 * dr1 + bv2 * ddy0 + bv3 * ddy1) * invStep;
+    float gy = (dbv0 * r0 + dbv1 * r1 + dbv2 * dy0 + dbv3 * dy1) * invStep;
+    return float3(val, gx, gy);
+}
+"""
+
 /** World-anchored `(cos, sin)` land basis cache; packs RGBA_F16 shorts into [0.15, 0.85] (21-bit R+A, G/B slopes). */
 internal class LandFieldGrid(val stepDp: Float = LAND_GRID_STEP_DP) {
     var gw = 0
@@ -475,7 +616,7 @@ internal class LandFieldGrid(val stepDp: Float = LAND_GRID_STEP_DP) {
                 if (abs(dx) >= gw || abs(dy) >= gh) {
                     fillCells(0, gw, 0, gh)
                 } else {
-                    shiftBasis(dx, dy)
+                    shiftFloatGrid(basis, gw, gh, BASIS_STRIDE, dx, dy)
                     if (dy > 0) fillCells(0, gw, gh - dy, gh)
                     else if (dy < 0) fillCells(0, gw, 0, -dy)
                     val yStart = max(0, -dy)
@@ -487,23 +628,6 @@ internal class LandFieldGrid(val stepDp: Float = LAND_GRID_STEP_DP) {
         }
         pack(cos1, sin1, cos2, sin2)
         return resized
-    }
-
-    private fun shiftBasis(dx: Int, dy: Int) {
-        val copyCols = gw - abs(dx)
-        val srcX = max(0, dx)
-        val dstX = max(0, -dx)
-        val count = copyCols * BASIS_STRIDE
-        val rowStride = gw * BASIS_STRIDE
-        if (dy >= 0) {
-            for (y in 0 until gh - dy) {
-                System.arraycopy(basis, (y + dy) * rowStride + srcX * BASIS_STRIDE, basis, y * rowStride + dstX * BASIS_STRIDE, count)
-            }
-        } else {
-            for (y in gh - 1 downTo -dy) {
-                System.arraycopy(basis, (y + dy) * rowStride + srcX * BASIS_STRIDE, basis, y * rowStride + dstX * BASIS_STRIDE, count)
-            }
-        }
     }
 
     private fun fillCells(xStart: Int, xEnd: Int, yStart: Int, yEnd: Int) {
@@ -552,13 +676,7 @@ internal class LandFieldGrid(val stepDp: Float = LAND_GRID_STEP_DP) {
             val vNorm = 0.5f + b[p] * cos1 + b[p + 1] * sin1 + b[p + 2] * cos2 + b[p + 3] * sin2
             val gxEnc = 0.5f + b[p + 4] * cos1 + b[p + 5] * sin1 + b[p + 6] * cos2 + b[p + 7] * sin2
             val gyEnc = 0.5f + b[p + 8] * cos1 + b[p + 9] * sin1 + b[p + 10] * cos2 + b[p + 11] * sin2
-            val rHalf = (vNorm.toRawBits() - 0x37FFF000) ushr 13
-            val rVal = Float.fromBits((rHalf shl 13) + 0x38000000)
-            val aEnc = 0.5f + (vNorm - rVal) * 1024f
-            out[sIdx] = rHalf.toShort()
-            out[sIdx + 1] = ((gxEnc.toRawBits() - 0x37FFF000) ushr 13).toShort()
-            out[sIdx + 2] = ((gyEnc.toRawBits() - 0x37FFF000) ushr 13).toShort()
-            out[sIdx + 3] = ((aEnc.toRawBits() - 0x37FFF000) ushr 13).toShort()
+            packHermiteShorts(out, sIdx, vNorm, gxEnc, gyEnc)
             p += BASIS_STRIDE
             sIdx += 4
         }
@@ -568,11 +686,7 @@ internal class LandFieldGrid(val stepDp: Float = LAND_GRID_STEP_DP) {
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
 private class LandFieldBuffer {
     private val grid = LandFieldGrid()
-    private var bytes: ByteBuffer? = null
-    private var shortBuf: ShortBuffer? = null
-    // HWUI wraps mutable bitmaps into SkImage without copying pixels; rotating avoids mutating an in-flight frame.
-    private val bitmaps = arrayOfNulls<Bitmap>(LAND_RING_SIZE)
-    private var slot = 0
+    private val ring = FieldBitmapRing()
     private var lastOriginCellX = Int.MIN_VALUE
     private var lastOriginCellY = Int.MIN_VALUE
     private var lastCos1 = Float.NaN
@@ -587,35 +701,12 @@ private class LandFieldBuffer {
         val cellY = floor(driftY / step).toInt()
         val needW = ceil(widthDp / step).toInt() + 3
         val needH = ceil(heightDp / step).toInt() + 3
-        val dirty = bitmaps[0] == null || needW != grid.gw || needH != grid.gh ||
+        val dirty = !ring.ready || needW != grid.gw || needH != grid.gh ||
             cellX != lastOriginCellX || cellY != lastOriginCellY ||
             cos1 != lastCos1 || sin1 != lastSin1 || cos2 != lastCos2 || sin2 != lastSin2
         if (dirty) {
-            val resized = grid.update(widthDp, heightDp, driftX, driftY, cos1, sin1, cos2, sin2)
-            if (resized || bitmaps[0] == null) {
-                // Drop references without recycle() so SkPixelRef keeps any in-flight RenderThread frame intact.
-                bitmaps.fill(null)
-                val buf = ByteBuffer.allocateDirect(grid.gw * grid.gh * 8).order(ByteOrder.nativeOrder())
-                bytes = buf
-                shortBuf = buf.asShortBuffer()
-                for (i in 0 until LAND_RING_SIZE) {
-                    bitmaps[i] = Bitmap.createBitmap(grid.gw, grid.gh, Bitmap.Config.RGBA_F16).apply { isPremultiplied = false }
-                }
-                slot = 0
-            }
-            val sb = shortBuf!!
-            val bb = bytes!!
-            sb.clear()
-            sb.put(grid.shorts)
-            bb.rewind()
-            val bmp = bitmaps[slot]!!
-            slot = nextLandSlot(slot)
-            bmp.copyPixelsFromBuffer(bb)
-            // Fresh BitmapShader forces Skia to see the updated pixels instead of a cached SkImage snapshot.
-            val landShader = BitmapShader(bmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
-                filterMode = BitmapShader.FILTER_MODE_NEAREST
-            }
-            shader.setInputBuffer("uLand", landShader)
+            grid.update(widthDp, heightDp, driftX, driftY, cos1, sin1, cos2, sin2)
+            ring.upload(shader, "uField", grid.gw, grid.gh, grid.shorts)
             lastOriginCellX = grid.originCellX
             lastOriginCellY = grid.originCellY
             lastCos1 = cos1
@@ -627,13 +718,7 @@ private class LandFieldBuffer {
         shader.setFloatUniform("uLandStep", step)
     }
 
-    fun release() {
-        // Leave pixel storage to SkPixelRef refcounting so a queued RenderThread frame cannot hit a recycled bitmap.
-        bitmaps.fill(null)
-        bytes = null
-        shortBuf = null
-        slot = 0
-    }
+    fun release() = ring.release()
 }
 
 /**
@@ -646,7 +731,7 @@ uniform float uDensity;
 uniform float2 uDrift;
 uniform float2 uLandOrigin;
 uniform float uLandStep;
-uniform shader uLand;
+uniform shader uField;
 uniform float uRise;
 uniform half uLines;
 uniform half2 uLight;
@@ -665,69 +750,7 @@ uniform float4 uHillRot;
 uniform half3 uInk;
 uniform half3 uPale;
 uniform half4 uShape;
-
-// Reconstructs the smooth two-octave land value and gradient from four L1-cached RGBA_F16 grid corners.
-float3 landHermite(float2 q) {
-    float2 g = (q - uLandOrigin) * (1.0 / uLandStep);
-    float2 gi = floor(g);
-    float2 f = g - gi;
-    float2 tc = gi + 0.5;
-    float4 c00 = float4(uLand.eval(tc));
-    float4 c10 = float4(uLand.eval(tc + float2(1.0, 0.0)));
-    float4 c01 = float4(uLand.eval(tc + float2(0.0, 1.0)));
-    float4 c11 = float4(uLand.eval(tc + float2(1.0, 1.0)));
-
-    float f00 = ((c00.r - 0.5) + (c00.a - 0.5) * (1.0 / 1024.0)) * 4.0;
-    float f10 = ((c10.r - 0.5) + (c10.a - 0.5) * (1.0 / 1024.0)) * 4.0;
-    float f01 = ((c01.r - 0.5) + (c01.a - 0.5) * (1.0 / 1024.0)) * 4.0;
-    float f11 = ((c11.r - 0.5) + (c11.a - 0.5) * (1.0 / 1024.0)) * 4.0;
-    float fx00 = (c00.g - 0.5) * 2.0;
-    float fx10 = (c10.g - 0.5) * 2.0;
-    float fx01 = (c01.g - 0.5) * 2.0;
-    float fx11 = (c11.g - 0.5) * 2.0;
-    float fy00 = (c00.b - 0.5) * 2.0;
-    float fy10 = (c10.b - 0.5) * 2.0;
-    float fy01 = (c01.b - 0.5) * 2.0;
-    float fy11 = (c11.b - 0.5) * 2.0;
-
-    float fu = f.x;
-    float fv = f.y;
-    float fu2 = fu * fu;
-    float fv2 = fv * fv;
-    float bu0 = (2.0 * fu - 3.0) * fu2 + 1.0;
-    float bu1 = (3.0 - 2.0 * fu) * fu2;
-    float bu2 = ((fu - 2.0) * fu + 1.0) * fu;
-    float bu3 = (fu - 1.0) * fu2;
-    float bv0 = (2.0 * fv - 3.0) * fv2 + 1.0;
-    float bv1 = (3.0 - 2.0 * fv) * fv2;
-    float bv2 = ((fv - 2.0) * fv + 1.0) * fv;
-    float bv3 = (fv - 1.0) * fv2;
-
-    float r0 = bu0 * f00 + bu1 * f10 + bu2 * fx00 + bu3 * fx10;
-    float r1 = bu0 * f01 + bu1 * f11 + bu2 * fx01 + bu3 * fx11;
-    float dy0 = bu0 * fy00 + bu1 * fy10;
-    float dy1 = bu0 * fy01 + bu1 * fy11;
-    float val = bv0 * r0 + bv1 * r1 + bv2 * dy0 + bv3 * dy1;
-
-    float dbu0 = 6.0 * fu * (fu - 1.0);
-    float dbu1 = -dbu0;
-    float dbu2 = (3.0 * fu - 4.0) * fu + 1.0;
-    float dbu3 = (3.0 * fu - 2.0) * fu;
-    float dbv0 = 6.0 * fv * (fv - 1.0);
-    float dbv1 = -dbv0;
-    float dbv2 = (3.0 * fv - 4.0) * fv + 1.0;
-    float dbv3 = (3.0 * fv - 2.0) * fv;
-
-    float dr0 = dbu0 * f00 + dbu1 * f10 + dbu2 * fx00 + dbu3 * fx10;
-    float dr1 = dbu0 * f01 + dbu1 * f11 + dbu2 * fx01 + dbu3 * fx11;
-    float ddy0 = dbu0 * fy00 + dbu1 * fy10;
-    float ddy1 = dbu0 * fy01 + dbu1 * fy11;
-    float invStep = 1.0 / uLandStep;
-    float gx = (bv0 * dr0 + bv1 * dr1 + bv2 * ddy0 + bv3 * ddy1) * invStep;
-    float gy = (dbv0 * r0 + dbv1 * r1 + dbv2 * dy0 + dbv3 * dy1) * invStep;
-    return float3(val, gx, gy);
-}
-
+$FIELD_HERMITE_AGSL
 // Distance in dp outside a hilltop and its gradient; its bumps fade as the lines leave it.
 // hill.z is crest radius / 1.062; rot is (cos w, sin w). Triple-angle avoids atan/cos.
 float3 outsideGrad(float3 hill, float2 rot, float2 p) {
@@ -800,7 +823,8 @@ half4 main(float2 fragCoord) {
         base = 6.55 - near * (1.0 / 18.0);
         grad = (qa <= qb ? oa.yz : ob.yz) * (-px / 18.0);
     } else {
-        float3 fld = landHermite(q);
+        float invStep = 1.0 / uLandStep;
+        float3 fld = fieldHermite((q - uLandOrigin) * invStep, invStep);
         float level = uRise * fld.x;
         float2 climb = (uRise * px) * fld.yz;
         if (!hasA && !hasB) {
