@@ -162,9 +162,9 @@ private fun pageScrolled(state: LazyListState, over: Float): Float =
 @Composable
 private fun AlbumRings(state: LazyListState, cover: Dp, sideways: Boolean) {
     val color = MaterialTheme.colorScheme.outline
+    val path = MaterialShapes.Cookie9Sided.toPath()
     val atEnd = (LocalLayoutDirection.current == LayoutDirection.Ltr) != sideways
     Spacer(Modifier.fillMaxSize().drawWithCache {
-        val path = MaterialShapes.Cookie9Sided.toPath()
         val side = cover.toPx()
         val middle = Offset(if (sideways) 72.dp.toPx() + side / 2 else 16.dp.toPx() + side / 2, PAGE_TOP.toPx() + side / 2)
         val across = if (atEnd) size.width - middle.x else middle.x
