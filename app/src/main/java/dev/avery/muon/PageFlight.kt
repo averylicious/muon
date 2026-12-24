@@ -2,6 +2,7 @@ package dev.avery.muon
 
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.core.SeekableTransitionState
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Box
@@ -22,6 +23,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -137,6 +139,7 @@ internal class PageFlight(private val scope: CoroutineScope) {
     private var letGo = false
     private var returning by mutableStateOf(false)
     private var motion: Job? = null
+    private var laying: Job? = null
     var titlesSize by mutableStateOf(IntSize.Zero)
     var dp = 1f
     var rtl = false
@@ -170,6 +173,23 @@ internal class PageFlight(private val scope: CoroutineScope) {
         active = true
     }
 
+    /**
+     * Puts the page Back goes to beneath the one in hand. A swipe that comes while that one is still opening finds the page beneath
+     * already faded out by it, and it would stay so: the opening is ended and that page dropped, for a fresh one to come in.
+     */
+    fun layBeneath(pageState: SeekableTransitionState<LibraryPage>) {
+        val from = from ?: return
+        val to = to ?: return
+        laying = scope.launch {
+            if (pageState.currentState != from || pages[to.key] != null) {
+                pageState.snapTo(from)
+                var frames = 0
+                while (pages[to.key] != null && frames++ < LEAVING_FRAMES) withFrameNanos {}
+            }
+            pageState.seekTo(0f, to)
+        }
+    }
+
     fun hold(share: Float, side: Int, drift: Float) {
         motion?.cancel()
         returning = false
@@ -195,12 +215,15 @@ internal class PageFlight(private val scope: CoroutineScope) {
         val job = scope.launch { move() }
         motion = job
         job.join()
+        laying?.cancel()
         return active && !job.isCancelled
     }
 
     fun end() {
         motion?.cancel()
         motion = null
+        laying?.cancel()
+        laying = null
         active = false
         letGo = false
         returning = false
@@ -268,6 +291,8 @@ internal class PageFlight(private val scope: CoroutineScope) {
 }
 
 private val TILE_WORDS = 44.dp
+// At most, for a page that has been let go of to be gone.
+private const val LEAVING_FRAMES = 5
 private const val CARD_FADES_AT = 0.35f
 private val CARD_ELEVATION = 8.dp
 
