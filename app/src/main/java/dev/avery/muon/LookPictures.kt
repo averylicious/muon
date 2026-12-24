@@ -220,9 +220,6 @@ internal fun BackdropPictures(chosen: BackdropStyle, height: Dp, choose: (Backdr
         val drifters = DRIFTERS.map { shapes[it.shape].createOutline(Size(it.radius * 2, it.radius * 2), layoutDirection, this) }
         val hill = wavyCircle(60f, 14f, 27f, 2.3f, 9)
         val rings = List(7) { wavyCircle(60f, 14f, 27f + 9.5f * (it + 1), 1.9f - 0.16f * (it + 1), 9, 0.32f * (it + 1)) }
-        val blot0 = if (style == BackdropStyle.Static) blotBrush(colors.primary, 0.7f, 46f) else null
-        val blot1 = if (style == BackdropStyle.Static) blotBrush(colors.tertiary, 0.5f, 42f) else null
-        val blot2 = if (style == BackdropStyle.Static) blotBrush(colors.primaryContainer, 0.95f, 36f) else null
         onDrawBehind {
             val at = clock.value
             drawRect(ground)
@@ -235,9 +232,9 @@ internal fun BackdropPictures(chosen: BackdropStyle, height: Dp, choose: (Backdr
             }) {
                 when (style) {
                     BackdropStyle.Static -> {
-                        drawBlot(blot0!!, 14f + 9f * swing(at, 10f), 20f + 7f * swing(at, 12f), 46f)
-                        drawBlot(blot1!!, 60f + 8f * swing(at, 12f, 0.4f), 52f + 9f * swing(at, 8f, 0.2f), 42f)
-                        drawBlot(blot2!!, 18f + 7f * swing(at, 8f, 0.7f), 84f + 6f * swing(at, 10f, 0.5f), 36f)
+                        blot(colors.primary, 0.7f, 14f + 9f * swing(at, 10f), 20f + 7f * swing(at, 12f), 46f)
+                        blot(colors.tertiary, 0.5f, 60f + 8f * swing(at, 12f, 0.4f), 52f + 9f * swing(at, 8f, 0.2f), 42f)
+                        blot(colors.primaryContainer, 0.95f, 18f + 7f * swing(at, 8f, 0.7f), 84f + 6f * swing(at, 10f, 0.5f), 36f)
                     }
                     BackdropStyle.Topographic -> Unit
                     BackdropStyle.Shapes -> DRIFTERS.forEachIndexed { i, shape ->
@@ -265,11 +262,8 @@ private fun ripple(phase: Float): Float {
     return if (t < 0.18f) t / 0.18f else (1f - (t - 0.18f) / 0.42f).coerceAtLeast(0f)
 }
 
-private fun blotBrush(color: Color, alpha: Float, radius: Float): Brush =
-    Brush.radialGradient(0f to color.copy(alpha = alpha), 0.45f to color.copy(alpha = alpha * 0.7f), 1f to color.copy(alpha = 0f), center = Offset.Zero, radius = radius)
-
-private fun DrawScope.drawBlot(brush: Brush, x: Float, y: Float, radius: Float) =
-    translate(x, y) { drawCircle(brush, radius, Offset.Zero) }
+private fun DrawScope.blot(color: Color, alpha: Float, x: Float, y: Float, radius: Float) =
+    drawCircle(Brush.radialGradient(0f to color.copy(alpha = alpha), 0.45f to color.copy(alpha = alpha * 0.7f), 1f to color.copy(alpha = 0f), center = Offset(x, y), radius = radius), radius, Offset(x, y))
 
 private const val TAP_SEC = 5f
 internal val CLOSED_LYRICS_PICTURE = 124.dp
@@ -281,68 +275,40 @@ internal fun ClosedLyricsPictures(chosen: ClosedLyrics, choose: (ClosedLyrics) -
     val clock = pictureClock()
     val ground = lerp(colors.surface, colors.primaryContainer, 0.25f)
     PictureChoices(ClosedLyrics.entries, chosen, ::closedLyricsLabel, CLOSED_LYRICS_PICTURE, choose = choose) { choice ->
-        val side = 9.dp.toPx()
-        val wide = size.width - 2 * side
-        val cover = Rect(Offset(side, 8.dp.toPx()), Size(wide, 50.dp.toPx()))
-        val coverEdge = Path().apply { addRoundRect(RoundRect(cover, CornerRadius(9.dp.toPx()))) }
-        val circleRadius = 18.dp.toPx()
-        val circleCenter = Offset(cover.right - 10.dp.toPx(), cover.top + 8.dp.toPx())
-        val wordsCoverX = cover.left + 6.dp.toPx()
-        val wordsCoverY = cover.bottom - 17.dp.toPx()
-        val wordsCoverW = wide - 12.dp.toPx()
-        val titleY = 63.dp.toPx()
-        val seekY = 69.dp.toPx()
-        val thinH = 3.dp.toPx()
-        val middle = size.width / 2f
-        val transportY = 76.dp.toPx()
-        val transportH = 9.dp.toPx()
-        val sideBtnW = 9.dp.toPx()
-        val playBtnW = 14.dp.toPx()
-        val btnOffset = 15.dp.toPx()
-        val tray = size.height - 25.dp.toPx()
-        val trayH = 40.dp.toPx()
-        val trayCorner = CornerRadius(9.dp.toPx())
-        val trayIconY = tray + 7.dp.toPx()
-        val trayIconSize = Size(11.dp.toPx(), 11.dp.toPx())
-        val trayIconCorner = CornerRadius(3.dp.toPx())
-        val trayTextX = side + 16.dp.toPx()
-        val trayTextY = tray + 11.dp.toPx()
-        val fingerStroke = Stroke(1.5.dp.toPx())
         onDrawBehind {
-            // Only Tap animates; leave the other three unread so they draw once instead of 60 fps.
-            val at = if (choice == ClosedLyrics.Tap) clock.value / TAP_SEC % 1f else 0f
+            val at = clock.value / TAP_SEC % 1f
             val moved = when (choice) {
                 ClosedLyrics.Tray, ClosedLyrics.Off -> 0f
                 ClosedLyrics.Cover -> 1f
                 ClosedLyrics.Tap -> ((at - 0.46f) / 0.08f).coerceIn(0f, 1f) - ((at - 0.94f) / 0.06f).coerceIn(0f, 1f)
             }
             drawRect(ground)
+            val side = 9.dp.toPx()
+            val wide = size.width - 2 * side
+            val cover = Rect(Offset(side, 8.dp.toPx()), Size(wide, 50.dp.toPx()))
+            val coverEdge = Path().apply { addRoundRect(RoundRect(cover, CornerRadius(9.dp.toPx()))) }
             drawPath(coverEdge, colors.primaryContainer)
             clipPath(coverEdge) {
-                drawCircle(colors.primary, circleRadius, circleCenter, alpha = 0.4f)
-                if (moved > 0f) drawRect(Color.Black, cover.topLeft, cover.size, alpha = 0.45f * moved)
+                drawCircle(colors.primary, 18.dp.toPx(), Offset(cover.right - 10.dp.toPx(), cover.top + 8.dp.toPx()), alpha = 0.4f)
+                drawRect(Color.Black, cover.topLeft, cover.size, alpha = 0.45f * moved)
             }
-            words(Color.White, wordsCoverX, wordsCoverY, wordsCoverW, moved)
-            strip(colors.onSurface, 0.9f, side, titleY, wide * 0.46f, thinH)
-            strip(colors.onSurface, 0.35f, side, seekY, wide, thinH)
-            strip(colors.primary, 0.5f, middle - btnOffset - sideBtnW / 2f, transportY, sideBtnW, transportH)
-            strip(colors.primary, 1f, middle - playBtnW / 2f, transportY, playBtnW, transportH)
-            strip(colors.primary, 0.5f, middle + btnOffset - sideBtnW / 2f, transportY, sideBtnW, transportH)
-            drawRoundRect(colors.primaryContainer, Offset(0f, tray), Size(size.width, trayH), trayCorner)
+            words(Color.White, cover.left + 6.dp.toPx(), cover.bottom - 17.dp.toPx(), wide - 12.dp.toPx(), moved)
+            strip(colors.onSurface, 0.9f, side, 63.dp.toPx(), wide * 0.46f, 3.dp.toPx())
+            strip(colors.onSurface, 0.35f, side, 69.dp.toPx(), wide, 3.dp.toPx())
+            val middle = size.width / 2f
+            for ((x, w, alpha) in listOf(Triple(-15.dp, 9.dp, 0.5f), Triple(0.dp, 14.dp, 1f), Triple(15.dp, 9.dp, 0.5f)))
+                strip(colors.primary, alpha, middle + x.toPx() - w.toPx() / 2f, 76.dp.toPx(), w.toPx(), 9.dp.toPx())
+            val tray = size.height - 25.dp.toPx()
+            drawRoundRect(colors.primaryContainer, Offset(0f, tray), Size(size.width, 40.dp.toPx()), CornerRadius(9.dp.toPx()))
             val sung = if (choice == ClosedLyrics.Off) 0f else 1f - moved
-            words(colors.onPrimaryContainer, side, trayIconY, wide, sung)
-            val nextAlpha = 0.5f * (1f - sung)
-            if (nextAlpha > 0f) {
-                drawRoundRect(colors.onPrimaryContainer, Offset(side, trayIconY), trayIconSize, trayIconCorner, alpha = nextAlpha)
-                strip(colors.onPrimaryContainer, nextAlpha, trayTextX, trayTextY, wide * 0.45f, thinH)
-            }
+            words(colors.onPrimaryContainer, side, tray + 7.dp.toPx(), wide, sung)
+            drawRoundRect(colors.onPrimaryContainer, Offset(side, tray + 7.dp.toPx()), Size(11.dp.toPx(), 11.dp.toPx()), CornerRadius(3.dp.toPx()), alpha = 0.5f * (1f - sung))
+            strip(colors.onPrimaryContainer, 0.5f * (1f - sung), side + 16.dp.toPx(), tray + 11.dp.toPx(), wide * 0.45f, 3.dp.toPx())
             if (choice == ClosedLyrics.Tap) {
                 val touch = (((at - 0.34f) / 0.06f).coerceIn(0f, 1f) - ((at - 0.46f) / 0.08f).coerceIn(0f, 1f))
-                if (touch > 0f) {
-                    val finger = (9f + 6f * (1f - touch)).dp.toPx()
-                    drawCircle(Color.White, finger, cover.center, alpha = 0.55f * touch)
-                    drawCircle(Color.White, finger, cover.center, alpha = touch, style = fingerStroke)
-                }
+                val finger = (9f + 6f * (1f - touch)).dp.toPx()
+                drawCircle(Color.White, finger, cover.center, alpha = 0.55f * touch)
+                drawCircle(Color.White, finger, cover.center, alpha = touch, style = Stroke(1.5.dp.toPx()))
             }
         }
     }
