@@ -442,7 +442,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
             val onSearchTop = tab == Tab.Search && searchInBar && !searchOpen
             val onLibraryTop = tab == Tab.Library && !rail && openList == null && !artistPage && !albumPage && (!model.offline || offlineGroup == null)
             SideEffect {
-                art.at = if (!connected) ArtAt.Connect else if ((onLibraryTop || onSearchTop) && art.headerFits) ArtAt.Library else ArtAt.Nowhere
+                art.placed = if (!connected) ArtAt.Connect else if ((onLibraryTop || onSearchTop) && art.headerFits) ArtAt.Library else ArtAt.Nowhere
                 art.fold = if (onSearchTop) searchFold else libraryFold
                 art.bounce = appearance.barLook.bounce
                 art.away = model.offline && !asking
@@ -794,7 +794,8 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                     val peek = remember { BackPeek() }
                                     val peekScope = rememberCoroutineScope()
                                     val flight = remember { PageFlight(peekScope) }
-                                    SideEffect { flight.dp = pixelsInDp; flight.rtl = rtl }
+                                    SideEffect { flight.dp = pixelsInDp; flight.rtl = rtl; art.uncovered = flight.uncoversTop && !rail }
+                                    DisposableEffect(Unit) { onDispose { art.uncovered = false } }
                                     // Keyed on the tab as well: a page that left for Search stays gone
                                     // while this tab fades out, and is put right if the tab comes back.
                                     LaunchedEffect(page, tab) {

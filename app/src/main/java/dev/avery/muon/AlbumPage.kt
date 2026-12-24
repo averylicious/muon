@@ -104,7 +104,7 @@ internal fun AlbumFrame(face: AlbumFace?, title: String, facts: List<String>, pl
         val above = LocalAbovePage.current
         val name = albumLabel(face?.title ?: title)
         if (face != null) FlightFaceOf(FlightFace(name, MaterialTheme.typography.displayMedium, artistLabel(displayCredits(face.artist)),
-            colors.background, colors.onBackground, COVER_CORNER) { _, modifier -> Artwork(face.cover, modifier, face.seed) })
+            colors, COVER_CORNER) { _, modifier -> Artwork(face.cover, modifier, face.seed) })
         // Asked for inside the header, so a cover scrolled away has no flight.
         val picture: @Composable () -> Modifier = { face?.let { sharedPicture(albumPictureKey(it.key)) } ?: Modifier }
         val artist: @Composable () -> Unit = credits ?: {

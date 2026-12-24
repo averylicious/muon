@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -49,11 +50,16 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /** What a page's card shows. [corner] is its picture's, or null for a picture with a shape of its own. */
-internal class FlightFace(val title: String, val style: TextStyle, val line: String, val ground: Color, val ink: Color, val corner: Dp?,
-    val picture: @Composable (side: Dp, modifier: Modifier) -> Unit)
+internal class FlightFace(val title: String, val style: TextStyle, val line: String, private val colors: ColorScheme, val corner: Dp?,
+    val picture: @Composable (side: Dp, modifier: Modifier) -> Unit) {
+    val ink get() = colors.onBackground
+
+    /** The page's own ground, lifted off the one beneath as it is [held]: on a dark theme they are the same, and a shadow doesn't show. */
+    fun ground(held: Float): Color = androidx.compose.ui.graphics.lerp(colors.background, colors.surfaceContainerHigh, (held * 2f).coerceIn(0f, 1f))
+}
 
 /** Where one page stands and what of it can fly. */
-internal class FlightPage(private val flight: PageFlight, val page: LibraryPage) {
+internal class FlightPage(val flight: PageFlight, val page: LibraryPage) {
     class Spot(val corner: Dp) { var at: LayoutCoordinates? = null }
 
     private val spots = HashMap<String, Spot>()
@@ -86,6 +92,13 @@ internal fun flightTitle(): Modifier {
     return remember(page) { page?.titleModifier() ?: Modifier }
 }
 
+/** On what a tile says beside its picture: it comes in as the card lands there. [key] is the picture's. */
+@Composable
+internal fun flightWords(key: String): Modifier {
+    val flight = LocalFlightPage.current?.flight?.takeIf { it.active } ?: return Modifier
+    return Modifier.graphicsLayer { if (flight.carries(key)) alpha = 1f - flight.groundAlpha() }
+}
+
 private fun LibraryPage.pictureKey(): String? = when (this) {
     LibraryPage.Top -> null
     is LibraryPage.Album -> albumPictureKey(albumKey)
@@ -113,12 +126,13 @@ internal class PageFlight(private val scope: CoroutineScope) {
     var face: FlightFace? by mutableStateOf(null)
         private set
     private var from: LibraryPage? = null
-    private var to: LibraryPage? = null
+    private var to: LibraryPage? by mutableStateOf(null)
     private var held by mutableFloatStateOf(0f)
     private var closed by mutableFloatStateOf(0f)
     private var drift by mutableFloatStateOf(0f)
     private var side = 1
     private var letGo = false
+    private var returning by mutableStateOf(false)
     private var motion: Job? = null
     var titlesSize by mutableStateOf(IntSize.Zero)
     var dp = 1f
@@ -154,6 +168,7 @@ internal class PageFlight(private val scope: CoroutineScope) {
 
     fun hold(share: Float, side: Int, drift: Float) {
         motion?.cancel()
+        returning = false
         held = share
         this.side = side
         this.drift = drift
@@ -166,7 +181,10 @@ internal class PageFlight(private val scope: CoroutineScope) {
     /** Returns whether it got there, rather than being ended by something else on the way. */
     suspend fun land(): Boolean = glide { animate(closed, 1f, animationSpec = SheetSpring) { value, _ -> closed = value } }
 
-    suspend fun giveBack(): Boolean = glide { animate(held, 0f, animationSpec = SheetSpring) { value, _ -> held = value } }
+    suspend fun giveBack(): Boolean {
+        returning = true
+        return glide { animate(held, 0f, animationSpec = SheetSpring) { value, _ -> held = value } }
+    }
 
     private suspend fun glide(move: suspend () -> Unit): Boolean {
         motion?.cancel()
@@ -181,6 +199,7 @@ internal class PageFlight(private val scope: CoroutineScope) {
         motion = null
         active = false
         letGo = false
+        returning = false
         from = null
         to = null
         face = null
@@ -230,6 +249,11 @@ internal class PageFlight(private val scope: CoroutineScope) {
         return lerp((face?.corner ?: 0.dp).value, home.value, closed) * dp
     }
 
+    /** The Library's front shows beneath, and stays there. */
+    val uncoversTop: Boolean get() = active && !returning && to == LibraryPage.Top
+
+    fun cardGround(): Color? = face?.ground(maxOf(held, closed))
+
     fun isUnder(page: LibraryPage): Boolean = to?.key == page.key
 }
 
@@ -257,7 +281,7 @@ internal fun Modifier.flightPage(flight: PageFlight, page: FlightPage): Modifier
         clip = true
         shadowElevation = CARD_ELEVATION.toPx() * flight.groundAlpha()
     }.drawBehind {
-        val ground = flight.face?.ground
+        val ground = flight.cardGround()
         if (ground != null && flight.card() != null) drawRect(ground, alpha = flight.groundAlpha())
     }.graphicsLayer {
         val card = flight.card() ?: return@graphicsLayer

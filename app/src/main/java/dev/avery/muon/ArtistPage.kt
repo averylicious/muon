@@ -40,7 +40,7 @@ internal fun ArtistPage(artist: LibraryArtist?, name: String, albums: List<Libra
     val playable = artist?.tracks?.any { it.playable } == true && ready
     val colors = MaterialTheme.colorScheme
     if (artist != null) FlightFaceOf(FlightFace(artistLabel(artist.name), MaterialTheme.typography.displayMedium, artistSummary(albums.size, artist.tracks.size),
-        colors.background, colors.onBackground, corner = null) { side, modifier ->
+        colors, corner = null) { side, modifier ->
         ArtistAvatar(artist, side, endpoint, modifier, artistShape(artist.key), covers = 1)
     })
     ArtistFrame(artist?.name ?: name, artist?.let { artistSummary(albums.size, it.tracks.size) }, playable, state, backLabel, back, playAll,
@@ -187,10 +187,11 @@ internal fun AlbumTile(album: LibraryAlbum, pictures: CoverSource?,
     Column(modifier.then(springyClick("Open album", RoundedCornerShape(24.dp), open)).padding(8.dp)) {
         Artwork(albumArt(pictures, album), cover.then(sharedPicture(albumPictureKey(album.key), 16.dp))
             .fillMaxWidth().aspectRatio(1f).clip(COVER_SHAPE), coverSeed(album.title, album.artist))
+        val words = flightWords(albumPictureKey(album.key))
         Text(albumLabel(album.title), style = MaterialTheme.typography.titleSmall, maxLines = 1,
-            overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 2.dp, top = 8.dp))
+            overflow = TextOverflow.Ellipsis, modifier = words.padding(start = 2.dp, top = 8.dp))
         Text(subtitle, overflow = TextOverflow.Ellipsis,
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1, modifier = Modifier.padding(start = 2.dp, bottom = 4.dp))
+            maxLines = 1, modifier = words.padding(start = 2.dp, bottom = 4.dp))
     }
 }

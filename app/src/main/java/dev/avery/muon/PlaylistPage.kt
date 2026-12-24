@@ -59,7 +59,7 @@ internal fun PlaylistPage(playlist: TauonPlaylist, tracks: List<TauonTrack>, end
     val summary = remember(tracks) { albumSummary(tracks) }
     val covers = remember(tracks, endpoint) { playlistCoverTracks(tracks, WALL_COVERS).map { endpoint?.cover(it) } }
     val colors = MaterialTheme.colorScheme
-    FlightFaceOf(FlightFace(playlist.name, MaterialTheme.typography.displayLarge, artistSongCount(playlist.count), colors.background, colors.onBackground, PLAYLIST_TILE_CORNER) { _, modifier ->
+    FlightFaceOf(FlightFace(playlist.name, MaterialTheme.typography.displayLarge, artistSongCount(playlist.count), colors, PLAYLIST_TILE_CORNER) { _, modifier ->
         CoverMosaic(covers.filterNotNull(), modifier)
     })
     BoxWithConstraints(Modifier.fillMaxSize()) {

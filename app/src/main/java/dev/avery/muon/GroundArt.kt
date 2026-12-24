@@ -147,7 +147,11 @@ internal enum class ArtAt { Connect, Library, Nowhere }
  */
 @Stable
 internal class GroundArt {
-    var at by mutableStateOf(ArtAt.Connect)
+    /** Where the screen on show puts it. */
+    var placed by mutableStateOf(ArtAt.Connect)
+    /** Back is uncovering the Library's front, which is not on show yet. */
+    var uncovered by mutableStateOf(false)
+    val at: ArtAt get() = if (uncovered && placed == ArtAt.Nowhere && headerFits) ArtAt.Library else placed
     var step by mutableStateOf(ConnectStep.Looking)
     var loaded by mutableStateOf<Float?>(null)
     var sideways by mutableStateOf(false)
