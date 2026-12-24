@@ -111,4 +111,26 @@ class GroundArtTest {
         assertEquals(after(30), after(120), 0.01f)
         assertTrue(after(60) > 99f)
     }
+
+    @Test fun artMaskSideCoversTheOuterRingAndStaysBounded() {
+        val header = headerPlace(1080f, 1080f)
+        val outer = header.radius * lineRadius((ART_LINES - 1).toFloat())
+        val side = artMaskSide(outer, padPx = 4f)
+        assertTrue("header lines should bake at native 1:1 resolution ($side)", side >= (2f * outer + 8f).toInt())
+        assertTrue(side <= MAX_ART_MASK_SIDE)
+        assertEquals(MAX_ART_MASK_SIDE, artMaskSide(2000f, padPx = 4f))
+        assertEquals(1, artMaskSide(0f, padPx = 0f))
+    }
+
+    @Test fun artMaskReuseAllowsFoldingAndDemandsExactAtRest() {
+        val rest = headerPlace(1080f, 1080f).radius
+        val folded = foldedPlace(headerPlace(1080f, 1080f), 1f, 1080f).radius
+        assertTrue(artMaskFits(rest, rest, exact = true))
+        assertTrue(artMaskFits(folded, rest, exact = false))
+        assertTrue(!artMaskFits(rest, rest * 1.44f, exact = true))
+        assertTrue(!artMaskFits(rest * 1.3f, rest, exact = false))
+        assertTrue(!artMaskFits(0f, rest, exact = false))
+        assertEquals(rest, artMaskBakeRadius(rest, folded, exact = false), 0f)
+        assertEquals(rest * 1.4f, artMaskBakeRadius(rest, rest * 1.4f, exact = false), 0f)
+    }
 }

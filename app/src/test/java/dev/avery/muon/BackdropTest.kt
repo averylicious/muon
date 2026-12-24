@@ -1,6 +1,8 @@
 package dev.avery.muon
 
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -70,5 +72,35 @@ class BackdropTest {
 
     @Test fun theSearchFadeIsBlack() {
         searchFadeStops(0.7f).first.forEach { assertEquals(0, it and 0xFFFFFF) }
+    }
+
+    @Test fun joinedBarsCollapseToOneRoundRect() {
+        val upperRect = Rect(10f, 20f, 924f, 190f)
+        val lowerRect = Rect(10f, 190f, 924f, 383f)
+        val corner = CornerRadius(90f)
+        val upper = RoundRect(Rect(0f, 0f, upperRect.width, upperRect.height), corner, corner, CornerRadius.Zero, CornerRadius.Zero)
+        val lower = RoundRect(Rect(0f, 0f, lowerRect.width, lowerRect.height), CornerRadius.Zero, CornerRadius.Zero, corner, corner)
+        val merged = singleJoinedRoundRect(listOf(lowerRect to lower, upperRect to upper))
+        assertEquals(RoundRect(Rect(10f, 20f, 924f, 383f), corner, corner, corner, corner), merged)
+    }
+
+    @Test fun separateOrNotchedBarsStayCompound() {
+        val corner = CornerRadius(40f)
+        val upperRect = Rect(0f, 0f, 900f, 170f)
+        val lowerRect = Rect(0f, 190f, 900f, 360f)
+        val upper = RoundRect(Rect(0f, 0f, 900f, 170f), corner, corner, CornerRadius.Zero, CornerRadius.Zero)
+        val lower = RoundRect(Rect(0f, 0f, 900f, 170f), CornerRadius.Zero, CornerRadius.Zero, corner, corner)
+        assertNull(singleJoinedRoundRect(listOf(upperRect to upper, lowerRect to lower)))
+        val notchedUpper = RoundRect(Rect(0f, 0f, 900f, 170f), corner, corner, CornerRadius(12f), CornerRadius(12f))
+        assertNull(singleJoinedRoundRect(listOf(upperRect to notchedUpper, Rect(0f, 170f, 900f, 340f) to lower)))
+    }
+
+    @Test fun shadowLayerBoundsClearTheBlurAndDownwardOffset() {
+        val union = Rect(83f, 2000f, 997f, 2363f)
+        val bounds = shadowLayerBounds(union, blurRadiusPx = 63f, offsetYPx = 21f)
+        assertTrue(bounds.left <= 83 - 157)
+        assertTrue(bounds.top <= 2000 - 157)
+        assertTrue(bounds.right >= 997 + 157)
+        assertTrue(bounds.bottom >= 2363 + 157 + 21)
     }
 }

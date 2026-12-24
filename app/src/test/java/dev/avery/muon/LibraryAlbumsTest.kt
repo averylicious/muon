@@ -66,4 +66,18 @@ class LibraryAlbumsTest {
         assertEquals(listOf(true, false, true), AlbumKind.entries.map { it.lists(1) })
         assertEquals(listOf(true, true, false), AlbumKind.entries.map { it.lists(2) })
     }
+
+    @Test fun albumRingsMaskBoundsCoverAbovePageAndOutermostRing() {
+        val (portraitTop, portraitHeight) = albumRingsMaskBounds(abovePx = 145f, middleY = 351f, side = 680f, strokePx = 3.15f)
+        assertEquals(145, portraitTop)
+        assertTrue(portraitHeight >= portraitTop + (351f + 680f * 2.90f * 0.53f + 3.15f).toInt())
+        assertTrue(portraitHeight < 1600)
+
+        val (landscapeTop, landscapeHeight) = albumRingsMaskBounds(abovePx = 98.4f, middleY = 220f, side = 420f, strokePx = 3.15f)
+        assertEquals(99, landscapeTop)
+        assertTrue(landscapeHeight >= landscapeTop + (220f + 420f * 2.90f * 0.53f + 3.15f).toInt())
+
+        assertEquals(0 to 1, albumRingsMaskBounds(abovePx = -10f, middleY = 0f, side = 0f, strokePx = 0f))
+        assertEquals(200 to 4096, albumRingsMaskBounds(abovePx = 200f, middleY = 3000f, side = 2000f, strokePx = 10f))
+    }
 }

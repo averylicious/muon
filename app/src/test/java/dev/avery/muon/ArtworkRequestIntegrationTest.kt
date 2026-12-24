@@ -50,12 +50,16 @@ class ArtworkRequestIntegrationTest {
                 server.release.countDown()
                 assertNull(withTimeout(8_000) { pending.await() })
                 assertNull(disk.read("${server.url}#128", requireNotNull(old.identity)))
+                assertNull(knownCoverSeed(old))
                 val replacement = ArtworkIdentities.request(server.url)
                 val bitmap = withTimeout(8_000) { artworkBitmap(context, replacement) }
                 assertNotNull(bitmap)
+                assertEquals(bitmapSeed(bitmap!!), knownCoverSeed(replacement))
                 assertNotNull(disk.read("${server.url}#128", requireNotNull(replacement.identity)))
                 assertSame(bitmap, artworkBitmap(context, replacement))
                 assertEquals(2, server.requests.get())
+                forgetArtwork(disk)
+                assertNull(knownCoverSeed(replacement))
             } finally { server.release.countDown(); pending.cancelAndJoin() }
         }
     }
@@ -112,6 +116,48 @@ class ArtworkRequestIntegrationTest {
                 }
             }
         } }
+    }
+
+    @Test fun bitmapSeedMatchesFullGridSample() {
+        for ((w, h) in listOf(32 to 32, 128 to 128, 197 to 143)) {
+            val bitmap = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+            val pixels = IntArray(w * h) { i ->
+                val x = i % w
+                val y = i / w
+                if (x < w / 3) hsl((y * 360f / h).mod(360f), 0.85f, 0.5f) else 0xFF707070.toInt()
+            }
+            bitmap.setPixels(pixels, 0, w, 0, 0, w, h)
+            val step = maxOf(1, minOf(w, h) / 48)
+            assertEquals("$w x $h", coverSeed(gridSample(pixels, w, h, step)), bitmapSeed(bitmap))
+        }
+    }
+
+    @Test fun scaleForSeedNormalizesLargerBitmapsTo128PxShorterSide() {
+        val small = android.graphics.Bitmap.createBitmap(128, 128, android.graphics.Bitmap.Config.ARGB_8888)
+        assertSame(small, scaleForSeed(small))
+
+        val wide = android.graphics.Bitmap.createBitmap(512, 384, android.graphics.Bitmap.Config.ARGB_8888)
+        val scaled = scaleForSeed(wide)
+        assertNotSame(wide, scaled)
+        assertEquals(128, minOf(scaled.width, scaled.height))
+        assertEquals(171, maxOf(scaled.width, scaled.height))
+        scaled.recycle()
+
+        // Same cover at 512 px and 128 px yields the same hue and saturation via rememberCoverSeed.
+        val large = android.graphics.Bitmap.createBitmap(512, 512, android.graphics.Bitmap.Config.ARGB_8888)
+        val vivid = hsl(215f, 0.72f, 0.5f)
+        val grey = 0xFF808080.toInt()
+        large.setPixels(IntArray(512 * 512) { i -> if (i % 512 < 256) vivid else grey }, 0, 512, 0, 0, 512, 512)
+        val ref128 = android.graphics.Bitmap.createScaledBitmap(large, 128, 128, true)
+        ArtworkIdentities.publish(mapOf("http://a/512" to "v1", "http://a/128" to "v1"))
+        val req512 = ArtworkIdentities.request("http://a/512")
+        val req128 = ArtworkIdentities.request("http://a/128")
+        rememberCoverSeed(req512, large)
+        rememberCoverSeed(req128, ref128)
+        val (h512, s512) = hueAndSaturation(requireNotNull(knownCoverSeed(req512)))
+        val (h128, s128) = hueAndSaturation(requireNotNull(knownCoverSeed(req128)))
+        assertEquals(h128, h512, 1f)
+        assertEquals(s128, s512, 0.02f)
     }
 
     private fun png() = requireNotNull(javaClass.getResourceAsStream(

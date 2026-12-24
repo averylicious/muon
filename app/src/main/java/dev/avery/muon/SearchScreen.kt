@@ -242,7 +242,7 @@ private fun SearchSuggestions(artists: List<LibraryArtist>, albums: List<Library
             }, { album ->
                 ListItem(onClick = { openAlbum(album) },
                     supportingContent = { Text("Album · ${artistLabel(displayCredits(album.artist))}", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    leadingContent = { Artwork(albumArt(pictures, album), Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)), coverSeed(album.title, album.artist)) },
+                    leadingContent = { Artwork(albumArt(pictures, album), Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)), coverSeed(album.title, album.artist), seedTheme = true) },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.padding(horizontal = 8.dp)

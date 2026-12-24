@@ -1,5 +1,7 @@
 package dev.avery.muon
 
+import android.graphics.Bitmap
+import android.graphics.RectF
 import android.os.PowerManager
 import android.os.SystemClock
 import androidx.compose.foundation.background
@@ -29,14 +31,19 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
@@ -44,6 +51,7 @@ import androidx.graphics.shapes.Morph
 import androidx.lifecycle.compose.LifecycleStartEffect
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.roundToInt
@@ -132,8 +140,25 @@ internal fun artGlide(from: Float, to: Float, dt: Float, near: Float = 0.3f): Fl
     return if (abs(at - to) < near) to else at
 }
 
+private const val HEADER_RADIUS_SHARE = 0.34f
+internal const val MAX_ART_MASK_SIDE = 2048
+
 /** In Library's top right corner. [unit] is the width it is drawn for, which stops growing on wide windows. */
-internal fun headerPlace(width: Float, unit: Float): ArtPlace = ArtPlace(width - 0.067f * unit, 0.103f * unit, 0.34f * unit)
+internal fun headerPlace(width: Float, unit: Float): ArtPlace = ArtPlace(width - 0.067f * unit, 0.103f * unit, HEADER_RADIUS_SHARE * unit)
+
+/** Square ALPHA_8 bitmap side for an art mask reaching [outerRadius] with [padPx] clearance. */
+internal fun artMaskSide(outerRadius: Float, padPx: Float): Int =
+    ceil(2f * outerRadius + 2f * padPx).toInt().coerceIn(1, MAX_ART_MASK_SIDE)
+
+/** Whether a mask baked at [bakedRadius] can be reused for [actualRadius]. With [exact], requires native sharpness. */
+internal fun artMaskFits(actualRadius: Float, bakedRadius: Float, exact: Boolean): Boolean {
+    if (actualRadius <= 0f || bakedRadius <= 0f) return false
+    return if (exact) abs(actualRadius - bakedRadius) <= 1f else (actualRadius / bakedRadius) in 0.55f..1.25f
+}
+
+/** Radius to bake a fresh mask at: [targetRadius] when it fits [actualRadius], otherwise [actualRadius] so a glide does not rebake every frame. */
+internal fun artMaskBakeRadius(targetRadius: Float, actualRadius: Float, exact: Boolean): Float =
+    if (artMaskFits(actualRadius, targetRadius, exact)) targetRadius else actualRadius
 
 /** [folded], 0 to 1, takes the art up and away with Library's bar. */
 internal fun foldedPlace(place: ArtPlace, folded: Float, unit: Float): ArtPlace =
@@ -260,6 +285,7 @@ internal fun GroundArtLayer(art: GroundArt, modifier: Modifier = Modifier) {
     val animate = remember(context) { systemAnimationsOn(context) }
     val power = remember(context) { context.getSystemService(PowerManager::class.java) }
     val shapes by produceState<ArtShapes?>(null) { value = withContext(Dispatchers.Default) { ArtShapes() } }
+    val masks = remember { ArtMasks() }
     val motion = remember { ArtMotion() }
     val ground = colors.background
     // A wallpaper's container colour can be as strong as a button's, too much for a shape this big.
@@ -302,16 +328,39 @@ internal fun GroundArtLayer(art: GroundArt, modifier: Modifier = Modifier) {
             val folded = motion.header * art.fold().coerceIn(0f, 1f)
             val ink = motion.shown * (1f - folded)
             val place = foldedPlace(motion.place ?: return@drawBehind, folded, motion.unit)
-            if (ink > 0f) {
-                for (n in 0 until ART_LINES) {
-                    val at = n + motion.lines
-                    val alpha = lineAlpha(at) * ink * (1f - 0.55f * motion.hollow)
-                    if (alpha <= 0f) continue
-                    val across = 2f * place.radius * lineRadius(at)
-                    // Each a little further round than the last, as contours of one hill never quite repeat.
-                    placed(place, across, motion.seconds * LINES_TURN_DEG_PER_SEC + at * 3f) {
-                        drawPath(drawn.line(lineLobes(at)), colors.primary, alpha = alpha, style = Stroke(1.5.dp.toPx() / across))
+            if (ink > 0f && place.radius > 0f) {
+                val linesOpacity = ink * (1f - 0.55f * motion.hollow)
+                val targetRadius = if (motion.header > 0f) HEADER_RADIUS_SHARE * motion.unit else place.radius
+                val exact = motion.header >= 1f && folded == 0f
+                val strokePx = 1.5.dp.toPx()
+                if (linesOpacity > 0f) {
+                    val drawLines: DrawScope.() -> Unit = {
+                        if (motion.lines == 0f) {
+                            val mask = masks.lines(drawn, targetRadius, place.radius, strokePx, exact)
+                            val half = (mask.worldDiameter * 0.5f) * (place.radius / mask.radius)
+                            masks.dst.set(place.x - half, place.y - half, place.x + half, place.y + half)
+                            masks.paint.color = colors.primary.copy(alpha = colors.primary.alpha * linesOpacity).toArgb()
+                            withTransform({ rotate(motion.seconds * LINES_TURN_DEG_PER_SEC, Offset(place.x, place.y)) }) {
+                                drawIntoCanvas { it.nativeCanvas.drawBitmap(mask.bitmap, null, masks.dst, masks.paint) }
+                            }
+                        } else {
+                            for (n in 0 until ART_LINES) {
+                                val at = n + motion.lines
+                                val alpha = lineAlpha(at) * linesOpacity
+                                if (alpha <= 0f) continue
+                                val across = 2f * place.radius * lineRadius(at)
+                                // Each a little further round than the last, as contours of one hill never quite repeat.
+                                placed(place, across, motion.seconds * LINES_TURN_DEG_PER_SEC + at * 3f) {
+                                    drawPath(drawn.line(lineLobes(at)), colors.primary, alpha = alpha, style = Stroke(strokePx / across))
+                                }
+                            }
+                        }
                     }
+                    // Below top + band, ground paints over the lines opaquely once header reaches 1.
+                    if (motion.header >= 1f) {
+                        val visibleBottom = ((0.56f - 0.28f * folded) * motion.unit + 1f).coerceAtLeast(0f)
+                        clipRect(0f, 0f, size.width, visibleBottom) { drawLines() }
+                    } else drawLines()
                 }
                 // In the header the lines run out above the view buttons.
                 if (motion.header > 0f) {
@@ -320,12 +369,30 @@ internal fun GroundArtLayer(art: GroundArt, modifier: Modifier = Modifier) {
                     translate(top = top) { drawRect(fade, size = Size(size.width, band), alpha = motion.header) }
                     drawRect(ground, Offset(0f, top + band), Size(size.width, size.height - top - band), alpha = motion.header)
                 }
-                placed(place, 2f * place.radius, motion.seconds * SHAPE_TURN_DEG_PER_SEC + 50f * folded) {
-                    val shape = drawn.shape(artLobes(motion.seconds))
-                    if (motion.hollow < 1f) drawPath(shape, fill, alpha = ink * (1f - motion.hollow))
-                    if (motion.hollow > 0f) {
+                val lobes = artLobes(motion.seconds)
+                val shapeAngle = motion.seconds * SHAPE_TURN_DEG_PER_SEC + 50f * folded
+                if (motion.hollow < 1f) {
+                    val shapeAlpha = ink * (1f - motion.hollow)
+                    if (lobes == 1f || lobes == -1f) {
+                        val mask = masks.shape(drawn, lobes, targetRadius, place.radius, exact)
+                        val half = (mask.worldDiameter * 0.5f) * (place.radius / mask.radius)
+                        masks.dst.set(place.x - half, place.y - half, place.x + half, place.y + half)
+                        masks.paint.color = fill.copy(alpha = fill.alpha * shapeAlpha).toArgb()
+                        withTransform({ rotate(shapeAngle, Offset(place.x, place.y)) }) {
+                            drawIntoCanvas { it.nativeCanvas.drawBitmap(mask.bitmap, null, masks.dst, masks.paint) }
+                        }
+                    } else if (abs(lobes) < 0.005f) {
+                        drawCircle(fill, radius = place.radius, center = Offset(place.x, place.y), alpha = shapeAlpha)
+                    } else {
+                        placed(place, 2f * place.radius, shapeAngle) {
+                            drawPath(drawn.shape(lobes), fill, alpha = shapeAlpha)
+                        }
+                    }
+                }
+                if (motion.hollow > 0f) {
+                    placed(place, 2f * place.radius, shapeAngle) {
                         val dp = 1.dp.toPx() / (2f * place.radius)
-                        drawPath(shape, colors.primary, alpha = 0.55f * ink * motion.hollow, style = Stroke(2f * dp, cap = StrokeCap.Round,
+                        drawPath(drawn.shape(lobes), colors.primary, alpha = 0.55f * ink * motion.hollow, style = Stroke(2f * dp, cap = StrokeCap.Round,
                             pathEffect = PathEffect.dashPathEffect(floatArrayOf(7f * dp, 7f * dp))))
                     }
                 }
@@ -396,5 +463,71 @@ private class ArtShapes {
     private companion object {
         /** Neighbouring levels differ by under half a pixel on the largest line. */
         const val LINE_LEVELS = 160
+    }
+}
+
+private class ArtMask(val bitmap: Bitmap, val radius: Float, val worldDiameter: Float, val strokePx: Float)
+
+// Rotating giant paths misses HWUI's path mask cache on every frame; baking the static contour lines
+// and the held cookie shapes into ALPHA_8 masks lets each frame rotate a cached texture on the GPU.
+private class ArtMasks {
+    private var linesMask: ArtMask? = null
+    private var nineMask: ArtMask? = null
+    private var twelveMask: ArtMask? = null
+    val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG)
+    val dst = RectF()
+
+    fun lines(drawn: ArtShapes, targetRadius: Float, actualRadius: Float, strokePx: Float, exact: Boolean): ArtMask {
+        linesMask?.let { if (abs(it.strokePx - strokePx) <= 0.05f && artMaskFits(actualRadius, it.radius, exact)) return it }
+        val wanted = artMaskBakeRadius(targetRadius, actualRadius, exact)
+        val outerRadius = wanted * lineRadius((ART_LINES - 1).toFloat())
+        val pad = strokePx + 4f
+        val worldDiameter = 2f * outerRadius + 2f * pad
+        val side = artMaskSide(outerRadius, pad)
+        val bakeScale = side / worldDiameter
+        val bitmap = Bitmap.createBitmap(side, side, Bitmap.Config.ALPHA_8)
+        val canvas = android.graphics.Canvas(bitmap)
+        val strokePaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            style = android.graphics.Paint.Style.STROKE
+        }
+        val center = side / 2f
+        for (n in 0 until ART_LINES) {
+            val at = n.toFloat()
+            val alpha = lineAlpha(at)
+            if (alpha <= 0f) continue
+            val across = 2f * wanted * lineRadius(at) * bakeScale
+            strokePaint.strokeWidth = (strokePx * bakeScale) / across
+            strokePaint.color = android.graphics.Color.argb((alpha * 255f).roundToInt(), 255, 255, 255)
+            canvas.save()
+            canvas.translate(center - across / 2f, center - across / 2f)
+            canvas.rotate(at * 3f, across / 2f, across / 2f)
+            canvas.scale(across, across)
+            canvas.drawPath(drawn.line(lineLobes(at)).asAndroidPath(), strokePaint)
+            canvas.restore()
+        }
+        return ArtMask(bitmap, wanted, worldDiameter, strokePx).also { linesMask = it }
+    }
+
+    fun shape(drawn: ArtShapes, lobes: Float, targetRadius: Float, actualRadius: Float, exact: Boolean): ArtMask {
+        val isNine = lobes >= 0f
+        (if (isNine) nineMask else twelveMask)?.let { if (artMaskFits(actualRadius, it.radius, exact)) return it }
+        val wanted = artMaskBakeRadius(targetRadius, actualRadius, exact)
+        val pad = 2f
+        val worldDiameter = 2f * wanted + 2f * pad
+        val side = artMaskSide(wanted, pad)
+        val bakeScale = side / worldDiameter
+        val bitmap = Bitmap.createBitmap(side, side, Bitmap.Config.ALPHA_8)
+        val canvas = android.graphics.Canvas(bitmap)
+        val fillPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.WHITE
+        }
+        val center = side / 2f
+        val across = 2f * wanted * bakeScale
+        canvas.save()
+        canvas.translate(center - across / 2f, center - across / 2f)
+        canvas.scale(across, across)
+        canvas.drawPath(drawn.shape(if (isNine) 1f else -1f).asAndroidPath(), fillPaint)
+        canvas.restore()
+        return ArtMask(bitmap, wanted, worldDiameter, 0f).also { if (isNine) nineMask = it else twelveMask = it }
     }
 }

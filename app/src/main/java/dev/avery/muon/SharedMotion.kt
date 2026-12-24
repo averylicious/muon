@@ -21,7 +21,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 @OptIn(ExperimentalSharedTransitionApi::class)
-internal class SharedMotion(val transition: SharedTransitionScope, val visibility: AnimatedVisibilityScope)
+internal data class SharedMotion(val transition: SharedTransitionScope, val visibility: AnimatedVisibilityScope)
 
 /** Null outside the Library's pages and while Back previews one; nothing is shared then. */
 internal val LocalSharedMotion = compositionLocalOf<SharedMotion?> { null }

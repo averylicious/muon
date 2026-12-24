@@ -116,11 +116,11 @@ private fun encodeArtwork(art: Bitmap): ByteArray = ByteArrayOutputStream().use 
 }
 
 /** The mini player's size, so it is usually already in memory. */
-private const val MINI_PLAYER_ARTWORK_SIZE = 128
+internal const val MINI_PLAYER_ARTWORK_SIZE = 128
 
 internal suspend fun artworkBitmap(context: android.content.Context, request: ArtworkRequest): Bitmap? =
     ArtworkIdentities.ifCurrent(request) { artCache.get(request.memoryKey(MINI_PLAYER_ARTWORK_SIZE)) }
-        ?: fetchArtwork(request, MINI_PLAYER_ARTWORK_SIZE, ArtworkStore.disk(context))
+        ?: fetchArtwork(request, MINI_PLAYER_ARTWORK_SIZE, ArtworkStore.disk(context), seedTheme = true)
 
 private class LoadedArtwork(val bitmap: Bitmap, val size: Int)
 
@@ -136,13 +136,21 @@ private fun cachedArtwork(request: ArtworkRequest): LoadedArtwork? {
  * The caller checks memory first. Only a picture that decodes is stored, so a broken response is never
  * kept to be served again; a stored file that no longer decodes is fetched afresh and replaced.
  */
-private suspend fun fetchArtwork(request: ArtworkRequest, size: Int, disk: ArtworkDiskCache): Bitmap? = artworkLoads.withPermit {
+private suspend fun fetchArtwork(request: ArtworkRequest, size: Int, disk: ArtworkDiskCache, seedTheme: Boolean = false): Bitmap? = artworkLoads.withPermit {
     withContext(Dispatchers.IO) {
         val url = request.url
         val key = request.memoryKey(size)
         val identity = request.identity
         val diskKey = if (size >= ARTWORK_ORIGINAL_SIZE) url else "$url#$size"
-        fun keep(art: Bitmap): Bitmap? = ArtworkIdentities.ifCurrent(request) { artCache.put(key, art); art }
+        fun keep(art: Bitmap): Bitmap? = ArtworkIdentities.ifCurrent(request) {
+            artCache.put(key, art)
+            art
+        }?.also {
+            if (seedTheme) {
+                val source = ArtworkIdentities.ifCurrent(request) { artCache.get(request.memoryKey(MINI_PLAYER_ARTWORK_SIZE)) } ?: it
+                rememberCoverSeed(request, source)
+            }
+        }
         // A saved copy's own cover is read from that entry's file and nowhere else, never fetched.
         // A live song's picture never comes from a saved copy: one kept under its number may be another song's.
         if (isSavedCoverUrl(url)) return@withContext OfflineStore.savedCover(url)?.let { decodeArtwork(it, size) }?.let(::keep)
@@ -172,6 +180,7 @@ private suspend fun fetchArtwork(request: ArtworkRequest, size: Int, disk: Artwo
 /** Touches files: call it off the main thread. */
 internal fun forgetArtwork(disk: ArtworkDiskCache) {
     artCache.evictAll()
+    clearKnownCoverSeeds()
     disk.clear()
 }
 
@@ -212,7 +221,7 @@ internal class CoverFrames<T : Any> {
 
 /** [seed] is the album's [coverSeed], for the hills it shows without a picture. */
 @Composable
-internal fun Artwork(url: String?, modifier: Modifier = Modifier, seed: Int = url.hashCode(), mask: ShapeMask? = null) {
+internal fun Artwork(url: String?, modifier: Modifier = Modifier, seed: Int = url.hashCode(), mask: ShapeMask? = null, seedTheme: Boolean = false) {
     val request = url?.let { ArtworkIdentities.request(it) }
     val frames = remember { CoverFrames<ImageBitmap>() }
     // Seeded from the cache during composition so art already decoded draws in the same frame
@@ -233,12 +242,18 @@ internal fun Artwork(url: String?, modifier: Modifier = Modifier, seed: Int = ur
         val effect = this
         var fading = launch { frames.settle(motionMedium()) }
         if (request == null) return@LaunchedEffect
+        if (seedTheme && knownCoverSeed(request) == null) {
+            val existing = ArtworkIdentities.ifCurrent(request) {
+                artCache.get(request.memoryKey(MINI_PLAYER_ARTWORK_SIZE)) ?: cached?.bitmap
+            }
+            if (existing != null) launch(Dispatchers.Default) { rememberCoverSeed(request, existing) }
+        }
         snapshotFlow { artworkSize(side.intValue) }.collectLatest { size ->
             if (size == 0 || frames.size >= size) return@collectLatest
             // A picture growing into a page passes through every size on the way: only the size it
             // settles at is worth decoding.
             if (frames.size > 0) delay(ARTWORK_SETTLE_MS)
-            val art = fetchArtwork(request, size, disk)
+            val art = fetchArtwork(request, size, disk, seedTheme = seedTheme)
             if (art == null) {
                 if (frames.shown.art == null) animate(frames.missing, 1f, animationSpec = motionMedium()) { value, _ -> frames.missing = value }
                 return@collectLatest
