@@ -8,6 +8,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
+import androidx.test.uiautomator.Condition
 import androidx.test.uiautomator.Direction
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
@@ -73,11 +74,11 @@ class BaselineProfileGenerator {
         }
 
         // Search and Settings tabs, so floating/frosted bars and secondary tabs compile ahead of time.
-        show(By.text("Search"), By.text(LIBRARY_COUNTS), "Search")
+        show(By.text(LIBRARY_COUNTS), "Search") { tab("Search").click() }
         scroll()
-        show(By.text("Settings"), By.text("Tauon desktop"), "Settings")
+        show(By.text("Tauon desktop"), "Settings") { tab("Settings").click() }
         scroll()
-        show(By.text("Library"), By.text("Songs"), "Library")
+        show(By.text("Songs"), "Library") { tab("Library").click() }
         choose("Songs")
 
         show(By.desc("Close sheet"), "The song menu") { first("song").longClick() }
@@ -128,6 +129,14 @@ class BaselineProfileGenerator {
 
     // Right after Back, a tap is lost on the page that is still landing.
     private fun choose(name: String) = show(By.text(name), By.text(name).checked(true), name)
+
+    // A tab shows its word or only its icon, depending on the scroll. The page's title can be the same word, higher up.
+    private fun tab(name: String): UiObject2 {
+        val shown = Condition<UiDevice, UiObject2?> { screen ->
+            listOf(By.text(name), By.desc(name)).flatMap { screen.findObjects(mine(it)) }.maxByOrNull { it.visibleBounds.top }
+        }
+        return checkNotNull(device.wait(shown, WAIT)) { "The $name tab did not appear within ${WAIT / 1000} s" }
+    }
 
     // Short pages have nothing to scroll.
     private fun look(back: String, enter: () -> Unit) {
