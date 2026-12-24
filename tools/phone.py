@@ -272,6 +272,15 @@ def home_package(serial):
     return activity.strip().splitlines()[-1].split('/')[0]
 
 
+def open_app(serial, package):
+    """As its icon does, so a running app only comes forward. `monkey` would too, but it turns auto-rotate on."""
+    launcher = '-a android.intent.action.MAIN -c android.intent.category.LAUNCHER'
+    activity = shell(serial, f'cmd package resolve-activity --brief {launcher} {package}').strip().splitlines()[-1]
+    if not activity.startswith(f'{package}/'):
+        raise PhoneError(f'{package} is not installed, or has nothing to open')
+    shell(serial, f'am start {launcher} -f 0x10200000 -n {activity}')
+
+
 def launch(serial, package):
     front = focused_package(serial)
     if front and not front.startswith('dev.avery.muon') and front != home_package(serial):
@@ -279,7 +288,7 @@ def launch(serial, package):
     shell(serial, 'input keyevent KEYCODE_WAKEUP')
     if 'isKeyguardShowing=true' in shell(serial, 'dumpsys window | grep -m1 isKeyguardShowing'):
         raise PhoneError('the phone is locked; ask the user to unlock it')
-    shell(serial, f'monkey -p {package} -c android.intent.category.LAUNCHER 1')
+    open_app(serial, package)
     deadline = time.monotonic() + 15
     while time.monotonic() < deadline:
         if focused_package(serial) == package:

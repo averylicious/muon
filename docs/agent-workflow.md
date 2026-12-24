@@ -77,6 +77,6 @@ Only with the user's go-ahead in the current task ([standing permissions](../AGE
 
   Start at x≈1078 for the right edge or x≈3 for the left. Injected swipes have even timing, so they show how the held, cancelled and committed states look. The user judges how the gesture feels.
 - **Checking the mute:** `python3 tools/phone.py -s <serial> mute` mutes again and reads it back. Volume is kept per output (speaker, Bluetooth), so check before playback if a headset connects mid-test. If it does not take, ask the user.
-- **Reopening Muon:** `adb shell monkey -p <package> -c android.intent.category.LAUNCHER 1` brings the existing task forward. `am start -n …/MainActivity` stacks a second MainActivity with its own state.
+- **Reopening Muon:** `python3 tools/phone.py -s $S launch` brings the existing task forward, as its icon does. Don't use `adb shell monkey` for it: it turns auto-rotate on.
 - **Driving Muon:** `python3 tools/phone.py` launches Muon, taps controls by their label, and saves screenshots with the on-screen UI tree as evidence. The [verify skill](../.claude/skills/verify/SKILL.md) is the recipe, and its [feature map](../.claude/skills/verify/features/README.md) lists every screen's controls and the files that draw them. Any agent can follow both. Reading labels uses UiAutomator, which switches off accessibility services such as the Accessibility Menu; `restore` turns them back on.
 - **Installing:** `versionCode` is the Actions run number, so an older run's APK cannot replace a newer one ([build notes](#build-notes)).

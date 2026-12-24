@@ -12,6 +12,7 @@ import androidx.test.uiautomator.Direction
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -34,6 +35,9 @@ class BaselineProfileGenerator {
     @get:Rule val rule = BaselineProfileRule()
 
     private val device: UiDevice = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+
+    // UiAutomator turns auto-rotate on otherwise, and sideways Muon has another layout.
+    @Before fun holdUpright() = device.setOrientationNatural()
 
     @Test fun generate() {
         check(Build.VERSION.SDK_INT >= 34) {
@@ -59,7 +63,11 @@ class BaselineProfileGenerator {
         scroll()
         visit("Albums", "Back to albums", "The album page")
         visit("Artists", "Back to artists", "The artist page")
-        visit("Playlists", "Back to playlists", "The playlist page")
+        tap(By.text("Playlists"), "Playlists")
+        // A few playlists fit without scrolling, so the tile is found by its Play button, in its cover's corner.
+        val play = need(By.descStartsWith("Play "), "A playlist").visibleBounds
+        device.click(play.left - play.width(), play.top - play.height())
+        look("Back to playlists", "The playlist page")
 
         // Search and Settings tabs, so floating/frosted bars and secondary tabs compile ahead of time.
         tap(By.text("Search"), "The Search tab")
@@ -90,17 +98,17 @@ class BaselineProfileGenerator {
         device.pressBack()
         gone(By.text("Play again next"), "The player's menu")
 
-        // The cover offers both views; each view offers only the other.
+        // Buttons with an icon on the cover, and a switch with words once a view is open.
         tap(By.desc("Up next"), "Up next")
-        gone(By.desc("Up next"), "The cover, after opening Up next,")
+        need(By.hasChild(By.text("Up next")).selected(true), "Up next queue view")
         device.findObjects(By.pkg(TARGET).scrollable(true)).maxByOrNull { it.visibleBounds.area() }?.let { queue ->
             queue.setGestureMargin(device.displayWidth / 5)
             queue.fling(Direction.DOWN)
             queue.fling(Direction.UP)
             device.waitForIdle()
         }
-        tap(By.desc("Lyrics"), "Lyrics")
-        need(By.desc("Up next"), "Lyrics view")
+        tap(By.text("Lyrics"), "Lyrics")
+        need(By.hasChild(By.text("Lyrics")).selected(true), "Lyrics view")
         device.waitForIdle()
         device.pressBack()
         need(By.desc("Lyrics"), "Now Playing, back from Lyrics,")
@@ -124,12 +132,17 @@ class BaselineProfileGenerator {
         tap(By.text(view), view)
         scroll()
         first(view).click()
+        look(back, page)
+        need(By.text(view), "The library, back from ${page.lowercase()},")
+    }
+
+    // Short pages have nothing to scroll.
+    private fun look(back: String, page: String) {
         need(By.desc(back), page)
         device.waitForIdle()
-        scroll()
+        if (device.hasObject(By.pkg(TARGET).scrollable(true))) scroll()
         swipeBack()
         gone(By.desc(back), page)
-        need(By.text(view), "The library, back from ${page.lowercase()},")
     }
 
     // Slow enough to be held on the way, so the page or the player is carried rather than only closed. Needs gesture navigation.
