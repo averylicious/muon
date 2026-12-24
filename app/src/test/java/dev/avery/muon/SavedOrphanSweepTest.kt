@@ -143,13 +143,13 @@ class SavedOrphanSweepTest {
         for ((id, state) in phoneStates) {
             put(phoneIndex, id, id, state)
             art.keepEntry(id, bytes)
-            lyrics.keep(id, "lyrics-$id")
+            lyrics.write(id, "lyrics-$id")
         }
         // Row exists only in the card index (no card folder mounted): its cover and lyrics must stay.
         val cardId = "saved/on-unmounted-card"
         put(cardIndex, cardId, cardId, Download.STATE_COMPLETED)
         art.keepEntry(cardId, bytes)
-        lyrics.keep(cardId, "lyrics-card")
+        lyrics.write(cardId, "lyrics-card")
 
         // Older per-track cover (no entry- prefix) must never be deleted.
         val legacyCover = File(artDir, "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
@@ -160,7 +160,7 @@ class SavedOrphanSweepTest {
         art.keepEntry(orphanId, bytes)
         val orphanTemp = File(artDir, savedEntryName(SAVED_ENTRY_SALT, orphanId) + ".fetch-1.part")
             .apply { writeBytes(byteArrayOf(5)) }
-        lyrics.keep(orphanId, "lyrics-orphan")
+        lyrics.write(orphanId, "lyrics-orphan")
 
         sweepDownloadExtras(database, art, lyrics)
 
@@ -183,7 +183,7 @@ class SavedOrphanSweepTest {
         val lyrics = SavedLyrics(lyricsDir, SAVED_ENTRY_SALT)
         val orphanId = "saved/unverified"
         art.keepEntry(orphanId, bytes)
-        lyrics.keep(orphanId, "lyrics")
+        lyrics.write(orphanId, "lyrics")
 
         val brokenDb = object : androidx.media3.database.DatabaseProvider {
             override fun getWritableDatabase() = throw android.database.sqlite.SQLiteException("Injected DB failure")

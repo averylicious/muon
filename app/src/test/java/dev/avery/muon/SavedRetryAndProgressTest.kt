@@ -234,14 +234,14 @@ class SavedRetryAndProgressTest {
             }
             runCurrent()
             assertEquals(1, polls)
-            advanceTimeBy(SAVE_PROGRESS_POLL_MS)
+            advanceTimeBy(1_000L)
             runCurrent()
             assertEquals(2, polls)
 
             // Screen off / backgrounded: polling must stop completely.
             registry.currentState = Lifecycle.State.CREATED
             runCurrent()
-            advanceTimeBy(SAVE_PROGRESS_POLL_MS * 10)
+            advanceTimeBy(10_000L)
             runCurrent()
             assertEquals(2, polls)
 
