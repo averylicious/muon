@@ -184,6 +184,7 @@ private fun NowPlayingFold(place: SettingsPlace, appearance: AppearanceSettings,
         FoldLabel("Backdrop")
         BackdropPictures(appearance.backdropStyle, height = 88.dp, appearance::chooseBackdropStyle)
         FoldNote(backdropStyleNote(appearance.backdropStyle))
+        if (rememberFastScreen()) SmootherBackdropRow(appearance)
         if (lab.new) {
             FoldLabel("Lyrics on the player")
             ClosedLyricsPictures(lab.closed) { appearance.changePlayerLab(lab.copy(closed = it)) }
@@ -191,6 +192,25 @@ private fun NowPlayingFold(place: SettingsPlace, appearance: AppearanceSettings,
         }
         FoldButton("Preview", Modifier.fillMaxWidth(), onClick = preview)
     }
+}
+
+@Composable
+private fun SmootherBackdropRow(appearance: AppearanceSettings) {
+    val powerSave = rememberPowerSaveMode()
+    var asking by rememberSaveable { mutableStateOf(false) }
+    val usable = appearance.backdropStyle != BackdropStyle.Static && !powerSave
+    val on = usable && appearance.smootherBackdrop
+    SettingsGroup {
+        SettingsRow(index = 0, count = 1, headline = "Smoother backdrop",
+            supporting = smootherBackdropNote(appearance.backdropStyle, appearance.smootherBackdrop, powerSave), enabled = usable,
+            trailing = { Switch(checked = on, onCheckedChange = null, enabled = usable) },
+            toggled = on, onToggle = { if (it) asking = true else appearance.chooseSmootherBackdrop(false) })
+    }
+    if (asking) AlertDialog(onDismissRequest = { asking = false },
+        title = { Text("Use smoother backdrop?") },
+        text = { Text("The backdrop moves more smoothly, but drains the battery faster while Now Playing is open.") },
+        confirmButton = { TextButton(onClick = { asking = false; appearance.chooseSmootherBackdrop(true) }) { Text("Turn on") } },
+        dismissButton = { TextButton(onClick = { asking = false }) { Text("Keep off") } })
 }
 
 @Composable
