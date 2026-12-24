@@ -2,8 +2,8 @@ package dev.avery.muon
 
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.animate
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -236,9 +236,12 @@ internal class PageFlight(private val scope: CoroutineScope) {
 private val TILE_WORDS = 44.dp
 private val CARD_ELEVATION = 8.dp
 
-/** Nothing of its own: [PageFlight] moves both pages, the one it goes back to beneath. */
+/**
+ * [PageFlight] moves both pages itself, the one it goes back to beneath. It never runs this past its start, but an exit that takes some
+ * time is what keeps the leaving page composed until then.
+ */
 internal fun flightTransform(): ContentTransform =
-    ContentTransform(EnterTransition.None, ExitTransition.KeepUntilTransitionsFinished, targetContentZIndex = -1f, sizeTransform = null)
+    ContentTransform(EnterTransition.None, fadeOut(), targetContentZIndex = -1f, sizeTransform = null)
 
 /** Around everything a page draws. */
 internal fun Modifier.flightPage(flight: PageFlight, page: FlightPage): Modifier = when {
