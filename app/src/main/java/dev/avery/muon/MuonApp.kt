@@ -957,27 +957,21 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                                 is LibraryPage.Playlist -> {
                                                     val open = keptWhileLeaving(closing,
                                                         openList?.takeIf { it.id == shown.id })
-                                                    if (open != null) Column {
+                                                    if (open != null) {
                                                         val sourceKey = "playlist:${open.id}"
-                                                        // One playlist keeps its own compact bar: its name is the
-                                                        // heading, and a greeting would be in the way.
-                                                        PlaylistBar(open.name, open.count) { closePage() }
+                                                        val tracks = model.tracksByPlaylist[open.id].orEmpty()
+                                                        val activeIndex = remember(tracks, model.endpoint, song.item?.mediaId,
+                                                            song.occurrenceKey, sourceKey, model.activeQueueOrigin) {
+                                                            activeTrackIndex(tracks, model.endpoint, song.item?.mediaId,
+                                                                song.occurrenceKey, sourceKey, model.activeQueueOrigin)
+                                                        }
                                                         LibraryPane(model.busy, { model.connect() }) {
-                                                            val tracks = model.tracksByPlaylist[open.id].orEmpty()
-                                                            val activeIndex = remember(tracks, model.endpoint, song.item?.mediaId,
-                                                                song.occurrenceKey, sourceKey, model.activeQueueOrigin) {
-                                                                activeTrackIndex(tracks, model.endpoint, song.item?.mediaId,
-                                                                    song.occurrenceKey, sourceKey, model.activeQueueOrigin)
+                                                            PlaylistPage(open, tracks, model.endpoint, activeIndex, listMoving, player != null, model.busy,
+                                                                awake = { art.awake && !art.covered }, saveKey = sourceKey,
+                                                                actions = { actionTrack = it; actionList = tracks; actionSourceKey = sourceKey }, back = { closePage() },
+                                                                playAll = { shuffle -> playbackActions.playAll(tracks, shuffle, sourceKey) }) { track, index ->
+                                                                playbackActions.startQueue(tracks, track, sourceKey, index)
                                                             }
-                                                            TrackList(tracks, model.endpoint, activeIndex, player != null, listMoving, actions = { actionTrack = it; actionList = tracks; actionSourceKey = sourceKey },
-                                                                emptyText = "This playlist is empty. Add local music in Tauon, then refresh.",
-                                                                header = {
-                                                                    item(key = "actions", contentType = "actions") {
-                                                                        PlayAllButtons(player != null && tracks.any { it.playable }, { playbackActions.playAll(tracks, it, sourceKey) }, tracks, model.endpoint,
-                                                                            saveKey = sourceKey)
-                                                                    }
-                                                                },
-                                                                loading = model.busy) { track, index -> playbackActions.startQueue(tracks, track, sourceKey, index) }
                                                         }
                                                     }
                                                 }

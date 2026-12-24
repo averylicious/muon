@@ -2,7 +2,6 @@ package dev.avery.muon
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -149,7 +148,7 @@ internal fun AlbumFrame(face: AlbumFace?, title: String, facts: List<String>, pl
             if (!sideways) item(key = "actions", contentType = "actions") { buttons(PAGE_ACTIONS_PADDING) }
             songs()
         }
-        AlbumBar(state, name, face, playable, backLabel, back) { playAll(false) }
+        PageBar(state, name, playable, backLabel, back, { Artwork(face?.cover, Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)), face?.seed ?: 0) }) { playAll(false) }
     }
 }
 
@@ -185,14 +184,15 @@ private fun AlbumRings(state: LazyListState, cover: Dp, sideways: Boolean) {
 
 private val BAR_HEIGHT = 60.dp
 
-// Back stays; the album's cover, name and Play join it once their own have scrolled away.
+/** Over a page's list. Back stays; the [cover], [name] and Play join it once the list's first item has scrolled away. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun BoxScope.AlbumBar(state: LazyListState, name: String, face: AlbumFace?, playable: Boolean, backLabel: String, back: () -> Unit, play: () -> Unit) {
+internal fun BoxScope.PageBar(state: LazyListState, name: String, playable: Boolean, backLabel: String, back: () -> Unit,
+    cover: @Composable () -> Unit = {}, play: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val above = LocalAbovePage.current
     val gone by remember(state) { derivedStateOf { state.firstVisibleItemIndex > 0 } }
-    val shown by animateFloatAsState(if (gone) 1f else 0f, motionSpatialFull(), label = "album bar")
+    val shown by animateFloatAsState(if (gone) 1f else 0f, motionSpatialFull(), label = "page bar")
     Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(BAR_HEIGHT).drawBehind {
         drawRect(colors.background, Offset(0f, -above.toPx()), Size(size.width, size.height + above.toPx()), alpha = shown)
     }) {
@@ -200,7 +200,7 @@ private fun BoxScope.AlbumBar(state: LazyListState, name: String, face: AlbumFac
             alpha = shown
             translationY = 10.dp.toPx() * (1f - shown)
         }, verticalAlignment = Alignment.CenterVertically) {
-            Artwork(face?.cover, Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)), face?.seed ?: 0)
+            cover()
             Text(name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f).padding(horizontal = 12.dp))
             FilledIconButton(onClick = play, enabled = playable, shape = MaterialShapes.Cookie9Sided.toShape(),
