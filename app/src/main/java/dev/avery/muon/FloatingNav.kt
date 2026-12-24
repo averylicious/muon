@@ -8,7 +8,10 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitHorizontalDragOrCancellation
+import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,13 +42,16 @@ import androidx.compose.runtime.Stable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
@@ -204,22 +210,26 @@ internal fun FloatingTabs(labels: List<String>, selected: Int, select: (Int) -> 
     var held by remember { mutableStateOf(false) }
     val settle = motionBounce<Float>(look.bounce)
     LaunchedEffect(selected) { if (!held) place.animateTo(selected.toFloat(), settle) }
-    val grip by animateFloatAsState(if (held) 1f else 0f, motionSpatial(), label = "grip")
+    val grip = animateFloatAsState(if (held) 1f else 0f, motionSpatial(), label = "grip")
     val corner = TabShape(look.round)
     val dark = colors.background.luminance() < 0.5f
     val typing = search?.open == true
     // Opened by a tap on it, so to be typed in, rather than by a shortcut that brings its own words.
     val tapped = remember { mutableStateOf(false) }
-    val restUntucked = animateFloatAsState(if (search?.chosen == true) 1f else 0f, motionSpatialFull(), label = "search rest").value.coerceIn(0f, 1f)
-    val rest = { restUntucked * (1f - tuck()) }
-    val fieldless by remember(tuck, restUntucked) { derivedStateOf { restUntucked * (1f - tuck()) == 0f } }
-    val untucked by remember(tuck) { derivedStateOf { tuck() == 0f } }
-    val open = animateFloatAsState(if (typing) 1f else 0f, motionSpatialFull(), label = "search open").value.coerceIn(0f, 1f)
+    val restUntucked = animateFloatAsState(if (search?.chosen == true) 1f else 0f, motionSpatialFull(), label = "search rest")
+    val rest = { restUntucked.value.coerceIn(0f, 1f) * (1f - tuck()) }
+    val fieldless by remember(tuck, restUntucked) { derivedStateOf { restUntucked.value.coerceIn(0f, 1f) * (1f - tuck()) == 0f } }
+    val openState = animateFloatAsState(if (typing) 1f else 0f, motionSpatialFull(), label = "search open")
+    val open = { openState.value.coerceIn(0f, 1f) }
     // What is typed must stay readable over a list, however clear the glass is.
-    Surface(color = colors.surfaceContainerHigh.copy(alpha = FIELD_FILL * open), contentColor = colors.onSurface, modifier = modifier.fillMaxWidth()) {
-        Box(Modifier.padding(TABS_PADDING).then(if (look.slide && untucked && !typing) Modifier.slideTabs(labels.size, place, settle,
-            hold = { held = it }, select = { if (it != selected) select(it) }) else Modifier)) {
-            fun widths(total: Dp, folded: Float) = tabWidths(total.value, labels.size, selected, folded, tabHeight().value, search?.index ?: 0, rest(), open)
+    Surface(color = Color.Transparent, contentColor = colors.onSurface,
+        modifier = modifier.fillMaxWidth().drawBehind {
+            val alpha = FIELD_FILL * open()
+            if (alpha > 0f) drawRect(colors.surfaceContainerHigh, alpha = alpha)
+        }) {
+        Box(Modifier.padding(TABS_PADDING).then(if (look.slide && !typing) Modifier.slideTabs(labels.size, place, settle,
+            enabled = { tuck() == 0f }, hold = { held = it }, select = { if (it != selected) select(it) }) else Modifier)) {
+            fun widths(total: Dp, folded: Float) = tabWidths(total.value, labels.size, selected, folded, tabHeight().value, search?.index ?: 0, rest(), open())
             // A cell's width only while the tabs share the capsule evenly, so it fades as they fold.
             Box(Modifier.layout { measurable, constraints ->
                 val (start, width) = dropletAt(place.value, widths(constraints.maxWidth.toDp(), 1f))
@@ -227,10 +237,10 @@ internal fun FloatingTabs(labels: List<String>, selected: Int, select: (Int) -> 
                 layout(droplet.width, droplet.height) { droplet.placeRelative(start.dp.roundToPx(), 0) }
             }.graphicsLayer {
                 // Open, the bar itself is the field.
-                alpha = (1f - only()) * (1f - open)
+                alpha = (1f - only()) * (1f - open())
                 val stretch = if (place.value == place.targetValue) 0f else (abs(place.velocity) / DROPLET_FULL_STRETCH).coerceAtMost(1f)
-                scaleX = 1f + look.bounce * (0.16f * stretch + 0.1f * grip)
-                scaleY = 1f + look.bounce * (0.1f * grip - 0.2f * stretch)
+                scaleX = 1f + look.bounce * (0.16f * stretch + 0.1f * grip.value)
+                scaleY = 1f + look.bounce * (0.1f * grip.value - 0.2f * stretch)
             }
                 .then(LocalLiquidGlass.current?.let {
                     Modifier.backdropPill(group, { innerCorner(tabHeight() + TABS_PADDING * 2, TABS_PADDING, look.round) }, { 1f - only() }).background(pillFill(colors.primary, dark), corner).border(pillRim(it, dark), corner)
@@ -239,7 +249,7 @@ internal fun FloatingTabs(labels: List<String>, selected: Int, select: (Int) -> 
                 labels.forEachIndexed { index, label ->
                     val chosen = index == selected
                     val labelled = look.labels == TabLabels.All || look.labels == TabLabels.Chosen && chosen
-                    val shown by animateFloatAsState(if (labelled) 1f else 0f, motionSpatialFull(), label = "tab label")
+                    val shown = animateFloatAsState(if (labelled) 1f else 0f, motionSpatialFull(), label = "tab label")
                     val asField = { if (index == search?.index) rest() else 0f }
                     // Outside the fades: a fully faded part has no name for a screen reader.
                     Box(Modifier.clip(corner)
@@ -252,7 +262,7 @@ internal fun FloatingTabs(labels: List<String>, selected: Int, select: (Int) -> 
                             }
                             else -> Modifier.selectable(selected = chosen, role = Role.Tab) { if (only() > 0.5f) expand() else select(index) }
                         })) {
-                    Column(Modifier.fillMaxSize().graphicsLayer { alpha = if (chosen) 1f - asField() else (1f - only()) * (1f - open) },
+                    Column(Modifier.fillMaxSize().graphicsLayer { alpha = if (chosen) 1f - asField() else (1f - only()) * (1f - open()) },
                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                         // Over glass the quieter colour is lost on a busy cover; the droplet still marks the chosen tab.
                         val ink = if (chosen || LocalLiquidGlass.current != null) colors.onSurface else colors.onSurfaceVariant
@@ -260,9 +270,9 @@ internal fun FloatingTabs(labels: List<String>, selected: Int, select: (Int) -> 
                             icon(index)
                             Text(label, style = MaterialTheme.typography.labelMedium.overGlass(), maxLines = 1, softWrap = false,
                                 modifier = (if (labelled && fieldless) Modifier else Modifier.clearAndSetSemantics {})
-                                    .graphicsLayer { alpha = (1f - tuck()) * shown * (1f - rest()) }.layout { measurable, constraints ->
+                                    .graphicsLayer { alpha = (1f - tuck()) * shown.value * (1f - rest()) }.layout { measurable, constraints ->
                                     val placeable = measurable.measure(constraints)
-                                    layout(placeable.width, (placeable.height * (1f - tuck()) * shown * (1f - rest())).roundToInt()) { placeable.place(0, 0) }
+                                    layout(placeable.width, (placeable.height * (1f - tuck()) * shown.value * (1f - rest())).roundToInt()) { placeable.place(0, 0) }
                                 })
                         }
                     }
@@ -283,7 +293,7 @@ internal fun FloatingTabs(labels: List<String>, selected: Int, select: (Int) -> 
 }
 
 @Composable
-private fun SearchField(search: SearchTab, open: Float, tapped: MutableState<Boolean>, modifier: Modifier) {
+private fun SearchField(search: SearchTab, open: () -> Float, tapped: MutableState<Boolean>, modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
     val focus = remember { FocusRequester() }
     val style = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface).overGlass()
@@ -305,7 +315,7 @@ private fun SearchField(search: SearchTab, open: Float, tapped: MutableState<Boo
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { search.submit(search.query) }),
                 decorationBox = { field ->
                     Box(contentAlignment = Alignment.CenterStart) {
-                        if (search.query.isEmpty()) Text(search.hint, Modifier.clearAndSetSemantics {}.graphicsLayer { alpha = open },
+                        if (search.query.isEmpty()) Text(search.hint, Modifier.clearAndSetSemantics {}.graphicsLayer { alpha = open() },
                             style = style.copy(color = colors.onSurfaceVariant), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         field()
                     }
@@ -320,9 +330,10 @@ private fun SearchField(search: SearchTab, open: Float, tapped: MutableState<Boo
 // Only the tab the droplet is let go on is chosen, as opening every tab it passes would stutter.
 @Composable
 private fun Modifier.slideTabs(tabs: Int, place: Animatable<Float, AnimationVector1D>, settle: SpringSpec<Float>,
-    hold: (Boolean) -> Unit, select: (Int) -> Unit): Modifier {
+    enabled: () -> Boolean, hold: (Boolean) -> Unit, select: (Int) -> Unit): Modifier {
     val scope = rememberCoroutineScope()
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val canSlide by rememberUpdatedState(enabled)
     val holding by rememberUpdatedState(hold)
     val choose by rememberUpdatedState(select)
     val spring by rememberUpdatedState(settle)
@@ -335,24 +346,39 @@ private fun Modifier.slideTabs(tabs: Int, place: Animatable<Float, AnimationVect
             holding(false)
             scope.launch { place.animateTo(tab.toFloat(), spring, speed) }
         }
-        detectHorizontalDragGestures(
-            onDragStart = {
-                tracker.resetTracking()
-                from = droppedTab(place.targetValue, tabs)
-                at = place.value
-                holding(true)
-            },
-            onDragEnd = {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            if (!canSlide()) return@awaitEachGesture
+            var overSlop = 0f
+            val start = awaitHorizontalTouchSlopOrCancellation(down.id) { change, over ->
+                change.consume()
+                overSlop = over
+            } ?: return@awaitEachGesture
+            tracker.resetTracking()
+            tracker.addPosition(down.uptimeMillis, down.position)
+            from = droppedTab(place.targetValue, tabs)
+            at = place.value
+            holding(true)
+            tracker.addPosition(start.uptimeMillis, start.position)
+            at = (at + inTabs(overSlop)).coerceIn(0f, tabs - 1f)
+            scope.launch { place.snapTo(at) }
+            var lifted = false
+            while (true) {
+                val change = awaitHorizontalDragOrCancellation(start.id) ?: break
+                tracker.addPosition(change.uptimeMillis, change.position)
+                if (change.changedToUpIgnoreConsumed()) { lifted = true; break }
+                val dx = change.positionChange().x
+                change.consume()
+                at = (at + inTabs(dx)).coerceIn(0f, tabs - 1f)
+                scope.launch { place.snapTo(at) }
+            }
+            if (lifted) {
                 val tab = droppedTab(at, tabs)
                 settleOn(tab, inTabs(tracker.calculateVelocity().x))
                 choose(tab)
-            },
-            onDragCancel = { settleOn(from, 0f) },
-        ) { change, amount ->
-            tracker.addPosition(change.uptimeMillis, change.position)
-            change.consume()
-            at = (at + inTabs(amount)).coerceIn(0f, tabs - 1f)
-            scope.launch { place.snapTo(at) }
+            } else {
+                settleOn(from, 0f)
+            }
         }
     }
 }

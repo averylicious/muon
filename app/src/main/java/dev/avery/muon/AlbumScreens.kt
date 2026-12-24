@@ -32,6 +32,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /** Its first track's larger picture, which the disk cache keeps. */
@@ -70,37 +71,44 @@ internal val ALBUM_TILE_INSET = 5.dp
 @Composable
 internal fun <A : Any> AlbumTiles(albums: List<A>, key: (A) -> String, face: (A) -> AlbumFace, songs: (A) -> Int, state: LazyListState,
     even: Boolean = false, leadItems: Int = 0, lead: LazyListScope.() -> Unit = {}, open: (A) -> Unit) {
+    // Isolate maxWidth so greeting-fold height changes skip recomposing the list.
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val mixed = albumColumns(maxWidth.value - 2 * ALBUM_TILE_INSET.value, LocalDensity.current.fontScale)
-        val columns = if (even) evenColumns(mixed) else mixed
-        val rows = remember(albums, columns, even) { mixedRows(albums, columns) { if (even) 0 else songs(it) } }
-        val starts = remember(rows) { rowStarts(rows.map { it.items.size }) }
-        KeepPlace(state, leadItems, starts, columns)
-        // Each tile carries its own padding, so a press lights a box with room around the title; the list's is
-        // smaller to match.
-        LazyColumn(Modifier.fillMaxSize(), state = state,
-            contentPadding = PaddingValues(start = ALBUM_TILE_INSET, end = ALBUM_TILE_INSET, bottom = 8.dp + LocalUnderBars.current)) {
-            lead()
-            itemsIndexed(rows, key = { _, row -> "albums:" + key(row.items.first()) }, contentType = { _, row -> row.kind }) { i, row ->
-                val rowKey = "albums:" + key(row.items.first())
-                @Composable
-                fun Tile(album: A, modifier: Modifier, big: Boolean = false, lower: Boolean = false) =
-                    AlbumTile(face(album), if (big || even) songs(album) else 0, big, modifier) { showWhole(state, rowKey, lower); open(album) }
-                val beside = columns - 2
-                Row(Modifier.fillMaxWidth().then(arriving(state, leadItems + i))) {
-                    if (row.kind == TileRowKind.Plain) {
-                        row.items.forEach { Tile(it, Modifier.weight(1f)) }
-                        if (row.items.size < columns) Spacer(Modifier.weight((columns - row.items.size).toFloat()))
-                    } else {
-                        val big = if (row.kind == TileRowKind.BigStart) 0 else beside
-                        val small = row.items.filterIndexed { i, _ -> i != big }
-                        if (row.kind == TileRowKind.BigStart) Tile(row.items[big], Modifier.weight(2f), big = true)
-                        if (beside > 0) Column(Modifier.weight(beside.toFloat())) {
-                            Row { small.take(beside).forEach { Tile(it, Modifier.weight(1f)) } }
-                            Row { small.drop(beside).forEach { Tile(it, Modifier.weight(1f), lower = true) } }
-                        }
-                        if (row.kind == TileRowKind.BigEnd) Tile(row.items[big], Modifier.weight(2f), big = true)
+        AlbumTilesContent(maxWidth, albums, key, face, songs, state, even, leadItems, lead, open)
+    }
+}
+
+@Composable
+private fun <A : Any> AlbumTilesContent(maxWidth: Dp, albums: List<A>, key: (A) -> String, face: (A) -> AlbumFace, songs: (A) -> Int,
+    state: LazyListState, even: Boolean, leadItems: Int, lead: LazyListScope.() -> Unit, open: (A) -> Unit) {
+    val mixed = albumColumns(maxWidth.value - 2 * ALBUM_TILE_INSET.value, LocalDensity.current.fontScale)
+    val columns = if (even) evenColumns(mixed) else mixed
+    val rows = remember(albums, columns, even) { mixedRows(albums, columns) { if (even) 0 else songs(it) } }
+    val starts = remember(rows) { rowStarts(rows.map { it.items.size }) }
+    KeepPlace(state, leadItems, starts, columns)
+    // Each tile carries its own padding, so a press lights a box with room around the title; the list's is
+    // smaller to match.
+    LazyColumn(Modifier.fillMaxSize(), state = state,
+        contentPadding = PaddingValues(start = ALBUM_TILE_INSET, end = ALBUM_TILE_INSET, bottom = 8.dp + LocalUnderBars.current)) {
+        lead()
+        itemsIndexed(rows, key = { _, row -> "albums:" + key(row.items.first()) }, contentType = { _, row -> row.kind }) { i, row ->
+            val rowKey = "albums:" + key(row.items.first())
+            @Composable
+            fun Tile(album: A, modifier: Modifier, big: Boolean = false, lower: Boolean = false) =
+                AlbumTile(face(album), if (big || even) songs(album) else 0, big, modifier) { showWhole(state, rowKey, lower); open(album) }
+            val beside = columns - 2
+            Row(Modifier.fillMaxWidth().then(arriving(state, leadItems + i))) {
+                if (row.kind == TileRowKind.Plain) {
+                    row.items.forEach { Tile(it, Modifier.weight(1f)) }
+                    if (row.items.size < columns) Spacer(Modifier.weight((columns - row.items.size).toFloat()))
+                } else {
+                    val big = if (row.kind == TileRowKind.BigStart) 0 else beside
+                    val small = row.items.filterIndexed { i, _ -> i != big }
+                    if (row.kind == TileRowKind.BigStart) Tile(row.items[big], Modifier.weight(2f), big = true)
+                    if (beside > 0) Column(Modifier.weight(beside.toFloat())) {
+                        Row { small.take(beside).forEach { Tile(it, Modifier.weight(1f)) } }
+                        Row { small.drop(beside).forEach { Tile(it, Modifier.weight(1f), lower = true) } }
                     }
+                    if (row.kind == TileRowKind.BigEnd) Tile(row.items[big], Modifier.weight(2f), big = true)
                 }
             }
         }
