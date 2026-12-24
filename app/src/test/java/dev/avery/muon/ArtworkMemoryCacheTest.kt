@@ -45,4 +45,12 @@ class ArtworkMemoryCacheTest {
             cache.put(keys[3], bitmap); assertSame(bitmap, cache.get(keys[3]))
         } finally { cache.evictAll(); bitmap.recycle() }
     }
+
+    @Test fun roomForCoversFollowsThePhoneWithinItsLimits() {
+        val mb = 1024L * 1024
+        assertEquals(ARTWORK_MEMORY_BYTES, artworkMemoryBytes(64 * mb))
+        assertEquals(32 * mb, artworkMemoryBytes(256 * mb).toLong())
+        assertEquals(48 * mb, artworkMemoryBytes(384 * mb).toLong())
+        assertEquals(48 * mb, artworkMemoryBytes(Long.MAX_VALUE).toLong())
+    }
 }

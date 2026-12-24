@@ -39,6 +39,7 @@ import okhttp3.Request
 private val artworkLoads = Semaphore(2)
 
 internal const val ARTWORK_MEMORY_BYTES = 12 * 1024 * 1024
+private const val ARTWORK_MEMORY_MAX_BYTES = 48 * 1024 * 1024
 private const val ARTWORK_MEMORY_ENTRY_FLOOR = 32 * 1024
 
 /**
@@ -47,7 +48,7 @@ private const val ARTWORK_MEMORY_ENTRY_FLOOR = 32 * 1024
  * visible/crossfading component may still hold it, including a value shared by several keys.
  */
 internal fun artworkMemoryCache(maxBytes: Int = ARTWORK_MEMORY_BYTES): LruCache<ArtworkMemoryKey, Bitmap> {
-    require(maxBytes in 1..ARTWORK_MEMORY_BYTES)
+    require(maxBytes in 1..ARTWORK_MEMORY_MAX_BYTES)
     return object : LruCache<ArtworkMemoryKey, Bitmap>(maxBytes) {
         override fun sizeOf(key: ArtworkMemoryKey, value: Bitmap): Int {
             val weight = maxOf(value.byteCount, value.allocationByteCount).toLong() +
@@ -59,7 +60,14 @@ internal fun artworkMemoryCache(maxBytes: Int = ARTWORK_MEMORY_BYTES): LruCache<
     }
 }
 
-private val artCache = artworkMemoryCache()
+/** Room to scroll back over covers already seen, for a phone that lets the app use [appLimit] bytes. */
+internal fun artworkMemoryBytes(appLimit: Long): Int =
+    (appLimit / 8).coerceIn(ARTWORK_MEMORY_BYTES.toLong(), ARTWORK_MEMORY_MAX_BYTES.toLong()).toInt()
+
+private val artCache = artworkMemoryCache(artworkMemoryBytes(Runtime.getRuntime().maxMemory()))
+
+/** For when Muon is out of sight and may only be playing: the covers used last stay. */
+internal fun shrinkArtworkMemory() = artCache.trimToSize(ARTWORK_MEMORY_BYTES)
 
 /**
  * Pixels along the shorter side. A few steps keep the memory cache from holding a copy for every pixel a
