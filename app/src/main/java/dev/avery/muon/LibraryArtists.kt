@@ -72,11 +72,24 @@ internal fun artistAlbums(artist: LibraryArtist, albums: List<LibraryAlbum>): Li
  * Songs with no album tag share one group per album artist, so a run of untagged singles gives one
  * cover, not several.
  */
-internal fun artistCoverTracks(artist: LibraryArtist, count: Int): List<TauonTrack> =
-    playlistCoverTracks(artist.tracks.sortedByDescending { it.id }, count)
+internal fun artistCoverTracks(artist: LibraryArtist, count: Int): List<TauonTrack> {
+    if (count <= 0 || artist.tracks.isEmpty()) return emptyList()
+    if (count == 1) return listOf(artist.tracks.maxBy { it.id })
+    return playlistCoverTracks(artist.tracks.sortedByDescending { it.id }, count)
+}
 
-internal fun playlistCoverTracks(tracks: List<TauonTrack>, count: Int): List<TauonTrack> =
-    tracks.distinctBy(::trackAlbumKey).take(count)
+internal fun playlistCoverTracks(tracks: List<TauonTrack>, count: Int): List<TauonTrack> {
+    if (count <= 0 || tracks.isEmpty()) return emptyList()
+    val seen = HashSet<String>(count * 2)
+    val picked = ArrayList<TauonTrack>(count)
+    for (track in tracks) {
+        if (seen.add(trackAlbumKey(track))) {
+            picked += track
+            if (picked.size == count) break
+        }
+    }
+    return picked
+}
 
 /** For Search's header; what is not grouped yet is left out. */
 internal fun libraryCounts(songs: Int, albums: Int?, artists: Int?): String? = if (songs == 0) null else listOfNotNull(artistSongCount(songs),
