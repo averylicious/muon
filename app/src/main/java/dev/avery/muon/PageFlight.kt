@@ -200,7 +200,10 @@ internal class PageFlight(private val scope: CoroutineScope) {
 
     fun commit() { letGo = true }
 
-    fun landsOn(page: LibraryPage): Boolean = active && letGo && page == to
+    /** The page beneath, once the one in hand has been let go of. */
+    val landing: LibraryPage? get() = to.takeIf { active && letGo }
+
+    fun landsOn(page: LibraryPage): Boolean = page == landing
 
     /** Returns whether it got there, rather than being ended by something else on the way. */
     suspend fun land(): Boolean = glide { animate(closed, 1f, animationSpec = SheetSpring) { value, _ -> closed = value } }

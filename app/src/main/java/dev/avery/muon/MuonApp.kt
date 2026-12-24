@@ -813,7 +813,10 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                             if (flight.land()) { pageState.snapTo(page); flight.end() }
                                             return@LaunchedEffect
                                         }
+                                        // Something beneath was tapped before the last page had landed: it is there now.
+                                        val landing = flight.landing
                                         flight.end()
+                                        if (landing != null) pageState.snapTo(landing)
                                         peek.navigate(page, putAway = tab == Tab.Library) {
                                             if (peek.active) pageState.animatePreparedTo(page) else pageState.animateTo(page)
                                         }
@@ -879,8 +882,12 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                         // The pages share their pictures while one replaces another, but not during a Back
                                         // gesture (BackPeek.active, PageFlight).
                                         CompositionLocalProvider(LocalSharedMotion provides if (peek.active || flight.active) null else SharedMotion(shared, this), LocalFlightPage provides flying) {
-                                        Box(Modifier.fillMaxSize().leaving(leaving)
-                                            .then(if (peek.active) Modifier.peekPage(peek, shown, entering, direction) else Modifier).flightPage(flight, flying).padding(top = above)) {
+                                        // In flight only the card itself takes the leaving page's touches, so the page beneath can be used
+                                        // around it, though not before it is let go of.
+                                        val untouchable = leaving || flight.isUnder(shown) && !flight.landsOn(shown)
+                                        Box(Modifier.fillMaxSize().leaving(leaving && !flight.active)
+                                            .then(if (peek.active) Modifier.peekPage(peek, shown, entering, direction) else Modifier).flightPage(flight, flying)
+                                            .leaving(flight.active && untouchable).padding(top = above)) {
                                             when (shown) {
                                                 is LibraryPage.Album -> {
                                                     // By its own key: Back previews an album that is not the open one.
