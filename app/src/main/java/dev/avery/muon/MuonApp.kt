@@ -2,6 +2,7 @@ package dev.avery.muon
 
 import androidx.activity.BackEventCompat
 import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.SeekableTransitionState
 import androidx.compose.animation.core.rememberTransition
@@ -82,6 +83,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -466,7 +468,13 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
             }
             val typingSearch = searchInBar && searchOpen && tab == Tab.Search
             LaunchedEffect(tab, floating, connected, typingSearch) { tucked = false; tuckScroll.reset() }
-            val tuck by animateFloatAsState(if (floating && connected && tucked && !typingSearch) 1f else 0f, motionSpatialFull(), label = "tuck")
+            val mayTuck by rememberUpdatedState(floating && connected && !typingSearch)
+            val tuckAt = remember { Animatable(0f) }
+            // Not read here: [tucked] flips as a list starts to scroll, and would compose the whole app again in that frame.
+            LaunchedEffect(Unit) {
+                snapshotFlow { mayTuck && tucked }.collectLatest { tuckAt.animateTo(if (it) 1f else 0f, motionSpatialFull()) }
+            }
+            val tuck by tuckAt.asState()
             val look = appearance.barLook
             val ime = WindowInsets.ime
             val keyboardUp by remember(ime, navDensity) { derivedStateOf { ime.getBottom(navDensity) > 0 } }
