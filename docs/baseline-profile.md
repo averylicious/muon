@@ -21,7 +21,7 @@ those paths change a lot. Recording never touches Canary or Stable.
    pushes never start it. It uploads `baseline-profile-tools-<sha>` with two debug-signed APKs:
    - `app-benchmark.apk`: **Muon Benchmark** (`dev.avery.muon.benchmark`), Stable's code, unminified and profileable, in its own package;
    - `baselineprofile-benchmark.apk`: the generator (`dev.avery.muon.baselineprofile`), the journeys in `BaselineProfileGenerator.kt`.
-2. On an Android 13+ phone on the same network as Tauon, with the user's go-ahead for device access.
+2. On an Android 14+ phone with gesture navigation, on the same network as Tauon, with the user's go-ahead for device access.
    Install Muon Benchmark, open it once and connect it to Tauon, typing the address if the scan finds
    nothing (it didn't on 2026-09-27). The recording starts from the library, not the Connect screen.
    ```bash

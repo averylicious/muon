@@ -15,16 +15,18 @@ import androidx.test.uiautomator.Until
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.util.regex.Pattern
 
 // "Muon Benchmark": the app's benchmark build, in a package of its own.
 private const val TARGET = "dev.avery.muon.benchmark"
 private const val LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
 private const val WAIT = 10_000L
 private const val PLAYBACK = 30_000L
+private val LIBRARY_COUNTS = Pattern.compile("[\\d,.]+ songs?, .*artists?")
 
 /**
- * Records Muon's Baseline Profile from cold start, library browsing, Search, Settings, Now Playing,
- * Up next, and Lyrics. Every step asserts its destination so a skipped journey fails the run.
+ * Records Muon's Baseline Profile from cold start, library browsing, Search, Settings, the menus, Now Playing,
+ * Up next, Lyrics and the Back gestures. Every step asserts its destination so a skipped journey fails the run.
  * Media volume should be muted first.
  */
 @RunWith(AndroidJUnit4::class)
@@ -57,44 +59,55 @@ class BaselineProfileGenerator {
         scroll()
         visit("Albums", "Back to albums", "The album page")
         visit("Artists", "Back to artists", "The artist page")
+        visit("Playlists", "Back to playlists", "The playlist page")
 
         // Search and Settings tabs, so floating/frosted bars and secondary tabs compile ahead of time.
-        tap("Search")
-        need(By.text("Search songs, artists, albums"), "Search")
+        tap(By.text("Search"), "The Search tab")
+        need(By.text(LIBRARY_COUNTS), "Search")
         scroll()
-        tap("Settings")
-        need(By.text("Connection"), "Settings")
+        tap(By.text("Settings"), "The Settings tab")
+        need(By.text("Tauon desktop"), "Settings")
         scroll()
-        tap("Library")
-        need(By.text("Songs"), "Library")
+        tap(By.text("Library"), "The Library tab")
+        tap(By.text("Songs"), "Songs")
+
+        first("song").longClick()
+        need(By.desc("Close sheet"), "The song menu")
+        device.waitForIdle()
+        device.pressBack()
+        gone(By.desc("Close sheet"), "The song menu")
 
         // Start a song, open Now Playing via the mini player, visit Up next and Lyrics, then pause and close.
-        tap("Songs")
-        openFirst("song")
+        first("song").click()
         need(By.desc("Pause"), "Pause, after starting a song,", PLAYBACK)
         val mini = need(By.descStartsWith("Mini-player"), "The mini-player").visibleBounds
         device.click(mini.left + mini.width() / 3, mini.centerY())
         need(By.desc("Collapse the player"), "Now Playing")
 
-        tap("Up next")
-        need(By.hasChild(By.text("Up next")).selected(true), "Up next queue view")
+        tap(By.desc("More options for this song"), "The player's menu button")
+        need(By.text("Play again next"), "The player's menu")
+        device.waitForIdle()
+        device.pressBack()
+        gone(By.text("Play again next"), "The player's menu")
+
+        // The cover offers both views; each view offers only the other.
+        tap(By.desc("Up next"), "Up next")
+        gone(By.desc("Up next"), "The cover, after opening Up next,")
         device.findObjects(By.pkg(TARGET).scrollable(true)).maxByOrNull { it.visibleBounds.area() }?.let { queue ->
             queue.setGestureMargin(device.displayWidth / 5)
             queue.fling(Direction.DOWN)
             queue.fling(Direction.UP)
             device.waitForIdle()
         }
-
-        tap("Lyrics")
-        need(By.hasChild(By.text("Lyrics")).selected(true), "Lyrics view")
+        tap(By.desc("Lyrics"), "Lyrics")
+        need(By.desc("Up next"), "Lyrics view")
         device.waitForIdle()
         device.pressBack()
-        gone(By.hasChild(By.text("Lyrics")).selected(true), "Lyrics view")
-        need(By.desc("Collapse the player"), "Now Playing, back from Lyrics,")
+        need(By.desc("Lyrics"), "Now Playing, back from Lyrics,")
 
         check(pause()) { "Now Playing had no Pause button" }
         gone(By.desc("Pause"), "Pause, after pausing,")
-        device.pressBack()
+        swipeBack()
         gone(By.desc("Collapse the player"), "Now Playing")
     }
 
@@ -108,25 +121,35 @@ class BaselineProfileGenerator {
     }
 
     private fun visit(view: String, back: String, page: String) {
-        tap(view); scroll(); openFirst(view)
+        tap(By.text(view), view)
+        scroll()
+        first(view).click()
         need(By.desc(back), page)
-        device.pressBack()
+        device.waitForIdle()
+        scroll()
+        swipeBack()
         gone(By.desc(back), page)
         need(By.text(view), "The library, back from ${page.lowercase()},")
     }
 
+    // Slow enough to be held on the way, so the page or the player is carried rather than only closed. Needs gesture navigation.
+    private fun swipeBack() {
+        val y = device.displayHeight / 2
+        device.swipe(0, y, device.displayWidth * 2 / 3, y, 60)
+        device.waitForIdle()
+    }
+
     // Topmost row or tile in the main list, skipping the sort-order button.
-    private fun openFirst(what: String) {
+    private fun first(what: String): UiObject2 {
         val minimumHeight = 40 * InstrumentationRegistry.getInstrumentation().context.resources.displayMetrics.density
         val rows = list().findObjects(By.clickable(true).enabled(true))
             .filter { it.visibleBounds.height() >= minimumHeight }
             .filterNot { it.contentDescription?.startsWith("Order:") == true }
-        checkNotNull(rows.minByOrNull { it.visibleBounds.top }) { "No $what to open in the list" }.click()
-        device.waitForIdle()
+        return checkNotNull(rows.minByOrNull { it.visibleBounds.top }) { "No $what to open in the list" }
     }
 
-    private fun tap(text: String) {
-        need(By.text(text), "The $text button").click()
+    private fun tap(selector: BySelector, what: String) {
+        need(selector, what).click()
         device.waitForIdle()
     }
 
