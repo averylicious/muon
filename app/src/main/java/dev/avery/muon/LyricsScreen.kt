@@ -6,13 +6,16 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateTo
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.drawText
+import androidx.compose.ui.unit.offset
 import androidx.compose.ui.unit.sp
+import kotlin.math.ceil
 import kotlin.math.roundToInt
 import android.os.SystemClock
 import androidx.compose.foundation.clickable
@@ -314,11 +317,12 @@ private fun SyncedLines(lines: List<LyricLine>, credit: String, position: () -> 
                                 scaleX = size; scaleY = size * flat
                                 this.alpha = if (sung && flight?.carries(i) == true) 0f else alpha
                                 translationY = gather(distance)
+                                compositingStrategy = if (sings) CompositingStrategy.Auto else CompositingStrategy.ModulateAlpha
                             }
                         }
                     }
                     .then(flight?.inOpen(i) ?: Modifier)
-                    .blur(blur.dp, BlurredEdgeTreatment.Unbounded)
+                    .cachedBlur(blur.dp)
                     .drawWithContent {
                         drawContent()
                         val laid = rows
@@ -336,6 +340,28 @@ private fun SyncedLines(lines: List<LyricLine>, credit: String, position: () -> 
         }
     }
 }
+
+/** Padding around a cached blur layer so an unbounded Gaussian tail (3 sigma) is not clipped. */
+internal fun blurBleedPx(radiusPx: Float): Int = if (radiusPx <= 0f) 0 else ceil(radiusPx * 3f).toInt()
+
+// Caches the blurred result in an outer offscreen layer so moving backdrops do not re-run BlurEffect every frame.
+private fun Modifier.cachedBlur(radius: Dp): Modifier = if (radius <= 0.dp) this else this
+    .layout { measurable, constraints ->
+        val pad = blurBleedPx(radius.toPx())
+        val layer = measurable.measure(constraints.offset(pad * 2, pad * 2))
+        layout((layer.width - pad * 2).coerceAtLeast(0), (layer.height - pad * 2).coerceAtLeast(0)) {
+            layer.place(-pad, -pad)
+        }
+    }
+    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+    .layout { measurable, constraints ->
+        val pad = blurBleedPx(radius.toPx())
+        val content = measurable.measure(constraints.offset(-pad * 2, -pad * 2))
+        layout(content.width + pad * 2, content.height + pad * 2) {
+            content.place(pad, pad)
+        }
+    }
+    .blur(radius, BlurredEdgeTreatment.Unbounded)
 
 @Composable
 private fun SyncedLyricsHint(turnOn: () -> Unit, close: () -> Unit) {
