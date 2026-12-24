@@ -861,7 +861,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                     SharedTransitionLayout {
                                     val shared = this
                                     pageTransition.AnimatedContent(Modifier.reachingUp(above), contentKey = { it.key },
-                                        transitionSpec = { if (flight.active) flightTransform() else libraryPageTransform(shift, backGesture = peek.active) }) { shown ->
+                                        transitionSpec = { if (flight.active) flightTransform(flight.underDepth) else libraryPageTransform(shift, backGesture = peek.active) }) { shown ->
                                         val flying = remember(shown.key) { flight.page(shown) }
                                         DisposableEffect(flying) { onDispose { flight.forget(flying) } }
                                         val leaving = transition.targetState != EnterExitState.Visible

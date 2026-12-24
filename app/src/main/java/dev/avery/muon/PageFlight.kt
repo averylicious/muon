@@ -59,7 +59,7 @@ internal class FlightFace(val title: String, val style: TextStyle, val line: Str
 }
 
 /** Where one page stands and what of it can fly. */
-internal class FlightPage(val flight: PageFlight, val page: LibraryPage) {
+internal class FlightPage(val flight: PageFlight, val page: LibraryPage, val depth: Float) {
     class Spot(val corner: Dp) { var at: LayoutCoordinates? = null }
 
     private val spots = HashMap<String, Spot>()
@@ -127,6 +127,9 @@ internal class PageFlight(private val scope: CoroutineScope) {
         private set
     private var from: LibraryPage? = null
     private var to: LibraryPage? by mutableStateOf(null)
+    /** A page keeps the depth it came in at, so each one Back uncovers goes below the last. */
+    var underDepth = 0f
+        private set
     private var held by mutableFloatStateOf(0f)
     private var closed by mutableFloatStateOf(0f)
     private var drift by mutableFloatStateOf(0f)
@@ -138,7 +141,7 @@ internal class PageFlight(private val scope: CoroutineScope) {
     var dp = 1f
     var rtl = false
 
-    fun page(page: LibraryPage): FlightPage = pages.getOrPut(page.key) { FlightPage(this, page) }
+    fun page(page: LibraryPage): FlightPage = pages.getOrPut(page.key) { FlightPage(this, page, if (active && isUnder(page)) underDepth else 0f) }
 
     fun forget(page: FlightPage) { pages.remove(page.page.key, page) }
 
@@ -163,6 +166,7 @@ internal class PageFlight(private val scope: CoroutineScope) {
         this.from = from
         this.to = to
         face = pages[from.key]?.face
+        underDepth = (pages[from.key]?.depth ?: 0f) - 1f
         active = true
     }
 
@@ -264,8 +268,8 @@ private val CARD_ELEVATION = 8.dp
  * [PageFlight] moves both pages itself, the one it goes back to beneath. It never runs this past its start, but an exit that takes some
  * time is what keeps the leaving page composed until then.
  */
-internal fun flightTransform(): ContentTransform =
-    ContentTransform(EnterTransition.None, fadeOut(), targetContentZIndex = -1f, sizeTransform = null)
+internal fun flightTransform(depth: Float): ContentTransform =
+    ContentTransform(EnterTransition.None, fadeOut(), targetContentZIndex = depth, sizeTransform = null)
 
 /** Around everything a page draws. */
 internal fun Modifier.flightPage(flight: PageFlight, page: FlightPage): Modifier = when {
