@@ -1,13 +1,17 @@
 package dev.avery.muon
 
 import android.content.SharedPreferences
+import android.graphics.Bitmap
+import android.graphics.BitmapShader
 import android.graphics.RuntimeShader
+import android.graphics.Shader
 import android.os.Build
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.ColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -29,6 +33,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.util.lerp
 import kotlinx.coroutines.flow.first
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.ShortBuffer
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -288,6 +295,8 @@ private fun Hills(clock: BackdropClock, colors: ColorScheme, look: HillLook, opa
     val motion = remember { HillMotion() }
     val trail = remember { KickTrail() }
     val kicks = remember { FloatArray(RIPPLE_SLOTS) }
+    val landField = remember { LandFieldBuffer() }
+    DisposableEffect(landField) { onDispose { landField.release() } }
     var screen by remember { mutableStateOf(Size.Zero) }
     val density = LocalDensity.current.density
     var moved by remember { mutableLongStateOf(0L) }
@@ -337,14 +346,18 @@ private fun Hills(clock: BackdropClock, colors: ColorScheme, look: HillLook, opa
         onDrawBehind {
             moved
             screen = dp
+            if (dp.width <= 0f || dp.height <= 0f) return@onDrawBehind
             if (!animate) motion.settle(tops(), open)
             val t = clock.phase
             val kick = clock.accent * look.kick
             trail.add(clock.frameNanos, kick)
             if (look.ripple) trail.read(clock.frameNanos, kicks) else kicks.fill(kick)
-            shader.setFloatUniform("uDrift", t * LAND_DP_PER_SEC, -0.4f * t * LAND_DP_PER_SEC)
-            shader.setFloatUniform("uTurn", wrapTurns(t.toDouble() * LAND_TURN_PER_SEC),
+            val driftX = t * LAND_DP_PER_SEC
+            val driftY = -0.4f * t * LAND_DP_PER_SEC
+            landField.bind(shader, dp.width, dp.height, driftX, driftY,
+                wrapTurns(t.toDouble() * LAND_TURN_PER_SEC),
                 wrapTurns(1.3 * t.toDouble() * LAND_TURN_PER_SEC))
+            shader.setFloatUniform("uDrift", driftX, driftY)
             shader.setFloatUniform("uRise", LAND_LEVELS * hillRise(clock.macro, pulsing) * (1f - 0.35f * motion.reading))
             shader.setFloatUniform("uLines", strength * (1f - 0.3f * motion.reading))
             shader.setFloatUniform("uKicks0", kicks[0], kicks[1], kicks[2], kicks[3])
@@ -382,23 +395,219 @@ private const val LAND_DP_PER_SEC = 3.2f
 private const val LAND_TURN_PER_SEC = 0.045f
 private const val LAND_LEVELS = 6.6f
 private const val HILL_CREST_SCALE = 1.062f
+internal const val LAND_GRID_STEP_DP = 12f
 
-/** Wraps [radians] to turns in [0, 1) so the shader's gradient phase stays bounded over long sessions. */
+/** Wraps [radians] to turns in [0, 1) so the gradient phase stays bounded over long sessions. */
 internal fun wrapTurns(radians: Double): Float {
     val turns = (radians / (2.0 * PI)) % 1.0
     val wrapped = (if (turns < 0.0) turns + 1.0 else turns).toFloat()
     return if (wrapped >= 1f) 0f else wrapped
 }
 
+/** Round-to-nearest-even IEEE-754 float32 to binary16. */
+internal fun floatToHalf(value: Float): Short {
+    val bits = value.toRawBits()
+    val sign = (bits ushr 16) and 0x8000
+    val exp = ((bits ushr 23) and 0xFF) - 127
+    val mant = bits and 0x7FFFFF
+    if (exp == 128) return (sign or 0x7C00 or if (mant != 0) 0x0200 else 0).toShort()
+    if (exp > 15) return (sign or 0x7C00).toShort()
+    if (exp < -24) return sign.toShort()
+    if (exp < -14) {
+        val shift = -14 - exp
+        val sig = (mant or 0x800000) ushr (shift + 13)
+        return (sign or sig).toShort()
+    }
+    var hExp = exp + 15
+    var hMant = mant ushr 13
+    val roundBit = (mant ushr 12) and 1
+    val sticky = mant and 0xFFF
+    if (roundBit != 0 && (sticky != 0 || (hMant and 1) != 0)) {
+        hMant++
+        if (hMant == 0x400) {
+            hMant = 0
+            hExp++
+            if (hExp >= 31) return (sign or 0x7C00).toShort()
+        }
+    }
+    return (sign or (hExp shl 10) or hMant).toShort()
+}
+
+/** IEEE-754 binary16 to float32. */
+internal fun halfToFloat(half: Short): Float {
+    val h = half.toInt() and 0xFFFF
+    val sign = (h and 0x8000) shl 16
+    val exp = (h ushr 10) and 0x1F
+    val mant = h and 0x3FF
+    val bits = when (exp) {
+        0 -> if (mant == 0) sign else {
+            var m = mant
+            var e = -14
+            while ((m and 0x400) == 0) { m = m shl 1; e-- }
+            sign or ((e + 127) shl 23) or ((m and 0x3FF) shl 13)
+        }
+        31 -> sign or 0x7F800000 or (mant shl 13)
+        else -> sign or ((exp + 112) shl 23) or (mant shl 13)
+    }
+    return Float.fromBits(bits)
+}
+
+private fun mod289(x: Float): Float = x - floor(x * (1f / 289f)) * 289f
+private fun permute(x: Float): Float = mod289(((x * 34f) + 10f) * x)
+
+private fun sinHalfPiPoly(t: Float): Float {
+    val t2 = t * t
+    return t * (1.5707910f + t2 * (-0.6458927f + t2 * (0.0794340f - 0.0043329f * t2)))
+}
+
+private fun evalLandOctave(px: Float, py: Float, turnTurns: Float, out: FloatArray, offset: Int) {
+    val sk = (px + py) * 0.3660254f
+    val ix0 = floor(px + sk)
+    val iy0 = floor(py + sk)
+    val un = (ix0 + iy0) * 0.21132487f
+    val ax = px - ix0 + un
+    val ay = py - iy0 + un
+    val sx = if (ax > ay) 1f else 0f
+    val sy = 1f - sx
+    val bx = ax - sx + 0.21132487f
+    val by = ay - sy + 0.21132487f
+    val cx = ax - 0.57735026f
+    val cy = ay - 0.57735026f
+    val ix = mod289(ix0)
+    val iy = mod289(iy0)
+    var v = 0f
+    var dx = 0f
+    var dy = 0f
+    for (k in 0..2) {
+        val x = when (k) { 0 -> ax; 1 -> bx; else -> cx }
+        val y = when (k) { 0 -> ay; 1 -> by; else -> cy }
+        val w = 0.5f - x * x - y * y
+        if (w <= 0f) continue
+        val ox = when (k) { 0 -> 0f; 1 -> sx; else -> 1f }
+        val oy = when (k) { 0 -> 0f; 1 -> sy; else -> 1f }
+        val h = permute(permute(iy + oy) + ix + ox)
+        val sgn = 1f - 2f * (h - 2f * floor(h * 0.5f))
+        val rawU = h * (1f / 289f) + turnTurns * sgn
+        val uc = rawU - floor(rawU)
+        val us = (uc + 0.75f).let { it - floor(it) }
+        val gx = sinHalfPiPoly(4f * abs(uc - 0.5f) - 1f)
+        val gy = sinHalfPiPoly(4f * abs(us - 0.5f) - 1f)
+        val w3 = w * w * w
+        val w4 = w3 * w
+        val d = gx * x + gy * y
+        v += w4 * d
+        dx += w4 * gx - 8f * w3 * d * x
+        dy += w4 * gy - 8f * w3 * d * y
+    }
+    out[offset] = 130f * v
+    out[offset + 1] = 130f * dx
+    out[offset + 2] = 130f * dy
+}
+
 /**
- * Heights are in contour levels: a line runs wherever one is whole. The land is two octaves of simplex noise
- * whose gradients turn in place, which gives its slope exactly, so a pixel needs no neighbours' noise. Beside a
- * hilltop only the distance from it counts, so no line can touch it.
+ * Evaluates the two-octave land field on a world-anchored grid into [out] as RGBA_F16 shorts.
+ * All four channels are biased into [0.15, 0.85] so no channel is negative or zero: R+A/1024 carries a
+ * 21-bit Dekker split of the value, and G/B carry step-scaled partial derivatives for bicubic Hermite.
+ */
+internal fun fillLandGrid(out: ShortArray, gw: Int, gh: Int, originX: Float, originY: Float,
+    stepDp: Float, turn1: Float, turn2: Float) {
+    val tmp = FloatArray(6)
+    var idx = 0
+    for (gy in 0 until gh) {
+        val qy = originY + gy * stepDp
+        val p1y = qy * (1.1f / 390f)
+        val p2y = qy * (1f / 190f) - 1.7f
+        for (gx in 0 until gw) {
+            val qx = originX + gx * stepDp
+            evalLandOctave(qx * (1f / 390f), p1y, turn1, tmp, 0)
+            evalLandOctave(qx * (1f / 190f) + 3.3f, p2y, turn2, tmp, 3)
+            val v = 0.75f * tmp[0] + 0.25f * tmp[3]
+            val dfx = (0.75f * (1f / 390f) * tmp[1] + 0.25f * (1f / 190f) * tmp[4]) * stepDp
+            val dfy = (0.75f * (1.1f / 390f) * tmp[2] + 0.25f * (1f / 190f) * tmp[5]) * stepDp
+            val vNorm = v * 0.25f + 0.5f
+            val rHalf = floatToHalf(vNorm)
+            val aHalf = floatToHalf(0.5f + (vNorm - halfToFloat(rHalf)) * 1024f)
+            out[idx] = rHalf
+            out[idx + 1] = floatToHalf(dfx * 0.5f + 0.5f)
+            out[idx + 2] = floatToHalf(dfy * 0.5f + 0.5f)
+            out[idx + 3] = aHalf
+            idx += 4
+        }
+    }
+}
+
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+private class LandFieldBuffer {
+    private var gw = 0
+    private var gh = 0
+    private var shorts = ShortArray(0)
+    private var bytes: ByteBuffer? = null
+    private var shortBuf: ShortBuffer? = null
+    private var bitmap: Bitmap? = null
+    private var lastOriginX = Float.NaN
+    private var lastOriginY = Float.NaN
+    private var lastTurn1 = Float.NaN
+    private var lastTurn2 = Float.NaN
+
+    fun bind(shader: RuntimeShader, widthDp: Float, heightDp: Float, driftX: Float, driftY: Float, turn1: Float, turn2: Float) {
+        val step = LAND_GRID_STEP_DP
+        val needW = ceil(widthDp / step).toInt() + 3
+        val needH = ceil(heightDp / step).toInt() + 3
+        val ox = floor(driftX / step) * step
+        val oy = floor(driftY / step) * step
+        val resized = needW != gw || needH != gh || bitmap == null
+        if (resized) {
+            bitmap?.recycle()
+            gw = needW
+            gh = needH
+            shorts = ShortArray(gw * gh * 4)
+            val buf = ByteBuffer.allocateDirect(gw * gh * 8).order(ByteOrder.nativeOrder())
+            bytes = buf
+            shortBuf = buf.asShortBuffer()
+            bitmap = Bitmap.createBitmap(gw, gh, Bitmap.Config.RGBA_F16).apply { isPremultiplied = false }
+        }
+        if (resized || ox != lastOriginX || oy != lastOriginY || turn1 != lastTurn1 || turn2 != lastTurn2) {
+            fillLandGrid(shorts, gw, gh, ox, oy, step, turn1, turn2)
+            val sb = shortBuf!!
+            val bb = bytes!!
+            sb.clear()
+            sb.put(shorts)
+            bb.rewind()
+            val bmp = bitmap!!
+            bmp.copyPixelsFromBuffer(bb)
+            // Fresh BitmapShader forces Skia to see the updated pixels instead of a cached SkImage snapshot.
+            val landShader = BitmapShader(bmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
+                filterMode = BitmapShader.FILTER_MODE_NEAREST
+            }
+            shader.setInputBuffer("uLand", landShader)
+            lastOriginX = ox
+            lastOriginY = oy
+            lastTurn1 = turn1
+            lastTurn2 = turn2
+        }
+        shader.setFloatUniform("uLandOrigin", ox, oy)
+        shader.setFloatUniform("uLandStep", step)
+    }
+
+    fun release() {
+        bitmap?.recycle()
+        bitmap = null
+        gw = 0
+        gh = 0
+    }
+}
+
+/**
+ * Heights are in contour levels: a line runs wherever one is whole. The smooth two-octave land field is
+ * reconstructed via bicubic Hermite from a low-resolution world-anchored RGBA_F16 grid, while hilltops and
+ * contour lines are evaluated analytically at full resolution.
  */
 internal const val HILL_SHADER = """
 uniform float uDensity;
 uniform float2 uDrift;
-uniform float2 uTurn;
+uniform float2 uLandOrigin;
+uniform float uLandStep;
+uniform shader uLand;
 uniform float uRise;
 uniform half uLines;
 uniform half2 uLight;
@@ -418,37 +627,66 @@ uniform half3 uInk;
 uniform half3 uPale;
 uniform half4 uShape;
 
-float3 permute(float3 x) {
-    x = ((x * 34.0) + 10.0) * x;
-    return x - floor(x * (1.0 / 289.0)) * 289.0;
-}
+// Reconstructs the smooth two-octave land value and gradient from four L1-cached RGBA_F16 grid corners.
+float3 landHermite(float2 q) {
+    float2 g = (q - uLandOrigin) * (1.0 / uLandStep);
+    float2 gi = floor(g);
+    float2 f = g - gi;
+    float2 tc = gi + 0.5;
+    float4 c00 = float4(uLand.eval(tc));
+    float4 c10 = float4(uLand.eval(tc + float2(1.0, 0.0)));
+    float4 c01 = float4(uLand.eval(tc + float2(0.0, 1.0)));
+    float4 c11 = float4(uLand.eval(tc + float2(1.0, 1.0)));
 
-// The noise at p and its slope. turnTurns is wrapped to [0, 1) turns; minimax degree-7 avoids SFU cos/sin.
-float3 land(float2 p, float turnTurns) {
-    float2 i = floor(p + dot(p, float2(0.366025403784439)));
-    float2 a = p - i + dot(i, float2(0.211324865405187));
-    float2 s = (a.x > a.y) ? float2(1.0, 0.0) : float2(0.0, 1.0);
-    float2 b = a - s + 0.211324865405187;
-    float2 c = a - 0.577350269189626;
-    i = i - floor(i * (1.0 / 289.0)) * 289.0;
-    float3 h = permute(permute(i.y + float3(0.0, s.y, 1.0)) + i.x + float3(0.0, s.x, 1.0));
-    // Neighbouring gradients turn opposite ways, so the land rises and sinks instead of swirling.
-    float3 sgn = 1.0 - 2.0 * (h - 2.0 * floor(h * 0.5));
-    float3 uc = fract(h * (1.0 / 289.0) + turnTurns * sgn);
-    float3 us = fract(uc + 0.75);
-    float3 tc = 4.0 * abs(uc - 0.5) - 1.0;
-    float3 ts = 4.0 * abs(us - 0.5) - 1.0;
-    float3 tc2 = tc * tc;
-    float3 ts2 = ts * ts;
-    float3 gx = tc * (1.5707910 + tc2 * (-0.6458927 + tc2 * (0.0794340 - 0.0043329 * tc2)));
-    float3 gy = ts * (1.5707910 + ts2 * (-0.6458927 + ts2 * (0.0794340 - 0.0043329 * ts2)));
-    float3 x = float3(a.x, b.x, c.x);
-    float3 y = float3(a.y, b.y, c.y);
-    float3 w = max(0.5 - x * x - y * y, 0.0);
-    float3 w3 = w * w * w;
-    float3 w4 = w3 * w;
-    float3 d = gx * x + gy * y;
-    return 130.0 * float3(dot(w4, d), dot(w4, gx) - 8.0 * dot(w3 * d, x), dot(w4, gy) - 8.0 * dot(w3 * d, y));
+    float f00 = ((c00.r - 0.5) + (c00.a - 0.5) * (1.0 / 1024.0)) * 4.0;
+    float f10 = ((c10.r - 0.5) + (c10.a - 0.5) * (1.0 / 1024.0)) * 4.0;
+    float f01 = ((c01.r - 0.5) + (c01.a - 0.5) * (1.0 / 1024.0)) * 4.0;
+    float f11 = ((c11.r - 0.5) + (c11.a - 0.5) * (1.0 / 1024.0)) * 4.0;
+    float fx00 = (c00.g - 0.5) * 2.0;
+    float fx10 = (c10.g - 0.5) * 2.0;
+    float fx01 = (c01.g - 0.5) * 2.0;
+    float fx11 = (c11.g - 0.5) * 2.0;
+    float fy00 = (c00.b - 0.5) * 2.0;
+    float fy10 = (c10.b - 0.5) * 2.0;
+    float fy01 = (c01.b - 0.5) * 2.0;
+    float fy11 = (c11.b - 0.5) * 2.0;
+
+    float fu = f.x;
+    float fv = f.y;
+    float fu2 = fu * fu;
+    float fv2 = fv * fv;
+    float bu0 = (2.0 * fu - 3.0) * fu2 + 1.0;
+    float bu1 = (3.0 - 2.0 * fu) * fu2;
+    float bu2 = ((fu - 2.0) * fu + 1.0) * fu;
+    float bu3 = (fu - 1.0) * fu2;
+    float bv0 = (2.0 * fv - 3.0) * fv2 + 1.0;
+    float bv1 = (3.0 - 2.0 * fv) * fv2;
+    float bv2 = ((fv - 2.0) * fv + 1.0) * fv;
+    float bv3 = (fv - 1.0) * fv2;
+
+    float r0 = bu0 * f00 + bu1 * f10 + bu2 * fx00 + bu3 * fx10;
+    float r1 = bu0 * f01 + bu1 * f11 + bu2 * fx01 + bu3 * fx11;
+    float dy0 = bu0 * fy00 + bu1 * fy10;
+    float dy1 = bu0 * fy01 + bu1 * fy11;
+    float val = bv0 * r0 + bv1 * r1 + bv2 * dy0 + bv3 * dy1;
+
+    float dbu0 = 6.0 * fu * (fu - 1.0);
+    float dbu1 = -dbu0;
+    float dbu2 = (3.0 * fu - 4.0) * fu + 1.0;
+    float dbu3 = (3.0 * fu - 2.0) * fu;
+    float dbv0 = 6.0 * fv * (fv - 1.0);
+    float dbv1 = -dbv0;
+    float dbv2 = (3.0 * fv - 4.0) * fv + 1.0;
+    float dbv3 = (3.0 * fv - 2.0) * fv;
+
+    float dr0 = dbu0 * f00 + dbu1 * f10 + dbu2 * fx00 + dbu3 * fx10;
+    float dr1 = dbu0 * f01 + dbu1 * f11 + dbu2 * fx01 + dbu3 * fx11;
+    float ddy0 = dbu0 * fy00 + dbu1 * fy10;
+    float ddy1 = dbu0 * fy01 + dbu1 * fy11;
+    float invStep = 1.0 / uLandStep;
+    float gx = (bv0 * dr0 + bv1 * dr1 + bv2 * ddy0 + bv3 * ddy1) * invStep;
+    float gy = (dbv0 * r0 + dbv1 * r1 + dbv2 * dy0 + dbv3 * dy1) * invStep;
+    return float3(val, gx, gy);
 }
 
 // Distance in dp outside a hilltop and its gradient; its bumps fade as the lines leave it.
@@ -523,10 +761,9 @@ half4 main(float2 fragCoord) {
         base = 6.55 - near * (1.0 / 18.0);
         grad = (qa <= qb ? oa.yz : ob.yz) * (-px / 18.0);
     } else {
-        float3 n1 = land(q * float2(1.0 / 390.0, 1.1 / 390.0), uTurn.x);
-        float3 n2 = land(q * (1.0 / 190.0) + float2(3.3, -1.7), uTurn.y);
-        float level = uRise * (0.75 * n1.x + 0.25 * n2.x);
-        float2 climb = uRise * px * (n1.yz * float2(0.75 / 390.0, 0.75 * 1.1 / 390.0) + n2.yz * (0.25 / 190.0));
+        float3 fld = landHermite(q);
+        float level = uRise * fld.x;
+        float2 climb = (uRise * px) * fld.yz;
         if (!hasA && !hasB) {
             base = level;
             grad = climb;

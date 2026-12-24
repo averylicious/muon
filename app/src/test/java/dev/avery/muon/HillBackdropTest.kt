@@ -209,4 +209,29 @@ class HillBackdropTest {
             for (j in i + 1 until strips.size) assertTrue(!strips[i].overlaps(strips[j]))
         }
     }
+
+    @Test fun floatHalfRoundTripIsAccurateOnGridRange() {
+        for (v in listOf(0f, -0f, 0.15f, 0.25f, 0.5f, 0.75f, 0.85f, 1f, -1f, 0.33333334f, 0.0001f)) {
+            val h = floatToHalf(v)
+            val back = halfToFloat(h)
+            assertEquals(v, back, maxOf(1e-3f * abs(v), 1e-6f))
+        }
+        // Dekker split recovers > 20 bits of precision in [0.25, 0.75].
+        val x = 0.61803399f
+        val hi = halfToFloat(floatToHalf(x))
+        val lo = halfToFloat(floatToHalf(0.5f + (x - hi) * 1024f))
+        val recon = hi + (lo - 0.5f) / 1024f
+        assertEquals(x, recon, 1e-6f)
+    }
+
+    @Test fun landGridStaysStrictlyInPositiveUnitRange() {
+        val gw = 38
+        val gh = 80
+        val out = ShortArray(gw * gh * 4)
+        fillLandGrid(out, gw, gh, originX = 120f, originY = -48f, stepDp = LAND_GRID_STEP_DP, turn1 = 0.37f, turn2 = 0.61f)
+        for (i in out.indices) {
+            val v = halfToFloat(out[i])
+            assertTrue("channel $i out of safe range: $v", v > 0.10f && v < 0.90f)
+        }
+    }
 }
