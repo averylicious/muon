@@ -25,7 +25,14 @@ import androidx.compose.ui.unit.IntSize
 import java.io.ByteArrayOutputStream
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -37,6 +44,14 @@ import okhttp3.Request
 // Finished-cache size does not bound simultaneous encoded bodies or native decode/scale work.
 // Acquire before disk/HTTP bytes, retain through decode/publication/write, cancel queued requests.
 private val artworkLoads = Semaphore(2)
+private val artworkScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+private val inFlightLock = Any()
+private val inFlight = HashMap<ArtworkMemoryKey, InFlightArtwork>()
+
+private class InFlightArtwork(
+    val job: Deferred<Bitmap?>,
+    var waiters: Int,
+)
 
 internal const val ARTWORK_MEMORY_BYTES = 12 * 1024 * 1024
 private const val ARTWORK_MEMORY_MAX_BYTES = 48 * 1024 * 1024
@@ -141,23 +156,85 @@ private fun cachedArtwork(request: ArtworkRequest): LoadedArtwork? {
 }
 
 /**
- * The caller checks memory first. Only a picture that decodes is stored, so a broken response is never
- * kept to be served again; a stored file that no longer decodes is fetched afresh and replaced.
+ * Shares an in-flight load for the same URL, identity and size so concurrent composables do not fetch
+ * or decode it twice. Cancelling one caller leaves the load running for others; cancelling the last
+ * caller cancels the underlying work so nothing is published.
  */
-private suspend fun fetchArtwork(request: ArtworkRequest, size: Int, disk: ArtworkDiskCache, seedTheme: Boolean = false): Bitmap? = artworkLoads.withPermit {
+private suspend fun fetchArtwork(request: ArtworkRequest, size: Int, disk: ArtworkDiskCache, seedTheme: Boolean = false): Bitmap? {
+    val key = request.memoryKey(size)
+    val cached = ArtworkIdentities.ifCurrent(request) { artCache.get(key) }
+    if (cached != null) {
+        if (seedTheme) seedArtworkTheme(request, cached)
+        return cached
+    }
+    val entry: InFlightArtwork
+    val created: Boolean
+    synchronized(inFlightLock) {
+        val existing = inFlight[key]
+        if (existing != null && existing.waiters > 0) {
+            existing.waiters++
+            entry = existing
+            created = false
+        } else {
+            val job = artworkScope.async(start = CoroutineStart.LAZY) {
+                loadArtworkWithPermit(request, size, key, disk)
+            }
+            entry = InFlightArtwork(job, waiters = 1)
+            inFlight[key] = entry
+            created = true
+        }
+    }
+    val art = try {
+        if (created) {
+            entry.job.invokeOnCompletion {
+                synchronized(inFlightLock) {
+                    if (inFlight[key] === entry) inFlight.remove(key)
+                }
+            }
+            entry.job.start()
+        }
+        entry.job.await()
+    } finally {
+        val shouldCancel = synchronized(inFlightLock) {
+            entry.waiters--
+            if (entry.waiters == 0) {
+                if (inFlight[key] === entry) inFlight.remove(key)
+                true
+            } else false
+        }
+        if (shouldCancel && entry.job.isActive) {
+            withContext(NonCancellable) { entry.job.cancelAndJoin() }
+        }
+    }
+    val current = art?.let { ArtworkIdentities.ifCurrent(request) { it } }
+    if (current != null && seedTheme) seedArtworkTheme(request, current)
+    return current
+}
+
+private suspend fun seedArtworkTheme(request: ArtworkRequest, art: Bitmap) {
+    if (knownCoverSeed(request) != null) return
+    withContext(Dispatchers.Default) {
+        val source = ArtworkIdentities.ifCurrent(request) {
+            artCache.get(request.memoryKey(MINI_PLAYER_ARTWORK_SIZE)) ?: art
+        } ?: return@withContext
+        rememberCoverSeed(request, source)
+    }
+}
+
+private suspend fun loadArtworkWithPermit(
+    request: ArtworkRequest,
+    size: Int,
+    key: ArtworkMemoryKey,
+    disk: ArtworkDiskCache,
+): Bitmap? = artworkLoads.withPermit {
+    ArtworkIdentities.ifCurrent(request) { artCache.get(key) }?.let { return@withPermit it }
     withContext(Dispatchers.IO) {
         val url = request.url
-        val key = request.memoryKey(size)
         val identity = request.identity
         val diskKey = if (size >= ARTWORK_ORIGINAL_SIZE) url else "$url#$size"
         fun keep(art: Bitmap): Bitmap? = ArtworkIdentities.ifCurrent(request) {
             artCache.put(key, art)
             art
-        }?.also {
-            if (seedTheme) {
-                val source = ArtworkIdentities.ifCurrent(request) { artCache.get(request.memoryKey(MINI_PLAYER_ARTWORK_SIZE)) } ?: it
-                rememberCoverSeed(request, source)
-            }
         }
         // A saved copy's own cover is read from that entry's file and nowhere else, never fetched.
         // A live song's picture never comes from a saved copy: one kept under its number may be another song's.

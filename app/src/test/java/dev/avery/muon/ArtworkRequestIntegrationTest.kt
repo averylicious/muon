@@ -11,6 +11,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
@@ -116,6 +117,82 @@ class ArtworkRequestIntegrationTest {
                 }
             }
         } }
+    }
+
+    @Test fun concurrentCallersForSameCoverShareOneHttpRequest() = runBlocking(Dispatchers.IO) {
+        forgetArtwork(disk)
+        HeldArtworkServer(png()).use { server ->
+            ArtworkIdentities.publish(mapOf(server.url to "shared"))
+            val request = ArtworkIdentities.request(server.url)
+            val first = async(start = CoroutineStart.UNDISPATCHED) { artworkBitmap(context, request) }
+            val second = async(start = CoroutineStart.UNDISPATCHED) { artworkBitmap(context, request) }
+            val third = async(start = CoroutineStart.UNDISPATCHED) { artworkBitmap(context, request) }
+            try {
+                assertTrue("first body did not start", server.firstBody.await(8, TimeUnit.SECONDS))
+                server.release.countDown()
+                val a = withTimeout(8_000) { first.await() }
+                val b = withTimeout(8_000) { second.await() }
+                val c = withTimeout(8_000) { third.await() }
+                assertNotNull(a)
+                assertSame(a, b)
+                assertSame(a, c)
+                assertEquals(1, server.requests.get())
+                assertEquals(bitmapSeed(a!!), knownCoverSeed(request))
+            } finally {
+                server.release.countDown()
+                first.cancelAndJoin(); second.cancelAndJoin(); third.cancelAndJoin()
+            }
+        }
+    }
+
+    @Test fun cancellingOneSharedCallerKeepsTheInFlightLoadAliveForOthers() = runBlocking(Dispatchers.IO) {
+        forgetArtwork(disk)
+        HeldArtworkServer(png()).use { server ->
+            ArtworkIdentities.publish(mapOf(server.url to "shared-cancel"))
+            val request = ArtworkIdentities.request(server.url)
+            val cancelled = async(start = CoroutineStart.UNDISPATCHED) { artworkBitmap(context, request) }
+            val surviving = async(start = CoroutineStart.UNDISPATCHED) { artworkBitmap(context, request) }
+            try {
+                assertTrue("first body did not start", server.firstBody.await(8, TimeUnit.SECONDS))
+                withTimeout(8_000) { cancelled.cancelAndJoin() }
+                server.release.countDown()
+                val bitmap = withTimeout(8_000) { surviving.await() }
+                assertNotNull(bitmap)
+                assertEquals(1, server.requests.get())
+                assertNotNull(disk.read("${server.url}#128", "shared-cancel"))
+            } finally {
+                server.release.countDown()
+                cancelled.cancelAndJoin(); surviving.cancelAndJoin()
+            }
+        }
+    }
+
+    @Test fun sharedCallersNeverReceiveACoverAfterIdentityChanges() = runBlocking(Dispatchers.IO) {
+        forgetArtwork(disk)
+        HeldArtworkServer(png()).use { server ->
+            ArtworkIdentities.publish(mapOf(server.url to "old-song"))
+            val old = ArtworkIdentities.request(server.url)
+            val a = async(start = CoroutineStart.UNDISPATCHED) { artworkBitmap(context, old) }
+            val b = async(start = CoroutineStart.UNDISPATCHED) { artworkBitmap(context, old) }
+            try {
+                assertTrue("first body did not start", server.firstBody.await(8, TimeUnit.SECONDS))
+                ArtworkIdentities.publish(mapOf(server.url to "new-song"))
+                server.release.countDown()
+                assertNull(withTimeout(8_000) { a.await() })
+                assertNull(withTimeout(8_000) { b.await() })
+                assertEquals(1, server.requests.get())
+                assertNull(disk.read("${server.url}#128", "old-song"))
+                assertNull(knownCoverSeed(old))
+
+                val replacement = ArtworkIdentities.request(server.url)
+                val bitmap = withTimeout(8_000) { artworkBitmap(context, replacement) }
+                assertNotNull(bitmap)
+                assertEquals(2, server.requests.get())
+            } finally {
+                server.release.countDown()
+                a.cancelAndJoin(); b.cancelAndJoin()
+            }
+        }
     }
 
     @Test fun bitmapSeedMatchesFullGridSample() {
