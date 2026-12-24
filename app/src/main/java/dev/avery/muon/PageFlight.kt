@@ -226,22 +226,28 @@ internal class PageFlight(private val scope: CoroutineScope) {
         val tile = to?.let { pages[it.key]?.spot(key)?.at }
         val at = tile?.let { root.localBoundingBoxOf(it, clipBounds = false) } ?: home.at
         fun seen(part: LayoutCoordinates?) = part?.takeIf { it.isAttached }?.let { body.localBoundingBoxOf(it, clipBounds = false) }?.takeIf { it.bottom > 0f }
-        val title = seen(page.title)
+        val cover = seen(page.spot(key)?.at)
+        // Beside its picture, as it is sideways, a title would cross it on the way to standing below.
+        val title = seen(page.title)?.takeIf { cover == null || it.top >= cover.bottom }
         return HoldPlaces(size, home = Rect(at.left, at.top, at.right, at.bottom + TILE_WORDS.value * dp), homeCover = at,
-            cover = seen(page.spot(key)?.at), titlesAt = title?.let { Offset(if (rtl) it.right - titlesSize.width else it.left, it.top) },
+            cover = cover, titlesAt = title?.let { Offset(if (rtl) it.right - titlesSize.width else it.left, it.top) },
             titles = Size(titlesSize.width.toFloat(), titlesSize.height.toFloat()), homeTop = home.corner.value * dp, homeBottom = home.corner.value * dp,
             dp = dp, rtl = rtl, cardCover = minOf(size.width * 0.64f, size.height * 0.4f), cardTitles = 0.62f)
     }
 
     /** Null while no page is in hand. */
-    fun card(): HeldCard? = if (!active || held <= 0f && closed <= 0f) null else places()?.let { heldCard(it, held, closed, side, drift) }
+    fun card(): HeldCard? = if (!active) null else places()?.let { heldCard(it, held, closed, side, drift) }
 
     fun carries(key: String): Boolean = active && from?.pictureKey() == key && card() != null
 
-    fun leaves(page: LibraryPage): Boolean = active && from?.key == page.key && card() != null
+    /** Whether the page's own title is the one in hand. */
+    fun leaves(page: LibraryPage): Boolean = active && from?.key == page.key && places()?.titlesAt != null
 
     /** The card gives way to the tile it lands on. */
-    fun groundAlpha(): Float = 1f - ((closed - 0.35f) * 1.8f).coerceIn(0f, 1f)
+    fun groundAlpha(): Float = 1f - ((closed - CARD_FADES_AT) * 1.8f).coerceIn(0f, 1f)
+
+    /** Gone by the time the card can be seen through, or it would show as a box inside it. */
+    fun shadow(): Float = (1f - closed / CARD_FADES_AT).coerceAtLeast(0f)
 
     fun lineAlpha(): Float = ((held - 0.35f) * 2.5f).coerceIn(0f, 1f)
 
@@ -262,6 +268,7 @@ internal class PageFlight(private val scope: CoroutineScope) {
 }
 
 private val TILE_WORDS = 44.dp
+private const val CARD_FADES_AT = 0.35f
 private val CARD_ELEVATION = 8.dp
 
 /**
@@ -283,10 +290,10 @@ internal fun Modifier.flightPage(flight: PageFlight, page: FlightPage): Modifier
         translationY = card.panel.top
         shape = RoundRectClip { card.outline() }
         clip = true
-        shadowElevation = CARD_ELEVATION.toPx() * flight.groundAlpha()
+        shadowElevation = CARD_ELEVATION.toPx() * flight.shadow()
     }.drawBehind {
-        val ground = flight.cardGround()
-        if (ground != null && flight.card() != null) drawRect(ground, alpha = flight.groundAlpha())
+        // From the first frame, as most pages have no ground of their own to hide the one beneath.
+        flight.cardGround()?.let { drawRect(it, alpha = flight.groundAlpha()) }
     }.graphicsLayer {
         val card = flight.card() ?: return@graphicsLayer
         transformOrigin = TransformOrigin(0f, 0f)
