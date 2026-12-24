@@ -102,7 +102,7 @@ internal fun LabTrackRow(t: TauonTrack, endpoint: ServerEndpoint?, look: SongLoo
     val rtl = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
     val ink = if (!frame.grounded) lerp(colors.onSurface, colors.primary, share) else lerp(colors.onSurface, colors.onSecondaryContainer, share)
     val soft = if (!frame.grounded) colors.onSurfaceVariant else lerp(colors.onSurfaceVariant, colors.onSecondaryContainer.copy(alpha = 0.8f), share)
-    val shape = if (frame.grounded) RoundedCornerShape(upper, upper, lower, lower) else RoundedCornerShape(frame.end)
+    val shape = RoundedCornerShape(upper, upper, lower, lower)
     Row(modifier.fillMaxWidth().padding(start = GROUP_INSET, end = GROUP_INSET,
             top = (if (place.startsGroup) 0.dp else frame.above * at).coerceAtLeast(0.dp), bottom = (frame.below * at).coerceAtLeast(0.dp))
         .heightIn(min = height).clip(shape)
