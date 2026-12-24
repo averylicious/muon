@@ -1150,7 +1150,11 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
             }
             if (playerSheetPresent(playerShown, sheet.onScreen)) {
                 MorphingCover(morph, song.item?.mediaMetadata?.artworkUri?.toString(), song.item?.coverSeed() ?: 0)
-                CompositionLocalProvider(LocalContentColor provides tinted.onBackground) { MorphingTitles(morph) { PlayerTitles(song, modifier = Modifier) } }
+                ArtworkTheme(song.item) {
+                    CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
+                        MorphingTitles(morph) { PlayerTitles(song, modifier = Modifier) }
+                    }
+                }
             }
             // Overlay notices stay above the player instead of resizing artwork or hiding behind it.
             if (playerShown) SnackbarHost(snackbar,

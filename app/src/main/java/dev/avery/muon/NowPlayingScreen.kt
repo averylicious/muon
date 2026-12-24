@@ -614,7 +614,7 @@ private fun ViewToggle(icon: String, label: String, chosen: Boolean, state: Stri
     }
 }
 
-private class PlayerShared(val scope: SharedTransitionScope, val visibility: AnimatedVisibilityScope)
+internal class PlayerShared(val scope: SharedTransitionScope, val visibility: AnimatedVisibilityScope)
 
 private val PlayerBounds = BoundsTransform { _, _ -> playerViewTween(PLAYER_VIEW_MILLIS) }
 
