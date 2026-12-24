@@ -154,8 +154,13 @@ private fun WordButton(word: Word, name: String, selected: Boolean, gap: Float, 
                 scale(squeeze, Offset(lerp(edge, full.width - edge, across / 2), baseline * 0.7f)) {
                     scale(across, up, Offset(edge, baseline)) {
                         val ink = word.ink.value
-                        if (ink < 1f) drawText(word.quiet, color, alpha = WORD_QUIET * (1f - ink))
-                        if (ink > 0f) drawText(word.chosen, color, alpha = ink)
+                        // The two weights differ in width. Both are drawn as wide as each other on the way, or the word is seen double.
+                        val wide = lerp(word.quiet.size.width.toFloat(), full.width.toFloat(), ink)
+                        if (ink < 1f) scale(wide / word.quiet.size.width, 1f, Offset(edge, baseline)) {
+                            val start = if (mirrored) (full.width - word.quiet.size.width).toFloat() else 0f
+                            drawText(word.quiet, color, Offset(start, 0f), alpha = WORD_QUIET * (1f - ink))
+                        }
+                        if (ink > 0f) scale(wide / full.width, 1f, Offset(edge, baseline)) { drawText(word.chosen, color, alpha = ink) }
                     }
                 }
             }
