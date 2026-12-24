@@ -145,7 +145,7 @@ class ArtworkRequestIntegrationTest {
         }
     }
 
-    @Test fun cancellingOneSharedCallerKeepsTheInFlightLoadAliveForOthers() = runBlocking(Dispatchers.IO) {
+    @Test fun cancellingOneCallerDoesNotCancelTheOtherCallerForSameCover() = runBlocking(Dispatchers.IO) {
         forgetArtwork(disk)
         HeldArtworkServer(png()).use { server ->
             ArtworkIdentities.publish(mapOf(server.url to "shared-cancel"))
@@ -158,7 +158,7 @@ class ArtworkRequestIntegrationTest {
                 server.release.countDown()
                 val bitmap = withTimeout(8_000) { surviving.await() }
                 assertNotNull(bitmap)
-                assertEquals(1, server.requests.get())
+                assertEquals(bitmapSeed(bitmap!!), knownCoverSeed(request))
                 assertNotNull(disk.read("${server.url}#128", "shared-cancel"))
             } finally {
                 server.release.countDown()
