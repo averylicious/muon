@@ -119,8 +119,9 @@ private fun encodeArtwork(art: Bitmap): ByteArray = ByteArrayOutputStream().use 
 private const val MINI_PLAYER_ARTWORK_SIZE = 128
 
 internal suspend fun artworkBitmap(context: android.content.Context, request: ArtworkRequest): Bitmap? =
-    ArtworkIdentities.ifCurrent(request) { artCache.get(request.memoryKey(MINI_PLAYER_ARTWORK_SIZE)) }
-        ?: fetchArtwork(request, MINI_PLAYER_ARTWORK_SIZE, ArtworkStore.disk(context))
+    ArtworkIdentities.ifCurrent(request) {
+        artCache.get(request.memoryKey(MINI_PLAYER_ARTWORK_SIZE)) ?: cachedArtwork(request)?.bitmap
+    } ?: fetchArtwork(request, MINI_PLAYER_ARTWORK_SIZE, ArtworkStore.disk(context))
 
 private class LoadedArtwork(val bitmap: Bitmap, val size: Int)
 
@@ -142,7 +143,10 @@ private suspend fun fetchArtwork(request: ArtworkRequest, size: Int, disk: Artwo
         val key = request.memoryKey(size)
         val identity = request.identity
         val diskKey = if (size >= ARTWORK_ORIGINAL_SIZE) url else "$url#$size"
-        fun keep(art: Bitmap): Bitmap? = ArtworkIdentities.ifCurrent(request) { artCache.put(key, art); art }
+        fun keep(art: Bitmap): Bitmap? = ArtworkIdentities.ifCurrent(request) {
+            artCache.put(key, art)
+            art
+        }?.also { rememberCoverSeed(request, it) }
         // A saved copy's own cover is read from that entry's file and nowhere else, never fetched.
         // A live song's picture never comes from a saved copy: one kept under its number may be another song's.
         if (isSavedCoverUrl(url)) return@withContext OfflineStore.savedCover(url)?.let { decodeArtwork(it, size) }?.let(::keep)
@@ -172,6 +176,7 @@ private suspend fun fetchArtwork(request: ArtworkRequest, size: Int, disk: Artwo
 /** Touches files: call it off the main thread. */
 internal fun forgetArtwork(disk: ArtworkDiskCache) {
     artCache.evictAll()
+    clearKnownCoverSeeds()
     disk.clear()
 }
 

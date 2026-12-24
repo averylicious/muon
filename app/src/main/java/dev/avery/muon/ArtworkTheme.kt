@@ -1,5 +1,6 @@
 package dev.avery.muon
 
+import android.graphics.Bitmap
 import android.util.LruCache
 import androidx.compose.animation.core.Animatable
 import androidx.compose.material3.ColorScheme
@@ -31,7 +32,19 @@ import kotlin.math.abs
 internal fun ArtworkTheme(item: MediaItem?, content: @Composable () -> Unit) = CoverTheme(item?.mediaMetadata?.artworkUri?.toString(), content = content)
 
 // So a cover shown in a second place, or again, wears its colours from the first frame.
-private object KnownSeeds : LruCache<ArtworkRequest, Int>(16)
+private object KnownSeeds : LruCache<ArtworkRequest, Int>(256)
+
+internal fun knownCoverSeed(request: ArtworkRequest): Int? = KnownSeeds[request]
+
+internal fun rememberCoverSeed(request: ArtworkRequest, bitmap: Bitmap) {
+    if (KnownSeeds[request] != null) return
+    val colour = bitmapSeed(bitmap) ?: return
+    ArtworkIdentities.ifCurrent(request) { KnownSeeds.put(request, colour) }
+}
+
+internal fun clearKnownCoverSeeds() {
+    KnownSeeds.evictAll()
+}
 
 /** In the cover's colors, on a [ground] of its own if given. */
 @Composable
@@ -44,6 +57,10 @@ internal fun CoverTheme(url: String?, ground: Color? = null, content: @Composabl
     var seededRequest by remember { mutableStateOf(request.takeIf { seed != null }) }
     LaunchedEffect(request) {
         if (request == null) { seed = null; seededRequest = null; return@LaunchedEffect }
+        if (seededRequest == request && seed != null) return@LaunchedEffect
+        KnownSeeds[request]?.let { colour ->
+            seed = colour; seededRequest = request; return@LaunchedEffect
+        }
         artworkSeed(context, request)?.let { colour ->
             ArtworkIdentities.ifCurrent(request) { KnownSeeds.put(request, colour); seed = colour; seededRequest = request }
         }
@@ -55,15 +72,26 @@ internal fun CoverTheme(url: String?, ground: Color? = null, content: @Composabl
     MaterialTheme(colorScheme = animated(target), typography = MaterialTheme.typography, content = content)
 }
 
+internal fun bitmapSeed(bitmap: Bitmap): Int? = runCatching {
+    val width = bitmap.width
+    val height = bitmap.height
+    if (width <= 0 || height <= 0) return@runCatching null
+    val step = maxOf(1, minOf(width, height) / 48)
+    val rows = (height + step - 1) / step
+    val cols = (width + step - 1) / step
+    val row = IntArray(width)
+    val sample = IntArray(rows * cols)
+    var i = 0
+    for (y in 0 until height step step) {
+        bitmap.getPixels(row, 0, width, 0, y, width, 1)
+        for (x in 0 until width step step) sample[i++] = row[x]
+    }
+    coverSeed(sample)
+}.getOrNull()
+
 private suspend fun artworkSeed(context: android.content.Context, request: ArtworkRequest): Int? = withContext(Dispatchers.Default) {
     val bitmap = artworkBitmap(context, request) ?: return@withContext null
-    runCatching {
-        val width = bitmap.width
-        val height = bitmap.height
-        val pixels = IntArray(width * height)
-        bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
-        coverSeed(gridSample(pixels, width, height, step = maxOf(1, minOf(width, height) / 48)))
-    }.getOrNull()
+    bitmapSeed(bitmap)
 }
 
 /** Every [step]th pixel of every [step]th row of [pixels], a [width] by [height] image stored row by row. */

@@ -50,12 +50,16 @@ class ArtworkRequestIntegrationTest {
                 server.release.countDown()
                 assertNull(withTimeout(8_000) { pending.await() })
                 assertNull(disk.read("${server.url}#128", requireNotNull(old.identity)))
+                assertNull(knownCoverSeed(old))
                 val replacement = ArtworkIdentities.request(server.url)
                 val bitmap = withTimeout(8_000) { artworkBitmap(context, replacement) }
                 assertNotNull(bitmap)
+                assertEquals(bitmapSeed(bitmap!!), knownCoverSeed(replacement))
                 assertNotNull(disk.read("${server.url}#128", requireNotNull(replacement.identity)))
                 assertSame(bitmap, artworkBitmap(context, replacement))
                 assertEquals(2, server.requests.get())
+                forgetArtwork(disk)
+                assertNull(knownCoverSeed(replacement))
             } finally { server.release.countDown(); pending.cancelAndJoin() }
         }
     }
@@ -112,6 +116,20 @@ class ArtworkRequestIntegrationTest {
                 }
             }
         } }
+    }
+
+    @Test fun bitmapSeedMatchesFullGridSample() {
+        for ((w, h) in listOf(32 to 32, 128 to 128, 197 to 143)) {
+            val bitmap = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+            val pixels = IntArray(w * h) { i ->
+                val x = i % w
+                val y = i / w
+                if (x < w / 3) hsl((y * 360f / h).mod(360f), 0.85f, 0.5f) else 0xFF707070.toInt()
+            }
+            bitmap.setPixels(pixels, 0, w, 0, 0, w, h)
+            val step = maxOf(1, minOf(w, h) / 48)
+            assertEquals("$w x $h", coverSeed(gridSample(pixels, w, h, step)), bitmapSeed(bitmap))
+        }
     }
 
     private fun png() = requireNotNull(javaClass.getResourceAsStream(
