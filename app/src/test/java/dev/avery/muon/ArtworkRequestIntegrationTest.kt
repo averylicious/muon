@@ -11,7 +11,6 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
@@ -124,9 +123,9 @@ class ArtworkRequestIntegrationTest {
         HeldArtworkServer(png()).use { server ->
             ArtworkIdentities.publish(mapOf(server.url to "shared"))
             val request = ArtworkIdentities.request(server.url)
-            val first = async(start = CoroutineStart.UNDISPATCHED) { artworkBitmap(context, request) }
-            val second = async(start = CoroutineStart.UNDISPATCHED) { artworkBitmap(context, request) }
-            val third = async(start = CoroutineStart.UNDISPATCHED) { artworkBitmap(context, request) }
+            val first = async { artworkBitmap(context, request) }
+            val second = async { artworkBitmap(context, request) }
+            val third = async { artworkBitmap(context, request) }
             try {
                 assertTrue("first body did not start", server.firstBody.await(8, TimeUnit.SECONDS))
                 server.release.countDown()
@@ -150,8 +149,8 @@ class ArtworkRequestIntegrationTest {
         HeldArtworkServer(png()).use { server ->
             ArtworkIdentities.publish(mapOf(server.url to "shared-cancel"))
             val request = ArtworkIdentities.request(server.url)
-            val cancelled = async(start = CoroutineStart.UNDISPATCHED) { artworkBitmap(context, request) }
-            val surviving = async(start = CoroutineStart.UNDISPATCHED) { artworkBitmap(context, request) }
+            val cancelled = async { artworkBitmap(context, request) }
+            val surviving = async { artworkBitmap(context, request) }
             try {
                 assertTrue("first body did not start", server.firstBody.await(8, TimeUnit.SECONDS))
                 withTimeout(8_000) { cancelled.cancelAndJoin() }
@@ -172,8 +171,8 @@ class ArtworkRequestIntegrationTest {
         HeldArtworkServer(png()).use { server ->
             ArtworkIdentities.publish(mapOf(server.url to "old-song"))
             val old = ArtworkIdentities.request(server.url)
-            val a = async(start = CoroutineStart.UNDISPATCHED) { artworkBitmap(context, old) }
-            val b = async(start = CoroutineStart.UNDISPATCHED) { artworkBitmap(context, old) }
+            val a = async { artworkBitmap(context, old) }
+            val b = async { artworkBitmap(context, old) }
             try {
                 assertTrue("first body did not start", server.firstBody.await(8, TimeUnit.SECONDS))
                 ArtworkIdentities.publish(mapOf(server.url to "new-song"))
