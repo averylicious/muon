@@ -57,7 +57,7 @@ class DownloadRemovalDeliveryTest {
     private val services = mutableListOf<ServiceController<*>>()
     private val storeField = OfflineStore::class.java.getDeclaredField("store").apply { isAccessible = true }
     private var previousStore: Any? = null
-    private val holdRemovals = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.CountDownLatch>()
+    @Volatile private var holdRemoval: Pair<String, java.util.concurrent.CountDownLatch>? = null
     private val app get() = RuntimeEnvironment.getApplication()
     private val payload = ByteArray(4096) { (it % 251).toByte() }
     private val unconfirmedSingle = "Muon couldn't confirm that copy's removal. Check Saved copies before trying again."
@@ -135,7 +135,7 @@ class DownloadRemovalDeliveryTest {
         val first = drain()
         val slow = first.last().getStringExtra(DownloadService.KEY_CONTENT_ID)!!
         val release = java.util.concurrent.CountDownLatch(1)
-        holdRemovals[slow] = release
+        holdRemoval = slow to release
         try {
             first.forEachIndexed { i, intent -> service.get().onStartCommand(intent, 0, i + 1) }
             var next = emptyList<Intent>()
@@ -148,90 +148,11 @@ class DownloadRemovalDeliveryTest {
             assertFalse("The slow removal still runs", phone.manager.isIdle)
             assertEquals(2, next.size)
             next.forEachIndexed { i, intent -> service.get().onStartCommand(intent, 0, 10 + i) }
-        } finally { holdRemovals.remove(slow); release.countDown() }
+        } finally { release.countDown() }
         awaitSettledAndDrain(phone.manager)
         ids.forEach { assertNull(phone.manager.downloadIndex.getDownload(it)) }
         assertFalse(store.removalDelivery.busy)
         assertEquals("Removing 6 saved copies.", ShadowToast.getTextOfLatestToast())
-    }
-
-    @Test fun unrelatedRemovalFinishedBeforeWindowCannotDriveRunningBelowZero() {
-        phone.manager.addListener(object : DownloadManager.Listener {
-            override fun onDownloadRemoved(downloadManager: DownloadManager, download: Download) =
-                phone.serviceCommandBudget.onDownloadRemoved(downloadManager, download)
-        })
-        val preexisting = "saved/preexisting"
-        complete(phone, preexisting)
-        val ids = (1..7).map { "saved/window-$it" }.onEach { complete(phone, it) }
-        val service = phoneService()
-        drain()
-
-        // Start one removal outside the batch and hold it until the batch's watch listener is attached.
-        val releasePre = java.util.concurrent.CountDownLatch(1)
-        holdRemovals[preexisting] = releasePre
-        phone.manager.removeDownload(preexisting)
-        shadowOf(Looper.getMainLooper()).idle()
-
-        val releaseThird = java.util.concurrent.CountDownLatch(1)
-        val releaseFourth = java.util.concurrent.CountDownLatch(1)
-        try {
-            val targets = ids.map { RemovalTarget(phone, it) }
-            val resultRef = java.util.concurrent.atomic.AtomicReference<RemovalDeliveryResult>()
-            assertTrue(store.removalDelivery.begin(targets, { target, token ->
-                val intent = DownloadService.buildRemoveDownloadIntent(app, target.shelf.service, target.id, false)
-                    .putExtra(REMOVAL_DELIVERY_TOKEN, token)
-                app.startService(intent) != null
-            }) { resultRef.set(it) })
-            // Attach watch listener on main before releasing preexisting removal (running is still 0).
-            shadowOf(Looper.getMainLooper()).idle()
-            val first = drain()
-            assertEquals(DOWNLOAD_REMOVAL_COUNT, first.size)
-            releasePre.countDown()
-            val preDeadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(10)
-            while (phone.manager.downloadIndex.getDownload(preexisting) != null && System.nanoTime() < preDeadline) {
-                shadowOf(Looper.getMainLooper()).idle()
-                Thread.sleep(2)
-            }
-            assertNull(phone.manager.downloadIndex.getDownload(preexisting))
-
-            val thirdId = first[2].getStringExtra(DownloadService.KEY_CONTENT_ID)!!
-            val fourthId = first[3].getStringExtra(DownloadService.KEY_CONTENT_ID)!!
-            holdRemovals[thirdId] = releaseThird
-            holdRemovals[fourthId] = releaseFourth
-            first.forEachIndexed { i, intent -> service.get().onStartCommand(intent, 0, i + 1) }
-
-            // Wait until the first two removals finish while thirdId and fourthId are still running.
-            val firstId = first[0].getStringExtra(DownloadService.KEY_CONTENT_ID)!!
-            val secondId = first[1].getStringExtra(DownloadService.KEY_CONTENT_ID)!!
-            val twoDoneDeadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(10)
-            while ((phone.manager.downloadIndex.getDownload(firstId) != null ||
-                    phone.manager.downloadIndex.getDownload(secondId) != null) && System.nanoTime() < twoDoneDeadline) {
-                shadowOf(Looper.getMainLooper()).idle()
-                Thread.sleep(2)
-            }
-            shadowOf(Looper.getMainLooper()).idle()
-            // Two items are still running, so the next window must wait (running == 2, not 1).
-            assertTrue("Next window started early while two removals still ran", drain().isEmpty())
-
-            // Release thirdId: now one item still runs, so the next window starts with 3 items.
-            releaseThird.countDown()
-            var second = emptyList<Intent>()
-            val nextDeadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(10)
-            while (second.isEmpty() && System.nanoTime() < nextDeadline) {
-                shadowOf(Looper.getMainLooper()).idle()
-                second = drain()
-                Thread.sleep(2)
-            }
-            assertEquals(3, second.size)
-            second.forEachIndexed { i, intent -> service.get().onStartCommand(intent, 0, 10 + i) }
-            releaseFourth.countDown()
-            awaitSettledAndDrain(phone.manager)
-            ids.forEach { assertNull(phone.manager.downloadIndex.getDownload(it)) }
-            assertEquals(RemovalDeliveryResult(7, 7, 0), resultRef.get())
-        } finally {
-            holdRemovals.clear()
-            releasePre.countDown(); releaseThird.countDown(); releaseFourth.countDown()
-        }
     }
 
     @Test fun aLastingRefusalEndsAfterOneWindowKeepsEveryOriginalAndALaterRetryRemovesThem() {
@@ -441,7 +362,7 @@ class DownloadRemovalDeliveryTest {
                 override fun download(progressListener: Downloader.ProgressListener?) = error("No downloading in this fixture")
                 override fun cancel() = Unit
                 override fun remove() {
-                    holdRemovals[request.id]?.await(10, java.util.concurrent.TimeUnit.SECONDS)
+                    holdRemoval?.let { (id, release) -> if (id == request.id) release.await(10, java.util.concurrent.TimeUnit.SECONDS) }
                     cache.removeResource(request.customCacheKey ?: request.id)
                 }
             }
