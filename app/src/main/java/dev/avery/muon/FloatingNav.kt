@@ -8,10 +8,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.awaitHorizontalDragOrCancellation
-import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -49,9 +46,7 @@ import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
@@ -341,44 +336,39 @@ private fun Modifier.slideTabs(tabs: Int, place: Animatable<Float, AnimationVect
         val tracker = VelocityTracker()
         var from = 0
         var at = 0f
+        var sliding = false
         fun inTabs(pixels: Float) = (if (rtl) -pixels else pixels) * tabs / size.width.coerceAtLeast(1)
         fun settleOn(tab: Int, speed: Float) {
             holding(false)
             scope.launch { place.animateTo(tab.toFloat(), spring, speed) }
         }
-        awaitEachGesture {
-            val down = awaitFirstDown(requireUnconsumed = false)
-            if (!canSlide()) return@awaitEachGesture
-            var overSlop = 0f
-            val start = awaitHorizontalTouchSlopOrCancellation(down.id) { change, over ->
-                change.consume()
-                overSlop = over
-            } ?: return@awaitEachGesture
-            tracker.resetTracking()
-            tracker.addPosition(down.uptimeMillis, down.position)
-            from = droppedTab(place.targetValue, tabs)
-            at = place.value
-            holding(true)
-            tracker.addPosition(start.uptimeMillis, start.position)
-            at = (at + inTabs(overSlop)).coerceIn(0f, tabs - 1f)
-            scope.launch { place.snapTo(at) }
-            var lifted = false
-            while (true) {
-                val change = awaitHorizontalDragOrCancellation(start.id) ?: break
-                tracker.addPosition(change.uptimeMillis, change.position)
-                if (change.changedToUpIgnoreConsumed()) { lifted = true; break }
-                val dx = change.positionChange().x
-                change.consume()
-                at = (at + inTabs(dx)).coerceIn(0f, tabs - 1f)
-                scope.launch { place.snapTo(at) }
-            }
-            if (lifted) {
+        detectHorizontalDragGestures(
+            onDragStart = {
+                sliding = canSlide()
+                if (!sliding) return@detectHorizontalDragGestures
+                tracker.resetTracking()
+                from = droppedTab(place.targetValue, tabs)
+                at = place.value
+                holding(true)
+            },
+            onDragEnd = {
+                if (!sliding) return@detectHorizontalDragGestures
+                sliding = false
                 val tab = droppedTab(at, tabs)
                 settleOn(tab, inTabs(tracker.calculateVelocity().x))
                 choose(tab)
-            } else {
+            },
+            onDragCancel = {
+                if (!sliding) return@detectHorizontalDragGestures
+                sliding = false
                 settleOn(from, 0f)
-            }
+            },
+        ) { change, amount ->
+            if (!sliding) return@detectHorizontalDragGestures
+            tracker.addPosition(change.uptimeMillis, change.position)
+            change.consume()
+            at = (at + inTabs(amount)).coerceIn(0f, tabs - 1f)
+            scope.launch { place.snapTo(at) }
         }
     }
 }

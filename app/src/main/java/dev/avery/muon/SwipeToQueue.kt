@@ -17,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -72,11 +73,11 @@ internal fun SwipeToQueue(track: TauonTrack, enabled: Boolean, modifier: Modifie
     shape: Shape = RoundedCornerShape(16.dp), inset: Dp = 12.dp, content: @Composable () -> Unit) {
     val queue = LocalQueueSong.current
     if (queue == null || !enabled) { Box(modifier) { content() }; return }
-    val width = remember { FloatArray(1) }
+    var width by remember { mutableFloatStateOf(0f) }
     var offset by remember { mutableFloatStateOf(0f) }
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
-    val returning = remember { arrayOfNulls<Job>(1) }
+    var returning by remember { mutableStateOf<Job?>(null) }
     val currentQueue by rememberUpdatedState(queue)
     val currentTrack by rememberUpdatedState(track)
     val rtl by rememberUpdatedState(LocalLayoutDirection.current == LayoutDirection.Rtl)
@@ -84,7 +85,7 @@ internal fun SwipeToQueue(track: TauonTrack, enabled: Boolean, modifier: Modifie
     // row's own tap and plays the song. Once the finger has gone past the touch slop sideways, consuming
     // every event cancels that tap and keeps the list from scrolling; a finger that goes vertical first
     // is left to the list.
-    Box(modifier.onSizeChanged { width[0] = it.width.toFloat() }
+    Box(modifier.onSizeChanged { width = it.width.toFloat() }
         .pointerInput(Unit) {
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
@@ -98,7 +99,7 @@ internal fun SwipeToQueue(track: TauonTrack, enabled: Boolean, modifier: Modifie
                     if (!change.pressed) {
                         if (swiping) {
                             change.consume()
-                            swipeQueueAction(offset, width[0])?.let { currentQueue?.invoke(currentTrack, it) }
+                            swipeQueueAction(offset, width)?.let { currentQueue?.invoke(currentTrack, it) }
                         }
                         break
                     }
@@ -110,27 +111,27 @@ internal fun SwipeToQueue(track: TauonTrack, enabled: Boolean, modifier: Modifie
                         if (abs(dx) <= slop) continue
                         // The return spring is a separate job, and would keep writing offsets
                         // underneath this finger.
-                        returning[0]?.cancel()
-                        returning[0] = null
+                        returning?.cancel()
+                        returning = null
                         swiping = true
                         change.consume()
                         continue
                     }
                     change.consume()
-                    val was = swipeQueueAction(offset, width[0]) != null
-                    offset = swipeQueueOffset(offset, swipeQueueDelta(moved.x, rtl), width[0])
+                    val was = swipeQueueAction(offset, width) != null
+                    offset = swipeQueueOffset(offset, swipeQueueDelta(moved.x, rtl), width)
                     // Compose has no deactivate feedback, so backing off is silent.
-                    if (swipeQueueAction(offset, width[0]) != null && !was)
+                    if (swipeQueueAction(offset, width) != null && !was)
                         haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
                 }
                 // Also when the pointer was lost rather than lifted.
-                if (swiping) returning[0] = scope.launch {
+                if (swiping) returning = scope.launch {
                     animate(offset, 0f, animationSpec = motionSpatial()) { value, _ -> offset = value }
                 }
             }
         }) {
         // Composed only while the row is out of place: most rows are never swiped.
-        if (offset != 0f) SwipeQueueAction(next = offset > 0f, armed = swipeQueueAction(offset, width[0]) != null,
+        if (offset != 0f) SwipeQueueAction(next = offset > 0f, armed = swipeQueueAction(offset, width) != null,
             Modifier.matchParentSize().padding(horizontal = inset).clip(shape))
         Box(Modifier.offset { IntOffset(offset.roundToInt(), 0) }) { content() }
     }
