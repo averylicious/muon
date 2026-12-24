@@ -27,6 +27,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.material3.FilledTonalIconButton
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.os.Build
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibilityScope
@@ -39,7 +40,21 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.GraphicsContext
+import androidx.compose.ui.graphics.RenderEffect
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.node.DrawModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.invalidateDraw
+import androidx.compose.ui.node.requireGraphicsContext
+import androidx.compose.ui.unit.IntSize
+import kotlin.math.ceil
+import kotlin.math.roundToInt
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.Outline
@@ -54,7 +69,6 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -886,23 +900,131 @@ private fun RowScope.ViewButton(icon: String, label: String, chosen: Boolean, st
     }
 }
 
+internal const val SOFT_EDGE_BLUR_FRACTION = 0.08f
+private val SoftEdgeBlur = 8.dp
+
+internal data class SoftEdgeGeometry(
+    val topBand: Int,
+    val bottomBand: Int,
+    val topEdgeFraction: Float,
+    val bottomEdgeFraction: Float,
+    val blurFraction: Float,
+)
+
+internal fun softEdgeGeometry(heightPx: Float, edgePx: Float, blur: Boolean, top: Boolean): SoftEdgeGeometry {
+    val h = heightPx.roundToInt()
+    if (h < 2) return SoftEdgeGeometry(0, 0, 0f, 0f, 0f)
+    val blurPx = if (blur && top) heightPx * SOFT_EDGE_BLUR_FRACTION else 0f
+    val band = ceil(maxOf(edgePx, blurPx)).toInt().coerceIn(0, h / 2)
+    if (band == 0) return SoftEdgeGeometry(0, 0, 0f, 0f, 0f)
+    val edgeFraction = (edgePx / band).coerceIn(0f, 1f)
+    val blurFraction = if (blur && top) (blurPx / band).coerceIn(0f, 1f) else 0f
+    return SoftEdgeGeometry(if (top) band else 0, band, if (top) edgeFraction else 0f, edgeFraction, blurFraction)
+}
+
 /**
  * The ends of a view's body fade out over [PLAYER_VIEW_EDGE] instead of meeting the song row and the
  * controls at an edge. With the Blur switch on they also blur there, on Android 13 and newer. Without
  * [top] only the lower end fades, unblurred.
  */
-internal fun Modifier.softEdges(top: Boolean = true): Modifier = this
-    .then(if (Expressive.blur && top) Modifier.blur(BlurRadiusSpec.verticalGradient(listOf(BlurStop(0f, 8.dp), BlurStop(0.08f, 0.dp),
-        BlurStop(0.92f, 0.dp), BlurStop(1f, 8.dp)))) else Modifier)
-    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-    .drawWithCache {
-        val edge = PLAYER_VIEW_EDGE.toPx() / size.height.coerceAtLeast(1f)
-        val fade = Brush.verticalGradient(0f to if (top) Color.Transparent else Color.Black, edge to Color.Black, 1f - edge to Color.Black, 1f to Color.Transparent)
-        onDrawWithContent {
-            drawContent()
-            drawRect(fade, blendMode = BlendMode.DstIn)
+internal fun Modifier.softEdges(top: Boolean = true): Modifier =
+    then(SoftEdgesElement(top, Expressive.blur && top && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU))
+
+private data class SoftEdgesElement(val top: Boolean, val blur: Boolean) : ModifierNodeElement<SoftEdgesNode>() {
+    override fun create() = SoftEdgesNode(top, blur)
+    override fun update(node: SoftEdgesNode) = node.update(top, blur)
+}
+
+// Keep only the narrow edge bands offscreen and blurred so the middle draws directly without full-viewport shader passes.
+private class SoftEdgesNode(private var top: Boolean, private var blur: Boolean) : Modifier.Node(), DrawModifierNode {
+    private var graphicsContext: GraphicsContext? = null
+    private var topLayer: GraphicsLayer? = null
+    private var bottomLayer: GraphicsLayer? = null
+    private var keyWidth = -1
+    private var keyHeight = -1
+    private var keyDensity = Float.NaN
+    private var keyTop = false
+    private var keyBlur = false
+    private var geo = SoftEdgeGeometry(0, 0, 0f, 0f, 0f)
+    private var topFade: Brush? = null
+    private var bottomFade: Brush? = null
+    private var topEffect: RenderEffect? = null
+    private var bottomEffect: RenderEffect? = null
+
+    fun update(top: Boolean, blur: Boolean) {
+        if (this.top != top || this.blur != blur) {
+            this.top = top
+            this.blur = blur
+            invalidateDraw()
         }
     }
+
+    override fun onDetach() {
+        graphicsContext?.let { ctx ->
+            topLayer?.let(ctx::releaseGraphicsLayer)
+            bottomLayer?.let(ctx::releaseGraphicsLayer)
+        }
+        topLayer = null
+        bottomLayer = null
+        graphicsContext = null
+    }
+
+    private fun ensureCache(w: Int, h: Int, density: Density) {
+        if (w == keyWidth && h == keyHeight && density.density == keyDensity && top == keyTop && blur == keyBlur) return
+        keyWidth = w; keyHeight = h; keyDensity = density.density; keyTop = top; keyBlur = blur
+        val g = softEdgeGeometry(h.toFloat(), with(density) { PLAYER_VIEW_EDGE.toPx() }, blur, top)
+        geo = g
+        topFade = if (g.topBand > 0) Brush.verticalGradient(0f to Color.Transparent, g.topEdgeFraction to Color.Black, startY = 0f, endY = g.topBand.toFloat()) else null
+        bottomFade = if (g.bottomBand > 0) Brush.verticalGradient(1f - g.bottomEdgeFraction to Color.Black, 1f to Color.Transparent, startY = 0f, endY = g.bottomBand.toFloat()) else null
+        if (blur && g.blurFraction > 0f && g.topBand > 0 && g.bottomBand > 0) {
+            val stripSize = Size(w.toFloat(), g.topBand.toFloat())
+            val full = g.blurFraction >= 0.999f
+            topEffect = (if (full) BlurRadiusSpec.verticalGradient(SoftEdgeBlur, 0.dp)
+                else BlurRadiusSpec.verticalGradient(listOf(BlurStop(0f, SoftEdgeBlur), BlurStop(g.blurFraction, 0.dp))))
+                .createRenderEffect(stripSize, density, TileMode.Clamp)
+            bottomEffect = (if (full) BlurRadiusSpec.verticalGradient(0.dp, SoftEdgeBlur)
+                else BlurRadiusSpec.verticalGradient(listOf(BlurStop(1f - g.blurFraction, 0.dp), BlurStop(1f, SoftEdgeBlur))))
+                .createRenderEffect(stripSize, density, TileMode.Clamp)
+        } else {
+            topEffect = null
+            bottomEffect = null
+        }
+    }
+
+    override fun ContentDrawScope.draw() {
+        val w = size.width.roundToInt()
+        val h = size.height.roundToInt()
+        if (w <= 0 || h < 2) { drawContent(); return }
+        ensureCache(w, h, this)
+        val g = geo
+        if (g.topBand == 0 && g.bottomBand == 0) { drawContent(); return }
+        val bottomY = size.height - g.bottomBand
+        if (bottomY > g.topBand) clipRect(0f, g.topBand.toFloat(), size.width, bottomY) { drawContent() }
+        val ctx = graphicsContext ?: requireGraphicsContext().also { graphicsContext = it }
+        if (g.topBand > 0) {
+            val layer = topLayer ?: ctx.createGraphicsLayer().also { topLayer = it }
+            layer.compositingStrategy = CompositingStrategy.Offscreen
+            layer.clip = true
+            layer.renderEffect = topEffect
+            layer.record(IntSize(w, g.topBand)) {
+                this@draw.drawContent()
+                topFade?.let { drawRect(it, blendMode = BlendMode.DstIn) }
+            }
+            drawLayer(layer)
+        }
+        if (g.bottomBand > 0) {
+            val layer = bottomLayer ?: ctx.createGraphicsLayer().also { bottomLayer = it }
+            layer.compositingStrategy = CompositingStrategy.Offscreen
+            layer.clip = true
+            layer.renderEffect = bottomEffect
+            layer.record(IntSize(w, g.bottomBand)) {
+                translate(top = -bottomY) { this@draw.drawContent() }
+                bottomFade?.let { drawRect(it, blendMode = BlendMode.DstIn) }
+            }
+            translate(top = bottomY) { drawLayer(layer) }
+        }
+    }
+}
 
 @Composable
 private fun VolumeRow(modifier: Modifier = Modifier) {
