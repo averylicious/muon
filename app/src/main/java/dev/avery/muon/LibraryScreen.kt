@@ -305,6 +305,7 @@ internal fun PlaylistsView(playlists: List<TauonPlaylist>, loading: Boolean, sta
 }
 
 private val PLAYLIST_TILE_INSET = 6.dp
+internal val PLAYLIST_TILE_CORNER = 32.dp
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -313,18 +314,19 @@ private fun PlaylistTile(playlist: TauonPlaylist, songs: List<TauonTrack>, endpo
     val covers = remember(songs, endpoint) {
         if (endpoint == null) emptyList() else playlistCoverTracks(songs, 4).map { endpoint.url("/api1/pic/medium/${it.id}") }
     }
+    val words = flightWords(playlistPictureKey(playlist.id))
     Column(modifier.then(springyClick("Open playlist", RoundedCornerShape(38.dp), open)).padding(PLAYLIST_TILE_INSET)) {
         Box(Modifier.fillMaxWidth().aspectRatio(1f)) {
-            val shape = Modifier.fillMaxSize().clip(RoundedCornerShape(32.dp)).clearAndSetSemantics {}
+            val shape = sharedPicture(playlistPictureKey(playlist.id), PLAYLIST_TILE_CORNER).fillMaxSize().clip(RoundedCornerShape(PLAYLIST_TILE_CORNER)).clearAndSetSemantics {}
             if (covers.isEmpty()) CoverPlaceholder(shape, coverSeed(playlist.name, "")) else CoverMosaic(covers, shape)
             FilledIconButton(onClick = play, enabled = canPlay, shape = MaterialShapes.Cookie9Sided.toShape(),
-                modifier = Modifier.align(Alignment.BottomEnd).padding(10.dp).size(52.dp)
+                modifier = words.align(Alignment.BottomEnd).padding(10.dp).size(52.dp)
                     .semantics { contentDescription = "Play ${playlist.name}" }) { MuonIcon("play", Modifier.size(22.dp)) }
         }
         Text(playlist.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1,
-            overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 6.dp, top = 8.dp))
+            overflow = TextOverflow.Ellipsis, modifier = words.padding(start = 6.dp, top = 8.dp))
         Text("${playlist.count} ${if (playlist.count == 1) "song" else "songs"}", style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, modifier = Modifier.padding(start = 6.dp, bottom = 6.dp))
+            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, modifier = words.padding(start = 6.dp, bottom = 6.dp))
     }
 }
 
@@ -392,7 +394,7 @@ internal fun <A : Any> ArtistTiles(artists: List<A>, key: (A) -> String, name: (
                 // An unfinished row stands in the middle, as the rows above do.
                 Row(Modifier.fillMaxWidth().then(arriving(state, leadItems + i)), horizontalArrangement = Arrangement.Center) {
                     tier.forEach { artist ->
-                        ArtistTile(name(artist), songs(artist), rank, Modifier.width(cell), { open(artist) }) {
+                        ArtistTile(name(artist), songs(artist), rank, flightWords(artistPictureKey(key(artist))), Modifier.width(cell), { open(artist) }) {
                             picture(artist, cell - ARTIST_TILE_INSET * 2, masks[rank].ofArtist(key(artist)))
                         }
                     }
@@ -403,15 +405,15 @@ internal fun <A : Any> ArtistTiles(artists: List<A>, key: (A) -> String, name: (
 }
 
 @Composable
-private fun ArtistTile(name: String, songs: Int, rank: Int, modifier: Modifier, open: () -> Unit, picture: @Composable () -> Unit) {
+private fun ArtistTile(name: String, songs: Int, rank: Int, words: Modifier, modifier: Modifier, open: () -> Unit, picture: @Composable () -> Unit) {
     val type = MaterialTheme.typography
     Column(modifier.then(springyClick("Open artist", RoundedCornerShape(24.dp), open)).padding(ARTIST_TILE_INSET),
         horizontalAlignment = Alignment.CenterHorizontally) {
         picture()
         Text(artistLabel(name), style = when (rank) { 0 -> type.titleLarge; 1 -> type.titleSmall; else -> type.labelMedium },
-            fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+            fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = words.padding(top = 6.dp))
         Text(artistSongCount(songs), style = if (rank == 0) type.bodyMedium else type.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = words)
     }
 }
 

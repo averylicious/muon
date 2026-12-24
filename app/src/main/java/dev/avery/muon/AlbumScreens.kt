@@ -112,15 +112,16 @@ internal fun <A : Any> AlbumTiles(albums: List<A>, key: (A) -> String, face: (A)
 private fun AlbumTile(album: AlbumFace, songs: Int, big: Boolean, modifier: Modifier, open: () -> Unit) {
     val type = MaterialTheme.typography
     Column(modifier.then(springyClick("Open album", RoundedCornerShape(if (big) 38.dp else 24.dp), open)).padding(ALBUM_TILE_INSET)) {
-        Artwork(album.cover, sharedPicture(albumPictureKey(album.key))
+        Artwork(album.cover, sharedPicture(albumPictureKey(album.key), if (big) 34.dp else 20.dp)
             .fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(if (big) 34.dp else 20.dp)), album.seed)
+        val words = flightWords(albumPictureKey(album.key))
         Text(albumLabel(album.title), style = if (big) type.titleLarge else type.titleSmall,
             fontWeight = if (big) FontWeight.SemiBold else null, maxLines = 1,
-            overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 4.dp, top = 8.dp))
+            overflow = TextOverflow.Ellipsis, modifier = words.padding(start = 4.dp, top = 8.dp))
         val artist = artistLabel(displayCredits(album.artist))
         Text(if (songs > 0) "$artist · ${artistSongCount(songs)}" else artist, style = if (big) type.bodyMedium else type.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(start = 4.dp, bottom = 6.dp))
+            modifier = words.padding(start = 4.dp, bottom = 6.dp))
     }
 }
 

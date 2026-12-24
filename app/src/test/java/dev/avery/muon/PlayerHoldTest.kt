@@ -14,10 +14,11 @@ class PlayerHoldTest {
     private val miniCover = Rect(29f, 749f, 77f, 797f)
 
     private fun places(titles: Rect = this.titles, rtl: Boolean = false) =
-        HoldPlaces(Size(412f, 915f), mini, miniCover, cover, titles, miniTop = 33f, miniBottom = 33f, dp = 1f, rtl = rtl)
+        HoldPlaces(Size(412f, 915f), mini, miniCover, cover, titles.topLeft, titles.size, homeTop = 33f, homeBottom = 33f, dp = 1f, rtl = rtl,
+            cardCover = cover.width * HELD_COVER, cardTitles = HELD_TITLES)
 
     private fun held(held: Float, closed: Float = 0f, side: Int = 1, drift: Float = 0f, places: HoldPlaces = places()) =
-        heldPlayer(places, held, closed, side, drift)
+        heldCard(places, held, closed, side, drift)
 
     @Test fun nothingJumpsWhenTheGestureBegins() {
         val start = held(0f)
@@ -62,6 +63,16 @@ class PlayerHoldTest {
         assertTrue(held(1f, side = 1).panel.left > held(1f, side = -1).panel.left)
         assertTrue(held(1f, drift = 100f).panel.top > held(1f).panel.top)
         assertEquals(held(1f, drift = 160f).panel, held(1f, drift = 900f).panel)
+    }
+
+    @Test fun whatWasScrolledAwayComesInOnTheCard() {
+        val scrolled = HoldPlaces(Size(412f, 915f), mini, miniCover, cover = null, titlesAt = null, titles.size, homeTop = 20f, homeBottom = 20f,
+            dp = 1f, cardCover = 250f, cardTitles = 0.62f)
+        assertEquals(0f, held(0f, places = scrolled).coverAlpha, 0f)
+        assertEquals(0f, held(0f, places = scrolled).titleAlpha, 0f)
+        assertEquals(1f, held(1f, places = scrolled).coverAlpha, 0f)
+        assertEquals(1f, held(1f, places = scrolled).titleAlpha, 0f)
+        assertEquals("a quick Back still lands it", 1f, held(0.1f, closed = 1f, places = scrolled).coverAlpha, 0f)
     }
 
     @Test fun longTitlesStayInsideTheCard() {

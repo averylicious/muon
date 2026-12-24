@@ -103,6 +103,8 @@ internal fun AlbumFrame(face: AlbumFace?, title: String, facts: List<String>, pl
         val state = rememberLazyListState()
         val above = LocalAbovePage.current
         val name = albumLabel(face?.title ?: title)
+        if (face != null) FlightFaceOf(FlightFace(name, MaterialTheme.typography.displayMedium, artistLabel(displayCredits(face.artist)),
+            colors, COVER_CORNER) { _, modifier -> Artwork(face.cover, modifier, face.seed) })
         // Asked for inside the header, so a cover scrolled away has no flight.
         val picture: @Composable () -> Modifier = { face?.let { sharedPicture(albumPictureKey(it.key)) } ?: Modifier }
         val artist: @Composable () -> Unit = credits ?: {
@@ -111,7 +113,7 @@ internal fun AlbumFrame(face: AlbumFace?, title: String, facts: List<String>, pl
         }
         val heading: @Composable (Modifier) -> Unit = { modifier ->
             Text(name, style = MaterialTheme.typography.displayMedium, fontWeight = FontWeight.Bold, maxLines = 3, overflow = TextOverflow.Ellipsis,
-                modifier = modifier.semantics { heading() })
+                modifier = modifier.then(flightTitle()).semantics { heading() })
         }
         // The page is cut off below the status bar, so its ground reaches up behind it.
         Box(Modifier.fillMaxSize().drawBehind {
@@ -125,7 +127,7 @@ internal fun AlbumFrame(face: AlbumFace?, title: String, facts: List<String>, pl
                         Artwork(face?.cover, picture().size(cover).clip(RoundedCornerShape(28.dp)), face?.seed ?: 0)
                         Column(Modifier.weight(1f).padding(start = 20.dp)) {
                             Text(name, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, maxLines = 2,
-                                overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
+                                overflow = TextOverflow.Ellipsis, modifier = flightTitle().semantics { heading() })
                             if (facts.isNotEmpty()) Text(facts.joinToString(", "), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
                             Box(Modifier.padding(top = 8.dp)) { artist() }
                             buttons(PaddingValues(top = 12.dp))

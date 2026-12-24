@@ -1,0 +1,75 @@
+package dev.avery.muon
+
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.lerp
+import androidx.compose.ui.util.lerp
+
+private const val HELD_CONTENT = 0.8f
+private const val HELD_CONTROLS_FADE = 2.4f
+private const val HELD_CLOSE_FADE = 2.6f
+private const val HELD_HEIGHT_LEAD = 1.3f
+
+/**
+ * What a screen carries along while Back holds it, and the place it goes home to, in pixels of [root]. [cover] and [titlesAt] are null
+ * while scrolled out of sight. [titles] is no wider than its text.
+ */
+internal class HoldPlaces(val root: Size, val home: Rect, val homeCover: Rect, val cover: Rect?, val titlesAt: Offset?, val titles: Size,
+    /** [home]'s corners, at its top and its bottom. */
+    val homeTop: Float, val homeBottom: Float, val dp: Float, val rtl: Boolean = false,
+    /** The cover's side on the card, and the most its titles keep of their size there. */
+    val cardCover: Float, val cardTitles: Float)
+
+/** [cover] and [titles] are in pixels of the root, like [panel]. [left] is where the screen's own contents start inside [panel]. */
+internal class HeldCard(val panel: Rect, val topCorner: Float, val bottomCorner: Float, val cover: Rect, val coverAlpha: Float,
+    val titles: Offset, val titleScale: Float, val titleAlpha: Float, val left: Float, val scale: Float, val controlsAlpha: Float) {
+    fun outline() = RoundRect(panel.left, 0f, panel.right, panel.height, CornerRadius(topCorner), CornerRadius(topCorner),
+        CornerRadius(bottomCorner), CornerRadius(bottomCorner))
+}
+
+/**
+ * A screen in hand during Back: [held] of the way from filling the root to a card of its cover and titles, and [closed] of the way from
+ * there to its home. It leans to the [side] the finger came from (1 from the left) and follows it up and down by some of [drift].
+ */
+internal fun heldCard(places: HoldPlaces, held: Float, closed: Float, side: Int, drift: Float): HeldCard {
+    val dp = places.dp
+    val room = 12f * dp
+    val width = places.cardCover + 2 * room
+    val inset = 18f * dp
+    val titleScale = minOf(places.cardTitles, (width - 2 * inset) / places.titles.width.coerceAtLeast(1f))
+    val titleTop = room + places.cardCover + 11f * dp
+    val below = 16f * dp
+    val height = titleTop + places.titles.height * titleScale + below
+
+    // Inside the panel, so what it holds moves with it. What was out of sight comes in on the card.
+    val coverSpot = Rect(Offset(room, room), Size(places.cardCover, places.cardCover))
+    val titleSpot = Offset(if (places.rtl) width - inset - places.titles.width * titleScale else inset, titleTop)
+    val heldCover = lerp(places.cover ?: coverSpot, coverSpot, held)
+    val heldTitles = lerp(places.titlesAt ?: titleSpot, titleSpot, held)
+    val shown = if (places.titlesAt == null) titleScale else lerp(1f, titleScale, held)
+    val arriving = ((held - 0.15f) * 3f).coerceIn(0f, 1f)
+
+    val w = lerp(places.root.width, width, held)
+    // Ahead of what it holds, but never past it.
+    val h = maxOf(lerp(places.root.height, height, (held * HELD_HEIGHT_LEAD).coerceAtMost(1f)),
+        heldTitles.y + places.titles.height * shown + below)
+    val x = places.root.width / 2f + side * 18f * dp * held
+    val y = places.root.height / 2f + (24f * dp + drift.coerceIn(-160f * dp, 160f * dp) * 0.4f) * held
+    val card = Rect(x - w / 2f, y - h / 2f, x + w / 2f, y + h / 2f)
+    val panel = lerp(card, places.home, closed)
+    val cover = lerp(heldCover, places.homeCover.translate(-places.home.topLeft), closed)
+    val titles = Offset(heldTitles.x, lerp(heldTitles.y, cover.bottom, closed))
+
+    // The screen's own corners stand in for the card's while it fills the screen.
+    val corner = 36f * dp * (held * 12f).coerceAtMost(1f)
+    val leaving = (1f - closed * HELD_CLOSE_FADE).coerceIn(0f, 1f)
+    return HeldCard(panel, lerp(corner, places.homeTop, closed), lerp(corner, places.homeBottom, closed),
+        cover.translate(panel.topLeft), if (places.cover == null) maxOf(arriving, closed) else 1f,
+        titles + panel.topLeft, shown, leaving * if (places.titlesAt == null) arriving else 1f,
+        left = lerp(0f, -20f * dp, held) * (1f - closed),
+        scale = lerp(lerp(1f, HELD_CONTENT, held), places.home.width / places.root.width, closed),
+        controlsAlpha = (1f - held * HELD_CONTROLS_FADE).coerceIn(0f, 1f) * leaving)
+}

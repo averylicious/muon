@@ -176,7 +176,7 @@ internal class PlayerSheet(private val scope: CoroutineScope, openAtStart: Boole
     }
 
     /**
-     * How far Back has drawn an open player into a card ([heldPlayer]). Letting go leaves it there while [position] closes the player, so
+     * How far Back has drawn an open player into a card ([heldCard]). Letting go leaves it there while [position] closes the player, so
      * the card is what turns into the mini player.
      */
     val held = Animatable(0f)
