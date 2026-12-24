@@ -300,7 +300,7 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
                                     }
                                 }
                             }
-                            PlayerTitles(p, shared)
+                            PlayerTitles(p, shared, modifier = (morph?.titlesModifier() ?: Modifier).fillMaxWidth())
                             Column(Modifier.fillMaxWidth().backdropGroup(bottomGlass, GlassControlBlur, GLASS_CONTROL_SATURATION),
                                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 PlayerControls(p, position, player, narrow, shared = shared,
@@ -614,7 +614,7 @@ private fun ViewToggle(icon: String, label: String, chosen: Boolean, state: Stri
     }
 }
 
-private class PlayerShared(val scope: SharedTransitionScope, val visibility: AnimatedVisibilityScope)
+internal class PlayerShared(val scope: SharedTransitionScope, val visibility: AnimatedVisibilityScope)
 
 private val PlayerBounds = BoundsTransform { _, _ -> playerViewTween(PLAYER_VIEW_MILLIS) }
 
@@ -693,9 +693,9 @@ private fun PlayerBar(dismiss: PlayerSheet?, dragHeight: Float, collapse: () -> 
 }
 
 @Composable
-private fun PlayerTitles(p: PlaybackUi, shared: PlayerShared? = null, oneLine: Boolean = false) {
+internal fun PlayerTitles(p: PlaybackUi, shared: PlayerShared? = null, oneLine: Boolean = false, modifier: Modifier = Modifier.fillMaxWidth()) {
     val item = p.item ?: return
-    Column(Modifier.fillMaxWidth()) {
+    Column(modifier) {
         Text(item.mediaMetadata.title?.toString().orEmpty(),
             sharedText("title", shared).then(if (oneLine) Modifier.basicMarquee() else Modifier),
             style = MaterialTheme.typography.headlineSmall,

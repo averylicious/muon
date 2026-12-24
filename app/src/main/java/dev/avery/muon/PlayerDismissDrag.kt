@@ -11,12 +11,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -173,6 +175,36 @@ internal class PlayerSheet(private val scope: CoroutineScope, openAtStart: Boole
         position.updateBounds(0f, 1f)
     }
 
+    /**
+     * How far Back has drawn an open player into a card ([heldPlayer]). Letting go leaves it there while [position] closes the player, so
+     * the card is what turns into the mini player.
+     */
+    val held = Animatable(0f)
+    /** 1 when Back came from the left edge, -1 from the right. */
+    var heldSide = 1
+        private set
+    /** In pixels, down. */
+    var heldDrift by mutableFloatStateOf(0f)
+        private set
+    private var holding: Job? = null
+
+    fun hold(share: Float, side: Int, drift: Float) {
+        holding?.cancel()
+        heldSide = side
+        heldDrift = drift
+        holding = scope.launch { held.snapTo(share) }
+    }
+
+    private fun letGo() {
+        holding?.cancel()
+        holding = scope.launch { held.animateTo(0f, SheetSpring) }
+    }
+
+    private suspend fun carry(target: Float, velocity: Float) {
+        position.settleSheet(target, velocity)
+        if (target == 1f) { holding?.cancel(); held.snapTo(0f) }
+    }
+
     private var settleTarget: Float? = null
     /** Composition sees this flip, never the float itself. */
     val onScreen by derivedStateOf { position.value < 1f }
@@ -224,7 +256,8 @@ internal class PlayerSheet(private val scope: CoroutineScope, openAtStart: Boole
     fun settleTo(target: Float, velocity: Float = 0f): Job {
         stop()
         settleTarget = target
-        return scope.launch { position.settleSheet(target, velocity) }.also { settle = it }
+        if (target == 0f) letGo()
+        return scope.launch { carry(target, velocity) }.also { settle = it }
     }
 
     fun settleBack(velocity: Float = 0f): Job = settleTo(0f, velocity)
@@ -237,13 +270,14 @@ internal class PlayerSheet(private val scope: CoroutineScope, openAtStart: Boole
         turn = turn.present()
         this.open = open
         val target = if (open) 0f else 1f
+        if (open) letGo()
         if (playerSheetKeepsSettle(settleTarget, target, settle?.isActive == true)) return
         // Read before stopping: the cancelled settle only resets its velocity when it next runs, so what
         // the new settle would otherwise pick up depends on scheduling.
         val carried = position.velocity
         stop()
         settleTarget = target
-        settle = scope.launch { position.settleSheet(target, carried) }
+        settle = scope.launch { carry(target, carried) }
     }
 }
 
@@ -261,6 +295,7 @@ internal fun rememberPlayerSheet(openAtStart: Boolean): PlayerSheet {
 internal val PLAYER_SHEET_CORNER: Dp = 28.dp
 internal val PLAYER_SHEET_ELEVATION: Dp = 1.dp
 internal val PLAYER_SHEET_EDGE: Dp = 1.dp
+private val PLAYER_HELD_ELEVATION: Dp = 8.dp
 
 /**
  * Over pure black, neither the scrim nor a shadow can tell player and library apart; at rest there is no
@@ -290,7 +325,8 @@ internal fun playerSheetEdgeDrop(dropped: Float, topInset: Float): Float =
  */
 internal fun Modifier.reclaimTopInset(state: PlayerSheet?, insets: WindowInsets): Modifier =
     if (state == null) this else offset {
-        val dropped = state.position.value * state.travel
+        // In hand, the panel is not under the status bar's reach in the first place.
+        val dropped = if (state.held.value > 0f) 0f else state.position.value * state.travel
         IntOffset(0, -playerInsetReclaimed(dropped, insets.getTop(this).toFloat()).roundToInt())
     }
 
@@ -304,6 +340,14 @@ internal fun Modifier.playerSheet(state: PlayerSheet, insets: WindowInsets, edge
     run {
         val outline = Path()
         graphicsLayer {
+            val held = morph?.held()
+            if (held != null) {
+                translationY = held.panel.top
+                shape = RoundRectClip { held.outline() }
+                clip = true
+                shadowElevation = PLAYER_HELD_ELEVATION.toPx() * (1f - state.position.value)
+                return@graphicsLayer
+            }
             val dropped = playerSheetEdgeDrop(state.position.value * state.travel, insets.getTop(this).toFloat())
             if (dropped <= 0f) return@graphicsLayer
             translationY = dropped
@@ -326,6 +370,12 @@ internal fun Modifier.playerSheet(state: PlayerSheet, insets: WindowInsets, edge
             shadowElevation = minOf(dropped, PLAYER_SHEET_ELEVATION.toPx())
         }.drawWithContent {
             drawContent()
+            val held = morph?.held()
+            if (held != null) {
+                if (edge != null) drawRoundRect(edge.copy(alpha = edge.alpha * (1f - state.position.value)), Offset(held.panel.left, 0f), held.panel.size,
+                    CornerRadius(held.topCorner), Stroke(2 * PLAYER_SHEET_EDGE.toPx()))
+                return@drawWithContent
+            }
             val dropped = playerSheetEdgeDrop(state.position.value * state.travel, insets.getTop(this).toFloat())
             if (!playerSheetEdgeShown(dropped, pureBlack = edge != null) || edge == null) return@drawWithContent
             // The edge traces the full width, and the floating panel is narrower while it grows.

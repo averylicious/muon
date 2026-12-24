@@ -32,7 +32,7 @@ internal const val PLAYER_VIEW_MILLIS = 400
  */
 internal val PlayerViewSpring: SpringSpec<Float> = spring(dampingRatio = 1f, stiffness = Spring.StiffnessMediumLow)
 
-/** Half the gesture finishes a view's change back to the cover: the whole of it read as sluggish. */
+/** Half the gesture finishes a view's change back to the cover, and the player's into a card: the whole of it read as sluggish. */
 internal const val PLAYER_VIEW_BACK_REACH = 0.5f
 
 internal fun playerViewBackFraction(progress: Float): Float =

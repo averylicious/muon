@@ -42,7 +42,7 @@ Each screen's controls, labels and drawing files are in the [verify feature map]
 |---|---|
 | `LibraryScreen.kt`, `AlbumScreens.kt`, `AlbumPage.kt`, `ArtistPage.kt`, `PlaylistPage.kt`, `SearchScreen.kt`, `NowPlayingScreen.kt`, `LyricsScreen.kt`, `SettingsScreen.kt`, `ConnectScreen.kt`, `SavedScreen.kt` | One file per screen (`SavedScreen` is On this device) |
 | `TrackList.kt`, `MiniPlayer.kt`, `PlayerPanel.kt` + `PanelPlaces.kt`, `Components.kt`, `SongActions.kt`, `SheetAction.kt` | The track list and row, the mini player, the landscape side panel, shared controls, and the song panel (long press or ⋮) |
-| `PlayerMorph.kt`, `MiniPlayerDrag.kt`, `PlayerDismissDrag.kt`, `PlayerBack.kt` | Material's container transform from mini player to Now Playing, the drags that open and close it, and its predictive Back |
+| `PlayerMorph.kt`, `MiniPlayerDrag.kt`, `PlayerDismissDrag.kt`, `PlayerBack.kt`, `PlayerHold.kt` | Material's container transform from mini player to Now Playing, the drags that open and close it, and its predictive Back |
 | `PageBackPeek.kt`, `PageToolbar.kt`, `SharedMotion.kt` | Predictive Back on Library pages (#658), the floating Play/Shuffle toolbar on artist pages, and shared cover transitions |
 | `FloatingNav.kt` | The floating navigation bar, its tabs and tuck while scrolling |
 | `FrostedGlass.kt`, `BlurBehind.kt`, `CoverBackdrop.kt`, `ArtworkTheme.kt` | Frosted mini player and navigation bar, the library blurred behind the player, Now Playing on its blurred cover, and cover-derived colours |

@@ -71,6 +71,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.media3.session.MediaController
@@ -248,7 +249,9 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
         // Growing out of the mini player changes how far the player's edge travels.
         val morph = remember(sheet) { PlayerMorph(sheet).also { m -> sheet.morphTravel = { m.travel() } } }
         val topInset = WindowInsets.safeDrawing.getTop(LocalDensity.current).toFloat()
-        SideEffect { morph.topInset = topInset }
+        val pixelsInDp = LocalDensity.current.density
+        val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+        SideEffect { morph.topInset = topInset; morph.dp = pixelsInDp; morph.rtl = rtl }
         // Re-presents the logical state whenever it changes and whenever a preview from the mini player
         // ends. A preview that opened the player ends in the same event, so the sheet carries on from where
         // the finger left it; every other ending leaves the player closed, so the sheet is put away. Keyed
@@ -1106,7 +1109,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                     }
                 }, back = {
                 // On a view, Back only returns to the cover, so the player is not pulled as if closing.
-                PlayerBackPull(sheet, playerShown && playerView == PlayerView.Cover) {
+                PlayerBackPull(sheet, playerShown && playerView == PlayerView.Cover, morph::canHold) {
                     val closing = target == BackTarget.Player
                     if (playerGestureCommits(target)) goBack()
                     closing
@@ -1145,7 +1148,14 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
             if (backdropLab && playerShown) NowPlayingLabSheet(appearance, playback.ui.playing,
                 togglePlay = { if (playback.ui.playing) player?.pause() else player?.play() }, dismiss = { backdropLab = false })
             }
-            if (playerSheetPresent(playerShown, sheet.onScreen)) MorphingCover(morph, song.item?.mediaMetadata?.artworkUri?.toString(), song.item?.coverSeed() ?: 0)
+            if (playerSheetPresent(playerShown, sheet.onScreen)) {
+                MorphingCover(morph, song.item?.mediaMetadata?.artworkUri?.toString(), song.item?.coverSeed() ?: 0)
+                ArtworkTheme(song.item) {
+                    CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
+                        MorphingTitles(morph) { PlayerTitles(song, modifier = Modifier) }
+                    }
+                }
+            }
             // Overlay notices stay above the player instead of resizing artwork or hiding behind it.
             if (playerShown) SnackbarHost(snackbar,
                 Modifier.align(androidx.compose.ui.Alignment.BottomCenter).safeDrawingPadding().padding(12.dp)) { data ->
@@ -1237,7 +1247,7 @@ private fun PlayerHost(sheet: PlayerSheet, open: Boolean, backdrop: @Composable 
         .drawBehind { drawRect(morph.panelColor(miniColor, ground, blurred = frost != null)) },
         color = Color.Transparent, contentColor = colors.onBackground) {
         // Fills the whole sheet, status bar included.
-        backdrop(Modifier.graphicsLayer { alpha = morph.backdropAlpha() })
+        backdrop(Modifier.graphicsLayer { alpha = morph.backdropAlpha(); with(morph) { shrinkHeld() } })
         // A picture of the mini player, where it was, while the panel grows out of it: it takes no touch
         // and says nothing to a screen reader.
         Box(Modifier.fillMaxSize()) {
@@ -1246,14 +1256,14 @@ private fun PlayerHost(sheet: PlayerSheet, open: Boolean, backdrop: @Composable 
                 val box = if (morph.floating) morph.miniBox() else null
                 val placeable = measurable.measure(if (box != null) Constraints.fixedWidth(box.width.roundToInt()) else constraints)
                 layout(constraints.maxWidth, placeable.height) { placeable.place(box?.left?.roundToInt() ?: 0, 0) }
-            }.graphicsLayer { alpha = morph.faceAlpha() }.clearAndSetSemantics {}) {
+            }.graphicsLayer { alpha = morph.faceAlpha(); translationX = morph.faceShift() }.clearAndSetSemantics {}) {
                 face()
                 Box(Modifier.matchParentSize().pointerInput(Unit) {})
             }
         }
         // Measured at the sheet's own top left, before the top inset is given back, so the flying cover can
         // find Now Playing's cover inside it.
-        Box(Modifier.onGloballyPositioned { morph.body = it; morph.placeCovers() }.graphicsLayer { alpha = morph.contentAlpha() }
+        Box(Modifier.graphicsLayer { with(morph) { shrinkHeld() } }.onGloballyPositioned { morph.body = it; morph.placeCovers() }.graphicsLayer { alpha = morph.contentAlpha() }
             .reclaimTopInset(sheet, WindowInsets.safeDrawing).safeDrawingPadding()) {
             Box(if (open) Modifier else Modifier.clearAndSetSemantics {}) { content() }
             if (!open) Box(Modifier.matchParentSize().pointerInput(Unit) {})
