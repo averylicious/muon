@@ -139,6 +139,8 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
         var albumKey by rememberSaveable { mutableStateOf<String?>(null) }
         // Its title only names the page while it waits.
         var albumTitle by rememberSaveable { mutableStateOf<String?>(null) }
+        // The pages behind the open one, nearest last.
+        var passed by rememberSaveable(stateSaver = PassedPage.ListSaver) { mutableStateOf(emptyList<PassedPage>()) }
         // The album or artist open in the offline library ([SavedGroup]).
         var offlineGroup by rememberSaveable { mutableStateOf<String?>(null) }
         // Where each library list was, and how far the greeting had folded, held here so they outlive an
@@ -267,13 +269,19 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
         // page; anything else goes to the top, or back to Search if it was opened from there.
         fun closePage() {
             if (albumPage && artistPage) { closeAlbum(); return }
+            passed.lastOrNull()?.let { before ->
+                passed = passed.dropLast(1)
+                artistOrigin = before.artistKey?.let { origin }; artistKey = before.artistKey; artistName = before.artistName
+                albumOrigin = before.albumKey?.let { origin }; albumKey = before.albumKey; albumTitle = before.albumTitle
+                return
+            }
             openOrigin = null; openId = null; closeArtist(); closeAlbum(); offlineGroup = null
             if (openedFromSearch) { openedFromSearch = false; tab = Tab.Search }
         }
         // Open a page over a fresh Library. Only Search supplies a Search return destination;
         // the player can also open it from Settings, which must not invent a Search history.
         fun openFromOtherTab(open: () -> Unit) {
-            openOrigin = null; openId = null; closeArtist(); closeAlbum()
+            openOrigin = null; openId = null; closeArtist(); closeAlbum(); passed = emptyList()
             open(); openedFromSearch = tab == Tab.Search; tab = Tab.Library
         }
         fun goBack() {
@@ -365,17 +373,22 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                 actionLabel = "Settings", duration = SnackbarDuration.Long)
             if (result == SnackbarResult.ActionPerformed) tab = Tab.Settings
         }
-        // Go to album and Go to artist open the page over the one on show: an album over an open artist
-        // page returns to it, as from the artist's own row; from Search, Back returns to the results.
+        // Leaves the album on show behind the page that opens next, with the artist it stood over.
+        fun pass() {
+            passed = passed + PassedPage(artistKey.takeIf { artistPage }, artistName, albumKey, albumTitle)
+            closeArtist(); closeAlbum()
+        }
+        // Go to album and Go to artist open the page over the one on show, and Back returns to it; from Search,
+        // Back returns to the results.
         fun goToAlbum(album: LibraryAlbum) {
             val open = { albumOrigin = origin; albumKey = album.key; albumTitle = album.title }
             if (tab != Tab.Library) openFromOtherTab(open)
-            else { openOrigin = null; openId = null; open() }
+            else { openOrigin = null; openId = null; if (albumPage && album.key != albumKey) pass(); open() }
         }
         fun goToArtist(artist: LibraryArtist) {
             val open = { artistOrigin = origin; artistKey = artist.key; artistName = artist.name }
             if (tab != Tab.Library) openFromOtherTab(open)
-            else { openOrigin = null; openId = null; closeAlbum(); open() }
+            else { openOrigin = null; openId = null; if (albumPage) pass(); closeAlbum(); open() }
         }
         // Measured here rather than on the player's host, which is not composed until a preview has
         // moved it: the root is always measured and is the size the sheet will be, so the first move
@@ -770,7 +783,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                         savedActions, model::refreshSaved, askTauon, offlineGroup, { if (it == null) closePage() else offlineGroup = it },
                                         backEnabled = target == BackTarget.Playlist && !sheet.previewing, fromSearch = openedFromSearch)
                                 } else {
-                                    val page = libraryPage(openList?.id, artistPage, artistKey, albumPage, albumKey)
+                                    val page = libraryPage(openList?.id, artistPage, artistKey, albumPage, albumKey, passed.size)
                                     val shift = with(LocalDensity.current) { LIBRARY_PAGE_SHIFT.roundToPx() }
                                     // Back is decided above, from the logical state, never from here. Seekable, so a Back
                                     // gesture can play the step to the page it leads to before it commits.
@@ -784,10 +797,10 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                         }
                                     }
                                     val pageTransition = rememberTransition(pageState, label = "library page")
-                                    val backTo = libraryBackPage(page, openedFromSearch)
+                                    val backTo = libraryBackPage(page, openedFromSearch, passed.lastOrNull())
                                     // Back to Search has no Library page to show underneath: the page on
                                     // show leaves over the app's ground.
-                                    val backToSearch = libraryBackLeavesForSearch(page, openedFromSearch)
+                                    val backToSearch = libraryBackLeavesForSearch(page, openedFromSearch, passed.lastOrNull())
                                     val peekScope = rememberCoroutineScope()
                                     // Registered after the app's own Back handler, so it takes the gesture
                                     // while a Library page is open; never while the player is open or
@@ -825,9 +838,11 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                             .then(if (peek.active) Modifier.peekPage(peek, shown, entering, direction) else Modifier).padding(top = above)) {
                                             when (shown) {
                                                 is LibraryPage.Album -> {
-                                                    val album = keptWhileLeaving(closing,
-                                                        openAlbum?.takeIf { it.key == shown.albumKey })
+                                                    // By its own key: Back previews an album that is not the open one.
+                                                    val album = keptWhileLeaving(closing, remember(albums, shown.albumKey) { albums?.firstOrNull { it.key == shown.albumKey } })
                                                     val title = keptWhileLeaving(closing, albumTitle.orEmpty())
+                                                    val by = remember(album, artists) { album?.let { albumArtists(it, artists) }.orEmpty() }
+                                                    val more = remember(by, albums) { by.firstOrNull()?.let { artistAlbums(it, albums.orEmpty()) }.orEmpty().filter { it.key != album?.key } }
                                                     val sourceKey = "album:${shown.albumKey}"
                                                     val albumTracks = album?.tracks.orEmpty()
                                                     val activeIndex = remember(albumTracks, model.endpoint, song.item?.mediaId,
@@ -836,21 +851,21 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                                             song.occurrenceKey, sourceKey, model.activeQueueOrigin)
                                                     }
                                                     LibraryPane(model.busy, { model.connect() }) {
-                                                        AlbumPage(album, title, model.endpoint, activeIndex, listMoving, player != null,
+                                                        AlbumPage(album, title, model.endpoint, activeIndex, listMoving, player != null, by, more,
                                                             saveKey = sourceKey, backLabel = when {
                                                                 shown.fromArtist != null -> "Back to artist"
                                                                 openedFromSearch -> "Back to search"
                                                                 else -> "Back to albums"
                                                             },
                                                             actions = { actionTrack = it; actionList = albumTracks; actionSourceKey = sourceKey }, back = { closePage() },
-                                                            playAll = { shuffle -> album?.let { playbackActions.playAll(it.tracks, shuffle, sourceKey) } }) { track, index ->
+                                                            playAll = { shuffle -> album?.let { playbackActions.playAll(it.tracks, shuffle, sourceKey) } },
+                                                            openArtist = ::goToArtist, openAlbum = ::goToAlbum) { track, index ->
                                                             playbackActions.startQueue(albumTracks, track, sourceKey, index)
                                                         }
                                                     }
                                                 }
                                                 is LibraryPage.Artist -> {
-                                                    val artist = keptWhileLeaving(closing,
-                                                        openArtist?.takeIf { it.key == shown.artistKey })
+                                                    val artist = keptWhileLeaving(closing, remember(artists, shown.artistKey) { artists?.firstOrNull { it.key == shown.artistKey } })
                                                     val name = keptWhileLeaving(closing, artistName.orEmpty())
                                                     val appearsOn = remember(artist, albums) {
                                                         if (artist == null || albums == null) emptyList() else artistAlbums(artist, albums)

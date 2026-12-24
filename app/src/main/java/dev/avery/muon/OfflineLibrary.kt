@@ -254,5 +254,5 @@ private fun SavedGroupPage(group: SavedGroup?, artist: Boolean, ready: Boolean, 
     }
     if (artist) ArtistFrame(group?.name.orEmpty(), count, playable, rememberLazyListState(), if (fromSearch) "Back to search" else "Back to artists", back, playAll,
         picture = { side -> if (group != null) SavedArtistPicture(group, side, artistShape(group.key)) }, buttons, copies)
-    else AlbumFrame(group?.albumFace(), "", count.orEmpty(), playable, if (fromSearch) "Back to search" else "Back to albums", back, playAll, buttons, copies)
+    else AlbumFrame(group?.albumFace(), "", listOfNotNull(count), playable, if (fromSearch) "Back to search" else "Back to albums", back, playAll, buttons = buttons, songs = copies)
 }

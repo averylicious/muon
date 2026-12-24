@@ -9,6 +9,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -29,29 +30,41 @@ internal sealed interface LibraryPage {
 
     data object Top : LibraryPage { override val key = "top" }
     data class Playlist(val id: String) : LibraryPage { override val key = "playlist:$id" }
-    data class Artist(val artistKey: String) : LibraryPage { override val key = "artist:$artistKey" }
+    /** [under]: how many pages Back goes through before the ones this kind always stands over; as in [Album]. */
+    data class Artist(val artistKey: String, val under: Int = 0) : LibraryPage { override val key = "artist:$artistKey" }
     /** [fromArtist] is the artist page it was opened over, which Back returns to. */
-    data class Album(val albumKey: String, val fromArtist: String? = null) : LibraryPage {
+    data class Album(val albumKey: String, val fromArtist: String? = null, val under: Int = 0) : LibraryPage {
         override val key = "album:$albumKey"
     }
 }
 
 internal fun libraryPage(openPlaylist: String?, artistPage: Boolean, artistKey: String?,
-    albumPage: Boolean = false, albumKey: String? = null): LibraryPage = when {
+    albumPage: Boolean = false, albumKey: String? = null, under: Int = 0): LibraryPage = when {
     openPlaylist != null -> LibraryPage.Playlist(openPlaylist)
-    albumPage && albumKey != null -> LibraryPage.Album(albumKey, if (artistPage) artistKey else null)
-    artistPage && artistKey != null -> LibraryPage.Artist(artistKey)
+    albumPage && albumKey != null -> LibraryPage.Album(albumKey, if (artistPage) artistKey else null, under)
+    artistPage && artistKey != null -> LibraryPage.Artist(artistKey, under)
     else -> LibraryPage.Top
+}
+
+/** A page another was opened from by its own artist or More by, for Back to return to. Its names only title it while it waits. */
+internal data class PassedPage(val artistKey: String?, val artistName: String?, val albumKey: String?, val albumTitle: String?) {
+    fun page(under: Int): LibraryPage = libraryPage(null, artistKey != null, artistKey, albumKey != null, albumKey, under)
+
+    companion object {
+        val ListSaver = listSaver<List<PassedPage>, String?>({ pages -> pages.flatMap { listOf(it.artistKey, it.artistName, it.albumKey, it.albumTitle) } },
+            { saved -> saved.chunked(4) { PassedPage(it[0], it[1], it[2], it[3]) } })
+    }
 }
 
 internal enum class LibraryMotion { Forward, Back, Across }
 
 internal fun libraryMotion(from: LibraryPage, to: LibraryPage): LibraryMotion {
     val depth = { page: LibraryPage ->
-        when {
-            page == LibraryPage.Top -> 0
-            page is LibraryPage.Album && page.fromArtist != null -> 2
-            else -> 1
+        when (page) {
+            LibraryPage.Top -> 0
+            is LibraryPage.Playlist -> 1
+            is LibraryPage.Artist -> 1 + 2 * page.under
+            is LibraryPage.Album -> (if (page.fromArtist != null) 2 else 1) + 2 * page.under
         }
     }
     return when {

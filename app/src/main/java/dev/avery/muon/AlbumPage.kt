@@ -1,0 +1,212 @@
+package dev.avery.muon
+
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+
+/** An album's page in the Library. [album] is null while this library's albums are still being grouped: the page then waits with its [title]. */
+@Composable
+internal fun AlbumPage(album: LibraryAlbum?, title: String, endpoint: ServerEndpoint?, currentIndex: Int,
+    playing: () -> Boolean, ready: Boolean, artists: List<LibraryArtist>, more: List<LibraryAlbum>, backLabel: String = "Back to albums", saveKey: String? = null,
+    actions: (TauonTrack) -> Unit, back: () -> Unit, playAll: (shuffle: Boolean) -> Unit,
+    openArtist: (LibraryArtist) -> Unit, openAlbum: (LibraryAlbum) -> Unit, play: (TauonTrack, Int) -> Unit) {
+    val playable = album?.tracks?.any { it.playable } == true && ready
+    AlbumFrame(album?.face(endpoint), title, album?.let { albumFacts(it.tracks) }.orEmpty(), playable, backLabel, back, playAll,
+        credits = if (artists.isEmpty()) null else ({ ArtistChips(artists, endpoint, openArtist) }),
+        buttons = { PlayAllButtons(playable, playAll, album?.tracks.orEmpty(), endpoint, it, saveKey) }) {
+        if (album == null) {
+            item(key = "waiting", contentType = "waiting") {
+                Text("Loading album…", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(24.dp))
+            }
+            return@AlbumFrame
+        }
+        itemsIndexed(album.tracks, key = { i, t -> "${t.id}#$i" }, contentType = { _, _ -> "track" }) { i, track ->
+            val current = i == currentIndex
+            AlbumTrackRow(index = i, count = album.tracks.size, track = track, albumArtist = album.artist, current = current,
+                playing = if (current) playing() else false, ready = ready, play = { play(track, i) }, actions = { actions(track) })
+        }
+        val artist = artists.firstOrNull()
+        if (artist != null && more.isNotEmpty()) {
+            item(key = "more-label", contentType = "label") { SectionHeading("More by ${artistLabel(artist.name)}") }
+            item(key = "more", contentType = "albums") { AlbumRow(more, endpoint, open = openAlbum) }
+        }
+    }
+}
+
+@Composable
+private fun ArtistChips(artists: List<LibraryArtist>, endpoint: ServerEndpoint?, open: (LibraryArtist) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        artists.forEach { artist ->
+            Row(springyClick("Go to artist", CircleShape) { open(artist) }.background(colors.secondaryContainer)
+                .heightIn(min = 44.dp).padding(start = 6.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                ArtistAvatar(artist, 32.dp, endpoint, shape = artistShape(artist.key))
+                Text(artistLabel(artist.name), color = colors.onSecondaryContainer, style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 9.dp))
+            }
+        }
+    }
+}
+
+private val COVER_CORNER = 38.dp
+private val PAGE_TOP = 4.dp
+private const val COVER_SHARE = 0.63f
+private const val RINGS = 7
+
+/**
+ * An album's page around its [songs], in its cover's colors. A null [face] shows [title] alone. [facts] stand beside the cover, a line each,
+ * and [credits] under the title, or else the album's artist in words. [buttons] is Play and Shuffle, given the padding of where they stand.
+ */
+@Composable
+internal fun AlbumFrame(face: AlbumFace?, title: String, facts: List<String>, playable: Boolean, backLabel: String, back: () -> Unit,
+    playAll: (shuffle: Boolean) -> Unit, credits: (@Composable () -> Unit)? = null, buttons: @Composable (PaddingValues) -> Unit,
+    songs: LazyListScope.() -> Unit) = CoverTheme(face?.cover) {
+    val colors = MaterialTheme.colorScheme
+    val state = rememberLazyListState()
+    val above = LocalAbovePage.current
+    val name = albumLabel(face?.title ?: title)
+    // Asked for inside the header, so a cover scrolled away has no flight.
+    val picture: @Composable () -> Modifier = { face?.let { sharedPicture(albumPictureKey(it.key)) } ?: Modifier }
+    val artist: @Composable () -> Unit = credits ?: {
+        if (face != null) Text(artistLabel(displayCredits(face.artist)), style = MaterialTheme.typography.titleMedium, color = colors.onSurfaceVariant,
+            maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
+    val heading: @Composable (Modifier) -> Unit = { modifier ->
+        Text(name, style = MaterialTheme.typography.displayMedium, fontWeight = FontWeight.Bold, maxLines = 3, overflow = TextOverflow.Ellipsis,
+            modifier = modifier.semantics { heading() })
+    }
+    // The page is cut off below the status bar, so its ground reaches up behind it.
+    BoxWithConstraints(Modifier.fillMaxSize().drawBehind {
+        drawRect(colors.background, Offset(0f, -above.toPx()), Size(size.width, size.height + above.toPx()))
+    }) {
+        val sideways = sidewaysLayout(maxWidth.value, maxHeight.value)
+        val cover = if (sideways) (maxHeight * 0.42f).coerceIn(96.dp, 176.dp) else (maxWidth * COVER_SHARE).coerceAtMost(320.dp)
+        AlbumRings(state, cover, sideways)
+        LazyColumn(Modifier.fillMaxSize(), state = state, contentPadding = PaddingValues(bottom = 16.dp + LocalUnderBars.current)) {
+            item(key = "header", contentType = "header") {
+                if (sideways) Row(Modifier.fillMaxWidth().padding(start = 72.dp, end = 20.dp, top = PAGE_TOP, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Artwork(face?.cover, picture().size(cover).clip(RoundedCornerShape(28.dp)), face?.seed ?: 0)
+                    Column(Modifier.weight(1f).padding(start = 20.dp)) {
+                        Text(name, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, maxLines = 2,
+                            overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
+                        if (facts.isNotEmpty()) Text(facts.joinToString(", "), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                        Box(Modifier.padding(top = 8.dp)) { artist() }
+                        buttons(PaddingValues(top = 12.dp))
+                    }
+                } else Column(Modifier.fillMaxWidth()) {
+                    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = PAGE_TOP), verticalAlignment = Alignment.Bottom) {
+                        Column(Modifier.weight(1f).padding(end = 12.dp, bottom = 18.dp)) {
+                            facts.forEach { Text(it, style = MaterialTheme.typography.titleSmall, color = colors.onSurfaceVariant) }
+                        }
+                        Box(Modifier.graphicsLayer {
+                            // Gives way a little as it scrolls off.
+                            scaleX = 1f - 0.12f * pageScrolled(state, 260.dp.toPx())
+                            scaleY = scaleX
+                            transformOrigin = TransformOrigin(1f, 1f)
+                        }) {
+                            Artwork(face?.cover, picture().size(cover).shadow(12.dp, RoundedCornerShape(COVER_CORNER)), face?.seed ?: 0)
+                        }
+                    }
+                    heading(Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp))
+                    Box(Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 4.dp)) { artist() }
+                }
+            }
+            if (!sideways) item(key = "actions", contentType = "actions") { buttons(PAGE_ACTIONS_PADDING) }
+            songs()
+        }
+        AlbumBar(state, name, face, playable, backLabel, back) { playAll(false) }
+    }
+}
+
+/** How far the page's first item has scrolled off, as a share of [over] pixels. */
+private fun pageScrolled(state: LazyListState, over: Float): Float =
+    if (state.firstVisibleItemIndex > 0) 1f else (state.firstVisibleItemScrollOffset / over).coerceIn(0f, 1f)
+
+// Contour lines around the cover, as around the Library's shape. Behind the list, which is cut off below the status bar.
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun AlbumRings(state: LazyListState, cover: Dp, sideways: Boolean) {
+    val color = MaterialTheme.colorScheme.outline
+    val atEnd = (LocalLayoutDirection.current == LayoutDirection.Ltr) != sideways
+    Spacer(Modifier.fillMaxSize().drawWithCache {
+        val path = MaterialShapes.Cookie9Sided.toPath()
+        val side = cover.toPx()
+        val middle = Offset(if (sideways) 72.dp.toPx() + side / 2 else 16.dp.toPx() + side / 2, PAGE_TOP.toPx() + side / 2)
+        val across = if (atEnd) size.width - middle.x else middle.x
+        onDrawBehind {
+            if (state.firstVisibleItemIndex > 0) return@onDrawBehind
+            val up = state.firstVisibleItemScrollOffset
+            for (n in 0 until RINGS) {
+                val span = side * (1.28f + 0.27f * n)
+                withTransform({
+                    translate(across - span / 2, middle.y - span / 2 - up)
+                    rotate(10f * n, Offset(span / 2, span / 2))
+                    scale(span, span, Offset.Zero)
+                }) { drawPath(path, color, alpha = 0.5f - 0.06f * n, style = Stroke(1.2.dp.toPx() / span)) }
+            }
+        }
+    })
+}
+
+private val BAR_HEIGHT = 60.dp
+
+// Back stays; the album's cover, name and Play join it once their own have scrolled away.
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun BoxScope.AlbumBar(state: LazyListState, name: String, face: AlbumFace?, playable: Boolean, backLabel: String, back: () -> Unit, play: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val above = LocalAbovePage.current
+    val gone by remember(state) { derivedStateOf { state.firstVisibleItemIndex > 0 } }
+    val shown by animateFloatAsState(if (gone) 1f else 0f, motionSpatialFull(), label = "album bar")
+    Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(BAR_HEIGHT).drawBehind {
+        drawRect(colors.background, Offset(0f, -above.toPx()), Size(size.width, size.height + above.toPx()), alpha = shown)
+    }) {
+        if (shown > 0f) Row(Modifier.fillMaxSize().leaving(!gone).padding(start = 68.dp, end = 14.dp).graphicsLayer {
+            alpha = shown
+            translationY = 10.dp.toPx() * (1f - shown)
+        }, verticalAlignment = Alignment.CenterVertically) {
+            Artwork(face?.cover, Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)), face?.seed ?: 0)
+            Text(name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).padding(horizontal = 12.dp))
+            FilledIconButton(onClick = play, enabled = playable, shape = MaterialShapes.Cookie9Sided.toShape(),
+                modifier = Modifier.size(48.dp).semantics { contentDescription = "Play" }) { MuonIcon("play", Modifier.size(20.dp)) }
+        }
+        FilledTonalIconButton(onClick = back, modifier = Modifier.align(Alignment.CenterStart).padding(start = 10.dp).size(48.dp)
+            .semantics { contentDescription = backLabel }) { MuonIcon("back") }
+    }
+}

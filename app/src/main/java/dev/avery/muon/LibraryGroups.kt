@@ -55,5 +55,6 @@ internal fun groupArtists(tracks: List<TauonTrack>, checkpoint: () -> Unit = {})
 
 internal fun trackAlbumKey(track: TauonTrack): String = albumKey(track)
 /** Must match the keys [groupArtists] makes. */
-internal fun trackArtistKeys(track: TauonTrack): List<String> =
-    artistCredits(track.artist).map { "artist:${canonicalTag(it)}" }.toList()
+internal fun trackArtistKeys(track: TauonTrack): List<String> = artistKeys(track.artist)
+
+internal fun artistKeys(credits: String): List<String> = artistCredits(credits).map { "artist:${canonicalTag(it)}" }.toList()
