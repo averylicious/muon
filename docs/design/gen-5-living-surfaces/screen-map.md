@@ -39,10 +39,10 @@ The mini player and the tabs float over the content and cover the bottom 20% of 
 
 **The four views,** from the top:
 
-1. Greeting (`Good afternoon.`) and `Streaming from Tauon on your desktop`. Scrolling collapses both into the title `Library`.
+1. Greeting (`Good afternoon.`). Scrolling collapses it into the title `Library`.
 2. View buttons: `Songs`, `Albums`, `Artists`, `Playlists`.
 3. Count and order button. Playlists has neither.
-4. The content. Songs are joined rows with cover, title, artists and album, length and ⋮. Albums starts with a `Jump back in` shelf, then a two-column grid. Artists and Playlists are plain rows.
+4. The content. Songs are joined rows with cover, title, artists and album, length and ⋮. Albums is a grid of covers, a big one for an album with more songs. Artists and Playlists are plain rows.
 
 **Pages** share one shape: Back, a header, a `Play`, `Shuffle` and `Save copies` group, a size line, then songs. An artist page puts an `Albums` shelf above the songs. A playlist page has no cover. Artist and album pages gain a floating `Back to top` bar once `Play` scrolls away.
 

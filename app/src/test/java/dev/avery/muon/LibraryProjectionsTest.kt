@@ -124,4 +124,12 @@ class LibraryProjectionsTest {
         assertEquals(listOf("Alpha band"), state.artists.map { it.name })
         assertEquals(listOf("album:2", "album:1"), state.albums.map { it.key })
     }
+
+    @Test fun theTrackComesFromThisServersMediaId() {
+        assertEquals(42L, trackIdFromMediaId("http://10.0.0.2:7814/42", "http://10.0.0.2:7814"))
+        assertNull(trackIdFromMediaId("http://10.0.0.3:7814/42", "http://10.0.0.2:7814"))
+        assertNull(trackIdFromMediaId("http://10.0.0.2:7814/x", "http://10.0.0.2:7814"))
+        assertNull(trackIdFromMediaId(null, "http://10.0.0.2:7814"))
+        assertNull(trackIdFromMediaId("http://10.0.0.2:7814/42", null))
+    }
 }

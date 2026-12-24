@@ -6,18 +6,18 @@ A tour of every screen and setting. For pictures of each one, see the [reference
 
 Beside the greeting, a big shape turns slowly with contour lines around it. It folds away as you scroll, slows to a stop 30 seconds after your last touch, and stays still on battery saver or with animations off.
 
-The library has four views, chosen with the connected buttons under the greeting:
+The library has four views, named in words under the greeting. The chosen one grows, and its rows slide in from the side you moved to:
 
 | View | Shows | Sort by |
 |---|---|---|
 | **Songs** | every track in Tauon's playlists, without duplicates, with a button that shuffles them all | Recently added, A–Z |
-| **Albums** | **Jump back in** (once three or more albums have been played), then covers in two sizes | Recently added, A–Z |
+| **Albums** | covers in two sizes, a big one for an album with more songs. **All**, **Albums** and **Singles** choose which are listed | Recently added, A–Z |
 | **Artists** | each credited artist, pictured by an album cover in a shape of their own. By **Most songs** the top artists stand largest | Most songs, A–Z |
 | **Playlists** | Tauon's playlists as large tiles, each with a mosaic of its covers and its own **Play** | Tauon's order |
 
 Albums and songs without a cover show Muon's hills instead. Each album has its own, the same everywhere.
 
-- **Sorting:** A–Z lists have a letter scroller at the edge for jumping through the alphabet; it ticks lightly at each new letter. Muon remembers each view's order.
+- **Sorting:** tap the order to change it. A–Z lists have a letter scroller at the edge for jumping through the alphabet; it ticks lightly at each new letter. Muon remembers each view's order.
 - **Refreshing:** pull down to reload changes from the desktop.
 - **Album, artist and playlist pages:** each starts with **Play**, **Shuffle** and **Save copies**, then its songs. An artist's page opens under their picture in the top corner, in their own shape, and also shows the albums they appear on. On album and artist pages, once those buttons scroll away, a floating toolbar brings back Play, Shuffle, Back and Back to top.
 - **Back:** hold the Back gesture on a page to preview the page underneath, then let go or cancel.

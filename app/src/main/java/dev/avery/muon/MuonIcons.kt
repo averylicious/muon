@@ -20,6 +20,7 @@ internal fun iconRes(kind: String): Int = when (kind) {
     "volume-off" -> R.drawable.ic_volume_off
     "search" -> R.drawable.ic_search
     "library" -> R.drawable.ic_library
+    "sort" -> R.drawable.ic_sort
     "music" -> R.drawable.ic_music
     "check" -> R.drawable.ic_check
     "back" -> R.drawable.ic_back

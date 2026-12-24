@@ -2,7 +2,17 @@ package dev.avery.muon
 
 import java.text.Collator
 
-enum class AlbumOrder(val label: String) { Added("Recently added"), Title("A–Z") }
+enum class AlbumOrder(val label: String, val short: String) { Added("Recently added", "New"), Title("A–Z", "A–Z") }
+
+/** Which albums are listed; [described] is what a screen reader hears, as the views above are named Albums too. */
+enum class AlbumKind(val label: String, val described: String) {
+    All("All", "All albums"), Albums("Albums", "Only albums"), Singles("Singles", "Only singles");
+
+    fun lists(songs: Int): Boolean = when (this) { All -> true; Albums -> songs > 1; Singles -> songs <= 1 }
+}
+
+internal fun albumKindFrom(stored: String?): AlbumKind =
+    AlbumKind.entries.firstOrNull { it.name == stored } ?: AlbumKind.All
 
 internal fun albumOrderFrom(stored: String?): AlbumOrder =
     AlbumOrder.entries.firstOrNull { it.name == stored } ?: AlbumOrder.Added

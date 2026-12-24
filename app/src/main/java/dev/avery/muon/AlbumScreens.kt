@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -17,6 +16,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
@@ -46,36 +46,34 @@ internal fun LibraryAlbum.face(endpoint: ServerEndpoint?) = AlbumFace(key, title
 
 /**
  * [albums] is null while the library is still being grouped or sorted. [state] is owned by the caller
- * so the position outlives an open album. [recent] leads the view as Jump back in when there are
- * enough of them.
+ * so the position outlives an open album.
  */
 @Composable
 internal fun AlbumsView(albums: List<LibraryAlbum>?, loading: Boolean, endpoint: ServerEndpoint?,
-    state: LazyListState, recent: List<LibraryAlbum> = emptyList(), sortBar: @Composable () -> Unit,
-    open: (LibraryAlbum) -> Unit) {
+    state: LazyListState, kind: AlbumKind, open: (LibraryAlbum) -> Unit) {
     if (albums.isNullOrEmpty()) EmptyMessageList(
         if (loading || albums == null) "Loading albums…" else "No albums yet. Add music in Tauon, then refresh.")
     else {
-        val jump = recent.size >= RECENT_ALBUMS_SHOWN_FROM
-        AlbumTiles(albums, { it.key }, { it.face(endpoint) }, state, leadItems = if (jump) 2 else 1, lead = {
-            if (jump) jumpBackIn(recent, endpoint, open)
-            item(key = "sort", contentType = "sort") { sortBar() }
-        }, open)
+        val shown = remember(albums, kind) { albums.filter { kind.lists(it.tracks.size) } }
+        if (shown.isEmpty()) EmptyMessageList(if (kind == AlbumKind.Singles) "No singles yet." else "No album has more than one song yet.")
+        // Keyed, so the place kept for one kind's rows is not looked for among another's.
+        else key(kind) { AlbumTiles(shown, { it.key }, { it.face(endpoint) }, { it.tracks.size }, state, even = kind == AlbumKind.Albums, open = open) }
     }
 }
 
 internal val ALBUM_TILE_INSET = 5.dp
 
 /**
- * Covers in two sizes ([mixedRows]). Each row is an ordinary list item, so opening, Back and the kept position
+ * Covers in two sizes, the big ones for more [songs] ([mixedRows]), or all in one with [even]. Each row is an ordinary list item, so opening, Back and the kept position
  * work as in any list. [lead] adds exactly [leadItems] items above the tiles, which scroll with them.
  */
 @Composable
-internal fun <A : Any> AlbumTiles(albums: List<A>, key: (A) -> String, face: (A) -> AlbumFace, state: LazyListState,
-    leadItems: Int, lead: LazyListScope.() -> Unit, open: (A) -> Unit) {
+internal fun <A : Any> AlbumTiles(albums: List<A>, key: (A) -> String, face: (A) -> AlbumFace, songs: (A) -> Int, state: LazyListState,
+    even: Boolean = false, leadItems: Int = 0, lead: LazyListScope.() -> Unit = {}, open: (A) -> Unit) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val columns = albumColumns(maxWidth.value - 2 * ALBUM_TILE_INSET.value, LocalDensity.current.fontScale)
-        val rows = remember(albums, columns) { mixedRows(albums, columns) }
+        val mixed = albumColumns(maxWidth.value - 2 * ALBUM_TILE_INSET.value, LocalDensity.current.fontScale)
+        val columns = if (even) evenColumns(mixed) else mixed
+        val rows = remember(albums, columns, even) { mixedRows(albums, columns) { if (even) 0 else songs(it) } }
         val starts = remember(rows) { rowStarts(rows.map { it.items.size }) }
         KeepPlace(state, leadItems, starts, columns)
         // Each tile carries its own padding, so a press lights a box with room around the title; the list's is
@@ -83,13 +81,13 @@ internal fun <A : Any> AlbumTiles(albums: List<A>, key: (A) -> String, face: (A)
         LazyColumn(Modifier.fillMaxSize(), state = state,
             contentPadding = PaddingValues(start = ALBUM_TILE_INSET, end = ALBUM_TILE_INSET, bottom = 8.dp + LocalUnderBars.current)) {
             lead()
-            items(rows, key = { "albums:" + key(it.items.first()) }, contentType = { it.kind }) { row ->
+            itemsIndexed(rows, key = { _, row -> "albums:" + key(row.items.first()) }, contentType = { _, row -> row.kind }) { i, row ->
                 val rowKey = "albums:" + key(row.items.first())
                 @Composable
                 fun Tile(album: A, modifier: Modifier, big: Boolean = false, lower: Boolean = false) =
-                    AlbumTile(face(album), big, modifier) { showWhole(state, rowKey, lower); open(album) }
+                    AlbumTile(face(album), if (big || even) songs(album) else 0, big, modifier) { showWhole(state, rowKey, lower); open(album) }
                 val beside = columns - 2
-                Row(Modifier.fillMaxWidth()) {
+                Row(Modifier.fillMaxWidth().then(arriving(state, leadItems + i))) {
                     if (row.kind == TileRowKind.Plain) {
                         row.items.forEach { Tile(it, Modifier.weight(1f)) }
                         if (row.items.size < columns) Spacer(Modifier.weight((columns - row.items.size).toFloat()))
@@ -109,8 +107,9 @@ internal fun <A : Any> AlbumTiles(albums: List<A>, key: (A) -> String, face: (A)
     }
 }
 
+/** [songs] is said when there are any. */
 @Composable
-private fun AlbumTile(album: AlbumFace, big: Boolean, modifier: Modifier, open: () -> Unit) {
+private fun AlbumTile(album: AlbumFace, songs: Int, big: Boolean, modifier: Modifier, open: () -> Unit) {
     val type = MaterialTheme.typography
     Column(modifier.then(springyClick("Open album", RoundedCornerShape(if (big) 38.dp else 24.dp), open)).padding(ALBUM_TILE_INSET)) {
         Artwork(album.cover, sharedPicture(albumPictureKey(album.key))
@@ -118,7 +117,8 @@ private fun AlbumTile(album: AlbumFace, big: Boolean, modifier: Modifier, open: 
         Text(albumLabel(album.title), style = if (big) type.titleLarge else type.titleSmall,
             fontWeight = if (big) FontWeight.SemiBold else null, maxLines = 1,
             overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 4.dp, top = 8.dp))
-        Text(artistLabel(displayCredits(album.artist)), style = if (big) type.bodyLarge else type.bodySmall,
+        val artist = artistLabel(displayCredits(album.artist))
+        Text(if (songs > 0) "$artist · ${artistSongCount(songs)}" else artist, style = if (big) type.bodyMedium else type.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(start = 4.dp, bottom = 6.dp))
     }

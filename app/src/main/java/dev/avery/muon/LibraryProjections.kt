@@ -29,7 +29,6 @@ internal class LibraryBrowseState(
     val sortedAlbums: List<LibraryAlbum>?,
     val playingTrack: TauonTrack?,
     val playingLyrics: Boolean,
-    val recent: List<LibraryAlbum>,
     val search: SearchResults,
     val foundArtists: List<LibraryArtist>,
     val foundAlbums: List<LibraryAlbum>,
@@ -119,16 +118,6 @@ internal fun rememberLibraryBrowseState(
         }
     }
     val playingLyrics = playingTrack?.hasLyrics == true || savedLyricsKept
-    // Jump back in: each album is remembered as a song from it starts, for the server it came from.
-    LaunchedEffect(playingId, origin, snapshot) {
-        val server = origin ?: return@LaunchedEffect
-        val track = playingId?.let { id -> snapshot.tracks.firstOrNull { it.id == id } } ?: return@LaunchedEffect
-        if (track.album.isNotBlank()) library.played(server, albumKey(track))
-    }
-    val recent = remember(albums, origin, library.recentOrigin, library.recentAlbums) {
-        if (albums != null && origin != null && origin == library.recentOrigin) recentAlbums(library.recentAlbums, albums)
-        else emptyList()
-    }
     // Off the main thread and debounced, because filtering a large library would stall typing; hoisted
     // here so results survive a trip to another tab. Reset at once when the library changes: never offer
     // old server track IDs while the replacement library's search is still debouncing.
@@ -150,13 +139,18 @@ internal fun rememberLibraryBrowseState(
         sortedAlbums = sortedAlbums,
         playingTrack = playingTrack,
         playingLyrics = playingLyrics,
-        recent = recent,
         search = search,
         foundArtists = foundArtists,
         foundAlbums = foundAlbums,
         browseArtists = browse?.artists.orEmpty(),
         browseAlbums = browse?.albums.orEmpty(),
     )
+}
+
+/** [mediaId] is Muon's `<origin>/<id>`; null for another server's. */
+internal fun trackIdFromMediaId(mediaId: String?, origin: String?): Long? {
+    if (mediaId == null || origin == null || !mediaId.startsWith("$origin/")) return null
+    return mediaId.substring(origin.length + 1).toLongOrNull()
 }
 
 /**

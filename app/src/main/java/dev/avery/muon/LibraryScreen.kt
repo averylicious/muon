@@ -1,6 +1,8 @@
 package dev.avery.muon
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -8,6 +10,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -38,10 +41,12 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import java.time.Duration
 import java.time.LocalTime
@@ -130,7 +135,7 @@ private fun rememberHourOfDay(): State<Int> = produceState(LocalTime.now().hour)
  *
  * [titled] false, beside a navigation rail, leaves a window too short for the greeting with no bar.
  *
- * [beside] stands at the end of the views' row.
+ * [beside] stands at the end of the views' row. The rows come in again when [order] changes, as for another view.
  *
  * The collapsing bar's nested scroll sits *inside* the pull container, so a drag down at the top
  * unfolds the greeting, and only a further pull refreshes.
@@ -139,20 +144,21 @@ private fun rememberHourOfDay(): State<Int> = produceState(LocalTime.now().hour)
 @Composable
 internal fun LibraryTop(tracks: Int, view: LibraryView, choose: (LibraryView) -> Unit,
     refreshing: Boolean, refresh: () -> Unit, bar: TopAppBarState = rememberTopAppBarState(),
-    titled: Boolean = true, subtitle: String = "Streaming from Tauon on your desktop", offline: Boolean = false, art: GroundArt? = null,
+    titled: Boolean = true, subtitle: String? = null, offline: Boolean = false, art: GroundArt? = null, order: Any? = null,
     views: List<LibraryView> = LibraryView.entries, beside: (@Composable () -> Unit)? = null, content: @Composable BoxScope.() -> Unit) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val expanded = libraryHeaderHeight(maxHeight.value, LocalDensity.current.fontScale)
         SideEffect { art?.headerFits = expanded != null }
         val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(bar)
+        val arrival = rememberArrival(view, order)
         Column(Modifier.fillMaxSize()) {
             LibraryHeader(subtitle.takeIf { tracks > 0 }, expanded, titled, offline, scrollBehavior)
-            LibraryChips(view, choose, views, beside)
+            LibraryViews(view, choose, views, beside)
             LibraryPane(refreshing, refresh) {
                 Box(Modifier.fillMaxSize().then(
                     if (expanded != null) Modifier.nestedScroll(scrollBehavior.nestedScrollConnection)
                     else Modifier)) {
-                    content()
+                    CompositionLocalProvider(LocalArrival provides arrival) { content() }
                 }
             }
         }
@@ -182,34 +188,58 @@ internal fun LibraryPane(refreshing: Boolean, refresh: () -> Unit, content: @Com
 }
 
 @Composable
-internal fun LibraryChips(view: LibraryView, choose: (LibraryView) -> Unit, views: List<LibraryView> = LibraryView.entries,
-    beside: (@Composable () -> Unit)? = null) {
-    if (beside == null) ConnectedViews(view, views, choose, Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp))
-    else Row(Modifier.padding(start = 24.dp, end = 16.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        ConnectedViews(view, views, choose, Modifier.weight(1f))
-        Spacer(Modifier.width(8.dp))
-        beside()
+private fun LibraryViews(view: LibraryView, choose: (LibraryView) -> Unit, views: List<LibraryView>, beside: (@Composable () -> Unit)?) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        LibraryWords(view, views, choose, Modifier.weight(1f))
+        if (beside != null) {
+            beside()
+            Spacer(Modifier.width(16.dp))
+        }
     }
 }
 
 /**
- * The order is a menu rather than more chips, so it does not compete with the views above it, and the
- * chosen order is marked by a check, not by colour alone.
+ * What is listed, and its order. With [short] names the options are two, and a tap goes to the other one;
+ * otherwise they open as a menu. [filter] stands in for the [count].
  */
 @Composable
 internal fun <T> SortBar(count: String?, options: List<T>, current: T, label: (T) -> String, inset: Dp = 0.dp,
-    beside: (@Composable () -> Unit)? = null, choose: (T) -> Unit) {
+    beside: (@Composable () -> Unit)? = null, short: ((T) -> String)? = null, filter: (@Composable (Modifier) -> Unit)? = null, choose: (T) -> Unit) {
     // [inset]: room the container already leaves, as the album grid's padding does.
-    Row(Modifier.fillMaxWidth().padding(start = 24.dp - inset, end = (12.dp - inset).coerceAtLeast(0.dp)),
+    Row(Modifier.fillMaxWidth().padding(start = (if (filter != null) 12.dp else 18.dp) - inset, end = (12.dp - inset).coerceAtLeast(0.dp)),
         verticalAlignment = Alignment.CenterVertically) {
-        if (count != null) Text(count, style = MaterialTheme.typography.bodyMedium,
+        if (filter != null) filter(Modifier.weight(1f))
+        else if (count != null) Text(count, style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         else Spacer(Modifier.weight(1f))
-        OrderButton(options, current, label, choose = choose)
+        if (short != null) OrderToggle(options, current, label, short, choose)
+        else OrderButton(options, current, label, choose = choose)
         if (beside != null) { Spacer(Modifier.width(8.dp)); beside() }
     }
 }
+
+@Composable
+private fun <T> OrderToggle(options: List<T>, current: T, label: (T) -> String, short: (T) -> String, choose: (T) -> Unit) {
+    val at = options.indexOf(current)
+    val next = options[(at + 1) % options.size]
+    FilledTonalButton(onClick = { choose(next) }, contentPadding = PaddingValues(start = 12.dp, end = 16.dp),
+        modifier = Modifier.semantics {
+            contentDescription = "Order: ${label(current)}"
+            onClick("Sort by ${label(next)}", null)
+        }) {
+        MuonIcon("sort", Modifier.size(20.dp))
+        Spacer(Modifier.width(7.dp))
+        AnimatedContent(at, Modifier.clearAndSetSemantics {}, transitionSpec = {
+            val way = if (targetState > initialState) 1 else -1
+            (slideInVertically(WordRoll) { it * way } + fadeIn(motionMedium()))
+                .togetherWith(slideOutVertically(WordRoll) { -it * way } + fadeOut(motionShort()))
+                .using(SizeTransform { _, _ -> spring(dampingRatio = 0.7f, stiffness = 380f) })
+        }, label = "order") { Text(short(options[it]), maxLines = 1, softWrap = false) }
+    }
+}
+
+private val WordRoll = spring<IntOffset>(dampingRatio = 0.7f, stiffness = 380f)
 
 @Composable
 internal fun <T> OrderButton(options: List<T>, current: T, label: (T) -> String, modifier: Modifier = Modifier,
@@ -261,8 +291,8 @@ internal fun PlaylistsView(playlists: List<TauonPlaylist>, loading: Boolean, sta
         LazyColumn(Modifier.fillMaxSize().scrollIndicator(rememberScrollIndicator(state),
             MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f), bottomInset = LocalUnderBars.current), state = state,
             contentPadding = PaddingValues(start = PLAYLIST_TILE_INSET, end = PLAYLIST_TILE_INSET, bottom = 12.dp + LocalUnderBars.current)) {
-            items(listed.chunked(columns), key = { it.first().id }, contentType = { "playlists" }) { row ->
-                Row(Modifier.fillMaxWidth()) {
+            itemsIndexed(listed.chunked(columns), key = { _, row -> row.first().id }, contentType = { _, _ -> "playlists" }) { i, row ->
+                Row(Modifier.fillMaxWidth().then(arriving(state, i))) {
                     row.forEach { playlist ->
                         val songs = tracks[playlist.id].orEmpty()
                         PlaylistTile(playlist, songs, endpoint, canPlay && songs.any { it.playable }, Modifier.weight(1f), { play(playlist, songs) }) { open(playlist.id) }
@@ -360,7 +390,7 @@ internal fun <A : Any> ArtistTiles(artists: List<A>, key: (A) -> String, name: (
                 val across = when (rank) { 0 -> columns.first; 1 -> columns.second; else -> columns.rest }
                 val cell = width / across
                 // An unfinished row stands in the middle, as the rows above do.
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                Row(Modifier.fillMaxWidth().then(arriving(state, leadItems + i)), horizontalArrangement = Arrangement.Center) {
                     tier.forEach { artist ->
                         ArtistTile(name(artist), songs(artist), rank, Modifier.width(cell), { open(artist) }) {
                             picture(artist, cell - ARTIST_TILE_INSET * 2, masks[rank].ofArtist(key(artist)))
@@ -462,37 +492,39 @@ internal fun PlaylistBar(name: String, count: Int?, backLabel: String = "Back to
     )
 }
 
-/** Also counted in the width each view button needs. */
-private val ViewButtonPadding = 12.dp
+private val ChoicePadding = 17.dp
 
 /**
- * The chosen view's button is marked by shape as well as colour. The buttons share the width while every
- * label fits; with large text they keep their own widths and the row scrolls.
+ * One of a few [options], marked by shape as well as colour. The pressed button widens and the others give way,
+ * within a width that fits every label; with large text the row scrolls instead.
  */
 @Composable
-private fun ConnectedViews(view: LibraryView, views: List<LibraryView>, choose: (LibraryView) -> Unit, modifier: Modifier) {
+internal fun <T> ConnectedChoices(options: List<T>, current: T, label: (T) -> String, described: (T) -> String, choose: (T) -> Unit, modifier: Modifier) {
     val style = MaterialTheme.typography.labelLarge
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
-    val widest = remember(style, density, views) {
-        with(density) { views.maxOf { measurer.measure(it.name, style).size.width }.toDp() }
+    val widths = remember(style, density, options) {
+        with(density) { options.map { measurer.measure(label(it), style).size.width.toDp() + ChoicePadding * 2 } }
     }
     val gap = ButtonGroupDefaults.ConnectedSpaceBetween
     BoxWithConstraints(modifier) {
-        val fits = (widest + ViewButtonPadding * 2) * views.size + gap * (views.size - 1) <= maxWidth
-        Row((if (fits) Modifier.fillMaxWidth() else Modifier.horizontalScroll(rememberScrollState())).selectableGroup(),
+        val whole = widths.fold(gap * (options.size - 1)) { sum, width -> sum + width }
+        val fits = whole <= maxWidth
+        Row((if (fits) Modifier.width(whole) else Modifier.horizontalScroll(rememberScrollState())).selectableGroup(),
             horizontalArrangement = Arrangement.spacedBy(gap)) {
-            views.forEachIndexed { index, choice ->
-                ToggleButton(checked = view == choice, onCheckedChange = { choose(choice) },
+            options.forEachIndexed { index, choice ->
+                val press = remember { MutableInteractionSource() }
+                ToggleButton(checked = current == choice, onCheckedChange = { choose(choice) }, interactionSource = press,
                     shapes = when (index) {
                         0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-                        views.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                        options.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
                         else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
                     },
-                    contentPadding = PaddingValues(horizontal = ViewButtonPadding),
+                    contentPadding = PaddingValues(horizontal = if (fits) 0.dp else ChoicePadding),
                     // One choice of several, so it reads as a radio button.
-                    modifier = (if (fits) Modifier.weight(1f) else Modifier).semantics { role = Role.RadioButton }) {
-                    Text(choice.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    modifier = (if (fits) pressedWeight(press, widths[index].value) else Modifier)
+                        .semantics { role = Role.RadioButton; contentDescription = described(choice) }) {
+                    Text(label(choice), maxLines = 1, softWrap = false, modifier = Modifier.clearAndSetSemantics {})
                 }
             }
         }

@@ -1,0 +1,31 @@
+package dev.avery.muon
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class LibraryWordsTest {
+    private val widths = listOf(90f, 120f, 105f, 135f)
+
+    @Test fun theChosenWordStandsAtItsFullWidthAndTheRestMakeRoom() {
+        val albums = wordStarts(widths, chosen = 1, gap = 20f)
+        assertEquals(listOf(0f, 80f, 220f, 310f), albums)
+        assertEquals("before the chosen word nothing moves", albums[1], wordStarts(widths, chosen = 2, gap = 20f)[1], 0.01f)
+    }
+
+    @Test fun theRowIsAsWideAsItsLastWordReaches() {
+        for (chosen in widths.indices) {
+            val last = if (chosen == widths.lastIndex) widths.last() else widths.last() * WORD_SMALL
+            assertEquals(wordStarts(widths, chosen, 20f).last() + last, wordsWidth(widths, chosen, 20f), 0.01f)
+        }
+    }
+
+    @Test fun rowsComeInTopFirstAndEndInPlace() {
+        for (row in 0..20) {
+            assertEquals(0f, arrived(0f, row), 0f)
+            assertEquals("row $row", 1f, arrived(ARRIVAL_MILLIS, row), 0.001f)
+        }
+        assertTrue(arrived(150f, 0) > arrived(150f, 2))
+        assertEquals("a row scrolled off the top comes in with the first", arrived(150f, 0), arrived(150f, -3), 0f)
+    }
+}

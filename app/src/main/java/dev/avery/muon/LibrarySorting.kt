@@ -5,9 +5,9 @@ import java.text.Collator
 import java.util.Locale
 
 /** Recently added is the default because adding a song is liking it. */
-enum class SongOrder(val label: String) { Added("Recently added"), Title("A–Z") }
+enum class SongOrder(val label: String, val short: String) { Added("Recently added", "New"), Title("A–Z", "A–Z") }
 
-enum class ArtistOrder(val label: String) { MostSongs("Most songs"), Name("A–Z") }
+enum class ArtistOrder(val label: String, val short: String) { MostSongs("Most songs", "Most"), Name("A–Z", "A–Z") }
 
 internal fun songOrderFrom(stored: String?): SongOrder =
     SongOrder.entries.firstOrNull { it.name == stored } ?: SongOrder.Added

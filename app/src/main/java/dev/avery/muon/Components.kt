@@ -88,7 +88,7 @@ internal fun largeBarHeight(windowHeight: Float, fontScale: Float, minimumBelow:
 /** Full height so the list can still be pulled down to refresh. */
 @Composable
 internal fun EmptyMessageList(message: String) {
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LocalUnderBars.current)) {
+    LazyColumn(Modifier.fillMaxSize().then(quietAtFirst()), contentPadding = PaddingValues(bottom = LocalUnderBars.current)) {
         item {
             Box(Modifier.fillParentMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
                 Text(message, color = MaterialTheme.colorScheme.onSurfaceVariant)
