@@ -14,7 +14,7 @@ internal fun playerBackPulled(baseline: Float, progress: Float, pull: Float = PL
 }
 
 /**
- * Back draws the player into a card of its cover and titles ([heldPlayer]), and letting go turns that into the mini player. Where there
+ * Back draws the player into a card of its cover and titles ([heldCard]), and letting go turns that into the mini player. Where there
  * is no mini player to turn into, or the player is still on its way ([canHold]), it is pulled down the way a downward drag does
  * ([dismissDrag]) instead.
  *

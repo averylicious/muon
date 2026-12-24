@@ -305,6 +305,7 @@ internal fun PlaylistsView(playlists: List<TauonPlaylist>, loading: Boolean, sta
 }
 
 private val PLAYLIST_TILE_INSET = 6.dp
+internal val PLAYLIST_TILE_CORNER = 32.dp
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -315,7 +316,7 @@ private fun PlaylistTile(playlist: TauonPlaylist, songs: List<TauonTrack>, endpo
     }
     Column(modifier.then(springyClick("Open playlist", RoundedCornerShape(38.dp), open)).padding(PLAYLIST_TILE_INSET)) {
         Box(Modifier.fillMaxWidth().aspectRatio(1f)) {
-            val shape = Modifier.fillMaxSize().clip(RoundedCornerShape(32.dp)).clearAndSetSemantics {}
+            val shape = sharedPicture(playlistPictureKey(playlist.id), PLAYLIST_TILE_CORNER).fillMaxSize().clip(RoundedCornerShape(PLAYLIST_TILE_CORNER)).clearAndSetSemantics {}
             if (covers.isEmpty()) CoverPlaceholder(shape, coverSeed(playlist.name, "")) else CoverMosaic(covers, shape)
             FilledIconButton(onClick = play, enabled = canPlay, shape = MaterialShapes.Cookie9Sided.toShape(),
                 modifier = Modifier.align(Alignment.BottomEnd).padding(10.dp).size(52.dp)

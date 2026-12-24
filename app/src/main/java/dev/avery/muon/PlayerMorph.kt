@@ -128,19 +128,20 @@ internal class PlayerMorph(private val sheet: PlayerSheet) {
         val titles = body.localBoundingBoxOf(titles.live() ?: return null, clipBounds = false)
         val width = titlesSize.width.toFloat()
         val left = if (rtl) titles.right - width else titles.left
+        val big = body.localBoundingBoxOf(cover, clipBounds = false)
         return HoldPlaces(Size(root.size.width.toFloat(), root.size.height.toFloat()), mini, root.localBoundingBoxOf(miniCover, clipBounds = false),
-            body.localBoundingBoxOf(cover, clipBounds = false), Rect(left, titles.top, left + width, titles.top + titlesSize.height),
-            miniTop = if (floating) barRadius(mini.height, floatRound, LEAST_BAR_CORNER.value * dp) else MINI_PLAYER_CORNER.value * dp,
-            miniBottom = if (floating) barRadius(mini.height, floatRound, LEAST_BAR_CORNER.value * dp) else 0f, dp = dp, rtl = rtl)
+            big, Offset(left, titles.top), Size(width, titlesSize.height.toFloat()), cardCover = big.width * HELD_COVER, cardTitles = HELD_TITLES,
+            homeTop = if (floating) barRadius(mini.height, floatRound, LEAST_BAR_CORNER.value * dp) else MINI_PLAYER_CORNER.value * dp,
+            homeBottom = if (floating) barRadius(mini.height, floatRound, LEAST_BAR_CORNER.value * dp) else 0f, dp = dp, rtl = rtl)
     }
 
     fun canHold(): Boolean = sheet.position.value == 0f && holdPlaces() != null
 
     /** Null unless Back has the player in hand, or let go of it and it is still on its way. */
-    fun held(): HeldPlayer? {
+    fun held(): HeldCard? {
         val held = sheet.held.value
         if (held <= 0f) return null
-        return holdPlaces()?.let { heldPlayer(it, held, sheet.position.value, sheet.heldSide, sheet.heldDrift) }
+        return holdPlaces()?.let { heldCard(it, held, sheet.position.value, sheet.heldSide, sheet.heldDrift) }
     }
 
     /** For what fills the panel: it shrinks along with it. */

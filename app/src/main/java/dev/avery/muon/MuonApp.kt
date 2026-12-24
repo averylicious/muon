@@ -1,5 +1,6 @@
 package dev.avery.muon
 
+import androidx.activity.BackEventCompat
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.SeekableTransitionState
@@ -62,6 +63,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -790,9 +792,18 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                     // gesture can play the step to the page it leads to before it commits.
                                     val pageState = remember { SeekableTransitionState(page) }
                                     val peek = remember { BackPeek() }
+                                    val peekScope = rememberCoroutineScope()
+                                    val flight = remember { PageFlight(peekScope) }
+                                    SideEffect { flight.dp = pixelsInDp; flight.rtl = rtl }
                                     // Keyed on the tab as well: a page that left for Search stays gone
                                     // while this tab fades out, and is put right if the tab comes back.
                                     LaunchedEffect(page, tab) {
+                                        flight.went(page)
+                                        if (flight.landsOn(page)) {
+                                            if (flight.land()) { pageState.snapTo(page); flight.end() }
+                                            return@LaunchedEffect
+                                        }
+                                        flight.end()
                                         peek.navigate(page, putAway = tab == Tab.Library) {
                                             if (peek.active) pageState.animatePreparedTo(page) else pageState.animateTo(page)
                                         }
@@ -802,13 +813,35 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                     // Back to Search has no Library page to show underneath: the page on
                                     // show leaves over the app's ground.
                                     val backToSearch = libraryBackLeavesForSearch(page, openedFromSearch, passed.lastOrNull())
-                                    val peekScope = rememberCoroutineScope()
                                     // Registered after the app's own Back handler, so it takes the gesture
                                     // while a Library page is open; never while the player is open or
                                     // being carried up, which have Back of their own.
                                     PredictiveBackHandler(target == BackTarget.Playlist && (backTo != null || backToSearch) && !sheet.previewing) { events ->
                                         val from = page
                                         val to = backTo
+                                        // The last page is still landing: it is there now.
+                                        if (flight.active) { flight.end(); pageState.snapTo(from) }
+                                        if (to != null && !peek.active && flight.canFly(from, to)) {
+                                            var startY = Float.NaN
+                                            try {
+                                                events.collect { event ->
+                                                    if (startY.isNaN()) {
+                                                        startY = event.touchY
+                                                        flight.start(from, to)
+                                                        // Beneath, for the card to land on.
+                                                        peekScope.launch { pageState.seekTo(0f, to) }
+                                                    }
+                                                    flight.hold(playerViewBackFraction(event.progress),
+                                                        side = if (event.swipeEdge == BackEventCompat.EDGE_RIGHT) -1 else 1, drift = event.touchY - startY)
+                                                }
+                                                flight.commit()
+                                                closePage()
+                                            } catch (cancelled: CancellationException) {
+                                                if (flight.active) peekScope.launch { if (flight.giveBack()) { pageState.snapTo(from); flight.end() } }
+                                                throw cancelled
+                                            }
+                                            return@PredictiveBackHandler
+                                        }
                                         val gesture = peek.begin(origin = from, destination = to, alone = to == null)
                                         val toOrigin: suspend () -> Unit = {
                                             if (to != null) pageState.animatePreparedTo(from) else peek.slideAlone(away = false)
@@ -827,16 +860,18 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                     SharedTransitionLayout {
                                     val shared = this
                                     pageTransition.AnimatedContent(Modifier.reachingUp(above), contentKey = { it.key },
-                                        transitionSpec = { libraryPageTransform(shift, backGesture = peek.active) }) { shown ->
+                                        transitionSpec = { if (flight.active) flightTransform() else libraryPageTransform(shift, backGesture = peek.active) }) { shown ->
+                                        val flying = remember(shown.key) { flight.page(shown) }
+                                        DisposableEffect(flying) { onDispose { flight.forget(flying) } }
                                         val leaving = transition.targetState != EnterExitState.Visible
                                         val entering = !leaving && transition.currentState != transition.targetState
                                         val closing = pageClosing(leaving, entering, shown, page)
                                         val direction = LocalLayoutDirection.current
                                         // The pages share their pictures while one replaces another, but not during a Back
-                                        // gesture (BackPeek.active).
-                                        CompositionLocalProvider(LocalSharedMotion provides if (peek.active) null else SharedMotion(shared, this)) {
+                                        // gesture (BackPeek.active, PageFlight).
+                                        CompositionLocalProvider(LocalSharedMotion provides if (peek.active || flight.active) null else SharedMotion(shared, this), LocalFlightPage provides flying) {
                                         Box(Modifier.fillMaxSize().leaving(leaving)
-                                            .then(if (peek.active) Modifier.peekPage(peek, shown, entering, direction) else Modifier).padding(top = above)) {
+                                            .then(if (peek.active) Modifier.peekPage(peek, shown, entering, direction) else Modifier).flightPage(flight, flying).padding(top = above)) {
                                             when (shown) {
                                                 is LibraryPage.Album -> {
                                                     // By its own key: Back previews an album that is not the open one.
@@ -983,6 +1018,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                         }
                                         }
                                     }
+                                    Box(Modifier.fillMaxSize().reachingUp(above).onPlaced { flight.root = it }) { FlyingCard(flight) }
                                     }
                                 }
                                 Tab.Search -> if (model.offline) OfflineSearch(savedLibrary, query, { query = it }, searchOpen, { searchOpen = it }, recentSearches,

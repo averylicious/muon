@@ -58,6 +58,10 @@ internal fun PlaylistPage(playlist: TauonPlaylist, tracks: List<TauonTrack>, end
     val playable = ready && remember(tracks) { tracks.any { it.playable } }
     val summary = remember(tracks) { albumSummary(tracks) }
     val covers = remember(tracks, endpoint) { playlistCoverTracks(tracks, WALL_COVERS).map { endpoint?.cover(it) } }
+    val colors = MaterialTheme.colorScheme
+    FlightFaceOf(FlightFace(playlist.name, MaterialTheme.typography.displayLarge, artistSongCount(playlist.count), colors.background, colors.onBackground, PLAYLIST_TILE_CORNER) { _, modifier ->
+        CoverMosaic(covers.filterNotNull(), modifier)
+    })
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val sideways = sidewaysLayout(maxWidth.value, maxHeight.value)
         val above = LocalAbovePage.current
@@ -75,7 +79,7 @@ internal fun PlaylistPage(playlist: TauonPlaylist, tracks: List<TauonTrack>, end
                     Column(Modifier.weight(1f)) {
                         Text(playlist.name, style = if (sideways) MaterialTheme.typography.displaySmall else MaterialTheme.typography.displayLarge,
                             fontWeight = FontWeight.Bold, maxLines = if (sideways) 1 else 3, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.semantics { heading() })
+                            modifier = flightTitle().semantics { heading() })
                         Text(summary, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(top = 6.dp))
                     }

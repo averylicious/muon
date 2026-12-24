@@ -38,6 +38,11 @@ internal fun ArtistPage(artist: LibraryArtist?, name: String, albums: List<Libra
     saveKey: String? = null, actions: (TauonTrack) -> Unit, back: () -> Unit,
     playAll: (shuffle: Boolean) -> Unit, openAlbum: (LibraryAlbum) -> Unit, play: (TauonTrack, Int) -> Unit) {
     val playable = artist?.tracks?.any { it.playable } == true && ready
+    val colors = MaterialTheme.colorScheme
+    if (artist != null) FlightFaceOf(FlightFace(artistLabel(artist.name), MaterialTheme.typography.displayMedium, artistSummary(albums.size, artist.tracks.size),
+        colors.background, colors.onBackground, corner = null) { side, modifier ->
+        ArtistAvatar(artist, side, endpoint, modifier, artistShape(artist.key), covers = 1)
+    })
     ArtistFrame(artist?.name ?: name, artist?.let { artistSummary(albums.size, it.tracks.size) }, playable, state, backLabel, back, playAll,
         picture = {
             if (artist != null) ArtistAvatar(artist, side = it, pictures = endpoint,
@@ -120,7 +125,7 @@ internal fun ArtistFrame(name: String, summary: String?, playable: Boolean, stat
                     Column(Modifier.weight(1f).padding(start = if (sideways) 16.dp else 0.dp)) {
                         Text(artistLabel(name), style = if (sideways) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.displayMedium,
                             fontWeight = if (sideways) FontWeight.Medium else FontWeight.Bold, maxLines = 3, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.semantics { heading() })
+                            modifier = flightTitle().semantics { heading() })
                         if (summary != null) Text(summary,
                             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(top = 4.dp))
@@ -180,7 +185,7 @@ internal fun AlbumTile(album: LibraryAlbum, pictures: CoverSource?,
     modifier: Modifier = Modifier.width(164.dp), cover: Modifier = Modifier, open: () -> Unit) {
     // Padded inside its own press box, so a press lights room around the title as well as the cover.
     Column(modifier.then(springyClick("Open album", RoundedCornerShape(24.dp), open)).padding(8.dp)) {
-        Artwork(albumArt(pictures, album), cover.then(sharedPicture(albumPictureKey(album.key)))
+        Artwork(albumArt(pictures, album), cover.then(sharedPicture(albumPictureKey(album.key), 16.dp))
             .fillMaxWidth().aspectRatio(1f).clip(COVER_SHAPE), coverSeed(album.title, album.artist))
         Text(albumLabel(album.title), style = MaterialTheme.typography.titleSmall, maxLines = 1,
             overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 2.dp, top = 8.dp))

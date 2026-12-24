@@ -17,6 +17,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 
 @OptIn(ExperimentalSharedTransitionApi::class)
 internal class SharedMotion(val transition: SharedTransitionScope, val visibility: AnimatedVisibilityScope)
@@ -24,17 +26,21 @@ internal class SharedMotion(val transition: SharedTransitionScope, val visibilit
 /** Null outside the Library's pages and while Back previews one; nothing is shared then. */
 internal val LocalSharedMotion = compositionLocalOf<SharedMotion?> { null }
 
+/** On a picture that stands both on a page and on the tile that opens it. [corner] is the tile's. */
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
-internal fun sharedPicture(key: String): Modifier {
-    val motion = LocalSharedMotion.current ?: return Modifier
+internal fun sharedPicture(key: String, corner: Dp = 0.dp): Modifier {
+    val page = LocalFlightPage.current
+    val flying = remember(page, key, corner) { page?.picture(key, corner) ?: Modifier }
+    val motion = LocalSharedMotion.current ?: return flying
     return with(motion.transition) {
-        Modifier.sharedElement(rememberSharedContentState(key), motion.visibility)
+        flying.sharedElement(rememberSharedContentState(key), motion.visibility)
     }
 }
 
 internal fun albumPictureKey(albumKey: String) = "picture:$albumKey"
 internal fun artistPictureKey(artistKey: String) = "picture:$artistKey"
+internal fun playlistPictureKey(id: String) = "picture:playlist:$id"
 
 /** Gives under the finger as well as rippling, so a tile feels pressed rather than only lit. */
 @Composable
