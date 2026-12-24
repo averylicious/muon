@@ -1,6 +1,10 @@
 package dev.avery.muon
 
 import android.os.Build
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.TileMode
@@ -11,6 +15,13 @@ import androidx.compose.ui.unit.dp
 /** Under a fully open player. The dim stays on top, so text under the player still loses contrast. */
 internal val BLUR_BEHIND_RADIUS: Dp = 28.dp
 
+// Behind the song menu, as a share of [BLUR_BEHIND_RADIUS]: enough to set the menu off, with the list still recognizable.
+private const val MENU_BLUR = 0.36f
+
+/** How far the song menu has come up, 0 to 1. The menu sets it from where it stands, so the blur follows a finger too. */
+@Stable
+internal class MenuRise { var share by mutableFloatStateOf(0f) }
+
 /**
  * [sheetPosition] runs from 0 (open) to 1 (closed); [menu] from 0 to 1.
  *
@@ -19,7 +30,7 @@ internal val BLUR_BEHIND_RADIUS: Dp = 28.dp
  */
 internal fun blurBehindAmount(sheetPosition: Float, menu: Float): Float {
     val risen = 1f - sheetPosition.coerceIn(0f, 1f)
-    return maxOf(risen * risen, menu.coerceIn(0f, 1f))
+    return maxOf(risen * risen, MENU_BLUR * menu.coerceIn(0f, 1f))
 }
 
 /**
