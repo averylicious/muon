@@ -290,12 +290,13 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
                                 contentAlignment = Alignment.Center) {
                                 BoxWithConstraints(Modifier.widthIn(max = 400.dp).aspectRatio(1f)) {
                                     val fits = !scrollable && asideFits(maxWidth.value, fontScale)
-                                    SideEffect { asideHere = fits }
+                                    DisposableEffect(fits) { asideHere = fits; onDispose { asideHere = false } }
                                     CoverAside(songMenu, asideOpen, { asideOpen = false }, Modifier.fillMaxSize()) {
                                         // The cover the mini player's flies to while the player grows (PlayerMorph).
                                         SwipeableArtwork(p, player, revision, sharedPart("cover", shared)
                                             .fillMaxSize().then(morph?.run { placed(big = true).then(coverModifier()) } ?: Modifier),
-                                            overlay = coverLyrics.takeIf { !asideOpen }, tap = if (asideOpen) ({ asideOpen = false }) else coverTap)
+                                            overlay = coverLyrics.takeIf { !asideOpen }, tap = if (asideOpen) ({ asideOpen = false }) else coverTap,
+                                            tapLabel = if (asideOpen) "Close menu" else COVER_TAP_LABEL)
                                     }
                                 }
                             }
@@ -995,14 +996,14 @@ private fun neighbours(player: MediaController?, target: SwipeTarget?): Neighbou
  */
 @Composable
 internal fun SwipeableArtwork(p: PlaybackUi, player: MediaController?, revision: () -> Int,
-    modifier: Modifier = Modifier, overlay: (@Composable (offset: () -> Float) -> Unit)? = null, tap: (() -> Unit)? = null) {
+    modifier: Modifier = Modifier, overlay: (@Composable (offset: () -> Float) -> Unit)? = null, tap: (() -> Unit)? = null, tapLabel: String = COVER_TAP_LABEL) {
     // One gesture per controller and event revision. When the player moves on, the gesture below
     // is disposed and rebuilt: its pointer coroutine is cancelled, its settling job dies with its
     // scope, and it returns centred with fresh covers — even if the finger never moved. A finger
     // still down cannot resume, because a new detector waits for a new press.
     val shown = revision()
     val accessible = modifier.then(if (tap == null) Modifier else Modifier.clickable(interactionSource = null, indication = null,
-        onClickLabel = "Show or hide lyrics", onClick = tap)).semantics(mergeDescendants = true) {
+        onClickLabel = tapLabel, onClick = tap)).semantics(mergeDescendants = true) {
         contentDescription = listOfNotNull("Album artwork",
             p.item?.mediaMetadata?.title?.toString()?.takeIf { it.isNotBlank() },
             p.item?.mediaMetadata?.artist?.toString()?.takeIf { it.isNotBlank() }).joinToString(", ")
@@ -1017,6 +1018,8 @@ internal fun SwipeableArtwork(p: PlaybackUi, player: MediaController?, revision:
     }
     key(player, shown) { ArtworkGesture(p, player, shown, revision, accessible, overlay) }
 }
+
+internal const val COVER_TAP_LABEL = "Show or hide lyrics"
 
 /** The song row's cover, 12 dp on 52 dp, keeps its proportion up to the big cover's corner. */
 internal fun coverCorner(width: Float, largest: Float): Float = minOf(largest, width * 12f / 52f).coerceAtLeast(0f)
