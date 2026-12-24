@@ -50,7 +50,6 @@ internal fun ArtistPage(artist: LibraryArtist?, name: String, albums: List<Libra
             }
             return@ArtistFrame
         }
-        item(key = "download", contentType = "download") { DownloadAll(artist.tracks, endpoint) }
         if (albums.isNotEmpty()) {
             item(key = "albums-label", contentType = "label") { SectionHeading("Albums") }
             item(key = "albums", contentType = "albums") {

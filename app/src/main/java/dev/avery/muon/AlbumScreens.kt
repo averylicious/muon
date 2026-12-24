@@ -3,14 +3,13 @@ package dev.avery.muon
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -26,6 +25,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -188,7 +188,8 @@ internal val PAGE_ACTIONS_PADDING = PaddingValues(horizontal = 20.dp, vertical =
 
 /**
  * [saveKey] names the page for [SaveBatches]: its Save copies shows that batch's progress, and says
- * whether it is on screen so the floating pill can stand in for it when it isn't.
+ * whether it is on screen so the floating pill can stand in for it when it isn't. Each press saves new copies: whether one kept earlier
+ * under the same track numbers is still these songs is not known, so it never says they are already saved.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -198,44 +199,31 @@ internal fun PlayAllButtons(enabled: Boolean, playAll: (shuffle: Boolean) -> Uni
     val context = LocalContext.current
     val saveable = remember(saveTracks) { saveTracks.filter { it.playable } }
     val canSave = endpoint != null && saveable.isNotEmpty()
-    val outer = 26.dp
-    val inner = 8.dp
-    val pressed = RoundedCornerShape(50)
-    Row(Modifier.fillMaxWidth().padding(padding),
-        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
-        val playPress = remember { MutableInteractionSource() }
-        val shufflePress = remember { MutableInteractionSource() }
-        val labelPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
-        Button(onClick = { playAll(false) }, enabled = enabled, interactionSource = playPress,
-            contentPadding = labelPadding,
-            modifier = pressedWeight(playPress, 1.3f).heightIn(min = 56.dp),
-            shapes = ButtonDefaults.shapes(RoundedCornerShape(outer, inner, inner, outer), pressed)) {
+    val size = remember(saveable) { downloadEstimate(saveable).takeIf { it > 0 }?.let(::formatBytes) }
+    val shapes = ButtonDefaults.shapes(CircleShape, RoundedCornerShape(16.dp))
+    val height = Modifier.heightIn(min = 56.dp)
+    Row(Modifier.fillMaxWidth().padding(padding), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(onClick = { playAll(false) }, enabled = enabled, shapes = shapes, modifier = Modifier.weight(1f).then(height)) {
             MuonIcon("play", Modifier.size(20.dp)); Spacer(Modifier.width(8.dp))
-            Text("Play", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+            Text("Play", style = MaterialTheme.typography.titleMedium, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
         }
-        FilledTonalButton(onClick = { playAll(true) }, enabled = enabled, interactionSource = shufflePress,
-            contentPadding = labelPadding,
-            modifier = pressedWeight(shufflePress, 1f).heightIn(min = 56.dp),
-            shapes = ButtonDefaults.shapes(if (canSave) RoundedCornerShape(inner) else RoundedCornerShape(inner, outer, outer, inner), pressed)) {
-            MuonIcon("shuffle", Modifier.size(20.dp)); Spacer(Modifier.width(8.dp))
-            Text("Shuffle", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-        }
+        FilledTonalButton(onClick = { playAll(true) }, enabled = enabled, shapes = shapes, contentPadding = PaddingValues(0.dp),
+            modifier = Modifier.width(72.dp).then(height).semantics { contentDescription = "Shuffle" }) { MuonIcon("shuffle", Modifier.size(22.dp)) }
         if (canSave) {
             val batch = SaveBatches.batch?.takeIf { saveKey != null && it.sourceKey == saveKey }
             val token = remember { Any() }
             DisposableEffect(token) { onDispose { SaveBatches.saveButtonShown(token, null) } }
             // While its batch runs, another tap would only save the same songs twice.
             FilledTonalButton(onClick = { if (batch?.active != true) endpoint?.let { OfflineStore.add(context, it, saveable, saveKey) } },
-                contentPadding = PaddingValues(0.dp),
-                modifier = Modifier.width(60.dp).heightIn(min = 56.dp)
-                    .onGloballyPositioned { SaveBatches.saveButtonShown(token, saveKey?.takeIf { _ -> mostlyOnScreen(it) }) }
+                shapes = shapes, contentPadding = PaddingValues(start = 12.dp, end = if (size == null) 12.dp else 18.dp),
+                modifier = height.onGloballyPositioned { SaveBatches.saveButtonShown(token, saveKey?.takeIf { _ -> mostlyOnScreen(it) }) }
                     .semantics {
-                        contentDescription = "Save copies"
+                        contentDescription = if (size == null) "Save copies" else "Save copies, about $size"
                         if (batch != null && batch.active) stateDescription = "Saving ${batch.doneCount} of ${batch.totalCount}"
                         else if (batch != null && batch.justFinished) stateDescription = "Saved"
-                    },
-                shapes = ButtonDefaults.shapes(RoundedCornerShape(inner, outer, outer, inner), pressed)) {
-                SaveCopiesIcon(batch)
+                    }) {
+                Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) { SaveCopiesIcon(batch) }
+                if (size != null) Text(size, maxLines = 1, softWrap = false, modifier = Modifier.padding(start = 4.dp).clearAndSetSemantics {})
             }
         }
     }

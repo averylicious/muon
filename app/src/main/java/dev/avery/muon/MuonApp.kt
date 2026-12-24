@@ -221,15 +221,12 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
             LaunchedEffect(openOrigin, openId, origin) { openOrigin = null; openId = null }
         }
         val artistSelection = storedArtist(artistOrigin, artistKey, origin, artists)
-        val openArtist = if (artistSelection == StoredSelection.Open)
-            artists?.firstOrNull { it.key == artistKey } else null
         val artistPage = artistPageShown(artistSelection, connected)
         fun closeArtist() { artistOrigin = null; artistKey = null; artistName = null }
         if (artistSelection == StoredSelection.Discard) {
             LaunchedEffect(artistOrigin, artistKey, origin) { closeArtist() }
         }
         val albumSelection = storedAlbum(albumOrigin, albumKey, origin, albums)
-        val openAlbum = if (albumSelection == StoredSelection.Open) albums?.firstOrNull { it.key == albumKey } else null
         val albumPage = artistPageShown(albumSelection, connected)
         fun closeAlbum() { albumOrigin = null; albumKey = null; albumTitle = null }
         if (albumSelection == StoredSelection.Discard) {
@@ -979,7 +976,6 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                                                         PlayAllButtons(player != null && tracks.any { it.playable }, { playbackActions.playAll(tracks, it, sourceKey) }, tracks, model.endpoint,
                                                                             saveKey = sourceKey)
                                                                     }
-                                                                    item(key = "download", contentType = "download") { DownloadAll(tracks, model.endpoint) }
                                                                 },
                                                                 loading = model.busy) { track, index -> playbackActions.startQueue(tracks, track, sourceKey, index) }
                                                         }

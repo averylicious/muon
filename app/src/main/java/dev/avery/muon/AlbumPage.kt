@@ -153,7 +153,7 @@ internal fun AlbumFrame(face: AlbumFace?, title: String, facts: List<String>, pl
     }
 }
 
-/** How far the page's first item has scrolled off, as a share of [over] pixels. */
+// How far the page's first item has scrolled off, as a share of [over] pixels.
 private fun pageScrolled(state: LazyListState, over: Float): Float =
     if (state.firstVisibleItemIndex > 0) 1f else (state.firstVisibleItemScrollOffset / over).coerceIn(0f, 1f)
 
