@@ -12,8 +12,8 @@ import java.io.IOException
 import java.util.Base64
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
-import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 
 internal const val MAX_PERSISTED_QUEUE_ITEMS = 1_000
 internal const val MAX_PERSISTED_QUEUE_BYTES = 2 * 1024 * 1024
@@ -47,13 +47,10 @@ internal fun windowQueue(items: List<MediaItem>, index: Int, limit: Int = MAX_PE
     return items.subList(window.start, window.start + window.count) to window.index
 }
 
-internal fun capturePersistedQueue(player: Player): PersistedQueue? =
-    capturePersistedQueue(player, MAX_PERSISTED_QUEUE_ITEMS)
-
-internal fun capturePersistedQueue(player: Player, limit: Int): PersistedQueue? {
+internal fun capturePersistedQueue(player: Player): PersistedQueue? {
     val count = player.mediaItemCount
     if (count <= 0) return null
-    val window = queueWindow(count, player.currentMediaItemIndex, limit)
+    val window = queueWindow(count, player.currentMediaItemIndex)
     if (window.count == 0) return null
     val windowed = List(window.count) { offset -> player.getMediaItemAt(window.start + offset) }
     return PersistedQueue(windowed, window.index, player.currentPosition.coerceAtLeast(0L))
@@ -64,56 +61,16 @@ internal class LatestQueueWriter(
     private val write: (PersistedQueue?) -> Unit,
     private val executor: ExecutorService = Executors.newSingleThreadExecutor(),
 ) {
-    private val lock = Any()
-    private var hasPending = false
-    private var pending: PersistedQueue? = null
-    private var scheduled = false
-    private var closed = false
+    private class Slot(val queue: PersistedQueue?)
+    private val pending = AtomicReference<Slot?>(null)
 
     fun submit(queue: PersistedQueue?) {
-        synchronized(lock) {
-            if (closed) return
-            pending = queue
-            hasPending = true
-            if (scheduled) return
-            scheduled = true
-            try {
-                executor.execute(::drain)
-            } catch (_: RejectedExecutionException) {
-                scheduled = false
-                hasPending = false
-                pending = null
-            }
-        }
-    }
-
-    private fun drain() {
-        var exitedNormally = false
-        try {
-            while (true) {
-                val next = synchronized(lock) {
-                    if (!hasPending) {
-                        scheduled = false
-                        exitedNormally = true
-                        return
-                    }
-                    hasPending = false
-                    val value = pending
-                    pending = null
-                    value
-                }
-                write(next)
-            }
-        } finally {
-            if (!exitedNormally) synchronized(lock) { scheduled = false }
-        }
+        pending.set(Slot(queue))
+        runCatching { executor.execute { pending.getAndSet(null)?.let { write(it.queue) } } }
     }
 
     fun close(timeoutMs: Long = 1_500L) {
-        synchronized(lock) {
-            closed = true
-            executor.shutdown()
-        }
+        executor.shutdown()
         runCatching { executor.awaitTermination(timeoutMs, TimeUnit.MILLISECONDS) }
     }
 }
