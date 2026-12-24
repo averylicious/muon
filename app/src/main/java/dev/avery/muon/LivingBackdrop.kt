@@ -694,14 +694,13 @@ private class TopoOctaveCache(val step: Float, private val amp: Float) {
     private fun fill(xStart: Int, xEnd: Int, yStart: Int, yEnd: Int) {
         val d = data
         val t = tmp
-        val ox = originCellX * step
-        val oy = originCellY * step
         val dScale = amp * step
         for (gy in yStart until yEnd) {
-            val qy = oy + gy * step
+            // From the cell's own number, so it comes out the same whichever origin it is worked out from.
+            val qy = (originCellY + gy) * step
             var p = (gy * gw + xStart) * TOPO_OCTAVE_STRIDE
             for (gx in xStart until xEnd) {
-                evalTopoSimplexGrad(ox + gx * step, qy, t)
+                evalTopoSimplexGrad((originCellX + gx) * step, qy, t)
                 d[p] = amp * t[0]
                 d[p + 1] = dScale * t[1]
                 d[p + 2] = dScale * t[2]
