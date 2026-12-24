@@ -206,7 +206,7 @@ private fun LibraryViews(view: LibraryView, choose: (LibraryView) -> Unit, views
 internal fun <T> SortBar(count: String?, options: List<T>, current: T, label: (T) -> String, inset: Dp = 0.dp,
     beside: (@Composable () -> Unit)? = null, short: ((T) -> String)? = null, filter: (@Composable (Modifier) -> Unit)? = null, choose: (T) -> Unit) {
     // [inset]: room the container already leaves, as the album grid's padding does.
-    Row(Modifier.fillMaxWidth().padding(start = (if (filter != null) 12.dp else 18.dp) - inset, end = (12.dp - inset).coerceAtLeast(0.dp)),
+    Row(Modifier.fillMaxWidth().padding(start = (if (filter != null) 12.dp else 18.dp) - inset, end = (12.dp - inset).coerceAtLeast(0.dp), bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
         if (filter != null) filter(Modifier.weight(1f))
         else if (count != null) Text(count, style = MaterialTheme.typography.bodyMedium,
@@ -290,7 +290,7 @@ internal fun PlaylistsView(playlists: List<TauonPlaylist>, loading: Boolean, sta
         val columns = playlistColumns(maxWidth.value - 2 * PLAYLIST_TILE_INSET.value, LocalDensity.current.fontScale)
         LazyColumn(Modifier.fillMaxSize().scrollIndicator(rememberScrollIndicator(state),
             MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f), bottomInset = LocalUnderBars.current), state = state,
-            contentPadding = PaddingValues(start = PLAYLIST_TILE_INSET, end = PLAYLIST_TILE_INSET, top = 6.dp, bottom = 12.dp + LocalUnderBars.current)) {
+            contentPadding = PaddingValues(start = PLAYLIST_TILE_INSET, end = PLAYLIST_TILE_INSET, top = 10.dp, bottom = 12.dp + LocalUnderBars.current)) {
             itemsIndexed(listed.chunked(columns), key = { _, row -> row.first().id }, contentType = { _, _ -> "playlists" }) { i, row ->
                 Row(Modifier.fillMaxWidth().then(arriving(state, i))) {
                     row.forEach { playlist ->
