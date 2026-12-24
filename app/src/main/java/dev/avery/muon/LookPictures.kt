@@ -1,12 +1,7 @@
 package dev.avery.muon
 
 import android.os.Build
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
@@ -46,6 +41,7 @@ import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
@@ -56,6 +52,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.toIntSize
+import kotlinx.coroutines.flow.first
 import kotlin.math.PI
 import kotlin.math.sin
 
@@ -92,10 +89,30 @@ private val PictureInset = 5.dp
 // Every motion in the pictures repeats a whole number of times in this, so the loop has no seam.
 private const val LOOP_SEC = 120f
 
-// Read only while drawing. Stands still where the system has animations off.
+/** Whether Now Playing is over the app's screens, so what moves on them need not. */
+internal val LocalCovered = staticCompositionLocalOf<() -> Boolean> { { false } }
+
+// Read only while drawing. Stands still where the system has animations off, and while covered.
 @Composable
-internal fun pictureClock(): State<Float> = rememberInfiniteTransition(label = "pictures")
-    .animateFloat(0f, LOOP_SEC, infiniteRepeatable(tween((LOOP_SEC * 1000).toInt(), easing = LinearEasing)), label = "pictures")
+internal fun pictureClock(): State<Float> {
+    val context = LocalContext.current
+    val covered = LocalCovered.current
+    val seconds = remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(context, covered) {
+        if (!systemAnimationsOn(context)) return@LaunchedEffect
+        while (true) {
+            snapshotFlow { covered() }.first { !it }
+            var last = withFrameNanos { it }
+            while (!covered()) {
+                val now = withFrameNanos { it }
+                if (now - last < HELD_FRAME_NANOS) continue
+                seconds.floatValue = (seconds.floatValue + (now - last) / 1e9f) % LOOP_SEC
+                last = now
+            }
+        }
+    }
+    return seconds
+}
 
 private fun swing(clock: Float, seconds: Float, phase: Float = 0f): Float = sin((clock / seconds + phase) * 2f * PI.toFloat())
 

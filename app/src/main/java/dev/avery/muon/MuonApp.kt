@@ -640,7 +640,8 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                     // the bars' height to its own end padding instead (LocalUnderBars), so its last row can
                     // still scroll clear of them.
                     val direction = LocalLayoutDirection.current
-                    CompositionLocalProvider(LocalUnderBars provides if (underBars) padding.calculateBottomPadding() else 0.dp,
+                    val covered = remember(art) { { art.covered } }
+                    CompositionLocalProvider(LocalCovered provides covered, LocalUnderBars provides if (underBars) padding.calculateBottomPadding() else 0.dp,
                         LocalAbovePage provides padding.calculateTopPadding() + BUSY_STRIP_HEIGHT,
                         LocalBarSurface provides surface, LocalBarsDrop provides barsDrop,
                         LocalQueueSong provides playbackActions.queueFromSwipe.takeIf { player != null && connected },
