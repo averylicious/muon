@@ -68,10 +68,14 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.acos
+import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.exp
+import kotlin.math.floor
 import kotlin.math.hypot
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.sin
@@ -539,108 +543,408 @@ private fun TopoContours(clock: BackdropClock, line: Color, opacity: Float, focu
     // A shader the device's compiler rejects leaves the ground bare rather than crashing the player.
     val shader = remember { runCatching { RuntimeShader(TOPO_SHADER) }.getOrNull() } ?: return
     val brush = remember(shader) { ShaderBrush(shader) }
+    val field = remember { TopoFieldBuffer() }
+    DisposableEffect(field) { onDispose { field.release() } }
     Spacer(Modifier.fillMaxSize().drawWithCache {
-        shader.setFloatUniform("uResolution", size.width, size.height)
+        shader.setFloatUniform("uHalfRes", 0.5f * size.width, 0.5f * size.height)
         shader.setFloatUniform("uDensity", density)
+        shader.setFloatUniform("uInvHeight", 1f / max(size.height, 1f))
+        shader.setFloatUniform("uInvStep", 1f / TOPO_GRID_STEP)
         onDrawBehind {
-            val punch = clock.beat
-            val macro = clock.macro
-            shader.setFloatUniform("uTime", clock.phase)
-            shader.setFloatUniform("uOpacity", beatContourOpacity(opacity, punch, macro))
-            shader.setFloatUniform("uPunch", punch)
-            shader.setFloatUniform("uMacro", macro)
+            if (size.width <= 0f || size.height <= 0f) return@onDrawBehind
+            val phase = clock.phase
+            val punch = clock.beat.coerceIn(0f, 1f)
+            val macro = clock.macro.coerceIn(0f, 1f)
+            val t = phase * 0.08f
+            val unit = 3.2f * (1f - 0.04f * macro) / min(size.width, size.height)
+            val q2Scale = TOPO_Q2_FREQ * unit
+            field.bind(shader, size.width, size.height, t)
+            shader.setFloatUniform("uQ2Scale", q2Scale)
+            shader.setFloatUniform("uSlopeScale", 6f * q2Scale)
+            shader.setFloatUniform("uVOffset", 0.22f * punch + 0.25f * macro)
+            shader.setFloatUniform("uWidth", (0.55f + 0.45f * macro) * density, (0.95f + 1.00f * macro + 0.70f * punch) * density)
+            shader.setFloatUniform("uAlpha", 1.6f + 0.5f * macro, 3.0f + 0.6f * macro + 2.2f * punch)
             shader.setFloatUniform("uFocus", if (focusZone) 1f else 0f)
-            shader.setFloatUniform("uReading", if (readingView) 1f else 0f)
-            shader.setFloatUniform("uLineColor", line.red, line.green, line.blue, line.alpha)
+            if (readingView) shader.setFloatUniform("uQuiet", 0.11f, 0.18f, 0.84f, 0.94f)
+            else shader.setFloatUniform("uQuiet", 0.50f, 0.61f, 0.84f, 0.96f)
+            val mStep = TOPO_MARK_SCALE * unit
+            shader.setFloatUniform("uMarkXform", mStep, 0.35f * t * TOPO_MARK_SCALE, -0.2f * t * TOPO_MARK_SCALE, 1f / mStep)
+            shader.setFloatUniform("uMarkMargin", 0.28f + 5.0f * density * mStep)
+            shader.setFloatUniform("uMarkGain", 0.55f + 0.45f * punch)
+            shader.setFloatUniform("uOpacity", beatContourOpacity(opacity, punch, macro) * line.alpha)
+            shader.setFloatUniform("uLineColor", line.red, line.green, line.blue)
             drawRect(brush)
         }
     })
 }
 
-// Exact-integer mod289 2D Simplex noise (0.59x freq, 0.376x amp) plus drifting + crosshairs and dots.
-// uMacro scales line weight, uPunch ripples contours out and back, and uFocus softens behind text.
-private const val TOPO_SHADER = """
-uniform float2 uResolution;
-uniform float uDensity;
-uniform float uTime;
-uniform float uOpacity;
-uniform float uPunch;
-uniform float uMacro;
-uniform float uFocus;
-uniform float uReading;
-uniform float4 uLineColor;
+internal const val TOPO_GRID_STEP = 0.12f
+internal const val TOPO_OCT1_STEP = 0.06f
+private const val TOPO_FREQ = 0.59f
+private const val TOPO_OCT2_MULT = 2.03f
+private const val TOPO_Q2_FREQ = TOPO_FREQ * TOPO_OCT2_MULT
+private const val TOPO_INV_OCT2 = 1f / TOPO_OCT2_MULT
+private const val TOPO_AMP = 0.376f
+private const val TOPO_MARK_SCALE = TOPO_FREQ * 1.45f
+private const val TOPO_OCTAVE_STRIDE = 3
 
-float3 mod289_3(float3 x) { return x - floor(x * (1.0 / 289.0)) * 289.0; }
-float2 mod289_2(float2 x) { return x - floor(x * (1.0 / 289.0)) * 289.0; }
-float3 permute(float3 x) { return mod289_3(((x * 34.0) + 10.0) * x); }
+private fun topoMod289(x: Float): Float = x - floor(x * (1f / 289f)) * 289f
+private fun topoPermute(x: Float): Float = topoMod289(((x * 34f) + 10f) * x)
 
-float snoise(float2 v) {
-    const float4 C = float4(0.211324865405187, 0.366025403784439, -0.577350269189626, 0.024390243902439);
-    float2 i = floor(v + dot(v, C.yy));
-    float2 x0 = v - i + dot(i, C.xx);
-    float2 i1 = (x0.x > x0.y) ? float2(1.0, 0.0) : float2(0.0, 1.0);
-    float4 x12 = x0.xyxy + C.xxzz;
-    x12.xy -= i1;
-    i = mod289_2(i);
-    float3 p = permute(permute(i.y + float3(0.0, i1.y, 1.0)) + i.x + float3(0.0, i1.x, 1.0));
-    float3 m = max(0.5 - float3(dot(x0, x0), dot(x12.xy, x12.xy), dot(x12.zw, x12.zw)), 0.0);
-    m = m * m;
-    m = m * m;
-    float3 x = 2.0 * fract(p * C.www) - 1.0;
-    float3 h = abs(x) - 0.5;
-    float3 ox = floor(x + 0.5);
-    float3 a0 = x - ox;
-    m *= 1.79284291400159 - 0.85373472095314 * (a0 * a0 + h * h);
-    float3 g;
-    g.x = a0.x * x0.x + h.x * x0.y;
-    g.yz = a0.yz * x12.xz + h.yz * x12.yw;
-    return 130.0 * dot(m, g);
+/** Evaluates Ashima 2D simplex noise value and exact partial derivatives `(v, dv/dx, dv/dy)` into [out]. */
+internal fun evalTopoSimplexGrad(vx: Float, vy: Float, out: FloatArray) {
+    val sk = (vx + vy) * 0.366025403784439f
+    val ix0 = floor(vx + sk)
+    val iy0 = floor(vy + sk)
+    val un = (ix0 + iy0) * 0.211324865405187f
+    val x0x = vx - ix0 + un
+    val x0y = vy - iy0 + un
+    val i1x = if (x0x > x0y) 1f else 0f
+    val i1y = 1f - i1x
+    val x1x = x0x + 0.211324865405187f - i1x
+    val x1y = x0y + 0.211324865405187f - i1y
+    val x2x = x0x - 0.577350269189626f
+    val x2y = x0y - 0.577350269189626f
+    val ix = topoMod289(ix0)
+    val iy = topoMod289(iy0)
+    var valSum = 0f
+    var dxSum = 0f
+    var dySum = 0f
+    for (k in 0..2) {
+        val x = when (k) { 0 -> x0x; 1 -> x1x; else -> x2x }
+        val y = when (k) { 0 -> x0y; 1 -> x1y; else -> x2y }
+        val m = 0.5f - (x * x + y * y)
+        if (m <= 0f) continue
+        val ox = when (k) { 0 -> 0f; 1 -> i1x; else -> 1f }
+        val oy = when (k) { 0 -> 0f; 1 -> i1y; else -> 1f }
+        val p = topoPermute(topoPermute(iy + oy) + ix + ox)
+        val frac = p * 0.024390243902439f
+        val xx = 2f * (frac - floor(frac)) - 1f
+        val h = abs(xx) - 0.5f
+        val a = xx - floor(xx + 0.5f)
+        val norm = 1.79284291400159f - 0.85373472095314f * (a * a + h * h)
+        val m2 = m * m
+        val m3 = m2 * m
+        val m4 = m2 * m2
+        val g = a * x + h * y
+        val nm4 = norm * m4
+        val n8m3g = -8f * norm * m3 * g
+        valSum += nm4 * g
+        dxSum += nm4 * a + n8m3g * x
+        dySum += nm4 * h + n8m3g * y
+    }
+    out[0] = 130f * valSum
+    out[1] = 130f * dxSum
+    out[2] = 130f * dySum
 }
 
-float height(float2 p, float t) {
-    return 0.376 * (
-        snoise(0.59 * (p + float2(0.35 * t, -0.2 * t)))
-        + 0.5 * snoise(0.59 * (p * 2.03 + float2(7.3 - 0.25 * t, 1.7 + 0.3 * t)))
-    );
+// World-anchored cache of one static simplex octave `(amp * v, amp * step * dv/dx, amp * step * dv/dy)`.
+private class TopoOctaveCache(val step: Float, private val amp: Float) {
+    var gw = 0
+        private set
+    var gh = 0
+        private set
+    var originCellX = 0
+        private set
+    var originCellY = 0
+        private set
+    var data = FloatArray(0)
+        private set
+    var lastEvaluatedCells = 0
+        private set
+    private val tmp = FloatArray(3)
+    private var initialized = false
+
+    val originX: Float get() = originCellX * step
+    val originY: Float get() = originCellY * step
+
+    fun update(needW: Int, needH: Int, cellX: Int, cellY: Int): Boolean {
+        val resized = !initialized || needW != gw || needH != gh
+        lastEvaluatedCells = 0
+        if (resized) {
+            gw = needW
+            gh = needH
+            data = FloatArray(gw * gh * TOPO_OCTAVE_STRIDE)
+            originCellX = cellX
+            originCellY = cellY
+            initialized = true
+            fill(0, gw, 0, gh)
+        } else {
+            val dx = cellX - originCellX
+            val dy = cellY - originCellY
+            if (dx != 0 || dy != 0) {
+                originCellX = cellX
+                originCellY = cellY
+                if (abs(dx) >= gw || abs(dy) >= gh) {
+                    fill(0, gw, 0, gh)
+                } else {
+                    shiftFloatGrid(data, gw, gh, TOPO_OCTAVE_STRIDE, dx, dy)
+                    if (dy > 0) fill(0, gw, gh - dy, gh)
+                    else if (dy < 0) fill(0, gw, 0, -dy)
+                    val yStart = max(0, -dy)
+                    val yEnd = gh - max(0, dy)
+                    if (dx > 0) fill(gw - dx, gw, yStart, yEnd)
+                    else if (dx < 0) fill(0, -dx, yStart, yEnd)
+                }
+            }
+        }
+        return resized
+    }
+
+    private fun fill(xStart: Int, xEnd: Int, yStart: Int, yEnd: Int) {
+        val d = data
+        val t = tmp
+        val dScale = amp * step
+        for (gy in yStart until yEnd) {
+            // From the cell's own number, so it comes out the same whichever origin it is worked out from.
+            val qy = (originCellY + gy) * step
+            var p = (gy * gw + xStart) * TOPO_OCTAVE_STRIDE
+            for (gx in xStart until xEnd) {
+                evalTopoSimplexGrad((originCellX + gx) * step, qy, t)
+                d[p] = amp * t[0]
+                d[p + 1] = dScale * t[1]
+                d[p + 2] = dScale * t[2]
+                p += TOPO_OCTAVE_STRIDE
+            }
+        }
+        lastEvaluatedCells += (xEnd - xStart) * (yEnd - yStart)
+    }
 }
+
+/**
+ * Dual-octave world-anchored Hermite grid for Topo: caches both static simplex octaves across cell
+ * shifts so steady frames do zero noise evaluations, then combines them into one RGBA_F16 Hermite grid.
+ */
+internal class TopoFieldGrid(val step: Float = TOPO_GRID_STEP, val oct1Step: Float = TOPO_OCT1_STEP) {
+    private val oct1 = TopoOctaveCache(oct1Step, TOPO_AMP)
+    private val oct2 = TopoOctaveCache(step, TOPO_AMP * 0.5f)
+    var shorts = ShortArray(0)
+        private set
+    private var colIx = IntArray(0)
+    private var colBu0 = FloatArray(0)
+    private var colBu1 = FloatArray(0)
+    private var colBu2 = FloatArray(0)
+    private var colBu3 = FloatArray(0)
+    private var colDbu0 = FloatArray(0)
+    private var colDbu1 = FloatArray(0)
+    private var colDbu2 = FloatArray(0)
+    private var colDbu3 = FloatArray(0)
+
+    val gw: Int get() = oct2.gw
+    val gh: Int get() = oct2.gh
+    val originCellX: Int get() = oct2.originCellX
+    val originCellY: Int get() = oct2.originCellY
+    val originX: Float get() = oct2.originX
+    val originY: Float get() = oct2.originY
+    /** Cells whose simplex noise was computed on the latest [update] call across both octaves (for tests). */
+    val lastEvaluatedCells: Int get() = oct1.lastEvaluatedCells + oct2.lastEvaluatedCells
+
+    fun update(widthPx: Float, heightPx: Float, t: Float): Boolean {
+        val minDim = min(widthPx, heightPx)
+        if (minDim <= 0f) return false
+        val rx2 = TOPO_Q2_FREQ * 1.6f * (widthPx / minDim)
+        val ry2 = TOPO_Q2_FREQ * 1.6f * (heightPx / minDim)
+        val c2x = TOPO_FREQ * (7.3f - 0.25f * t)
+        val c2y = TOPO_FREQ * (1.7f + 0.3f * t)
+        val needW2 = ceil(2f * rx2 / step).toInt() + 4
+        val needH2 = ceil(2f * ry2 / step).toInt() + 4
+        val cellX2 = floor((c2x - rx2) / step).toInt() - 1
+        val cellY2 = floor((c2y - ry2) / step).toInt() - 1
+        val resized = oct2.update(needW2, needH2, cellX2, cellY2)
+        if (resized) {
+            shorts = ShortArray(gw * gh * 4)
+            colIx = IntArray(gw)
+            colBu0 = FloatArray(gw)
+            colBu1 = FloatArray(gw)
+            colBu2 = FloatArray(gw)
+            colBu3 = FloatArray(gw)
+            colDbu0 = FloatArray(gw)
+            colDbu1 = FloatArray(gw)
+            colDbu2 = FloatArray(gw)
+            colDbu3 = FloatArray(gw)
+        }
+        val d12x = TOPO_FREQ * 0.35f * t - c2x * TOPO_INV_OCT2
+        val d12y = -TOPO_FREQ * 0.2f * t - c2y * TOPO_INV_OCT2
+        val minQ1x = oct2.originX * TOPO_INV_OCT2 + d12x
+        val minQ1y = oct2.originY * TOPO_INV_OCT2 + d12y
+        val spanQ1x = (gw - 1) * step * TOPO_INV_OCT2
+        val spanQ1y = (gh - 1) * step * TOPO_INV_OCT2
+        val needW1 = ceil(spanQ1x / oct1Step).toInt() + 4
+        val needH1 = ceil(spanQ1y / oct1Step).toInt() + 4
+        val cellX1 = floor(minQ1x / oct1Step).toInt() - 1
+        val cellY1 = floor(minQ1y / oct1Step).toInt() - 1
+        oct1.update(needW1, needH1, cellX1, cellY1)
+        pack(minQ1x, minQ1y)
+        return resized
+    }
+
+    private fun pack(minQ1x: Float, minQ1y: Float) {
+        val invStep1 = 1f / oct1Step
+        val du = step * TOPO_INV_OCT2 * invStep1
+        val startU = (minQ1x - oct1.originX) * invStep1
+        val startV = (minQ1y - oct1.originY) * invStep1
+        val w = gw
+        val h = gh
+        val ixArr = colIx
+        val bu0Arr = colBu0; val bu1Arr = colBu1; val bu2Arr = colBu2; val bu3Arr = colBu3
+        val dbu0Arr = colDbu0; val dbu1Arr = colDbu1; val dbu2Arr = colDbu2; val dbu3Arr = colDbu3
+        for (gx in 0 until w) {
+            val ug = startU + gx * du
+            val ix = floor(ug).toInt()
+            val fu = ug - ix
+            val fu2 = fu * fu
+            ixArr[gx] = ix * TOPO_OCTAVE_STRIDE
+            bu0Arr[gx] = (2f * fu - 3f) * fu2 + 1f
+            bu1Arr[gx] = (3f - 2f * fu) * fu2
+            bu2Arr[gx] = ((fu - 2f) * fu + 1f) * fu
+            bu3Arr[gx] = (fu - 1f) * fu2
+            val d0 = 6f * fu * (fu - 1f)
+            dbu0Arr[gx] = d0
+            dbu1Arr[gx] = -d0
+            dbu2Arr[gx] = (3f * fu - 4f) * fu + 1f
+            dbu3Arr[gx] = (3f * fu - 2f) * fu
+        }
+        val o1 = oct1.data
+        val o2 = oct2.data
+        val out = shorts
+        val o1RowStride = oct1.gw * TOPO_OCTAVE_STRIDE
+        var p2 = 0
+        var sIdx = 0
+        for (gy in 0 until h) {
+            val vg = startV + gy * du
+            val iy = floor(vg).toInt()
+            val fv = vg - iy
+            val fv2 = fv * fv
+            val bv0 = (2f * fv - 3f) * fv2 + 1f
+            val bv1 = (3f - 2f * fv) * fv2
+            val bv2 = ((fv - 2f) * fv + 1f) * fv
+            val bv3 = (fv - 1f) * fv2
+            val dbv0 = 6f * fv * (fv - 1f)
+            val dbv1 = -dbv0
+            val dbv2 = (3f * fv - 4f) * fv + 1f
+            val dbv3 = (3f * fv - 2f) * fv
+            val row0 = iy * o1RowStride
+            val row1 = row0 + o1RowStride
+            for (gx in 0 until w) {
+                val col = ixArr[gx]
+                val i00 = row0 + col
+                val i10 = i00 + TOPO_OCTAVE_STRIDE
+                val i01 = row1 + col
+                val i11 = i01 + TOPO_OCTAVE_STRIDE
+                val bu0 = bu0Arr[gx]; val bu1 = bu1Arr[gx]; val bu2 = bu2Arr[gx]; val bu3 = bu3Arr[gx]
+                val dbu0 = dbu0Arr[gx]; val dbu1 = dbu1Arr[gx]; val dbu2 = dbu2Arr[gx]; val dbu3 = dbu3Arr[gx]
+                val f00 = o1[i00]; val fx00 = o1[i00 + 1]; val fy00 = o1[i00 + 2]
+                val f10 = o1[i10]; val fx10 = o1[i10 + 1]; val fy10 = o1[i10 + 2]
+                val f01 = o1[i01]; val fx01 = o1[i01 + 1]; val fy01 = o1[i01 + 2]
+                val f11 = o1[i11]; val fx11 = o1[i11 + 1]; val fy11 = o1[i11 + 2]
+                val r0 = bu0 * f00 + bu1 * f10 + bu2 * fx00 + bu3 * fx10
+                val r1 = bu0 * f01 + bu1 * f11 + bu2 * fx01 + bu3 * fx11
+                val dy0 = bu0 * fy00 + bu1 * fy10
+                val dy1 = bu0 * fy01 + bu1 * fy11
+                val v1 = bv0 * r0 + bv1 * r1 + bv2 * dy0 + bv3 * dy1
+                val dr0 = dbu0 * f00 + dbu1 * f10 + dbu2 * fx00 + dbu3 * fx10
+                val dr1 = dbu0 * f01 + dbu1 * f11 + dbu2 * fx01 + dbu3 * fx11
+                val ddy0 = dbu0 * fy00 + dbu1 * fy10
+                val ddy1 = dbu0 * fy01 + dbu1 * fy11
+                val dx1 = (bv0 * dr0 + bv1 * dr1 + bv2 * ddy0 + bv3 * ddy1) * du
+                val dy1v = (dbv0 * r0 + dbv1 * r1 + dbv2 * dy0 + dbv3 * dy1) * du
+                val hv = v1 + o2[p2]
+                val hx = dx1 + o2[p2 + 1]
+                val hy = dy1v + o2[p2 + 2]
+                packHermiteShorts(out, sIdx, 0.5f + 0.25f * hv, 0.5f + 0.5f * hx, 0.5f + 0.5f * hy)
+                p2 += TOPO_OCTAVE_STRIDE
+                sIdx += 4
+            }
+        }
+    }
+}
+
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+private class TopoFieldBuffer {
+    private val grid = TopoFieldGrid()
+    private val ring = FieldBitmapRing()
+    private var lastWidth = Float.NaN
+    private var lastHeight = Float.NaN
+    private var lastT = Float.NaN
+
+    fun bind(shader: RuntimeShader, widthPx: Float, heightPx: Float, t: Float) {
+        if (!ring.ready || widthPx != lastWidth || heightPx != lastHeight || t != lastT) {
+            grid.update(widthPx, heightPx, t)
+            ring.upload(shader, "uField", grid.gw, grid.gh, grid.shorts)
+            lastWidth = widthPx
+            lastHeight = heightPx
+            lastT = t
+        }
+        val c2x = TOPO_FREQ * (7.3f - 0.25f * t)
+        val c2y = TOPO_FREQ * (1.7f + 0.3f * t)
+        shader.setFloatUniform("uQ2Offset", c2x - grid.originX, c2y - grid.originY)
+    }
+
+    fun release() = ring.release()
+}
+
+// Reconstructs the two-octave simplex field via bicubic Hermite from uField, plus guarded cartographic marks.
+internal const val TOPO_SHADER = """
+uniform float2 uHalfRes;
+uniform half uDensity;
+uniform float uInvHeight;
+uniform float uInvStep;
+uniform float uQ2Scale;
+uniform float2 uQ2Offset;
+uniform float uSlopeScale;
+uniform float uVOffset;
+uniform half2 uWidth;
+uniform half2 uAlpha;
+uniform half uFocus;
+uniform half4 uQuiet;
+uniform float4 uMarkXform;
+uniform float uMarkMargin;
+uniform half uMarkGain;
+uniform half uOpacity;
+uniform half3 uLineColor;
+uniform shader uField;
+$FIELD_HERMITE_AGSL
+float mod289(float x) { return x - floor(x * (1.0 / 289.0)) * 289.0; }
+float permute(float x) { return mod289(((x * 34.0) + 10.0) * x); }
 
 half4 main(float2 fragCoord) {
-    float unit = 3.2 * (1.0 - 0.04 * uMacro) / min(uResolution.x, uResolution.y);
-    float2 p = (fragCoord - 0.5 * uResolution) * unit;
-    float t = uTime * 0.08;
-    float h = height(p, t);
-    float dx = height(p + float2(unit, 0.0), t) - h;
-    float dy = height(p + float2(0.0, unit), t) - h;
-    float v = h * 6.0 + (0.22 * uPunch + 0.25 * uMacro);
-    float slope = max(length(float2(dx, dy)) * 6.0, 0.0001);
-    float gap = (0.5 - abs(fract(v) - 0.5)) / slope;
-    float major = step(mod(floor(v + 0.5), 4.0), 0.5);
-    float yn = fragCoord.y / max(uResolution.y, 1.0);
-    float coverQuiet = smoothstep(0.50, 0.61, yn) * (1.0 - smoothstep(0.84, 0.96, yn));
-    float readQuiet = smoothstep(0.11, 0.18, yn) * (1.0 - smoothstep(0.84, 0.94, yn));
-    float quiet = uFocus * mix(coverQuiet, readQuiet, uReading);
-    float width = mix(0.55 + 0.45 * uMacro, 0.95 + 1.00 * uMacro + 0.70 * uPunch, major) * uDensity;
-    float feather = mix(0.5, 3.2 * uDensity, quiet);
-    float ink = 1.0 - smoothstep(0.5 * width - feather, 0.5 * width + feather, gap);
-    float contourAlpha = ink * mix(1.6 + 0.5 * uMacro, 3.0 + 0.6 * uMacro + 2.2 * uPunch, major);
+    float2 rel = fragCoord - uHalfRes;
+    float3 fld = fieldHermite((rel * uQ2Scale + uQ2Offset) * uInvStep, uInvStep);
+    float v = fld.x * 6.0 + uVOffset;
+    float slope = max(length(fld.yz) * uSlopeScale, 0.0001);
+    half gap = half(min((0.5 - abs(fract(v) - 0.5)) / slope, 64.0));
+    float k = floor(v + 0.5);
+    half major = half(step(k - 4.0 * floor(k * 0.25), 0.5));
+    half yn = half(fragCoord.y * uInvHeight);
+    half quiet = uFocus * smoothstep(uQuiet.x, uQuiet.y, yn) * (half(1.0) - smoothstep(uQuiet.z, uQuiet.w, yn));
+    half width = mix(uWidth.x, uWidth.y, major);
+    half feather = mix(half(0.5), half(3.2) * uDensity, quiet);
+    half ink = half(1.0) - smoothstep(half(0.5) * width - feather, half(0.5) * width + feather, gap);
+    half contourAlpha = ink * mix(uAlpha.x, uAlpha.y, major);
     // Drifting cartographic + crosshairs and micro-squares anchored to octave 1 terrain cells.
-    float gridScale = 0.59 * 1.45;
-    float2 g = (p + float2(0.35 * t, -0.2 * t)) * gridScale;
+    float2 g = rel * uMarkXform.x + uMarkXform.yz;
     float2 cell = floor(g);
     float2 local = g - cell;
-    float3 ch = permute(permute(mod289_3(float3(cell.y, cell.y + 13.0, cell.y + 29.0)))
-        + mod289_3(float3(cell.x, cell.x + 7.0, cell.x + 19.0)));
-    float3 rnd = fract(ch * 0.024390243902439);
-    float2 dPx = abs(local - (0.22 + 0.56 * rnd.xy)) / (unit * gridScale);
-    float arm = max(dPx.x, dPx.y);
-    float bar = min(dPx.x, dPx.y);
-    float cross = step(rnd.z, 0.20) * (1.0 - smoothstep(0.55 * uDensity, 1.05 * uDensity, bar))
-        * (1.0 - smoothstep(4.2 * uDensity, 4.9 * uDensity, arm));
-    float sq = step(0.20, rnd.z) * step(rnd.z, 0.36) * (1.0 - smoothstep(1.1 * uDensity, 1.6 * uDensity, arm));
-    float markAlpha = max(cross * 1.85, sq * 1.35) * (0.55 + 0.45 * uPunch);
-    float focusGain = mix(1.0, 0.34, quiet);
-    float alpha = clamp(max(contourAlpha, markAlpha) * uOpacity * focusGain * uLineColor.a, 0.0, 1.0);
-    return half4(half3(uLineColor.rgb * alpha), half(alpha));
+    half markAlpha = half(0.0);
+    if (max(abs(local.x - 0.5), abs(local.y - 0.5)) < uMarkMargin) {
+        float ch2 = permute(permute(mod289(cell.y + 29.0)) + mod289(cell.x + 19.0));
+        float rz = fract(ch2 * 0.024390243902439);
+        if (rz <= 0.36) {
+            float ch0 = permute(permute(mod289(cell.y)) + mod289(cell.x));
+            float ch1 = permute(permute(mod289(cell.y + 13.0)) + mod289(cell.x + 7.0));
+            float2 rxy = fract(float2(ch0, ch1) * 0.024390243902439);
+            half2 dPx = half2(abs(local - (0.22 + 0.56 * rxy)) * uMarkXform.w);
+            half arm = max(dPx.x, dPx.y);
+            half bar = min(dPx.x, dPx.y);
+            half cross = half(step(rz, 0.20)) * (half(1.0) - smoothstep(half(0.55) * uDensity, half(1.05) * uDensity, bar))
+                * (half(1.0) - smoothstep(half(4.2) * uDensity, half(4.9) * uDensity, arm));
+            half sq = half(step(0.20, rz)) * (half(1.0) - smoothstep(half(1.1) * uDensity, half(1.6) * uDensity, arm));
+            markAlpha = max(cross * half(1.85), sq * half(1.35)) * uMarkGain;
+        }
+    }
+    half focusGain = mix(half(1.0), half(0.34), quiet);
+    half alpha = clamp(max(contourAlpha, markAlpha) * uOpacity * focusGain, half(0.0), half(1.0));
+    return half4(uLineColor * alpha, alpha);
 }
 """
 
