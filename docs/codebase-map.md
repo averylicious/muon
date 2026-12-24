@@ -47,7 +47,8 @@ Each screen's controls, labels and drawing files are in the [verify feature map]
 | `FloatingNav.kt` | The floating navigation bar, its tabs and tuck while scrolling |
 | `FrostedGlass.kt`, `BlurBehind.kt`, `CoverBackdrop.kt`, `ArtworkTheme.kt` | Frosted mini player and navigation bar, the library blurred behind the player, Now Playing on its blurred cover, and cover-derived colours |
 | `JoinedGroup.kt`, `ExpressiveShapes.kt`, `WavySeek.kt`, `SwipeToQueue.kt`, `NowPlayingBars.kt` | Joined row groups with the current row as a pill, shape morphs, the wavy seek bar, swipe-to-queue, and the playing-bars indicator |
-| `RecentAlbums.kt`, `RecentSearches.kt` | Jump back in (last ten albums, per server) and Search's recent searches (at most eight) |
+| `RecentSearches.kt` | Search's recent searches (at most eight) |
+| `LibraryWords.kt`, `Arrival.kt` | The Library's views as words, and its rows sliding in after a change |
 | `AlphabetScroller.kt`, `ScrollIndicator.kt`, `ArtworkSwipe.kt`, `MediaVolumeSlider.kt` | The draggable A–Z scroller, the passive indicator, swipe-to-skip and the volume slider |
 | `Appearance.kt`, `MuonTheme.kt`, `MuonTypography.kt`, `MuonIcons.kt` + `res/drawable/ic_*.xml`, `Motion.kt`, `WindowLayout.kt` | Palette, Pure black, navigation bar style and the **Blur** switch; colour schemes; type ([fonts](fonts.md)); icons ([generator](design/icons/README.md)); motion tokens; the sideways rail and two-pane layout |
 

@@ -33,6 +33,8 @@ class LibraryAlbumsTest {
 
     @Test fun storedOrdersAndSelectionsFollowTheArtistRules() {
         assertEquals(AlbumOrder.Added, albumOrderFrom(null))
+        assertEquals(AlbumKind.All, albumKindFrom("gone"))
+        assertEquals(AlbumKind.Singles, albumKindFrom("Singles"))
         assertEquals(AlbumOrder.Title, albumOrderFrom("Title"))
         val albums = listOf(album("Stories", "Avicii", 1))
         val key = albums[0].key
@@ -58,5 +60,10 @@ class LibraryAlbumsTest {
         assertEquals(LibraryPage.Playlist("3"), libraryPage("3", false, null, albumPage = true, albumKey = "album:x"))
         assertNotEquals(LibraryPage.Album("a").key, LibraryPage.Artist("a").key)
         assertEquals(LibraryMotion.Forward, libraryMotion(LibraryPage.Top, LibraryPage.Album("album:x")))
+    }
+
+    @Test fun aSingleIsAnAlbumWithOneSongHere() {
+        assertEquals(listOf(true, false, true), AlbumKind.entries.map { it.lists(1) })
+        assertEquals(listOf(true, true, false), AlbumKind.entries.map { it.lists(2) })
     }
 }

@@ -22,20 +22,33 @@ internal class TileRow<A>(val kind: TileRowKind, val items: List<A>)
 internal fun bigRowSize(columns: Int): Int = 1 + 2 * (columns - 2)
 
 /**
- * [items] in rows [columns] wide, at least 2, every second one with a big tile, on alternating sides. A big row is
- * never left with holes: too few items at the end stand in plain rows.
+ * [items] in rows [columns] wide, at least 2. A row holding one of more than one song makes the one with the most
+ * songs big, on the side it was nearer, so no album leaves its place in the order for it. A big row is never left
+ * with holes: too few items at the end stand in plain rows.
  */
-internal fun <A> mixedRows(items: List<A>, columns: Int): List<TileRow<A>> {
+internal fun <A> mixedRows(items: List<A>, columns: Int, songs: (A) -> Int): List<TileRow<A>> {
     val rows = ArrayList<TileRow<A>>(items.size / columns + 1)
+    val size = bigRowSize(columns)
     var at = 0
     while (at < items.size) {
-        val big = rows.size % 2 == 0 && items.size - at >= bigRowSize(columns)
-        val end = minOf(items.size, at + if (big) bigRowSize(columns) else columns)
-        rows += TileRow(if (!big) TileRowKind.Plain else if (rows.size % 4 == 0) TileRowKind.BigStart else TileRowKind.BigEnd, items.subList(at, end))
-        at = end
+        val near = if (items.size - at >= size) items.subList(at, at + size) else emptyList()
+        val big = near.indices.maxByOrNull { songs(near[it]) }?.takeIf { songs(near[it]) > 1 }
+        if (big == null) {
+            val end = minOf(items.size, at + columns)
+            rows += TileRow(TileRowKind.Plain, items.subList(at, end))
+            at = end
+        } else {
+            val others = near.filterIndexed { i, _ -> i != big }
+            rows += if (big == 0) TileRow(TileRowKind.BigStart, near)
+                else TileRow(TileRowKind.BigEnd, others.take(columns - 2) + near[big] + others.drop(columns - 2))
+            at += size
+        }
     }
     return rows
 }
+
+/** Tiles all of one size, a step larger than [columns] would make them. */
+internal fun evenColumns(columns: Int): Int = (columns * 2 / 3).coerceAtLeast(2)
 
 /** How many artists stand side by side: the two on top, those under them, and all the rest. */
 internal data class ArtistColumns(val first: Int, val second: Int, val rest: Int)

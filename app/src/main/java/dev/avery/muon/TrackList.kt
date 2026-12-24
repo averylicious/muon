@@ -57,7 +57,7 @@ internal fun TrackList(tracks: List<TauonTrack>, endpoint: ServerEndpoint?, curr
                 itemsIndexed(tracks, key = { i, _ -> keys[i] }, contentType = { _, _ -> "track" }) { i, t ->
                     val current = i == currentIndex
                     TrackRow(t, endpoint, current, if (current) playing() else false, ready,
-                        Modifier.animateItem(placementSpec = motionSpatial()), actions = actions?.let { { it(t) } },
+                        Modifier.animateItem(placementSpec = motionSpatial()).then(arriving(state, i)), actions = actions?.let { { it(t) } },
                         place = groupPlace(i, tracks.size)) { play(t, i) }
                 }
             }
@@ -210,7 +210,7 @@ private fun ExpressiveTrackRow(t: TauonTrack, endpoint: ServerEndpoint?, current
 @Composable
 private fun PlaceholderRows() {
     val colour = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.12f)
-    Column(Modifier.fillMaxWidth()) {
+    Column(Modifier.fillMaxWidth().then(quietAtFirst())) {
         repeat(8) { index ->
             Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 24.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically) {

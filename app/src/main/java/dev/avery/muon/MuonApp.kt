@@ -69,7 +69,6 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -201,7 +200,6 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
         val sortedAlbums = browse.sortedAlbums
         val playingTrack = browse.playingTrack
         val playingLyrics = browse.playingLyrics
-        val recent = browse.recent
         val search = browse.search
         val foundArtists = browse.foundArtists
         val foundAlbums = browse.foundAlbums
@@ -877,7 +875,12 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                                 }
                                                 LibraryPage.Top ->
                                                     LibraryTop(all.size, library.view, library::choose,
-                                                        model.busy, { model.connect() }, libraryBar, titled = !rail, art = art) {
+                                                        model.busy, { model.connect() }, libraryBar, titled = !rail, art = art, order = when (library.view) {
+                                                            LibraryView.Songs -> library.songOrder
+                                                            LibraryView.Albums -> library.albumOrder to library.albumKind
+                                                            LibraryView.Artists -> library.artistOrder
+                                                            LibraryView.Playlists -> null
+                                                        }) {
                                                         when (library.view) {
                                                             // A new order starts from its top, rather than
                                                             // wherever the previous first row now sits.
@@ -888,13 +891,14 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                                                     if (songs == null) -1 else activeTrackIndex(songs, model.endpoint, song.item?.mediaId,
                                                                         song.occurrenceKey, songsSource, model.activeQueueOrigin)
                                                                 }
-                                                                if (!songs.isNullOrEmpty()) SortBar("${songs.size} ${if (songs.size == 1) "song" else "songs"}",
+                                                                // By what is sorted, not the result, so a new order's button stays while it is worked out.
+                                                                if (all.isNotEmpty()) SortBar(artistSongCount(all.size),
                                                                     SongOrder.entries, library.songOrder, { it.label }, beside = {
-                                                                        FilledIconButton(onClick = { playbackActions.playAll(songs, true, songsSource) },
-                                                                            enabled = player != null && songs.any { it.playable },
+                                                                        FilledIconButton(onClick = { songs?.let { playbackActions.playAll(it, true, songsSource) } },
+                                                                            enabled = player != null && all.any { it.playable },
                                                                             modifier = Modifier.size(width = 44.dp, height = 40.dp)
                                                                                 .semantics { contentDescription = "Shuffle all" }) { MuonIcon("shuffle", Modifier.size(20.dp)) }
-                                                                    }) {
+                                                                    }, short = { it.short }) {
                                                                     library.chooseSongOrder(it); songList = LazyListState()
                                                                 }
                                                                 // Plays on in the order shown; an order still being sorted is
@@ -908,22 +912,21 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                                                     } else null) { track, index -> songs?.let { playbackActions.startQueue(it, track, songsSource, index) } }
                                                             }
                                                             LibraryView.Albums -> Column {
-                                                                val albumSort: @Composable (Dp) -> Unit = { inset ->
-                                                                    if (!sortedAlbums.isNullOrEmpty()) SortBar(
-                                                                        "${sortedAlbums.size} ${if (sortedAlbums.size == 1) "album" else "albums"}",
-                                                                        AlbumOrder.entries, library.albumOrder, { it.label }, inset) {
-                                                                        library.chooseAlbumOrder(it); albumList = LazyListState()
-                                                                    }
+                                                                if (!albums.isNullOrEmpty()) SortBar(null, AlbumOrder.entries, library.albumOrder, { it.label }, short = { it.short }, filter = { room ->
+                                                                    ConnectedChoices(AlbumKind.entries, library.albumKind, { it.label }, { it.described }, {
+                                                                        library.chooseAlbumKind(it); albumList = LazyListState()
+                                                                    }, room)
+                                                                }) {
+                                                                    library.chooseAlbumOrder(it); albumList = LazyListState()
                                                                 }
-                                                                AlbumsView(sortedAlbums, model.busy, model.endpoint, albumList,
-                                                                    recent = recent, sortBar = { albumSort(ALBUM_TILE_INSET) }) {
+                                                                AlbumsView(sortedAlbums, model.busy, model.endpoint, albumList, library.albumKind) {
                                                                     albumOrigin = origin; albumKey = it.key; albumTitle = it.title
                                                                 }
                                                             }
                                                             LibraryView.Artists -> Column {
-                                                                if (!sortedArtists.isNullOrEmpty()) SortBar(
-                                                                    "${sortedArtists.size} ${if (sortedArtists.size == 1) "artist" else "artists"}",
-                                                                    ArtistOrder.entries, library.artistOrder, { it.label }) {
+                                                                if (!artists.isNullOrEmpty()) SortBar(
+                                                                    "${artists.size} ${if (artists.size == 1) "artist" else "artists"}",
+                                                                    ArtistOrder.entries, library.artistOrder, { it.label }, short = { it.short }) {
                                                                     library.chooseArtistOrder(it); artistList = LazyListState()
                                                                 }
                                                                 ArtistsView(sortedArtists, model.busy, artistList, library.artistOrder, model.endpoint) {

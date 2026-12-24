@@ -133,6 +133,7 @@ internal fun OfflineLibrary(library: SavedLibraryState, settings: LibrarySetting
                     // The note shows the asking; the pull's own spinner would sit on top of it.
                     refreshing = false, refresh = reconnect, bar = places.bar, titled = titled,
                     subtitle = offlineSubtitle(items.size, onCard = OfflineStore.current()?.card != null), offline = true, art = art, views = OFFLINE_VIEWS,
+                    order = when (view) { LibraryView.Albums -> settings.albumOrder; LibraryView.Artists -> settings.artistOrder; else -> null },
                     beside = {
                         FilledTonalIconToggleButton(checked = finding, onCheckedChange = {
                             finding = it; query = ""
@@ -214,10 +215,10 @@ private fun SavedSongs(items: List<SavedEntry>, library: SavedLibraryState, stat
 
 @Composable
 private fun SavedAlbums(albums: List<SavedGroup>?, state: LazyListState, settings: LibrarySettings, note: OfflineNote, open: (String) -> Unit) =
-    AlbumTiles(albums.orEmpty(), { it.key }, SavedGroup::albumFace, state, leadItems = if (albums != null) 2 else 1, lead = {
+    AlbumTiles(albums.orEmpty(), { it.key }, SavedGroup::albumFace, { it.copies.size }, state, leadItems = if (albums != null) 2 else 1, lead = {
         noteItem(note, ALBUM_TILE_INSET)
         if (albums != null) item(key = "sort", contentType = "sort") {
-            SortBar("${albums.size} ${if (albums.size == 1) "album" else "albums"}", AlbumOrder.entries, settings.albumOrder, { it.label }, ALBUM_TILE_INSET) {
+            SortBar("${albums.size} ${if (albums.size == 1) "album" else "albums"}", AlbumOrder.entries, settings.albumOrder, { it.label }, ALBUM_TILE_INSET, short = { it.short }) {
                 settings.chooseAlbumOrder(it)
             }
         }
@@ -229,7 +230,7 @@ private fun SavedArtists(artists: List<SavedGroup>?, state: LazyListState, setti
         picture = { artist, side, mask -> SavedArtistPicture(artist, side, mask.shape, mask) }, leadItems = if (artists != null) 2 else 1, lead = {
         noteItem(note, ARTIST_TILE_INSET)
         if (artists != null) item(key = "sort", contentType = "sort") {
-            SortBar("${artists.size} ${if (artists.size == 1) "artist" else "artists"}", ArtistOrder.entries, settings.artistOrder, { it.label }, ARTIST_TILE_INSET) {
+            SortBar("${artists.size} ${if (artists.size == 1) "artist" else "artists"}", ArtistOrder.entries, settings.artistOrder, { it.label }, ARTIST_TILE_INSET, short = { it.short }) {
                 settings.chooseArtistOrder(it)
             }
         }

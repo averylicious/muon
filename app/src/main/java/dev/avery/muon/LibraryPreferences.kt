@@ -88,32 +88,21 @@ class LibrarySettings(private val prefs: SharedPreferences) {
         prefs.edit().putString(KEY_ARTIST_ORDER, choice.name).apply()
     }
 
-    /** The server [recentAlbums] were played from; another server starts the list afresh. */
-    var recentOrigin by mutableStateOf(prefs.getString(KEY_RECENT_ORIGIN, null))
-        private set
-    /** Album keys, most recent first. */
-    var recentAlbums by mutableStateOf(prefs.getString(KEY_RECENT_ALBUMS, null)
-        ?.split(RECENT_SEPARATOR)?.filter { it.isNotEmpty() }.orEmpty())
+    var albumKind by mutableStateOf(albumKindFrom(prefs.getString(KEY_ALBUM_KIND, null)))
         private set
 
-    fun played(origin: String, album: String) {
-        val next = playedAlbum(if (origin == recentOrigin) recentAlbums else emptyList(), album)
-        if (origin == recentOrigin && next == recentAlbums) return
-        recentOrigin = origin
-        recentAlbums = next
-        prefs.edit().putString(KEY_RECENT_ORIGIN, origin)
-            .putString(KEY_RECENT_ALBUMS, next.joinToString(RECENT_SEPARATOR)).apply()
+    fun chooseAlbumKind(choice: AlbumKind) {
+        if (choice == albumKind) return
+        albumKind = choice
+        prefs.edit().putString(KEY_ALBUM_KIND, choice.name).apply()
     }
 
     private companion object {
-        const val KEY_RECENT_ORIGIN = "recentOrigin"
-        const val KEY_RECENT_ALBUMS = "recentAlbums"
-        // Not escaped: a key whose tags contain it reloads as fragments that name no album.
-        const val RECENT_SEPARATOR = "\u001F"
         const val KEY_VIEW = "view"
         const val KEY_SONG_ORDER = "songOrder"
         const val KEY_ARTIST_ORDER = "artistOrder"
         const val KEY_ALBUM_ORDER = "albumOrder"
+        const val KEY_ALBUM_KIND = "albumKind"
     }
 }
 
