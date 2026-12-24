@@ -242,6 +242,8 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
         private set
     var floatTabHeight by mutableStateOf(floatTabHeightFrom(prefs.getInt(KEY_FLOAT_TAB_HEIGHT, FLOAT_TAB_HEIGHT_DEFAULT_DP)))
         private set
+    var songLook by mutableStateOf(SongLook.entries.firstOrNull { it.name == prefs.getString(KEY_SONG_LOOK, null) } ?: SongLook.Today)
+        private set
     var backdropStyle by mutableStateOf(backdropStyleFrom(prefs.getString(KEY_BACKDROP_STYLE, null)))
         private set
     var backdropGround by mutableStateOf(backdropGroundFrom(prefs.getString(KEY_BACKDROP_GROUND, null)))
@@ -326,6 +328,12 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
         backdropEdge = draft.systemEdge
         prefs.edit().putFloat(KEY_FLOAT_WIDTH, floatWidth).putInt(KEY_FLOAT_TAB_HEIGHT, floatTabHeight)
             .putBoolean(KEY_BACKDROP_FLOATING, backdropFloating).putBoolean(KEY_BACKDROP_EDGE, backdropEdge).apply()
+    }
+
+    fun chooseSongLook(look: SongLook) {
+        if (look == songLook) return
+        songLook = look
+        prefs.edit().putString(KEY_SONG_LOOK, look.name).apply()
     }
 
     fun chooseBackdropStyle(style: BackdropStyle) {
@@ -526,6 +534,7 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
         const val KEY_FLOAT_WIDTH = "float_width"
         const val KEY_FLOAT_TAB_HEIGHT = "float_tab_height"
         const val KEY_BACKDROP_STYLE = "backdrop_style"
+        const val KEY_SONG_LOOK = "lab_song_look"
         const val KEY_BACKDROP_GROUND = "backdrop_ground"
         const val KEY_BACKDROP_OPACITY = "backdrop_opacity"
         const val KEY_BACKDROP_TAPER = "backdrop_taper"

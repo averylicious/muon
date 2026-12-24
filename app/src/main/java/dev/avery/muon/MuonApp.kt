@@ -620,6 +620,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                         LocalAbovePage provides padding.calculateTopPadding(),
                         LocalBarSurface provides surface, LocalBarsDrop provides barsDrop,
                         LocalQueueSong provides playbackActions.queueFromSwipe.takeIf { player != null && connected },
+                        LocalSongLook provides appearance.songLook,
                         LocalMenuIcon provides painterResource(iconRes("more"))) {
                     Column(Modifier.frostSource(frost).nestedScroll(tuckOnScroll)
                         .then(if (underBars) Modifier.padding(start = padding.calculateStartPadding(direction),
