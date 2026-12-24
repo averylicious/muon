@@ -138,6 +138,9 @@ internal class TuckScroll(private val tuckPx: Float, private val untuckPx: Float
     }
 }
 
+/** The untucked tabs capsule's, in pixels. */
+internal fun Density.floatingTabsHeight(tab: Dp): Int = tab.roundToPx() + TABS_PADDING.roundToPx() * 2
+
 // Tabs a second.
 private const val DROPLET_FULL_STRETCH = 9f
 
@@ -387,7 +390,9 @@ internal fun FloatingStack(tuck: () -> Float, tuckIn: Boolean, gap: Dp, joined: 
         val miniPlaced = measurables.first { it.layoutId == MINI }.measure(Constraints.fixedWidth(miniWidth))
         // No tabs, as on Connect, take no room. Coming in, they take all of it at once, so the lists' end padding settles
         // before they do, while the mini player rides up on the height they have so far.
-        val tabsFull = maxOf(tabsPlaced.height, (tabHeight + TABS_PADDING * 2).roundToPx())
+        // Rounded as the tabs' own padding is. A pixel less than they stand at rest, and starting to tuck would change the lists' end
+        // padding, which composes the whole page again.
+        val tabsFull = maxOf(tabsPlaced.height, floatingTabsHeight(tabHeight))
         val tabsRoom = if (tabsPlaced.height == 0) 0 else tabsFull
         val gapShare = tabsGapShare(tabsPlaced.height, tabsFull)
         val height = (if (miniPlaced.height > 0) miniPlaced.height + (if (tabsRoom > 0) gapAtRest else 0) else 0) + tabsRoom
