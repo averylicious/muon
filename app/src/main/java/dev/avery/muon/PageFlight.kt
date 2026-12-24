@@ -30,8 +30,10 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
@@ -306,6 +308,8 @@ private val CARD_ELEVATION = 8.dp
 internal fun flightTransform(depth: Float): ContentTransform =
     ContentTransform(EnterTransition.None, fadeOut(), targetContentZIndex = depth, sizeTransform = null)
 
+private val NoShape: Shape = RoundRectClip { RoundRect.Zero }
+
 /** Around everything a page draws. */
 internal fun Modifier.flightPage(flight: PageFlight, page: FlightPage): Modifier = when {
     !flight.active -> this
@@ -329,6 +333,11 @@ internal fun Modifier.flightPage(flight: PageFlight, page: FlightPage): Modifier
         scaleX = card.scale
         scaleY = card.scale
         alpha = card.controlsAlpha
+        // Let go of and out of sight, it must not catch what is meant for the page beneath: a touch outside a layer's clip passes by.
+        if (flight.landing != null && card.controlsAlpha <= 0f) {
+            shape = NoShape
+            clip = true
+        }
     }
 }.onPlaced { page.body = it }
 

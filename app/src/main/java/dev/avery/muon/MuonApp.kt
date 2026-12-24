@@ -882,7 +882,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                         // The pages share their pictures while one replaces another, but not during a Back
                                         // gesture (BackPeek.active, PageFlight).
                                         CompositionLocalProvider(LocalSharedMotion provides if (peek.active || flight.active) null else SharedMotion(shared, this), LocalFlightPage provides flying) {
-                                        // In flight only the card itself takes the leaving page's touches, so the page beneath can be used
+                                        // In flight the leaving page takes touches only where it still shows, so the page beneath can be used
                                         // around it, though not before it is let go of.
                                         val untouchable = leaving || flight.isUnder(shown) && !flight.landsOn(shown)
                                         Box(Modifier.fillMaxSize().leaving(leaving && !flight.active)
