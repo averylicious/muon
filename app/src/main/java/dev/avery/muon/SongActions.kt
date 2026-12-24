@@ -1,13 +1,22 @@
 package dev.avery.muon
 
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -44,7 +53,6 @@ internal fun SongActionsSheet(track: TauonTrack, endpoint: ServerEndpoint?, canQ
     canSave: Boolean = false, save: () -> Unit = {}, play: (() -> Unit)? = null) {
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
-    val colors = MaterialTheme.colorScheme
     var choosing by remember { mutableStateOf(false) }
     fun choose(action: () -> Unit) {
         if (choosing) return
@@ -54,83 +62,97 @@ internal fun SongActionsSheet(track: TauonTrack, endpoint: ServerEndpoint?, canQ
             finally { choosing = false }
         }
     }
-    ModalBottomSheet(onDismissRequest = dismiss, sheetState = sheet) {
-        Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Artwork(endpoint?.url("/api1/pic/medium/${track.id}"), Modifier.size(64.dp).clip(RoundedCornerShape(12.dp)), track.coverSeed())
-            Column(Modifier.weight(1f).padding(start = 16.dp)) {
-                Text(track.title.ifBlank { "Untitled" }, style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                displayCredits(track.artist).ifBlank { null }?.let {
-                    Text(it, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+    CoverTheme(endpoint?.url("/api1/pic/medium/${track.id}")) {
+        val colors = MaterialTheme.colorScheme
+        // Clear, as the cover stands above the sheet's own edge, which the content draws.
+        ModalBottomSheet(onDismissRequest = dismiss, sheetState = sheet, shape = RectangleShape, containerColor = Color.Transparent,
+            contentColor = colors.onSurface, dragHandle = null, contentWindowInsets = { WindowInsets(0) }) {
+            Box {
+                Column(Modifier.padding(top = MENU_COVER_RISE).fillMaxWidth().clip(RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp))
+                    .background(if (colors.isDark()) colors.surfaceContainerLow else colors.surfaceContainer)
+                    .verticalScroll(rememberScrollState()).navigationBarsPadding().padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
+                    Column(Modifier.fillMaxWidth().heightIn(min = MENU_COVER - MENU_COVER_RISE + 16.dp)
+                        .padding(start = 6.dp + MENU_COVER + 16.dp, end = 6.dp, top = 14.dp, bottom = 16.dp), verticalArrangement = Arrangement.Bottom) {
+                        Text(track.title.ifBlank { "Untitled" }, style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        displayCredits(track.artist).ifBlank { null }?.let {
+                            Text(it, style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    // A live song never removes or claims a copy saved earlier under its track number.
+                    val actions = listOfNotNull(
+                        play.takeIf { canQueue }?.let { p -> MenuAction("play", "Play", formatTime(track.durationMs), leads = true) { choose(p) } },
+                        if (canQueue) MenuAction("play-next", "Play next") { choose { queue(true) } } else null,
+                        if (canQueue) MenuAction("add-queue", "Add to queue") { choose { queue(false) } } else null,
+                        if (canSave) MenuAction("download", "Save a copy", formatBytes(downloadEstimate(listOf(track)))) { choose(save) } else null)
+                    actions.forEachIndexed { i, action ->
+                        MenuTile(action.label, action.detail, groupPlace(i, actions.size), action.leads, onClick = action.run) { MenuIcon(action.icon, action.leads) }
+                    }
+                    val places = listOfNotNull(album).size + artists.size
+                    if (actions.isNotEmpty() && places > 0) Spacer(Modifier.height(10.dp))
+                    album?.let { a ->
+                        MenuTile(albumLabel(a.title), if (AlbumKind.Singles.lists(a.tracks.size)) "Single" else "Album", groupPlace(0, places),
+                            says = "Go to album, ${albumLabel(a.title)}", onClick = { choose { goToAlbum(a) } }) {
+                            Artwork(albumArt(endpoint, a), Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)), coverSeed(a.title, a.artist))
+                        }
+                    }
+                    artists.forEachIndexed { i, a ->
+                        MenuTile(artistLabel(a.name), "Artist", groupPlace(places - artists.size + i, places),
+                            says = "Go to artist, ${artistLabel(a.name)}", onClick = { choose { goToArtist(a) } }) {
+                            ArtistAvatar(a, 42.dp, endpoint, shape = artistShape(a.key))
+                        }
+                    }
                 }
-                track.album.trim().ifBlank { null }?.let {
-                    Text(it, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
+                Artwork(endpoint?.url("/api1/pic/medium/${track.id}"), Modifier.padding(start = 18.dp).size(MENU_COVER)
+                    .shadow(10.dp, RoundedCornerShape(32.dp)), track.coverSeed())
             }
         }
-        if (canQueue) PlayGroup(play?.let { p -> { choose(p) } }, { choose { queue(true) } }, { choose { queue(false) } })
-        // A live song never removes or claims a copy saved earlier under its track number.
-        val rows = buildList<Triple<String, String, Pair<String?, () -> Unit>>> {
-            album?.let { a -> add(Triple("album", "Go to album", a.title.ifBlank { null } to { choose { goToAlbum(a) } })) }
-            artists.forEach { a -> add(Triple("artist", "Go to artist", artistLabel(a.name) to { choose { goToArtist(a) } })) }
-            if (canSave) add(Triple("download", "Save a copy", null to { choose(save) }))
-        }
-        Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(GROUP_GAP)) {
-            rows.forEachIndexed { i, (icon, label, rest) ->
-                GroupedSheetAction(icon, label, rest.first, groupPlace(i, rows.size), rest.second)
-            }
-        }
-        Spacer(Modifier.height(8.dp))
     }
 }
 
-/** Each label sits under its icon, so all three fit a phone's width. */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+private val MENU_COVER = 116.dp
+private val MENU_COVER_RISE = 40.dp
+
+private class MenuAction(val icon: String, val label: String, val detail: String? = null, val leads: Boolean = false, val run: () -> Unit)
+
+// In a circle of its own; the one that leads is already on a filled tile.
 @Composable
-private fun PlayGroup(play: (() -> Unit)?, playNext: () -> Unit, addToQueue: () -> Unit) {
-    val outer = 24.dp
-    val inner = 8.dp
-    val pressed = RoundedCornerShape(50)
-    val gap = ButtonGroupDefaults.ConnectedSpaceBetween
-    val count = if (play != null) 3 else 2
-    fun shape(i: Int) = RoundedCornerShape(if (i == 0) outer else inner, if (i == count - 1) outer else inner,
-        if (i == count - 1) outer else inner, if (i == 0) outer else inner)
-    @Composable
-    fun Label(icon: String, text: String) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            MuonIcon(icon, Modifier.size(20.dp))
-            Spacer(Modifier.height(6.dp))
-            Text(text, maxLines = 1, style = MaterialTheme.typography.labelLarge)
-        }
-    }
-    val padding = PaddingValues(horizontal = 6.dp, vertical = 12.dp)
-    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(gap)) {
-        var i = 0
-        if (play != null) {
-            val at = i++
-            val playPress = remember { MutableInteractionSource() }
-            Button(onClick = play, interactionSource = playPress, modifier = pressedWeight(playPress, 1f).heightIn(min = 72.dp), contentPadding = padding,
-                shapes = ButtonDefaults.shapes(shape(at), pressed)) { Label("play", "Play") }
-        }
-        val next = i++
-        val nextPress = remember { MutableInteractionSource() }
-        FilledTonalButton(onClick = playNext, interactionSource = nextPress, modifier = pressedWeight(nextPress, 1f).heightIn(min = 72.dp), contentPadding = padding,
-            shapes = ButtonDefaults.shapes(shape(next), pressed)) { Label("play-next", "Play next") }
-        val add = i
-        val addPress = remember { MutableInteractionSource() }
-        FilledTonalButton(onClick = addToQueue, interactionSource = addPress, modifier = pressedWeight(addPress, 1f).heightIn(min = 72.dp), contentPadding = padding,
-            shapes = ButtonDefaults.shapes(shape(add), pressed)) { Label("add-queue", "Add to queue") }
+private fun MenuIcon(icon: String, leads: Boolean) {
+    val colors = MaterialTheme.colorScheme
+    Box(Modifier.size(42.dp).background(if (leads) Color.Transparent else colors.secondaryContainer, CircleShape), contentAlignment = Alignment.Center) {
+        CompositionLocalProvider(LocalContentColor provides if (leads) colors.onPrimary else colors.onSecondaryContainer) { MuonIcon(icon, Modifier.size(22.dp)) }
     }
 }
 
+/**
+ * A row of a menu's group, whose corners round off under the finger. [says] is for a screen reader where the [label]
+ * is only a name, which then also gets an arrow.
+ */
 @Composable
-private fun GroupedSheetAction(icon: String, label: String, detail: String?, place: GroupPlace, onClick: () -> Unit) {
-    SegmentedListItem(onClick = onClick, shapes = ListItemDefaults.shapes(shape = groupShape(place, false)),
-        colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-        leadingContent = { MuonIcon(icon) },
-        supportingContent = detail?.let { { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
-        modifier = Modifier.fillMaxWidth()) { Text(label) }
+internal fun MenuTile(label: String, detail: String?, place: GroupPlace, leads: Boolean = false, says: String? = null, onClick: () -> Unit,
+    leading: @Composable () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val quiet = if (leads) colors.onPrimary else colors.onSurfaceVariant
+    SegmentedListItem(onClick = onClick,
+        shapes = ListItemDefaults.shapes(shape = groupShape(place, false), pressedShape = RoundedCornerShape(30.dp)),
+        colors = ListItemDefaults.segmentedColors(
+            containerColor = if (leads) colors.primary else if (colors.isDark()) colors.surfaceContainerHigh else colors.surfaceContainerLow,
+            contentColor = if (leads) colors.onPrimary else colors.onSurface),
+        leadingContent = leading,
+        trailingContent = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (detail != null) Text(detail, color = quiet, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+                if (says != null) { Spacer(Modifier.width(4.dp)); MuonIcon("forward", Modifier.size(18.dp)) }
+            }
+        },
+        contentPadding = PaddingValues(start = 11.dp, end = 18.dp, top = if (leads) 12.dp else 9.dp, bottom = if (leads) 12.dp else 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.padding(top = if (place.startsGroup) 0.dp else GROUP_GAP).fillMaxWidth()
+            .then(if (says != null) Modifier.semantics { contentDescription = says } else Modifier)) {
+        Text(label, style = MaterialTheme.typography.titleMedium, fontWeight = if (leads) FontWeight.Bold else FontWeight.SemiBold,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
 }
+
+internal fun ColorScheme.isDark(): Boolean = background.luminance() < 0.5f
