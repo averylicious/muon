@@ -354,9 +354,10 @@ private fun Hills(clock: BackdropClock, colors: ColorScheme, look: HillLook, opa
             if (look.ripple) trail.read(clock.frameNanos, kicks) else kicks.fill(kick)
             val driftX = t * LAND_DP_PER_SEC
             val driftY = -0.4f * t * LAND_DP_PER_SEC
+            val turn1 = t.toDouble() * LAND_TURN_PER_SEC
+            val turn2 = 1.3 * turn1
             landField.bind(shader, dp.width, dp.height, driftX, driftY,
-                wrapTurns(t.toDouble() * LAND_TURN_PER_SEC),
-                wrapTurns(1.3 * t.toDouble() * LAND_TURN_PER_SEC))
+                cos(turn1).toFloat(), sin(turn1).toFloat(), cos(turn2).toFloat(), sin(turn2).toFloat())
             shader.setFloatUniform("uDrift", driftX, driftY)
             shader.setFloatUniform("uRise", LAND_LEVELS * hillRise(clock.macro, pulsing) * (1f - 0.35f * motion.reading))
             shader.setFloatUniform("uLines", strength * (1f - 0.3f * motion.reading))
@@ -396,71 +397,26 @@ private const val LAND_TURN_PER_SEC = 0.045f
 private const val LAND_LEVELS = 6.6f
 private const val HILL_CREST_SCALE = 1.062f
 internal const val LAND_GRID_STEP_DP = 12f
+private const val BASIS_STRIDE = 12
 
-/** Wraps [radians] to turns in [0, 1) so the gradient phase stays bounded over long sessions. */
-internal fun wrapTurns(radians: Double): Float {
-    val turns = (radians / (2.0 * PI)) % 1.0
-    val wrapped = (if (turns < 0.0) turns + 1.0 else turns).toFloat()
-    return if (wrapped >= 1f) 0f else wrapped
-}
+private val GRAD_COS = FloatArray(289) { cos(it * (2.0 * PI / 289.0)).toFloat() }
+private val GRAD_SIN = FloatArray(289) { sin(it * (2.0 * PI / 289.0)).toFloat() }
 
-/** Round-to-nearest-even IEEE-754 float32 to binary16. */
-internal fun floatToHalf(value: Float): Short {
-    val bits = value.toRawBits()
-    val sign = (bits ushr 16) and 0x8000
-    val exp = ((bits ushr 23) and 0xFF) - 127
-    val mant = bits and 0x7FFFFF
-    if (exp == 128) return (sign or 0x7C00 or if (mant != 0) 0x0200 else 0).toShort()
-    if (exp > 15) return (sign or 0x7C00).toShort()
-    if (exp < -24) return sign.toShort()
-    if (exp < -14) {
-        val shift = -14 - exp
-        val sig = (mant or 0x800000) ushr (shift + 13)
-        return (sign or sig).toShort()
-    }
-    var hExp = exp + 15
-    var hMant = mant ushr 13
-    val roundBit = (mant ushr 12) and 1
-    val sticky = mant and 0xFFF
-    if (roundBit != 0 && (sticky != 0 || (hMant and 1) != 0)) {
-        hMant++
-        if (hMant == 0x400) {
-            hMant = 0
-            hExp++
-            if (hExp >= 31) return (sign or 0x7C00).toShort()
-        }
-    }
-    return (sign or (hExp shl 10) or hMant).toShort()
-}
+/** Fast IEEE-754 float32 to binary16 for positive normal values in [0.0625, 1.0). */
+internal fun floatToHalfUnit(value: Float): Short = ((value.toRawBits() - 0x37FFF000) ushr 13).toShort()
 
-/** IEEE-754 binary16 to float32. */
-internal fun halfToFloat(half: Short): Float {
-    val h = half.toInt() and 0xFFFF
-    val sign = (h and 0x8000) shl 16
-    val exp = (h ushr 10) and 0x1F
-    val mant = h and 0x3FF
-    val bits = when (exp) {
-        0 -> if (mant == 0) sign else {
-            var m = mant
-            var e = -14
-            while ((m and 0x400) == 0) { m = m shl 1; e-- }
-            sign or ((e + 127) shl 23) or ((m and 0x3FF) shl 13)
-        }
-        31 -> sign or 0x7F800000 or (mant shl 13)
-        else -> sign or ((exp + 112) shl 23) or (mant shl 13)
-    }
-    return Float.fromBits(bits)
-}
+/** Fast IEEE-754 binary16 to float32 for positive normal values in [0.0625, 1.0). */
+internal fun halfToFloatUnit(half: Short): Float = Float.fromBits(((half.toInt() and 0xFFFF) shl 13) + 0x38000000)
 
 private fun mod289(x: Float): Float = x - floor(x * (1f / 289f)) * 289f
 private fun permute(x: Float): Float = mod289(((x * 34f) + 10f) * x)
 
-private fun sinHalfPiPoly(t: Float): Float {
-    val t2 = t * t
-    return t * (1.5707910f + t2 * (-0.6458927f + t2 * (0.0794340f - 0.0043329f * t2)))
-}
-
-private fun evalLandOctave(px: Float, py: Float, turnTurns: Float, out: FloatArray, offset: Int) {
+/**
+ * Evaluates the time-independent (cos, sin) basis for one simplex octave at ([px], [py]):
+ * `land(p, turn) = C * cos(turn) + S * sin(turn)` for value and both partial derivatives.
+ * Writes `[vc, dxc, dyc, vs, dxs, dys]` at [out]..[out+5].
+ */
+internal fun evalLandOctaveBasis(px: Float, py: Float, out: FloatArray) {
     val sk = (px + py) * 0.3660254f
     val ix0 = floor(px + sk)
     val iy0 = floor(py + sk)
@@ -475,9 +431,12 @@ private fun evalLandOctave(px: Float, py: Float, turnTurns: Float, out: FloatArr
     val cy = ay - 0.57735026f
     val ix = mod289(ix0)
     val iy = mod289(iy0)
-    var v = 0f
-    var dx = 0f
-    var dy = 0f
+    var vc = 0f
+    var dxc = 0f
+    var dyc = 0f
+    var vs = 0f
+    var dxs = 0f
+    var dys = 0f
     for (k in 0..2) {
         val x = when (k) { 0 -> ax; 1 -> bx; else -> cx }
         val y = when (k) { 0 -> ay; 1 -> by; else -> cy }
@@ -485,93 +444,205 @@ private fun evalLandOctave(px: Float, py: Float, turnTurns: Float, out: FloatArr
         if (w <= 0f) continue
         val ox = when (k) { 0 -> 0f; 1 -> sx; else -> 1f }
         val oy = when (k) { 0 -> 0f; 1 -> sy; else -> 1f }
-        val h = permute(permute(iy + oy) + ix + ox)
-        val sgn = 1f - 2f * (h - 2f * floor(h * 0.5f))
-        val rawU = h * (1f / 289f) + turnTurns * sgn
-        val uc = rawU - floor(rawU)
-        val us = (uc + 0.75f).let { it - floor(it) }
-        val gx = sinHalfPiPoly(4f * abs(uc - 0.5f) - 1f)
-        val gy = sinHalfPiPoly(4f * abs(us - 0.5f) - 1f)
+        val h = permute(permute(iy + oy) + ix + ox).toInt().let { if (it < 0) it + 289 else if (it >= 289) it - 289 else it }
+        val ch = GRAD_COS[h]
+        val sh = GRAD_SIN[h]
+        val sgn = if ((h and 1) == 0) 1f else -1f
         val w3 = w * w * w
         val w4 = w3 * w
-        val d = gx * x + gy * y
-        v += w4 * d
-        dx += w4 * gx - 8f * w3 * d * x
-        dy += w4 * gy - 8f * w3 * d * y
+        val dc = ch * x + sh * y
+        val ds = sgn * (-sh * x + ch * y)
+        vc += w4 * dc
+        dxc += w4 * ch - 8f * w3 * dc * x
+        dyc += w4 * sh - 8f * w3 * dc * y
+        vs += w4 * ds
+        dxs += w4 * (-sgn * sh) - 8f * w3 * ds * x
+        dys += w4 * (sgn * ch) - 8f * w3 * ds * y
     }
-    out[offset] = 130f * v
-    out[offset + 1] = 130f * dx
-    out[offset + 2] = 130f * dy
+    out[0] = 130f * vc
+    out[1] = 130f * dxc
+    out[2] = 130f * dyc
+    out[3] = 130f * vs
+    out[4] = 130f * dxs
+    out[5] = 130f * dys
 }
 
-/**
- * Evaluates the two-octave land field on a world-anchored grid into [out] as RGBA_F16 shorts.
- * All four channels are biased into [0.15, 0.85] so no channel is negative or zero: R+A/1024 carries a
- * 21-bit Dekker split of the value, and G/B carry step-scaled partial derivatives for bicubic Hermite.
- */
-internal fun fillLandGrid(out: ShortArray, gw: Int, gh: Int, originX: Float, originY: Float,
-    stepDp: Float, turn1: Float, turn2: Float) {
-    val tmp = FloatArray(6)
-    var idx = 0
-    for (gy in 0 until gh) {
-        val qy = originY + gy * stepDp
-        val p1y = qy * (1.1f / 390f)
-        val p2y = qy * (1f / 190f) - 1.7f
-        for (gx in 0 until gw) {
-            val qx = originX + gx * stepDp
-            evalLandOctave(qx * (1f / 390f), p1y, turn1, tmp, 0)
-            evalLandOctave(qx * (1f / 190f) + 3.3f, p2y, turn2, tmp, 3)
-            val v = 0.75f * tmp[0] + 0.25f * tmp[3]
-            val dfx = (0.75f * (1f / 390f) * tmp[1] + 0.25f * (1f / 190f) * tmp[4]) * stepDp
-            val dfy = (0.75f * (1.1f / 390f) * tmp[2] + 0.25f * (1f / 190f) * tmp[5]) * stepDp
-            val vNorm = v * 0.25f + 0.5f
-            val rHalf = floatToHalf(vNorm)
-            val aHalf = floatToHalf(0.5f + (vNorm - halfToFloat(rHalf)) * 1024f)
-            out[idx] = rHalf
-            out[idx + 1] = floatToHalf(dfx * 0.5f + 0.5f)
-            out[idx + 2] = floatToHalf(dfy * 0.5f + 0.5f)
-            out[idx + 3] = aHalf
-            idx += 4
+/** World-anchored `(cos, sin)` land basis cache; packs RGBA_F16 shorts into [0.15, 0.85] (21-bit R+A, G/B slopes). */
+internal class LandFieldGrid(val stepDp: Float = LAND_GRID_STEP_DP) {
+    var gw = 0
+        private set
+    var gh = 0
+        private set
+    var originCellX = 0
+        private set
+    var originCellY = 0
+        private set
+    var shorts = ShortArray(0)
+        private set
+    /** Cells whose simplex basis was computed on the latest [update] call (for tests). */
+    var lastEvaluatedCells = 0
+        private set
+    private var basis = FloatArray(0)
+    private val tmp1 = FloatArray(6)
+    private val tmp2 = FloatArray(6)
+    private var initialized = false
+
+    val originX: Float get() = originCellX * stepDp
+    val originY: Float get() = originCellY * stepDp
+
+    /** Updates cached basis for ([widthDp], [heightDp]) at ([driftX], [driftY]) and packs [shorts]. Returns true on size change. */
+    fun update(widthDp: Float, heightDp: Float, driftX: Float, driftY: Float,
+        cos1: Float, sin1: Float, cos2: Float, sin2: Float): Boolean {
+        val needW = ceil(widthDp / stepDp).toInt() + 3
+        val needH = ceil(heightDp / stepDp).toInt() + 3
+        val cellX = floor(driftX / stepDp).toInt()
+        val cellY = floor(driftY / stepDp).toInt()
+        val resized = !initialized || needW != gw || needH != gh
+        lastEvaluatedCells = 0
+        if (resized) {
+            gw = needW
+            gh = needH
+            basis = FloatArray(gw * gh * BASIS_STRIDE)
+            shorts = ShortArray(gw * gh * 4)
+            originCellX = cellX
+            originCellY = cellY
+            initialized = true
+            fillCells(0, gw, 0, gh)
+        } else {
+            val dx = cellX - originCellX
+            val dy = cellY - originCellY
+            if (dx != 0 || dy != 0) {
+                originCellX = cellX
+                originCellY = cellY
+                if (abs(dx) >= gw || abs(dy) >= gh) {
+                    fillCells(0, gw, 0, gh)
+                } else {
+                    shiftBasis(dx, dy)
+                    if (dy > 0) fillCells(0, gw, gh - dy, gh)
+                    else if (dy < 0) fillCells(0, gw, 0, -dy)
+                    val yStart = max(0, -dy)
+                    val yEnd = gh - max(0, dy)
+                    if (dx > 0) fillCells(gw - dx, gw, yStart, yEnd)
+                    else if (dx < 0) fillCells(0, -dx, yStart, yEnd)
+                }
+            }
+        }
+        pack(cos1, sin1, cos2, sin2)
+        return resized
+    }
+
+    private fun shiftBasis(dx: Int, dy: Int) {
+        val copyCols = gw - abs(dx)
+        val srcX = max(0, dx)
+        val dstX = max(0, -dx)
+        val count = copyCols * BASIS_STRIDE
+        val rowStride = gw * BASIS_STRIDE
+        if (dy >= 0) {
+            for (y in 0 until gh - dy) {
+                System.arraycopy(basis, (y + dy) * rowStride + srcX * BASIS_STRIDE, basis, y * rowStride + dstX * BASIS_STRIDE, count)
+            }
+        } else {
+            for (y in gh - 1 downTo -dy) {
+                System.arraycopy(basis, (y + dy) * rowStride + srcX * BASIS_STRIDE, basis, y * rowStride + dstX * BASIS_STRIDE, count)
+            }
+        }
+    }
+
+    private fun fillCells(xStart: Int, xEnd: Int, yStart: Int, yEnd: Int) {
+        val s1x = 0.75f * (1f / 390f) * stepDp * 0.5f
+        val s1y = 0.75f * (1.1f / 390f) * stepDp * 0.5f
+        val s2 = 0.25f * (1f / 190f) * stepDp * 0.5f
+        val b = basis
+        val o1 = tmp1
+        val o2 = tmp2
+        val ox = originCellX * stepDp
+        val oy = originCellY * stepDp
+        for (gy in yStart until yEnd) {
+            val qy = oy + gy * stepDp
+            val p1y = qy * (1.1f / 390f)
+            val p2y = qy * (1f / 190f) - 1.7f
+            var p = (gy * gw + xStart) * BASIS_STRIDE
+            for (gx in xStart until xEnd) {
+                val qx = ox + gx * stepDp
+                evalLandOctaveBasis(qx * (1f / 390f), p1y, o1)
+                evalLandOctaveBasis(qx * (1f / 190f) + 3.3f, p2y, o2)
+                b[p] = 0.1875f * o1[0]
+                b[p + 1] = 0.1875f * o1[3]
+                b[p + 2] = 0.0625f * o2[0]
+                b[p + 3] = 0.0625f * o2[3]
+                b[p + 4] = s1x * o1[1]
+                b[p + 5] = s1x * o1[4]
+                b[p + 6] = s2 * o2[1]
+                b[p + 7] = s2 * o2[4]
+                b[p + 8] = s1y * o1[2]
+                b[p + 9] = s1y * o1[5]
+                b[p + 10] = s2 * o2[2]
+                b[p + 11] = s2 * o2[5]
+                p += BASIS_STRIDE
+            }
+        }
+        lastEvaluatedCells += (xEnd - xStart) * (yEnd - yStart)
+    }
+
+    private fun pack(cos1: Float, sin1: Float, cos2: Float, sin2: Float) {
+        val b = basis
+        val out = shorts
+        var p = 0
+        var sIdx = 0
+        val total = gw * gh
+        for (i in 0 until total) {
+            val vNorm = 0.5f + b[p] * cos1 + b[p + 1] * sin1 + b[p + 2] * cos2 + b[p + 3] * sin2
+            val gxEnc = 0.5f + b[p + 4] * cos1 + b[p + 5] * sin1 + b[p + 6] * cos2 + b[p + 7] * sin2
+            val gyEnc = 0.5f + b[p + 8] * cos1 + b[p + 9] * sin1 + b[p + 10] * cos2 + b[p + 11] * sin2
+            val rHalf = (vNorm.toRawBits() - 0x37FFF000) ushr 13
+            val rVal = Float.fromBits((rHalf shl 13) + 0x38000000)
+            val aEnc = 0.5f + (vNorm - rVal) * 1024f
+            out[sIdx] = rHalf.toShort()
+            out[sIdx + 1] = ((gxEnc.toRawBits() - 0x37FFF000) ushr 13).toShort()
+            out[sIdx + 2] = ((gyEnc.toRawBits() - 0x37FFF000) ushr 13).toShort()
+            out[sIdx + 3] = ((aEnc.toRawBits() - 0x37FFF000) ushr 13).toShort()
+            p += BASIS_STRIDE
+            sIdx += 4
         }
     }
 }
 
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
 private class LandFieldBuffer {
-    private var gw = 0
-    private var gh = 0
-    private var shorts = ShortArray(0)
+    private val grid = LandFieldGrid()
     private var bytes: ByteBuffer? = null
     private var shortBuf: ShortBuffer? = null
     private var bitmap: Bitmap? = null
-    private var lastOriginX = Float.NaN
-    private var lastOriginY = Float.NaN
-    private var lastTurn1 = Float.NaN
-    private var lastTurn2 = Float.NaN
+    private var lastOriginCellX = Int.MIN_VALUE
+    private var lastOriginCellY = Int.MIN_VALUE
+    private var lastCos1 = Float.NaN
+    private var lastSin1 = Float.NaN
+    private var lastCos2 = Float.NaN
+    private var lastSin2 = Float.NaN
 
-    fun bind(shader: RuntimeShader, widthDp: Float, heightDp: Float, driftX: Float, driftY: Float, turn1: Float, turn2: Float) {
-        val step = LAND_GRID_STEP_DP
+    fun bind(shader: RuntimeShader, widthDp: Float, heightDp: Float, driftX: Float, driftY: Float,
+        cos1: Float, sin1: Float, cos2: Float, sin2: Float) {
+        val step = grid.stepDp
+        val cellX = floor(driftX / step).toInt()
+        val cellY = floor(driftY / step).toInt()
         val needW = ceil(widthDp / step).toInt() + 3
         val needH = ceil(heightDp / step).toInt() + 3
-        val ox = floor(driftX / step) * step
-        val oy = floor(driftY / step) * step
-        val resized = needW != gw || needH != gh || bitmap == null
-        if (resized) {
-            bitmap?.recycle()
-            gw = needW
-            gh = needH
-            shorts = ShortArray(gw * gh * 4)
-            val buf = ByteBuffer.allocateDirect(gw * gh * 8).order(ByteOrder.nativeOrder())
-            bytes = buf
-            shortBuf = buf.asShortBuffer()
-            bitmap = Bitmap.createBitmap(gw, gh, Bitmap.Config.RGBA_F16).apply { isPremultiplied = false }
-        }
-        if (resized || ox != lastOriginX || oy != lastOriginY || turn1 != lastTurn1 || turn2 != lastTurn2) {
-            fillLandGrid(shorts, gw, gh, ox, oy, step, turn1, turn2)
+        val dirty = bitmap == null || needW != grid.gw || needH != grid.gh ||
+            cellX != lastOriginCellX || cellY != lastOriginCellY ||
+            cos1 != lastCos1 || sin1 != lastSin1 || cos2 != lastCos2 || sin2 != lastSin2
+        if (dirty) {
+            val resized = grid.update(widthDp, heightDp, driftX, driftY, cos1, sin1, cos2, sin2)
+            if (resized || bitmap == null) {
+                bitmap?.recycle()
+                val buf = ByteBuffer.allocateDirect(grid.gw * grid.gh * 8).order(ByteOrder.nativeOrder())
+                bytes = buf
+                shortBuf = buf.asShortBuffer()
+                bitmap = Bitmap.createBitmap(grid.gw, grid.gh, Bitmap.Config.RGBA_F16).apply { isPremultiplied = false }
+            }
             val sb = shortBuf!!
             val bb = bytes!!
             sb.clear()
-            sb.put(shorts)
+            sb.put(grid.shorts)
             bb.rewind()
             val bmp = bitmap!!
             bmp.copyPixelsFromBuffer(bb)
@@ -580,20 +651,20 @@ private class LandFieldBuffer {
                 filterMode = BitmapShader.FILTER_MODE_NEAREST
             }
             shader.setInputBuffer("uLand", landShader)
-            lastOriginX = ox
-            lastOriginY = oy
-            lastTurn1 = turn1
-            lastTurn2 = turn2
+            lastOriginCellX = grid.originCellX
+            lastOriginCellY = grid.originCellY
+            lastCos1 = cos1
+            lastSin1 = sin1
+            lastCos2 = cos2
+            lastSin2 = sin2
         }
-        shader.setFloatUniform("uLandOrigin", ox, oy)
+        shader.setFloatUniform("uLandOrigin", grid.originX, grid.originY)
         shader.setFloatUniform("uLandStep", step)
     }
 
     fun release() {
         bitmap?.recycle()
         bitmap = null
-        gw = 0
-        gh = 0
     }
 }
 

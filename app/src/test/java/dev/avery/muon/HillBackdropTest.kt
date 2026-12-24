@@ -4,8 +4,12 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.exp
+import kotlin.math.floor
 import kotlin.math.hypot
+import kotlin.math.sin
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -156,15 +160,6 @@ class HillBackdropTest {
         for (g in 0 until RIPPLE_SLOTS / 4) assertTrue("uKicks$g" in HILL_SHADER)
     }
 
-    @Test fun wrapTurnsKeepsAnyPhaseInUnitInterval() {
-        assertEquals(0f, wrapTurns(0.0), 1e-6f)
-        assertEquals(0.25f, wrapTurns(0.5 * PI), 1e-6f)
-        assertEquals(0.75f, wrapTurns(-0.5 * PI), 1e-6f)
-        assertEquals(0.5f, wrapTurns(1001.0 * PI), 1e-5f)
-        val tinyNeg = wrapTurns(-1e-18)
-        assertTrue("got $tinyNeg", tinyNeg >= 0f && tinyNeg < 1f)
-    }
-
     @Test fun coverHoleStaysStrictlyInsideRoundedCorners() {
         val density = 2.625f
         val screen = Size(1080f, 2400f)
@@ -210,28 +205,104 @@ class HillBackdropTest {
         }
     }
 
-    @Test fun floatHalfRoundTripIsAccurateOnGridRange() {
-        for (v in listOf(0f, -0f, 0.15f, 0.25f, 0.5f, 0.75f, 0.85f, 1f, -1f, 0.33333334f, 0.0001f)) {
-            val h = floatToHalf(v)
-            val back = halfToFloat(h)
-            assertEquals(v, back, maxOf(1e-3f * abs(v), 1e-6f))
+    @Test fun floatHalfUnitRoundTripAndDekkerSplitAreAccurate() {
+        assertEquals(0x3400.toShort(), floatToHalfUnit(0.25f))
+        assertEquals(0x3800.toShort(), floatToHalfUnit(0.5f))
+        assertEquals(0x3A00.toShort(), floatToHalfUnit(0.75f))
+        for (v in listOf(0.10f, 0.15f, 0.25f, 0.33333334f, 0.5f, 0.61803399f, 0.75f, 0.85f, 0.90f)) {
+            val h = floatToHalfUnit(v)
+            val back = halfToFloatUnit(h)
+            assertEquals(v, back, 5e-4f)
+            val lo = halfToFloatUnit(floatToHalfUnit(0.5f + (v - back) * 1024f))
+            assertEquals(v, back + (lo - 0.5f) / 1024f, 1e-6f)
         }
-        // Dekker split recovers > 20 bits of precision in [0.25, 0.75].
-        val x = 0.61803399f
-        val hi = halfToFloat(floatToHalf(x))
-        val lo = halfToFloat(floatToHalf(0.5f + (x - hi) * 1024f))
-        val recon = hi + (lo - 0.5f) / 1024f
-        assertEquals(x, recon, 1e-6f)
     }
 
-    @Test fun landGridStaysStrictlyInPositiveUnitRange() {
-        val gw = 38
-        val gh = 80
-        val out = ShortArray(gw * gh * 4)
-        fillLandGrid(out, gw, gh, originX = 120f, originY = -48f, stepDp = LAND_GRID_STEP_DP, turn1 = 0.37f, turn2 = 0.61f)
-        for (i in out.indices) {
-            val v = halfToFloat(out[i])
-            assertTrue("channel $i out of safe range: $v", v > 0.10f && v < 0.90f)
+    @Test fun landBasisMatchesDirectTrigLinearity() {
+        val basis = FloatArray(6)
+        for ((px, py) in listOf(0.37f to -1.12f, 2.81f to 4.19f, -5.4f to 3.05f)) {
+            evalLandOctaveBasis(px, py, basis)
+            for (turn in listOf(0.0, 0.73, 2.41, 5.19)) {
+                val c = cos(turn).toFloat()
+                val s = sin(turn).toFloat()
+                val v = basis[0] * c + basis[3] * s
+                val dx = basis[1] * c + basis[4] * s
+                val dy = basis[2] * c + basis[5] * s
+                // Compare directly against unfactored simplex evaluation with cos/sin(g0 + sgn*turn).
+                val sk = (px + py) * 0.3660254f
+                val ix0 = floor(px + sk)
+                val iy0 = floor(py + sk)
+                val un = (ix0 + iy0) * 0.21132487f
+                val ax = px - ix0 + un
+                val ay = py - iy0 + un
+                val sx = if (ax > ay) 1f else 0f
+                val sy = 1f - sx
+                val xs = floatArrayOf(ax, ax - sx + 0.21132487f, ax - 0.57735026f)
+                val ys = floatArrayOf(ay, ay - sy + 0.21132487f, ay - 0.57735026f)
+                val oxs = floatArrayOf(0f, sx, 1f)
+                val oys = floatArrayOf(0f, sy, 1f)
+                fun m289(z: Float) = z - floor(z / 289f) * 289f
+                fun perm(z: Float) = m289(((z * 34f) + 10f) * z)
+                val ix = m289(ix0)
+                val iy = m289(iy0)
+                var rv = 0f; var rdx = 0f; var rdy = 0f
+                for (k in 0..2) {
+                    val w = 0.5f - xs[k] * xs[k] - ys[k] * ys[k]
+                    if (w <= 0f) continue
+                    val h = perm(perm(iy + oys[k]) + ix + oxs[k])
+                    val sgn = 1.0 - 2.0 * (h.toInt() and 1)
+                    val g = h * (2.0 * PI / 289.0) + sgn * turn
+                    val gx = cos(g).toFloat()
+                    val gy = sin(g).toFloat()
+                    val w3 = w * w * w
+                    val w4 = w3 * w
+                    val d = gx * xs[k] + gy * ys[k]
+                    rv += w4 * d
+                    rdx += w4 * gx - 8f * w3 * d * xs[k]
+                    rdy += w4 * gy - 8f * w3 * d * ys[k]
+                }
+                assertEquals(130f * rv, v, 1e-4f)
+                assertEquals(130f * rdx, dx, 1e-4f)
+                assertEquals(130f * rdy, dy, 1e-4f)
+            }
         }
+    }
+
+    @Test fun landGridIncrementalShiftsMatchColdRecomputeAndStayInSafeRange() {
+        val inc = LandFieldGrid()
+        val cold = LandFieldGrid()
+        val steps = listOf(
+            1f to -1f,        // cell (0, -1): cold fill
+            5f to -3f,        // cell (0, -1): same cell -> 0 basis evals
+            14f to -3f,       // cell (1, -1): +1 X cell -> gh evals
+            2f to -3f,        // cell (0, -1): -1 X cell -> gh evals
+            2f to -14f,       // cell (0, -2): -1 Y cell -> gw evals
+            2f to -2f,        // cell (0, -1): +1 Y cell -> gw evals
+            15f to -13f,      // cell (1, -2): diagonal (+1, -1) -> gw + gh - 1 evals
+            -25f to 25f,      // cell (-3, 2): multi-cell (-4, +4)
+        )
+        for ((idx, pair) in steps.withIndex()) {
+            val (dx, dy) = pair
+            val t = 40.0 + idx * 1.7
+            val c1 = cos(t * 0.045).toFloat(); val s1 = sin(t * 0.045).toFloat()
+            val c2 = cos(t * 1.3 * 0.045).toFloat(); val s2 = sin(t * 1.3 * 0.045).toFloat()
+            inc.update(411f, 914f, dx, dy, c1, s1, c2, s2)
+            val fresh = LandFieldGrid()
+            fresh.update(411f, 914f, dx, dy, c1, s1, c2, s2)
+            assertArrayEquals("mismatch at step $idx ($dx, $dy)", fresh.shorts, inc.shorts)
+            when (idx) {
+                1 -> assertEquals(0, inc.lastEvaluatedCells)
+                2, 3 -> assertEquals(inc.gh, inc.lastEvaluatedCells)
+                4, 5 -> assertEquals(inc.gw, inc.lastEvaluatedCells)
+                6 -> assertEquals(inc.gw + inc.gh - 1, inc.lastEvaluatedCells)
+            }
+            for (j in inc.shorts.indices) {
+                val v = halfToFloatUnit(inc.shorts[j])
+                assertTrue("channel $j out of safe range: $v", v > 0.10f && v < 0.90f)
+            }
+        }
+        // Keep cold referenced cleanly to verify same-size re-use.
+        cold.update(411f, 914f, 0f, 0f, 1f, 0f, 1f, 0f)
+        assertEquals(inc.gw, cold.gw)
     }
 }
