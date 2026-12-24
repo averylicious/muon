@@ -397,7 +397,10 @@ private const val LAND_TURN_PER_SEC = 0.045f
 private const val LAND_LEVELS = 6.6f
 private const val HILL_CREST_SCALE = 1.062f
 internal const val LAND_GRID_STEP_DP = 12f
+internal const val LAND_RING_SIZE = 4
 private const val BASIS_STRIDE = 12
+
+internal fun nextLandSlot(slot: Int): Int = (slot + 1) % LAND_RING_SIZE
 
 private val GRAD_COS = FloatArray(289) { cos(it * (2.0 * PI / 289.0)).toFloat() }
 private val GRAD_SIN = FloatArray(289) { sin(it * (2.0 * PI / 289.0)).toFloat() }
@@ -612,7 +615,9 @@ private class LandFieldBuffer {
     private val grid = LandFieldGrid()
     private var bytes: ByteBuffer? = null
     private var shortBuf: ShortBuffer? = null
-    private var bitmap: Bitmap? = null
+    // HWUI wraps mutable bitmaps into SkImage without copying pixels; rotating avoids mutating an in-flight frame.
+    private val bitmaps = arrayOfNulls<Bitmap>(LAND_RING_SIZE)
+    private var slot = 0
     private var lastOriginCellX = Int.MIN_VALUE
     private var lastOriginCellY = Int.MIN_VALUE
     private var lastCos1 = Float.NaN
@@ -627,24 +632,29 @@ private class LandFieldBuffer {
         val cellY = floor(driftY / step).toInt()
         val needW = ceil(widthDp / step).toInt() + 3
         val needH = ceil(heightDp / step).toInt() + 3
-        val dirty = bitmap == null || needW != grid.gw || needH != grid.gh ||
+        val dirty = bitmaps[0] == null || needW != grid.gw || needH != grid.gh ||
             cellX != lastOriginCellX || cellY != lastOriginCellY ||
             cos1 != lastCos1 || sin1 != lastSin1 || cos2 != lastCos2 || sin2 != lastSin2
         if (dirty) {
             val resized = grid.update(widthDp, heightDp, driftX, driftY, cos1, sin1, cos2, sin2)
-            if (resized || bitmap == null) {
-                bitmap?.recycle()
+            if (resized || bitmaps[0] == null) {
+                // Drop references without recycle() so SkPixelRef keeps any in-flight RenderThread frame intact.
+                bitmaps.fill(null)
                 val buf = ByteBuffer.allocateDirect(grid.gw * grid.gh * 8).order(ByteOrder.nativeOrder())
                 bytes = buf
                 shortBuf = buf.asShortBuffer()
-                bitmap = Bitmap.createBitmap(grid.gw, grid.gh, Bitmap.Config.RGBA_F16).apply { isPremultiplied = false }
+                for (i in 0 until LAND_RING_SIZE) {
+                    bitmaps[i] = Bitmap.createBitmap(grid.gw, grid.gh, Bitmap.Config.RGBA_F16).apply { isPremultiplied = false }
+                }
+                slot = 0
             }
             val sb = shortBuf!!
             val bb = bytes!!
             sb.clear()
             sb.put(grid.shorts)
             bb.rewind()
-            val bmp = bitmap!!
+            val bmp = bitmaps[slot]!!
+            slot = nextLandSlot(slot)
             bmp.copyPixelsFromBuffer(bb)
             // Fresh BitmapShader forces Skia to see the updated pixels instead of a cached SkImage snapshot.
             val landShader = BitmapShader(bmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
@@ -663,8 +673,11 @@ private class LandFieldBuffer {
     }
 
     fun release() {
-        bitmap?.recycle()
-        bitmap = null
+        // Leave pixel storage to SkPixelRef refcounting so a queued RenderThread frame cannot hit a recycled bitmap.
+        bitmaps.fill(null)
+        bytes = null
+        shortBuf = null
+        slot = 0
     }
 }
 

@@ -305,4 +305,16 @@ class HillBackdropTest {
         cold.update(411f, 914f, 0f, 0f, 1f, 0f, 1f, 0f)
         assertEquals(inc.gw, cold.gw)
     }
+
+    @Test fun landBufferRingSpansInFlightFrames() {
+        assertTrue(LAND_RING_SIZE >= 4)
+        var s = 0
+        val seen = mutableListOf<Int>()
+        repeat(LAND_RING_SIZE) {
+            seen.add(s)
+            s = nextLandSlot(s)
+        }
+        assertEquals((0 until LAND_RING_SIZE).toList(), seen)
+        assertEquals(0, s)
+    }
 }
