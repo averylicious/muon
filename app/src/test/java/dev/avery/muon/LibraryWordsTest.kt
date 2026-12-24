@@ -28,4 +28,9 @@ class LibraryWordsTest {
         assertTrue(arrived(150f, 0) > arrived(150f, 2))
         assertEquals("a row scrolled off the top comes in with the first", arrived(150f, 0), arrived(150f, -3), 0f)
     }
+
+    @Test fun onlyTheRowsNextToTheOnePlayingRoundOff() {
+        assertEquals(listOf(0, -1, 0, 1, 0), (0..4).map { besidePlaying(it, playing = 2) })
+        assertEquals("nothing plays", listOf(0, 0), (0..1).map { besidePlaying(it, playing = -1) })
+    }
 }

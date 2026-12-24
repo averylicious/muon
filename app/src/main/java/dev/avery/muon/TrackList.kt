@@ -58,7 +58,7 @@ internal fun TrackList(tracks: List<TauonTrack>, endpoint: ServerEndpoint?, curr
                     val current = i == currentIndex
                     TrackRow(t, endpoint, current, if (current) playing() else false, ready,
                         Modifier.animateItem(placementSpec = motionSpatial()).then(arriving(state, i)), actions = actions?.let { { it(t) } },
-                        place = groupPlace(i, tracks.size)) { play(t, i) }
+                        place = groupPlace(i, tracks.size), beside = besidePlaying(i, currentIndex)) { play(t, i) }
                 }
             }
             if (sections != null) Box(Modifier.matchParentSize().padding(bottom = under)) {
@@ -70,11 +70,12 @@ internal fun TrackList(tracks: List<TauonTrack>, endpoint: ServerEndpoint?, curr
     }
 }
 
-/** With a [place], the song is a row of its list's joined group. */
+/** With a [place], the song is a row of its list's joined group. [beside] is [besidePlaying]. */
 @Composable
 internal fun TrackRow(t: TauonTrack, endpoint: ServerEndpoint?, current: Boolean, playing: Boolean, ready: Boolean,
     modifier: Modifier = Modifier, subtitle: String = trackSubtitle(t.artist, t.album, t.playable),
-    actions: (() -> Unit)? = null, place: GroupPlace? = null, play: () -> Unit) {
+    actions: (() -> Unit)? = null, place: GroupPlace? = null, beside: Int = 0, play: () -> Unit) {
+    val look = LocalSongLook.current
     // The current song's pill is the list item's selected shape, so the group shape is the resting one.
     val group = place?.let { groupShape(it, current = false) }
     // The item's own modifier (its placement animation) goes on the outermost layout, the swipe's,
@@ -82,7 +83,9 @@ internal fun TrackRow(t: TauonTrack, endpoint: ServerEndpoint?, current: Boolean
     val outer = if (place == null || place.startsGroup) modifier else modifier.padding(top = GROUP_GAP)
     SwipeToQueue(t, t.playable && ready, outer, shape = if (group != null && current) GroupPill else group ?: LoneRow,
         inset = if (group != null) GROUP_INSET else 12.dp) {
-        ExpressiveTrackRow(t, endpoint, current, playing, ready, Modifier, subtitle, actions, group, play)
+        if (place != null && look != SongLook.Today) LabTrackRow(t, endpoint, look, current, playing, ready, place, beside,
+            Modifier.saysTrack(t, subtitle, current, playing, joined = true, ready, actions, play), subtitle, actions, play)
+        else ExpressiveTrackRow(t, endpoint, current, playing, ready, Modifier, subtitle, actions, group, play)
     }
 }
 
@@ -140,6 +143,19 @@ private fun trackRowColors(joined: Boolean, current: Boolean): ListItemColors {
     }
 }
 
+// One accessibility node per row: Compose walks every node each frame while an accessibility service
+// is on, and the texts and menu button would each be one.
+private fun Modifier.saysTrack(t: TauonTrack, subtitle: String, current: Boolean, playing: Boolean, joined: Boolean, ready: Boolean,
+    actions: (() -> Unit)?, play: () -> Unit): Modifier = clearAndSetSemantics {
+    contentDescription = trackRowLabel(t.title, subtitle, t.durationMs)
+    // A joined row also shows "Playing" or "Paused" in words, so it says that too.
+    if (current) stateDescription = listOfNotNull("Now playing",
+        if (joined) (if (playing) "Playing" else "Paused") else null).joinToString(", ")
+    // Not disabled() when the menu stays: a disabled node loses its long click and refuses actions.
+    if (t.playable && ready) onClick { play(); true } else if (actions == null) disabled()
+    actions?.let { open -> onLongClick("More options") { open(); true } }
+}
+
 @Composable
 private fun ExpressiveTrackRow(t: TauonTrack, endpoint: ServerEndpoint?, current: Boolean, playing: Boolean,
     ready: Boolean, modifier: Modifier, subtitle: String, actions: (() -> Unit)?, group: Shape?, play: () -> Unit) {
@@ -150,20 +166,10 @@ private fun ExpressiveTrackRow(t: TauonTrack, endpoint: ServerEndpoint?, current
         defaultShapes.copy(shape = group ?: LoneRow, selectedShape = if (group != null) GroupPill else LoneRow)
     }
     val rowColors = trackRowColors(joined = group != null, current = current)
-    // One accessibility node per row: Compose walks every node each frame while an accessibility service
-    // is on, and the texts and menu button would each be one. Cleared after the inset, so focus outlines
-    // the card; the list item's own semantics (its selected radio-button role too) come after this
-    // modifier, so they are cleared as well.
+    // Cleared after the inset, so focus outlines the card; the list item's own semantics (its selected
+    // radio-button role too) come after this modifier, so they are cleared as well.
     val rowModifier = modifier.fillMaxWidth().padding(horizontal = if (group != null) GROUP_INSET else 12.dp)
-        .clearAndSetSemantics {
-            contentDescription = trackRowLabel(t.title, subtitle, t.durationMs)
-            // A joined row also shows "Playing" or "Paused" in words, so it says that too.
-            if (current) stateDescription = listOfNotNull("Now playing",
-                if (group != null) (if (playing) "Playing" else "Paused") else null).joinToString(", ")
-            // Not disabled() when the menu stays: a disabled node loses its long click and refuses actions.
-            if (t.playable && ready) onClick { play(); true } else if (actions == null) disabled()
-            actions?.let { open -> onLongClick("More options") { open(); true } }
-        }
+        .saysTrack(t, subtitle, current, playing, joined = group != null, ready, actions, play)
     val padding = PaddingValues(start = 12.dp, end = if (actions != null) 0.dp else 12.dp, top = 8.dp, bottom = 8.dp)
     val leading: @Composable () -> Unit = { TrackCover(t, endpoint, current, playing) }
     // An untagged file has nothing to say here, so the line is left out. A joined row that is the

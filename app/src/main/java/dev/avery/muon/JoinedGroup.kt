@@ -6,6 +6,7 @@ import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.AnimationVector
 import androidx.compose.animation.core.AnimationVector2D
 import androidx.compose.animation.core.TwoWayConverter
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -57,6 +58,13 @@ internal fun groupShape(place: GroupPlace, current: Boolean): RoundedCornerShape
 internal fun rowGround(current: Boolean, ground: Color): Color {
     val gate = rememberChangeGate(current, ground)
     return if (gate.moved) animatedFrom(gate.settled, ground, Color.VectorConverter(ground.colorSpace), motionMedium()) else ground
+}
+
+/** [target], animated only from the first time it changes, as [groupShape]. */
+@Composable
+internal fun settledFloat(target: Float, spec: AnimationSpec<Float>): Float {
+    val gate = rememberChangeGate(target, target)
+    return if (gate.moved) animatedFrom(gate.settled, target, Float.VectorConverter, spec) else target
 }
 
 // Plain fields: the composition that sees the change acts on it at once, and it never reverts.

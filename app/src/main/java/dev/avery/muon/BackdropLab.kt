@@ -72,7 +72,7 @@ internal fun NowPlayingLabSheet(appearance: AppearanceSettings, playing: Boolean
                     modifier = Modifier.semantics { contentDescription = if (playing) "Pause" else "Play" }) {
                     MuonIcon(if (playing) "pause" else "play", Modifier.size(20.dp))
                 }
-                TextButton(onClick = { if (page == LabPage.Backdrop) appearance.resetBackdrop() else appearance.changePlayerLab(PlayerLab()) }) { Text("Reset") }
+                TextButton(onClick = { if (page == LabPage.Backdrop) appearance.resetBackdrop() else { appearance.changePlayerLab(PlayerLab()); appearance.chooseSongLook(SongLook.Today) } }) { Text("Reset") }
             }
             LabChoice("Tune", LabPage.entries, page, { it.label }) { page = it }
             when (page) {
@@ -88,6 +88,7 @@ internal fun NowPlayingLabSheet(appearance: AppearanceSettings, playing: Boolean
 private fun LayoutLab(appearance: AppearanceSettings) {
     val lab = appearance.playerLab
     val change = appearance::changePlayerLab
+    LabChoice("Song list", SongLook.entries, appearance.songLook, ::songLookLabel) { appearance.chooseSongLook(it) }
     LabChoice("Layout", PlayerLayout.entries, lab.layout, ::playerLayoutLabel) { change(lab.copy(layout = it)) }
     if (!lab.new) return
     LabChoice("Lyrics while closed", ClosedLyrics.entries, lab.closed, ::closedLyricsLabel) { change(lab.copy(closed = it)) }

@@ -5,6 +5,7 @@ The Now Playing lab is a sheet over Now Playing that tunes the moving backdrop w
 ## Sub-features
 
 - `lab-pages`: `Tune` switches between `Layout` (the page it opens on), `Lyrics` and `Backdrop`.
+- `lab-song-list`: `Song list` `Today`/`Room`/`Ribbon`/`Blend`, on the Layout page. It changes the joined song rows in the Library and on artist and playlist pages, so close Now Playing to see it.
 - `lab-layout`: `Layout` `Today`/`New`; with `New`, `Lyrics while closed` `Tray`/`Both`/`Cover`/`Hidden`, `Under open lyrics` and `Under Up next` `Volume`/`No volume`/`Full screen`, and the `Swipe to play next` switch.
 - `lab-lyrics`: with `New`. `On the cover`: sliders `Active size`, `Inactive size`, `Inactive opacity`, `Inactive blur`, `Gap at the bottom` and `Shadow`, then `Cover lines` and `While swiping the cover` `Fade away`/`Stay`. `Open lyrics`: `Look` `Blur`/`Spotlight`/`Sing`/`Stage`/`Wheel`, sliders `Open active size`, `Open inactive size`, `Open inactive opacity` and `Open inactive blur`, then `Lines kept clear each side`.
 - `lab-header`: `Now Playing lab`, `Play` or `Pause`, and `Reset`, which puts back the page on show, except `Theme`.

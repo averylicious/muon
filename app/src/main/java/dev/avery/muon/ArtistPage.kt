@@ -69,7 +69,7 @@ internal fun ArtistPage(artist: LibraryArtist?, name: String, albums: List<Libra
             val current = index == currentIndex
             TrackRow(track, endpoint, current, if (current) playing() else false, ready,
                 subtitle = if (track.playable) subtitle else trackSubtitle(track.artist, track.album, false),
-                actions = { actions(track) }, place = groupPlace(index, artist.tracks.size)) { play(track, index) }
+                actions = { actions(track) }, place = groupPlace(index, artist.tracks.size), beside = besidePlaying(index, currentIndex)) { play(track, index) }
         }
     }
 }
