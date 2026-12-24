@@ -26,6 +26,10 @@ private const val WAIT = 10_000L
 private const val PLAYBACK = 30_000L
 private const val TRY = 5_000L
 private const val TRIES = 3
+
+// The default goes on for up to 15 rounds, until they come out identical. A Pixel 8 nears throttling in the fourth.
+private const val ROUNDS = 3
+
 private val LIBRARY_COUNTS = Pattern.compile("[\\d,.]+ songs?, .*artists?")
 
 /**
@@ -47,7 +51,7 @@ class BaselineProfileGenerator {
             "Recording needs API 34+: older Macrobenchmark compilation can erase the seeded Benchmark connection"
         }
         grantLocalNetwork()
-        rule.collect(packageName = TARGET, includeInStartupProfile = true) {
+        rule.collect(packageName = TARGET, maxIterations = ROUNDS, includeInStartupProfile = true) {
             pressHome()
             startActivityAndWait()
             check(device.wait(Until.hasObject(By.pkg(TARGET).text("Songs")), 60_000)) {
