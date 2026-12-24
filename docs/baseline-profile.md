@@ -26,7 +26,8 @@ those paths change a lot. Recording never touches Canary or Stable.
    nothing (it didn't on 2026-09-27). The recording starts from the library, not the Connect screen.
    ```bash
    adb install -r app-benchmark.apk
-   adb install -r baselineprofile-benchmark.apk
+   adb uninstall dev.avery.muon.baselineprofile   # if an older one is there: each build signs it anew
+   adb install baselineprofile-benchmark.apk
    adb shell cmd media_session volume --stream 3 --set 0        # a song plays; note the volume first
    adb shell am instrument -w -e class dev.avery.muon.baselineprofile.BaselineProfileGenerator \
        dev.avery.muon.baselineprofile/androidx.test.runner.AndroidJUnitRunner

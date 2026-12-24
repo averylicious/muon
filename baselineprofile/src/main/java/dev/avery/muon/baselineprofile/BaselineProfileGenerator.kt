@@ -23,6 +23,8 @@ private const val TARGET = "dev.avery.muon.benchmark"
 private const val LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
 private const val WAIT = 10_000L
 private const val PLAYBACK = 30_000L
+private const val TRY = 5_000L
+private const val TRIES = 3
 private val LIBRARY_COUNTS = Pattern.compile("[\\d,.]+ songs?, .*artists?")
 
 /**
@@ -61,62 +63,53 @@ class BaselineProfileGenerator {
 
     private fun journeys() {
         scroll()
-        visit("Albums", "Back to albums", "The album page")
-        visit("Artists", "Back to artists", "The artist page")
-        tap(By.text("Playlists"), "Playlists")
-        // A few playlists fit without scrolling, so the tile is found by its Play button, in its cover's corner.
-        val play = need(By.descStartsWith("Play "), "A playlist").visibleBounds
-        device.click(play.left - play.width(), play.top - play.height())
-        look("Back to playlists", "The playlist page")
+        visit("Albums", "Back to albums")
+        visit("Artists", "Back to artists")
+        show(By.text("Playlists"), By.descStartsWith("Play "), "Playlists")
+        look("Back to playlists") {
+            // A few playlists fit without scrolling, so the tile is found by its Play button, in its cover's corner.
+            val play = need(By.descStartsWith("Play "), "A playlist").visibleBounds
+            device.click(play.left - play.width(), play.top - play.height())
+        }
 
         // Search and Settings tabs, so floating/frosted bars and secondary tabs compile ahead of time.
-        tap(By.text("Search"), "The Search tab")
-        need(By.text(LIBRARY_COUNTS), "Search")
+        show(By.text("Search"), By.text(LIBRARY_COUNTS), "Search")
         scroll()
-        tap(By.text("Settings"), "The Settings tab")
-        need(By.text("Tauon desktop"), "Settings")
+        show(By.text("Settings"), By.text("Tauon desktop"), "Settings")
         scroll()
-        tap(By.text("Library"), "The Library tab")
-        tap(By.text("Songs"), "Songs")
-
-        first("song").longClick()
-        need(By.desc("Close sheet"), "The song menu")
+        show(By.text("Library"), By.text("Songs"), "Library")
+        need(By.text("Songs"), "Songs").click()
         device.waitForIdle()
-        device.pressBack()
-        gone(By.desc("Close sheet"), "The song menu")
+
+        show(By.desc("Close sheet"), "The song menu") { first("song").longClick() }
+        leave(By.desc("Close sheet"), "The song menu") { device.pressBack() }
 
         // Start a song, open Now Playing via the mini player, visit Up next and Lyrics, then pause and close.
-        first("song").click()
-        need(By.desc("Pause"), "Pause, after starting a song,", PLAYBACK)
-        val mini = need(By.descStartsWith("Mini-player"), "The mini-player").visibleBounds
-        device.click(mini.left + mini.width() / 3, mini.centerY())
-        need(By.desc("Collapse the player"), "Now Playing")
+        show(By.desc("Pause"), "Pause, after starting a song,", PLAYBACK) { first("song").click() }
+        show(By.desc("Collapse the player"), "Now Playing") {
+            val mini = need(By.descStartsWith("Mini-player"), "The mini-player").visibleBounds
+            device.click(mini.left + mini.width() / 3, mini.centerY())
+        }
 
-        tap(By.desc("More options for this song"), "The player's menu button")
-        need(By.text("Play again next"), "The player's menu")
-        device.waitForIdle()
-        device.pressBack()
-        gone(By.text("Play again next"), "The player's menu")
+        show(By.desc("More options for this song"), By.text("Play again next"), "The player's menu")
+        leave(By.text("Play again next"), "The player's menu") { device.pressBack() }
 
         // Buttons with an icon on the cover, and a switch with words once a view is open.
-        tap(By.desc("Up next"), "Up next")
-        need(By.hasChild(By.text("Up next")).selected(true), "Up next queue view")
-        device.findObjects(By.pkg(TARGET).scrollable(true)).maxByOrNull { it.visibleBounds.area() }?.let { queue ->
-            queue.setGestureMargin(device.displayWidth / 5)
-            queue.fling(Direction.DOWN)
-            queue.fling(Direction.UP)
+        val queue = By.hasChild(By.text("Up next")).selected(true)
+        val lyrics = By.hasChild(By.text("Lyrics")).selected(true)
+        show(By.desc("Up next"), queue, "Up next queue view")
+        device.findObjects(By.pkg(TARGET).scrollable(true)).maxByOrNull { it.visibleBounds.area() }?.let { list ->
+            list.setGestureMargin(device.displayWidth / 5)
+            list.fling(Direction.DOWN)
+            list.fling(Direction.UP)
             device.waitForIdle()
         }
-        tap(By.text("Lyrics"), "Lyrics")
-        need(By.hasChild(By.text("Lyrics")).selected(true), "Lyrics view")
-        device.waitForIdle()
-        device.pressBack()
-        need(By.desc("Lyrics"), "Now Playing, back from Lyrics,")
+        show(By.text("Lyrics"), lyrics, "Lyrics view")
+        leave(lyrics, "Lyrics view") { device.pressBack() }
+        need(By.desc("Collapse the player"), "Now Playing, back from Lyrics,")
 
-        check(pause()) { "Now Playing had no Pause button" }
-        gone(By.desc("Pause"), "Pause, after pausing,")
-        swipeBack()
-        gone(By.desc("Collapse the player"), "Now Playing")
+        leave(By.desc("Pause"), "Pause, after pausing,") { check(pause()) { "Now Playing had no Pause button" } }
+        leave(By.desc("Collapse the player"), "Now Playing") { swipeBack() }
     }
 
     private fun grantLocalNetwork() {
@@ -128,21 +121,43 @@ class BaselineProfileGenerator {
         }
     }
 
-    private fun visit(view: String, back: String, page: String) {
-        tap(By.text(view), view)
+    private fun visit(view: String, back: String) {
+        need(By.text(view), view).click()
+        device.waitForIdle()
         scroll()
-        first(view).click()
-        look(back, page)
-        need(By.text(view), "The library, back from ${page.lowercase()},")
+        look(back) { first(view).click() }
     }
 
     // Short pages have nothing to scroll.
-    private fun look(back: String, page: String) {
-        need(By.desc(back), page)
-        device.waitForIdle()
+    private fun look(back: String, enter: () -> Unit) {
+        show(By.desc(back), "The page with $back", act = enter)
         if (device.hasObject(By.pkg(TARGET).scrollable(true))) scroll()
-        swipeBack()
-        gone(By.desc(back), page)
+        leave(By.desc(back), "The page with $back") { swipeBack() }
+    }
+
+    private fun show(button: BySelector, shows: BySelector, what: String) = show(shows, what) { need(button, what).click() }
+
+    // A touch while a list still glides only stops it, so what does nothing is done again.
+    private fun show(shows: BySelector, what: String, timeout: Long = TRY, act: () -> Unit) {
+        repeat(TRIES) {
+            act()
+            if (device.wait(Until.hasObject(mine(shows)), timeout)) {
+                device.waitForIdle()
+                return
+            }
+        }
+        error("$what did not appear in $TRIES tries")
+    }
+
+    private fun leave(shown: BySelector, what: String, act: () -> Unit) {
+        repeat(TRIES) {
+            act()
+            if (device.wait(Until.gone(mine(shown)), TRY)) {
+                device.waitForIdle()
+                return
+            }
+        }
+        error("$what was still showing after $TRIES tries")
     }
 
     // Slow enough to be held on the way, so the page or the player is carried rather than only closed. Needs gesture navigation.
@@ -159,11 +174,6 @@ class BaselineProfileGenerator {
             .filter { it.visibleBounds.height() >= minimumHeight }
             .filterNot { it.contentDescription?.startsWith("Order:") == true }
         return checkNotNull(rows.minByOrNull { it.visibleBounds.top }) { "No $what to open in the list" }
-    }
-
-    private fun tap(selector: BySelector, what: String) {
-        need(selector, what).click()
-        device.waitForIdle()
     }
 
     private fun scroll() {
@@ -189,11 +199,11 @@ class BaselineProfileGenerator {
         return true
     }
 
-    private fun need(selector: BySelector, what: String, timeout: Long = WAIT): UiObject2 =
-        checkNotNull(device.wait(Until.findObject(selector.pkg(TARGET)), timeout)) { "$what did not appear within ${timeout / 1000} s" }
+    // Copied, as a selector takes its package only once and these are used again.
+    private fun mine(selector: BySelector): BySelector = By.copy(selector).pkg(TARGET)
 
-    private fun gone(selector: BySelector, what: String) =
-        check(device.wait(Until.gone(selector.pkg(TARGET)), WAIT)) { "$what was still showing after ${WAIT / 1000} s" }
+    private fun need(selector: BySelector, what: String, timeout: Long = WAIT): UiObject2 =
+        checkNotNull(device.wait(Until.findObject(mine(selector)), timeout)) { "$what did not appear within ${timeout / 1000} s" }
 
     private fun Rect.area() = width() * height()
 }
