@@ -28,6 +28,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.util.lerp
 import kotlinx.coroutines.flow.first
+import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp
@@ -303,7 +304,8 @@ private fun Hills(clock: BackdropClock, colors: ColorScheme, look: HillLook, opa
             trail.add(clock.frameNanos, kick)
             if (look.ripple) trail.read(clock.frameNanos, kicks) else kicks.fill(kick)
             shader.setFloatUniform("uDrift", t * LAND_DP_PER_SEC, -0.4f * t * LAND_DP_PER_SEC)
-            shader.setFloatUniform("uTurn", t * LAND_TURN_PER_SEC, 1.3f * t * LAND_TURN_PER_SEC)
+            shader.setFloatUniform("uTurn", wrapTurns(t.toDouble() * LAND_TURN_PER_SEC),
+                wrapTurns(1.3 * t.toDouble() * LAND_TURN_PER_SEC))
             shader.setFloatUniform("uRise", LAND_LEVELS * hillRise(clock.macro, pulsing) * (1f - 0.35f * motion.reading))
             shader.setFloatUniform("uLines", strength * (1f - 0.3f * motion.reading))
             shader.setFloatUniform("uKicks0", kicks[0], kicks[1], kicks[2], kicks[3])
@@ -334,6 +336,13 @@ private const val LAND_TURN_PER_SEC = 0.045f
 private const val LAND_LEVELS = 6.6f
 private const val HILL_CREST_SCALE = 1.062f
 
+/** Wraps [radians] to turns in [0, 1) so the shader's gradient phase stays bounded over long sessions. */
+internal fun wrapTurns(radians: Double): Float {
+    val turns = (radians / (2.0 * PI)) % 1.0
+    val wrapped = (if (turns < 0.0) turns + 1.0 else turns).toFloat()
+    return if (wrapped >= 1f) 0f else wrapped
+}
+
 /**
  * Heights are in contour levels: a line runs wherever one is whole. The land is two octaves of simplex noise
  * whose gradients turn in place, which gives its slope exactly, so a pixel needs no neighbours' noise. Beside a
@@ -344,31 +353,31 @@ uniform float uDensity;
 uniform float2 uDrift;
 uniform float2 uTurn;
 uniform float uRise;
-uniform float uLines;
-uniform float2 uLight;
+uniform half uLines;
+uniform half2 uLight;
 uniform float2 uDim;
-uniform float uMarks;
-uniform float4 uKicks0;
-uniform float4 uKicks1;
-uniform float4 uKicks2;
-uniform float uKickLevels;
-uniform float uSnap;
+uniform half uMarks;
+uniform half4 uKicks0;
+uniform half4 uKicks1;
+uniform half4 uKicks2;
+uniform half uKickLevels;
+uniform half uSnap;
 uniform float uRipple;
 uniform float3 uFrom;
 uniform float3 uHillA;
 uniform float3 uHillB;
 uniform float4 uHillRot;
-uniform float3 uInk;
-uniform float3 uPale;
-uniform float4 uShape;
+uniform half3 uInk;
+uniform half3 uPale;
+uniform half4 uShape;
 
 float3 permute(float3 x) {
     x = ((x * 34.0) + 10.0) * x;
     return x - floor(x * (1.0 / 289.0)) * 289.0;
 }
 
-// The noise at p and its slope.
-float3 land(float2 p, float turn) {
+// The noise at p and its slope. turnTurns is wrapped to [0, 1) turns; minimax degree-7 avoids SFU cos/sin.
+float3 land(float2 p, float turnTurns) {
     float2 i = floor(p + dot(p, float2(0.366025403784439)));
     float2 a = p - i + dot(i, float2(0.211324865405187));
     float2 s = (a.x > a.y) ? float2(1.0, 0.0) : float2(0.0, 1.0);
@@ -377,9 +386,15 @@ float3 land(float2 p, float turn) {
     i = i - floor(i * (1.0 / 289.0)) * 289.0;
     float3 h = permute(permute(i.y + float3(0.0, s.y, 1.0)) + i.x + float3(0.0, s.x, 1.0));
     // Neighbouring gradients turn opposite ways, so the land rises and sinks instead of swirling.
-    float3 g = h * 0.0217408142463653 + turn * (1.0 - 2.0 * mod(h, 2.0));
-    float3 gx = cos(g);
-    float3 gy = sin(g);
+    float3 sgn = 1.0 - 2.0 * (h - 2.0 * floor(h * 0.5));
+    float3 uc = fract(h * (1.0 / 289.0) + turnTurns * sgn);
+    float3 us = fract(uc + 0.75);
+    float3 tc = 4.0 * abs(uc - 0.5) - 1.0;
+    float3 ts = 4.0 * abs(us - 0.5) - 1.0;
+    float3 tc2 = tc * tc;
+    float3 ts2 = ts * ts;
+    float3 gx = tc * (1.5707910 + tc2 * (-0.6458927 + tc2 * (0.0794340 - 0.0043329 * tc2)));
+    float3 gy = ts * (1.5707910 + ts2 * (-0.6458927 + ts2 * (0.0794340 - 0.0043329 * ts2)));
     float3 x = float3(a.x, b.x, c.x);
     float3 y = float3(a.y, b.y, c.y);
     float3 w = max(0.5 - x * x - y * y, 0.0);
@@ -433,10 +448,10 @@ float outsideDist(float3 hill, float2 rot, float2 p) {
     return max(r - hill.z * (1.0 + bump * exp(-q * (1.0 / 150.0))), min(q, 8.0));
 }
 
-float kickAt(float lag) {
-    return dot(uKicks0, max(float4(0.0), 1.0 - abs(lag - float4(0.0, 1.0, 2.0, 3.0))))
-         + dot(uKicks1, max(float4(0.0), 1.0 - abs(lag - float4(4.0, 5.0, 6.0, 7.0))))
-         + dot(uKicks2, max(float4(0.0), 1.0 - abs(lag - float4(8.0, 9.0, 10.0, 11.0))));
+half kickAt(half lag) {
+    return dot(uKicks0, max(half4(0.0), half4(1.0) - abs(lag - half4(0.0, 1.0, 2.0, 3.0))))
+         + dot(uKicks1, max(half4(0.0), half4(1.0) - abs(lag - half4(4.0, 5.0, 6.0, 7.0))))
+         + dot(uKicks2, max(half4(0.0), half4(1.0) - abs(lag - half4(8.0, 9.0, 10.0, 11.0))));
 }
 
 half4 main(float2 fragCoord) {
@@ -449,7 +464,7 @@ half4 main(float2 fragCoord) {
     float qa = oa.x;
     float qb = ob.x;
     float near = min(qa, qb);
-    if (near < -px) return half4(half3(uShape.rgb * uShape.a), half(uShape.a));
+    if (near < -px) return half4(uShape.rgb * uShape.a, uShape.a);
 
     float2 q = p + uDrift;
     float base;
@@ -490,43 +505,47 @@ half4 main(float2 fragCoord) {
     float slope = max(length(grad), 1e-5);
 
     // A kick lifts the ground, so its lines move away from the tops and come back.
-    float kick = uKicks0.x;
+    half kick = uKicks0.x;
     if (uRipple > 0.0) {
         float away = max(0.0, length(p - uFrom.xy) - uFrom.z);
-        kick = kickAt(min(away * uRipple, 11.0));
+        kick = kickAt(half(min(away * uRipple, 11.0)));
     }
-    float v = base + uKickLevels * kick * clamp(near * (1.0 / 18.0), 0.0, 1.0);
+    float v = base + float(uKickLevels * kick) * clamp(near * (1.0 / 18.0), 0.0, 1.0);
 
-    float up = clamp((v + 5.5) * (1.0 / 12.0), 0.0, 1.0);
-    float glow = up * (0.42 + 0.58 * smoothstep(0.0, 120.0, near)) * (1.0 - 0.6 * smoothstep(uDim.x, uDim.y, p.y));
-    float shade = uLight.x * glow * (0.55 + 0.45 * glow);
-    float3 color = mix(uPale, uInk, uLight.y * glow * glow) * shade;
+    half up = half(clamp((v + 5.5) * (1.0 / 12.0), 0.0, 1.0));
+    half nearGlow = half(smoothstep(0.0, 120.0, near));
+    half dimGlow = half(smoothstep(uDim.x, uDim.y, p.y));
+    half glow = up * (half(0.42) + half(0.58) * nearGlow) * (half(1.0) - half(0.6) * dimGlow);
+    half shade = uLight.x * glow * (half(0.55) + half(0.45) * glow);
+    half3 color = mix(uPale, uInk, uLight.y * glow * glow) * shade;
     // Under one step of 8-bit colour, against bands in the dark.
     float grain = fract(52.9829189 * fract(dot(fragCoord, float2(0.06711056, 0.00583715)))) - 0.5;
-    float alpha = clamp(shade + grain * step(0.001, shade) / 255.0, 0.0, 1.0);
+    half alpha = clamp(shade + half(grain) * step(half(0.001), shade) * half(1.0 / 255.0), half(0.0), half(1.0));
 
     float k = floor(v + 0.5);
-    float bold = 1.0 - step(0.5, k - 4.0 * floor(k * 0.25));
-    float width = mix(1.1 + 0.3 * uSnap, 1.9 + 0.8 * kick, bold) * uDensity;
-    float line = 1.0 - smoothstep(0.5 * width - 0.5, 0.5 * width + 0.5, abs(v - k) / slope);
-    line *= mix(0.26 + 0.42 * uSnap, 0.50 + 0.20 * kick, bold) * (0.5 + 0.7 * up);
+    half bold = half(1.0 - step(0.5, k - 4.0 * floor(k * 0.25)));
+    half hDens = half(uDensity);
+    half width = mix(half(1.1) + half(0.3) * uSnap, half(1.9) + half(0.8) * kick, bold) * hDens;
+    half distPx = half(min(abs(v - k) / slope, 64.0));
+    half line = half(1.0) - smoothstep(half(0.5) * width - half(0.5), half(0.5) * width + half(0.5), distPx);
+    line *= mix(half(0.26) + half(0.42) * uSnap, half(0.50) + half(0.20) * kick, bold) * (half(0.5) + half(0.7) * up);
 
     float2 m = q * (1.0 / 96.0);
     float2 tick = abs(fract(m) - 0.5) * 96.0;
-    if (uMarks > 0.5 && max(tick.x, tick.y) < 6.0) {
+    if (uMarks > half(0.5) && max(tick.x, tick.y) < 6.0) {
         float2 mid = (floor(m) + 0.5) * 96.0 - uDrift;
         float room = min(hasA ? outsideDist(uHillA, uHillRot.xy, mid) : 1e5, hasB ? outsideDist(uHillB, uHillRot.zw, mid) : 1e5);
-        float2 r = tick * uDensity;
-        float arms = (1.0 - smoothstep(0.6 * uDensity - 0.5, 0.6 * uDensity + 0.5, min(r.x, r.y)))
-            * (1.0 - smoothstep(4.5 * uDensity - 0.5, 4.5 * uDensity + 0.5, max(r.x, r.y)));
-        line = max(line, (0.31 + 0.45 * uSnap) * arms * smoothstep(12.0, 20.0, room));
+        half2 r = half2(tick) * hDens;
+        half arms = (half(1.0) - smoothstep(half(0.6) * hDens - half(0.5), half(0.6) * hDens + half(0.5), min(r.x, r.y)))
+            * (half(1.0) - smoothstep(half(4.5) * hDens - half(0.5), half(4.5) * hDens + half(0.5), max(r.x, r.y)));
+        line = max(line, (half(0.31) + half(0.45) * uSnap) * arms * half(smoothstep(12.0, 20.0, room)));
     }
-    line = clamp(line * uLines, 0.0, 1.0);
+    line = clamp(line * uLines, half(0.0), half(1.0));
     color = mix(color, uInk, line);
-    alpha = mix(alpha, 1.0, line);
-    float top = clamp(0.5 - near * uDensity, 0.0, 1.0);
+    alpha = mix(alpha, half(1.0), line);
+    half top = half(clamp(0.5 - near * uDensity, 0.0, 1.0));
     color = mix(color, uShape.rgb * uShape.a, top);
     alpha = mix(alpha, uShape.a, top);
-    return half4(half3(min(color, float3(alpha))), half(alpha));
+    return half4(min(color, half3(alpha)), alpha);
 }
 """

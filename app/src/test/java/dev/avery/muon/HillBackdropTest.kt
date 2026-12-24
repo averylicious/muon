@@ -1,6 +1,7 @@
 package dev.avery.muon
 
 import androidx.compose.ui.geometry.Rect
+import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.hypot
@@ -152,5 +153,14 @@ class HillBackdropTest {
     @Test fun theShaderTakesAsManySlotsAsTheTrailFills() {
         assertEquals(0, RIPPLE_SLOTS % 4)
         for (g in 0 until RIPPLE_SLOTS / 4) assertTrue("uKicks$g" in HILL_SHADER)
+    }
+
+    @Test fun wrapTurnsKeepsAnyPhaseInUnitInterval() {
+        assertEquals(0f, wrapTurns(0.0), 1e-6f)
+        assertEquals(0.25f, wrapTurns(0.5 * PI), 1e-6f)
+        assertEquals(0.75f, wrapTurns(-0.5 * PI), 1e-6f)
+        assertEquals(0.5f, wrapTurns(1001.0 * PI), 1e-5f)
+        val tinyNeg = wrapTurns(-1e-18)
+        assertTrue("got $tinyNeg", tinyNeg >= 0f && tinyNeg < 1f)
     }
 }
