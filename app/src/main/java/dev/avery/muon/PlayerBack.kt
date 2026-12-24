@@ -39,7 +39,7 @@ internal fun PlayerBackPull(sheet: PlayerSheet, enabled: Boolean, canHold: () ->
                 if (!owned()) return@collect
                 if (!holds) { sheet.moveTo(playerBackPulled(baseline, it.progress)); return@collect }
                 if (from.isNaN()) from = it.touchY
-                sheet.hold(PlayerBackEasing.transform(it.progress.coerceIn(0f, 1f)),
+                sheet.hold(playerViewBackFraction(it.progress),
                     side = if (it.swipeEdge == BackEventCompat.EDGE_RIGHT) -1 else 1, drift = it.touchY - from)
             }
             val closed = current()

@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -13,6 +14,7 @@ import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -53,21 +55,25 @@ internal fun heldPlayer(places: HoldPlaces, held: Float, closed: Float, side: In
     val inset = 18f * dp
     val titleScale = minOf(HELD_TITLES, (width - 2 * inset) / places.titles.width.coerceAtLeast(1f))
     val titleTop = room + coverSide + 11f * dp
-    val height = titleTop + places.titles.height * titleScale + 16f * dp
+    val below = 16f * dp
+    val height = titleTop + places.titles.height * titleScale + below
+
+    // Inside the panel, so what it holds moves with it.
+    val heldCover = lerp(places.cover, Rect(Offset(room, room), Size(coverSide, coverSide)), held)
+    val heldTitles = Offset(lerp(places.titles.left, if (places.rtl) width - inset - places.titles.width * titleScale else inset, held),
+        lerp(places.titles.top, titleTop, held))
+    val shown = lerp(1f, titleScale, held)
 
     val w = lerp(places.root.width, width, held)
-    val h = lerp(places.root.height, height, (held * HELD_HEIGHT_LEAD).coerceAtMost(1f))
+    // Ahead of what it holds, but never past it.
+    val h = maxOf(lerp(places.root.height, height, (held * HELD_HEIGHT_LEAD).coerceAtMost(1f)),
+        heldTitles.y + places.titles.height * shown + below)
     val x = places.root.width / 2f + side * 18f * dp * held
     val y = places.root.height / 2f + (24f * dp + drift.coerceIn(-160f * dp, 160f * dp) * 0.4f) * held
     val card = Rect(x - w / 2f, y - h / 2f, x + w / 2f, y + h / 2f)
     val panel = lerp(card, places.mini, closed)
-
-    // From here on inside the panel, so what it holds moves with it.
-    val cover = lerp(lerp(places.cover, Rect(Offset(room, room), Size(coverSide, coverSide)), held),
-        places.miniCover.translate(-places.mini.topLeft), closed)
-    val shown = lerp(1f, titleScale, held)
-    val titleLeft = if (places.rtl) width - inset - places.titles.width * titleScale else inset
-    val titles = Offset(lerp(places.titles.left, titleLeft, held), lerp(lerp(places.titles.top, titleTop, held), cover.bottom, closed))
+    val cover = lerp(heldCover, places.miniCover.translate(-places.mini.topLeft), closed)
+    val titles = Offset(heldTitles.x, lerp(heldTitles.y, cover.bottom, closed))
 
     // The screen's own corners stand in for the card's while it fills the screen.
     val corner = 36f * dp * (held * 12f).coerceAtMost(1f)
@@ -79,6 +85,9 @@ internal fun heldPlayer(places: HoldPlaces, held: Float, closed: Float, side: In
         controlsAlpha = (1f - held * HELD_CONTROLS_FADE).coerceIn(0f, 1f) * titleAlpha)
 }
 
+/** The mini player's own titles and buttons, once the card is close to its shape. */
+internal fun heldFaceAlpha(closed: Float): Float = ((closed - 0.55f) / 0.35f).coerceIn(0f, 1f)
+
 /** The sheet's position as the library behind it should see it: what is in hand hides less of it. */
 internal fun libraryPosition(position: Float, held: Float): Float = 1f - (1f - HELD_REVEAL * held) * (1f - position)
 
@@ -86,7 +95,10 @@ internal fun libraryPosition(position: Float, held: Float): Float = 1f - (1f - H
 @Composable
 internal fun MorphingTitles(morph: PlayerMorph, titles: @Composable () -> Unit) {
     val room = with(LocalDensity.current) { morph.titlesRoom.toDp() }
-    Box(Modifier.fillMaxSize().clearAndSetSemantics {}, contentAlignment = AbsoluteAlignment.TopLeft) {
+    Box(Modifier.fillMaxSize().clearAndSetSemantics {}.drawWithContent {
+        val panel = morph.held()?.panel ?: return@drawWithContent
+        clipRect(panel.left, panel.top, panel.right, panel.bottom) { this@drawWithContent.drawContent() }
+    }, contentAlignment = AbsoluteAlignment.TopLeft) {
         Box(Modifier.widthIn(max = room).onSizeChanged { morph.titlesSize = it }.graphicsLayer {
             val held = morph.held()
             if (held == null) { alpha = 0f; return@graphicsLayer }

@@ -201,7 +201,7 @@ internal class PlayerMorph(private val sheet: PlayerSheet) {
 
     fun growing(): Boolean = growth() != null
 
-    fun faceAlpha(): Float = growth()?.let(::morphFaceAlpha) ?: 0f
+    fun faceAlpha(): Float = if (sheet.held.value > 0f) heldFaceAlpha(sheet.position.value) else growth()?.let(::morphFaceAlpha) ?: 0f
 
     /** The blurred cover behind Now Playing arrives with Now Playing's colour. */
     fun backdropAlpha(): Float = growth()?.let(::morphColorProgress) ?: 1f

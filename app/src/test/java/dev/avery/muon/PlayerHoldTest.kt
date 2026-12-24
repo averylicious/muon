@@ -39,6 +39,13 @@ class PlayerHoldTest {
         assertEquals(0f, card.controlsAlpha, 0f)
     }
 
+    @Test fun theTitlesAreNeverCutOffOnTheWay() {
+        for (step in 0..20) {
+            val card = held(step / 20f)
+            assertTrue("at $step", card.titles.y + titles.height * card.titleScale < card.panel.bottom)
+        }
+    }
+
     @Test fun lettingGoEndsAsTheMiniPlayer() {
         for (share in listOf(0.2f, 1f)) {
             val end = held(share, closed = 1f, drift = 90f)
