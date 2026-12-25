@@ -30,13 +30,16 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import okhttp3.Request
 
 // Finished-cache size does not bound simultaneous encoded bodies or native decode/scale work.
 // Acquire before disk/HTTP bytes, retain through decode/publication/write, cancel queued requests.
 private val artworkLoads = Semaphore(2)
+private val artworkLocks = Array(16) { Mutex() }
 
 internal const val ARTWORK_MEMORY_BYTES = 12 * 1024 * 1024
 private const val ARTWORK_MEMORY_MAX_BYTES = 48 * 1024 * 1024
@@ -144,10 +147,24 @@ private fun cachedArtwork(request: ArtworkRequest): LoadedArtwork? {
  * The caller checks memory first. Only a picture that decodes is stored, so a broken response is never
  * kept to be served again; a stored file that no longer decodes is fetched afresh and replaced.
  */
-private suspend fun fetchArtwork(request: ArtworkRequest, size: Int, disk: ArtworkDiskCache, seedTheme: Boolean = false): Bitmap? = artworkLoads.withPermit {
+private suspend fun fetchArtwork(request: ArtworkRequest, size: Int, disk: ArtworkDiskCache, seedTheme: Boolean = false): Bitmap? {
+    val key = request.memoryKey(size)
+    return artworkLocks[Math.floorMod(key.hashCode(), artworkLocks.size)].withLock {
+        val current = ArtworkIdentities.ifCurrent(request) { artCache.get(key) to true } ?: return@withLock null
+        current.first?.let { cached ->
+            if (seedTheme && knownCoverSeed(request) == null) withContext(Dispatchers.Default) {
+                val source = ArtworkIdentities.ifCurrent(request) { artCache.get(request.memoryKey(MINI_PLAYER_ARTWORK_SIZE)) } ?: cached
+                rememberCoverSeed(request, source)
+            }
+            return@withLock cached
+        }
+        loadArtwork(request, size, key, disk, seedTheme)
+    }
+}
+
+private suspend fun loadArtwork(request: ArtworkRequest, size: Int, key: ArtworkMemoryKey, disk: ArtworkDiskCache, seedTheme: Boolean): Bitmap? = artworkLoads.withPermit {
     withContext(Dispatchers.IO) {
         val url = request.url
-        val key = request.memoryKey(size)
         val identity = request.identity
         val diskKey = if (size >= ARTWORK_ORIGINAL_SIZE) url else "$url#$size"
         fun keep(art: Bitmap): Bitmap? = ArtworkIdentities.ifCurrent(request) {
