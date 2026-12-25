@@ -45,8 +45,8 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
         busy = it
         if (!it) { reconnecting = false; loadedShare = null }
     }
-    val allTracks: List<TauonTrack> get() = libraryTracks(tracksByPlaylist,
-        playlists.asSequence().map { it.id }.asIterable())
+    internal var librarySnapshot by mutableStateOf(LibrarySnapshot(emptyList())); private set
+    val allTracks: List<TauonTrack> get() = librarySnapshot.tracks
     init { reconnect() }
 
     /** Connects to the saved server, if there is one, dropping any other address being typed. */
@@ -102,10 +102,18 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
                 val load = combineLoad(lists, loaded, previous)
                 // Nothing to show counts as a failed connection.
                 if (lists.isNotEmpty() && load.tracks.isEmpty()) throw firstFailure ?: IllegalStateException("No playlists loaded")
-                endpoint = e; playlists = load.playlists; tracksByPlaylist = load.tracks; offline = false; awaitedServer = null; OfflineStore.phoneOnlyView = false
+                val previousTracks = librarySnapshot.tracks.takeIf { endpoint?.origin == e.origin && !offline }
+                val merged = withContext(Dispatchers.Default) {
+                    val fresh = libraryTracks(load.tracks, load.playlists.asSequence().map { it.id }.asIterable())
+                    if (previousTracks != null && fresh == previousTracks) previousTracks else fresh
+                }
+                ensureCurrent()
+                endpoint = e; playlists = load.playlists; tracksByPlaylist = load.tracks
+                if (merged !== librarySnapshot.tracks) librarySnapshot = LibrarySnapshot(merged)
+                offline = false; awaitedServer = null; OfflineStore.phoneOnlyView = false
                 address = e.origin; prefs.edit().putString("origin", e.origin).apply()
                 if (load.failed > 0) error = partialLoadMessage(load.failed, lists.size)
-                progress = "Connected · ${allTracks.size} tracks"
+                progress = "Connected · ${merged.size} tracks"
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
                 ensureCurrent()
@@ -155,7 +163,8 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
      */
     private fun showOffline(server: ServerEndpoint?, saved: SavedLibraryState.Ready, awaited: Boolean) {
         awaitedServer = server.takeIf { awaited }
-        endpoint = server; playlists = emptyList(); tracksByPlaylist = emptyMap(); offline = true
+        endpoint = server; playlists = emptyList(); tracksByPlaylist = emptyMap()
+        librarySnapshot = LibrarySnapshot(emptyList()); offline = true
         OfflineStore.phoneOnlyView = true
         error = OFFLINE_NOTE
         val count = saved.items.size
@@ -202,7 +211,8 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun disconnect() {
-        loads.cancel(); endpoint = null; playlists = emptyList(); tracksByPlaylist = emptyMap(); offline = false
+        loads.cancel(); endpoint = null; playlists = emptyList(); tracksByPlaylist = emptyMap()
+        librarySnapshot = LibrarySnapshot(emptyList()); offline = false
         awaitedServer = null; choosingServer = false
         activeQueueOrigin = null
         OfflineStore.phoneOnlyView = false
