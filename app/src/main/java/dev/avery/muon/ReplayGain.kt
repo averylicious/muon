@@ -12,6 +12,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.extractor.metadata.vorbis.VorbisComment
 import androidx.media3.extractor.metadata.id3.TextInformationFrame
 import androidx.media3.extractor.metadata.id3.InternalFrame
+import org.json.JSONArray
 import java.util.Locale
 import kotlin.math.log10
 import kotlin.math.pow
@@ -133,21 +134,65 @@ internal class ReplayGainSettings(private val prefs: SharedPreferences) {
         target = targetFromPreferences()
     }
 
+    private val gains: LinkedHashMap<String, Float> by lazy(::loadGains)
+    private var legacyKeys: List<String> = emptyList()
+    private var typical: Float? = null
+
     /** [gainDb] is the tag's own gain, not yet offset or capped, so it holds for every [target]. */
     fun remember(mediaId: String, gainDb: Float) {
-        if (storedGain(mediaId) != gainDb) {
-            prefs.edit().putFloat(gainKey(mediaId), gainDb).apply()
+        if (!gainDb.isFinite()) return
+        val map = gains
+        val changed = map[mediaId] != gainDb
+        if (!changed && legacyKeys.isEmpty()) return
+        if (changed) {
+            map.remove(mediaId)
+            map[mediaId] = gainDb
+            while (map.size > MAX_GAINS) map.remove(map.keys.first())
             typical = null
         }
+        val edit = prefs.edit().putString(KEY_GAINS, encodeGains(map))
+        for (old in legacyKeys) edit.remove(old)
+        legacyKeys = emptyList()
+        edit.apply()
     }
 
-    private var typical: Float? = null
-    private fun typicalGain(): Float? = typical ?: typicalGainDb(prefs.all.mapNotNull { (key, value) ->
-        (value as? Float)?.takeIf { key.startsWith(GAIN_PREFIX) && it.isFinite() }
-    }).also { typical = it }
+    private fun loadGains(): LinkedHashMap<String, Float> {
+        val map = LinkedHashMap<String, Float>()
+        val raw = try { prefs.getString(KEY_GAINS, null) } catch (_: ClassCastException) { null }
+        if (raw != null) runCatching {
+            val array = JSONArray(raw)
+            for (i in 0 until array.length()) {
+                val pair = array.optJSONArray(i) ?: continue
+                val id = pair.opt(0) as? String ?: continue
+                val value = (pair.opt(1) as? Number)?.toFloat()?.takeIf { it.isFinite() } ?: continue
+                map.remove(id); map[id] = value
+            }
+        }
+        val oldKeys = ArrayList<String>()
+        val saved = ArrayList<Pair<String, Float>>()
+        val live = ArrayList<Pair<String, Float>>()
+        for ((key, value) in prefs.all) {
+            if (!key.startsWith(GAIN_PREFIX)) continue
+            oldKeys += key
+            val gain = (value as? Float)?.takeIf { it.isFinite() } ?: continue
+            val id = key.removePrefix(GAIN_PREFIX)
+            if (SavedRef.parse(id) != null) saved += id to gain else live += id to gain
+        }
+        val keepLive = (MAX_GAINS - saved.size).coerceAtLeast(0)
+        for ((id, gain) in live.take(keepLive)) if (id !in map) map[id] = gain
+        for ((id, gain) in saved.take(MAX_GAINS)) if (id !in map) map[id] = gain
+        while (map.size > MAX_GAINS) map.remove(map.keys.first())
+        legacyKeys = oldKeys
+        return map
+    }
 
-    fun gainFor(mediaId: String?): Float? =
-        mediaId?.let(::storedGain)?.takeIf { it.isFinite() }
+    private fun encodeGains(map: Map<String, Float>): String = JSONArray().apply {
+        for ((id, gain) in map) put(JSONArray().put(id).put(gain.toDouble()))
+    }.toString()
+
+    private fun typicalGain(): Float? = typical ?: typicalGainDb(gains.values).also { typical = it }
+
+    fun gainFor(mediaId: String?): Float? = mediaId?.let { gains[it] }
 
     // A stored value of the wrong type reads as absent and stays until the next write replaces it.
     private fun enabledFromPreferences(): Boolean = try {
@@ -157,10 +202,6 @@ internal class ReplayGainSettings(private val prefs: SharedPreferences) {
     private fun targetFromPreferences(): LoudnessTarget = loudnessTargetFrom(try {
         prefs.getString(KEY_TARGET, null)
     } catch (_: ClassCastException) { null })
-
-    private fun storedGain(mediaId: String): Float = try {
-        prefs.getFloat(gainKey(mediaId), Float.NaN)
-    } catch (_: ClassCastException) { Float.NaN }
 
     /** [mediaId] must be a validated saved-copy handle or null. */
     private fun effectiveGainFor(mediaId: String?): Float? = gainFor(mediaId) ?: typicalGain()
@@ -183,8 +224,9 @@ internal class ReplayGainSettings(private val prefs: SharedPreferences) {
         const val FILE = "loudness"
         const val KEY_ENABLED = "enabled"
         const val KEY_TARGET = "target"
+        internal const val KEY_GAINS = "gains"
+        internal const val MAX_GAINS = 200
         private const val GAIN_PREFIX = "gain:"
-        private fun gainKey(mediaId: String) = GAIN_PREFIX + mediaId
     }
 }
 
