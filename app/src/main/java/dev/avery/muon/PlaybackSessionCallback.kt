@@ -120,7 +120,7 @@ internal class PlaybackSessionCallback(
                 }
                 val endpoint = ServerEndpoint.parse("${uri.scheme}://${uri.encodedAuthority}")
                 require(uri.toString().startsWith(endpoint.origin + "/api1/file/"))
-                require(uri.path.orEmpty().matches(Regex("/api1/file/[0-9]+")))
+                require(LIVE_FILE_PATH.matches(uri.path.orEmpty()))
                 require(uri.query == null && uri.fragment == null)
             }
             if (saved.isEmpty()) return Futures.immediateFuture(items)

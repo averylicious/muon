@@ -37,10 +37,11 @@ open class PlaybackService : MediaSessionService() {
     // SharedPreferences keeps its listeners only weakly.
     private var loudnessListener: SharedPreferences.OnSharedPreferenceChangeListener? = null
     private lateinit var queueStore: PersistedQueueStore
-    private val queueWriter = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private lateinit var queueWriter: LatestQueueWriter
     override fun onCreate() {
         super.onCreate()
         queueStore = PersistedQueueStore(java.io.File(filesDir, "playback-queue.json"))
+        queueWriter = LatestQueueWriter(queueStore::write)
         setMediaNotificationProvider(DefaultMediaNotificationProvider.Builder(this).build().apply {
             setSmallIcon(R.drawable.ic_notification)
         })
@@ -130,7 +131,7 @@ open class PlaybackService : MediaSessionService() {
         fun persistQueueNow() {
             val snapshot = capturePersistedQueue(player)
             if (snapshot != null) awaitingRestore = false else if (awaitingRestore) return
-            runCatching { queueWriter.execute { queueStore.write(snapshot) } }
+            queueWriter.submit(snapshot)
         }
         // Restore paused before the session exists (no prepare/network until Play). Saved items are
         // verified off the main thread so live playback never blocks on storage startup.
@@ -190,9 +191,10 @@ open class PlaybackService : MediaSessionService() {
         loudnessListener?.let { getSharedPreferences(ReplayGainSettings.FILE, MODE_PRIVATE)
             .unregisterOnSharedPreferenceChangeListener(it) }; loudnessListener = null
         val finalQueue = session?.player?.let(::capturePersistedQueue)
-        if (finalQueue != null || !awaitingRestore) runCatching { queueWriter.execute { queueStore.write(finalQueue) } }
-        queueWriter.shutdown()
-        runCatching { queueWriter.awaitTermination(1_500, java.util.concurrent.TimeUnit.MILLISECONDS) }
+        if (::queueWriter.isInitialized) {
+            if (finalQueue != null || !awaitingRestore) queueWriter.submit(finalQueue)
+            queueWriter.close()
+        }
         session?.run { player.release(); release() }; session = null
         PlaybackLoudness.current = LoudnessPlayback()
         admission.shutdown()
