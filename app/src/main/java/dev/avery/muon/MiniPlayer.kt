@@ -220,7 +220,11 @@ internal fun MiniPlayerFace(p: PlaybackUi, position: () -> Long, ready: Boolean,
     playing: () -> Boolean = { p.playing }, stalled: () -> Boolean = { p.stalled },
     frozen: () -> Boolean = { false }) {
     Column {
-        LinearProgressIndicator(progress = { progressFraction(position(), p.duration) },
+        val lastProgress = remember { FloatArray(1) }
+        LinearProgressIndicator(progress = {
+            if (frozen()) lastProgress[0]
+            else progressFraction(position(), p.duration).also { lastProgress[0] = it }
+        },
             modifier = Modifier.fillMaxWidth().padding(horizontal = if (floating) FLOAT_PROGRESS_INSET else 0.dp)
                 .height(2.dp).clearAndSetSemantics {})
         Row(Modifier.padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),

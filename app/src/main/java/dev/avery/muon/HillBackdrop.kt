@@ -133,6 +133,9 @@ internal class HillMotion {
     private var placed = false
 
     operator fun get(n: Int) = HillTop(at[n][0], at[n][1], at[n][2])
+    fun x(n: Int) = at[n][0]
+    fun y(n: Int) = at[n][1]
+    fun radius(n: Int) = at[n][2]
 
     fun settle(to: List<HillTop>, reading: Boolean) {
         for (n in 0 until HILL_TOPS) {
@@ -193,7 +196,10 @@ internal const val RIPPLE_SLOT_SEC = RIPPLE_SEC / (RIPPLE_SLOTS - 1)
 
 /** From the edge of [hill] to the furthest corner of a [width] by [height] screen. */
 internal fun rippleReach(hill: HillTop, width: Float, height: Float): Float =
-    max(1f, hypot(max(hill.x, width - hill.x), max(hill.y, height - hill.y)) - hill.radius)
+    rippleReach(hill.x, hill.y, hill.radius, width, height)
+
+internal fun rippleReach(x: Float, y: Float, radius: Float, width: Float, height: Float): Float =
+    max(1f, hypot(max(x, width - x), max(y, height - y)) - radius)
 
 private const val RISE_QUIET = 0.74f
 private const val RISE_LOUD = 0.34f
@@ -308,7 +314,7 @@ private fun Hills(clock: BackdropClock, colors: ColorScheme, look: HillLook, opa
         shader.setFloatUniform("uMarks", if (look.marks) 1f else 0f)
         onDrawBehind {
             moved
-            screen = dp
+            if (screen != dp) screen = dp
             if (dp.width <= 0f || dp.height <= 0f) return@onDrawBehind
             if (!animate) motion.settle(tops(), open)
             val t = clock.phase
@@ -329,19 +335,33 @@ private fun Hills(clock: BackdropClock, colors: ColorScheme, look: HillLook, opa
             shader.setFloatUniform("uKicks2", kicks[8], kicks[9], kicks[10], kicks[11])
             shader.setFloatUniform("uSnap", if (look.snaps) (clock.snap * look.kick).coerceAtMost(1f) else 0f)
             shader.setFloatUniform("uKickLevels", KICK_LEVELS)
-            val a = motion[0]
-            val b = motion[1]
+            val ax = motion.x(0); val ay = motion.y(0); val ar = motion.radius(0)
+            val bx = motion.x(1); val by = motion.y(1); val br = motion.radius(1)
             val swell = 1f + HILL_SWELL * kick
-            val ra = a.radius * swell
-            val rb = b.radius * swell
+            val ra = ar * swell
+            val rb = br * swell
             val wa = 0.07f * t
             val wb = -0.09f * t
-            shader.setFloatUniform("uHillA", a.x, a.y, if (ra > 1f) ra / HILL_CREST_SCALE else 0f)
-            shader.setFloatUniform("uHillB", b.x, b.y, if (rb > 1f) rb / HILL_CREST_SCALE else 0f)
+            shader.setFloatUniform("uHillA", ax, ay, if (ra > 1f) ra / HILL_CREST_SCALE else 0f)
+            shader.setFloatUniform("uHillB", bx, by, if (rb > 1f) rb / HILL_CREST_SCALE else 0f)
             shader.setFloatUniform("uHillRot", cos(wa), sin(wa), cos(wb), sin(wb))
-            val from = if (a.radius > 0f) a else coverDp()?.let { HillTop(it.center.x, it.center.y, 0.5f * it.width) } ?: NO_HILL
-            shader.setFloatUniform("uFrom", from.x, from.y, from.radius)
-            shader.setFloatUniform("uRipple", if (look.ripple) (RIPPLE_SLOTS - 1) / rippleReach(from, dp.width, dp.height) else 0f)
+            val fromX: Float
+            val fromY: Float
+            val fromR: Float
+            if (ar > 0f) {
+                fromX = ax; fromY = ay; fromR = ar
+            } else {
+                val c = coverPx()
+                if (c != null) {
+                    fromX = (c.left + c.right) * 0.5f / density
+                    fromY = (c.top + c.bottom) * 0.5f / density
+                    fromR = (c.right - c.left) * 0.5f / density
+                } else {
+                    fromX = 0f; fromY = 0f; fromR = 0f
+                }
+            }
+            shader.setFloatUniform("uFrom", fromX, fromY, fromR)
+            shader.setFloatUniform("uRipple", if (look.ripple) (RIPPLE_SLOTS - 1) / rippleReach(fromX, fromY, fromR, dp.width, dp.height) else 0f)
             drawRect(brush)
         }
     })

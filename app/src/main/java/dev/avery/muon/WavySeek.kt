@@ -10,7 +10,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameMillis
@@ -22,6 +21,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlin.math.PI
@@ -48,14 +48,14 @@ internal fun WavySeekTrack(state: SliderState, moving: Boolean, enabled: Boolean
     val colors = MaterialTheme.colorScheme
     val active = if (enabled) colors.primary else colors.onSurface.copy(alpha = 0.38f)
     val inactive = if (enabled) colors.secondaryContainer else colors.onSurface.copy(alpha = 0.12f)
-    val amplitude by animateFloatAsState(if (moving) 1f else 0f, motionMedium(), label = "wave height")
+    val amplitude = animateFloatAsState(if (moving) 1f else 0f, motionMedium(), label = "wave height")
     val phase = remember { mutableFloatStateOf(0f) }
     LaunchedEffect(moving) {
         if (!moving) return@LaunchedEffect
         rollSeekWave(phase, currentCoroutineContext()[MotionDurationScale])
     }
     val path = remember { Path() }
-    Canvas(Modifier.fillMaxWidth().height(20.dp)) {
+    Canvas(Modifier.fillMaxWidth().height(20.dp).graphicsLayer()) {
         val rtl = layoutDirection == LayoutDirection.Rtl
         val stroke = TRACK_STROKE.toPx()
         val gap = THUMB_GAP.toPx()
@@ -69,7 +69,7 @@ internal fun WavySeekTrack(state: SliderState, moving: Boolean, enabled: Boolean
         val end = thumbX - gap - stroke / 2f
         if (end > stroke / 2f) {
             val wavelength = WAVE_LENGTH.toPx()
-            val height = WAVE_AMPLITUDE.toPx() * amplitude
+            val height = WAVE_AMPLITUDE.toPx() * amplitude.value
             val p = phase.floatValue
             path.reset()
             var at = stroke / 2f
