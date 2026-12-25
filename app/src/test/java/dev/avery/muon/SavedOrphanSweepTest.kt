@@ -125,6 +125,75 @@ class SavedOrphanSweepTest {
         assertEquals(2, spanFiles(folder).size)
     }
 
+    @Test fun startupExtrasSweepDeletesOrphanCoversAndKeepsPhoneCardAndLegacyCovers() {
+        val artDir = folders.newFolder("downloads-art").canonicalFile
+        val lyricsDir = folders.newFolder("downloads-lyrics").canonicalFile
+        val art = DownloadArt(artDir)
+        val lyrics = SavedLyrics(lyricsDir, SAVED_ENTRY_SALT)
+        val phoneIndex = DefaultDownloadIndex(database, "")
+        val cardIndex = DefaultDownloadIndex(database, "card")
+
+        val phoneStates = listOf(
+            "saved/completed" to Download.STATE_COMPLETED,
+            "saved/stopped" to Download.STATE_STOPPED,
+            "saved/queued" to Download.STATE_QUEUED,
+            "saved/failed" to Download.STATE_FAILED,
+            "saved/removing" to Download.STATE_REMOVING,
+        )
+        for ((id, state) in phoneStates) {
+            put(phoneIndex, id, id, state)
+            art.keepEntry(id, bytes)
+            lyrics.write(id, "lyrics-$id")
+        }
+        // Row exists only in the card index (no card folder mounted): its cover and lyrics must stay.
+        val cardId = "saved/on-unmounted-card"
+        put(cardIndex, cardId, cardId, Download.STATE_COMPLETED)
+        art.keepEntry(cardId, bytes)
+        lyrics.write(cardId, "lyrics-card")
+
+        // Older per-track cover (no entry- prefix) must never be deleted.
+        val legacyCover = File(artDir, "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
+            .apply { writeBytes(byteArrayOf(9, 9)) }
+
+        // Orphan cover, leftover temp file, and orphan lyrics must be swept.
+        val orphanId = "saved/removed-orphan"
+        art.keepEntry(orphanId, bytes)
+        val orphanTemp = File(artDir, savedEntryName(SAVED_ENTRY_SALT, orphanId) + ".fetch-1.part")
+            .apply { writeBytes(byteArrayOf(5)) }
+        lyrics.write(orphanId, "lyrics-orphan")
+
+        sweepDownloadExtras(database, art, lyrics)
+
+        assertFalse(art.hasEntry(orphanId))
+        assertFalse(orphanTemp.exists())
+        assertFalse(lyrics.has(orphanId))
+        for ((id, _) in phoneStates) {
+            assertTrue("Phone cover kept for $id", art.hasEntry(id))
+            assertTrue("Phone lyrics kept for $id", lyrics.has(id))
+        }
+        assertTrue("Card cover kept even with card out", art.hasEntry(cardId))
+        assertTrue("Card lyrics kept even with card out", lyrics.has(cardId))
+        assertArrayEquals(byteArrayOf(9, 9), legacyCover.readBytes())
+    }
+
+    @Test fun startupExtrasSweepKeepsAllCoversWhenDatabaseReadFails() {
+        val artDir = folders.newFolder("downloads-art-fail").canonicalFile
+        val lyricsDir = folders.newFolder("downloads-lyrics-fail").canonicalFile
+        val art = DownloadArt(artDir)
+        val lyrics = SavedLyrics(lyricsDir, SAVED_ENTRY_SALT)
+        val orphanId = "saved/unverified"
+        art.keepEntry(orphanId, bytes)
+        lyrics.write(orphanId, "lyrics")
+
+        val brokenDb = object : androidx.media3.database.DatabaseProvider {
+            override fun getWritableDatabase() = throw android.database.sqlite.SQLiteException("Injected DB failure")
+            override fun getReadableDatabase() = throw android.database.sqlite.SQLiteException("Injected DB failure")
+        }
+        sweepDownloadExtras(brokenDb, art, lyrics)
+        assertTrue(art.hasEntry(orphanId))
+        assertTrue(lyrics.has(orphanId))
+    }
+
     private fun open(folder: File): SimpleCache =
         SimpleCache(folder, NoOpCacheEvictor(), database).also { it.checkInitialization(); caches += it }
 
