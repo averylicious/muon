@@ -348,6 +348,7 @@ class SavedSongsOnceTest {
         assertEquals(1, ready.completeCount)
         assertEquals(6_500_000L, ready.downloadBytes)
         assertEquals(2_500_000L, ready.playedBytes)
+        assertEquals(0L, ready.cardBytes)
 
         // On this device, offline Library (songs/albums/artists), search, Play and Shuffle all see Blame once.
         val filtered = filterAndSortSaved(ready.items, "", SavedFilter.All, SavedSort.Title, collator)

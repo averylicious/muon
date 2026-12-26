@@ -30,7 +30,7 @@ internal sealed interface SavedLibraryState {
 
     /** One entry per song ([deduplicateSavedEntries]); bytes cover every copy on the device. */
     data class Ready(val items: List<SavedEntry>, val downloadCount: Int, val playedCount: Int, val completeCount: Int,
-        val downloadBytes: Long, val playedBytes: Long) : SavedLibraryState
+        val downloadBytes: Long, val playedBytes: Long, val cardBytes: Long) : SavedLibraryState
 
     data class Failed(val message: String) : SavedLibraryState
 }
@@ -60,10 +60,11 @@ private fun SavedEntry.copyPriority(): Int = when {
 internal fun savedLibraryReady(entries: Iterable<SavedEntry>): SavedLibraryState.Ready {
     val byHandle = LinkedHashMap<String, SavedEntry>()
     for (entry in entries) if (entry.ref.handle !in byHandle) byHandle[entry.ref.handle] = entry
-    var downloadBytes = 0L; var playedBytes = 0L
+    var downloadBytes = 0L; var playedBytes = 0L; var cardBytes = 0L
     for (entry in byHandle.values) {
         if (entry.ref.source == SavedSource.Played) playedBytes += entry.bytes
         else downloadBytes += entry.bytes
+        if (entry.ref.shelf == SavedShelf.Card) cardBytes += entry.bytes
     }
     val items = deduplicateSavedEntries(byHandle.values)
     var downloads = 0; var played = 0; var complete = 0
@@ -71,7 +72,7 @@ internal fun savedLibraryReady(entries: Iterable<SavedEntry>): SavedLibraryState
         if (entry.ref.source == SavedSource.Played) played++ else downloads++
         if (entry.complete) complete++
     }
-    return SavedLibraryState.Ready(items, downloads, played, complete, downloadBytes, playedBytes)
+    return SavedLibraryState.Ready(items, downloads, played, complete, downloadBytes, playedBytes, cardBytes)
 }
 
 /**
