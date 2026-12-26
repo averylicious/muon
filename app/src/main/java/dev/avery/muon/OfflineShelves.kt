@@ -37,7 +37,6 @@ internal class Shelf(val cache: SimpleCache, val manager: DownloadManager,
     private val pendingAdds = HashSet<String>()
     fun trackPendingAdds(ids: Collection<String>) = synchronized(pendingAdds) { pendingAdds.addAll(ids) }
     fun clearPendingAdd(id: String) = synchronized(pendingAdds) { pendingAdds.remove(id) }
-    fun clearPendingAdds(ids: Collection<String>) = synchronized(pendingAdds) { pendingAdds.removeAll(ids.toSet()) }
     fun snapshotPendingAdds(): List<String> = synchronized(pendingAdds) { pendingAdds.toList() }
 
     /**
@@ -257,7 +256,6 @@ internal fun watchShelf(shelf: Shelf, store: OfflineStore.Store, main: Handler) 
     DownloadMarks.summary = DownloadSummaryStatus.Loading
     var changed: HashSet<String>? = HashSet()
     var consecutiveFailures = 0
-    var notifiedUnavailable = false
     shelf.manager.addListener(object : DownloadManager.Listener {
         override fun onDownloadChanged(m: DownloadManager, download: Download, finalException: Exception?) {
             val id = download.request.id
@@ -266,28 +264,17 @@ internal fun watchShelf(shelf: Shelf, store: OfflineStore.Store, main: Handler) 
             store.record(DownloadStatus.of(download))
             if (saveSettled(download.state)) SaveBatches.settled(id)
             when (download.state) {
-                Download.STATE_COMPLETED -> {
-                    consecutiveFailures = 0
-                    notifiedUnavailable = false
-                }
+                Download.STATE_COMPLETED -> consecutiveFailures = 0
                 Download.STATE_FAILED -> {
                     consecutiveFailures++
                     val unavailable = !shelf.available()
                     if (unavailable || consecutiveFailures >= SAVE_MAX_CONSECUTIVE_FAILURES) {
-                        val stopped = stopActiveSaves(shelf)
                         consecutiveFailures = 0
-                        if (unavailable) {
-                            if (stopped || !notifiedUnavailable) {
-                                notifiedUnavailable = true
-                                store.notify("The SD card isn't available, so saving stopped.")
-                            }
-                        } else {
-                            notifiedUnavailable = false
-                            store.notify("Stopped saving after repeated download failures.")
-                        }
+                        if (stopActiveSaves(shelf)) store.notify(
+                            if (unavailable) "The SD card isn't available, so saving stopped."
+                            else "Stopped saving after repeated download failures.")
                     }
                 }
-                else -> if (shelf.available()) notifiedUnavailable = false
             }
         }
         override fun onDownloadRemoved(m: DownloadManager, download: Download) {

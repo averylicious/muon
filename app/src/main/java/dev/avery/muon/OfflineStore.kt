@@ -192,13 +192,8 @@ internal object OfflineStore {
         val replaces = java.util.IdentityHashMap<TauonTrack, MutableList<SavedRef>>()
         val tracks = ArrayList<TauonTrack>()
         for ((ref, track) in pairs) {
-            if (!track.playable) continue
             val refs = replaces[track]
             if (refs != null) refs += ref else { replaces[track] = arrayListOf(ref); tracks += track }
-        }
-        if (tracks.isEmpty()) {
-            if (skippedChanged > 0) notice(context, retryChangedMessage(skippedChanged))
-            return
         }
         val oldRefs = replaces.values.flatten()
         saveTracks(context, endpoint, tracks, noticeSuffix = retrySkippedText(skippedChanged)) { app, store ->
@@ -227,10 +222,6 @@ internal object OfflineStore {
         if (playable.isEmpty()) return
         val app = context.applicationContext
         saver.execute {
-            if (!shelf.available()) {
-                notice(app, CARD_SAVE_UNAVAILABLE)
-                return@execute
-            }
             val saves = playable.map { track ->
                 val id = newSaveId()
                 val request = DownloadRequest.Builder(id, Uri.parse(endpoint.url("/api1/fileopus/${track.id}")))
@@ -247,11 +238,6 @@ internal object OfflineStore {
             // Track before posting so a queued Clear downloads sees every ID even before it hits SQLite.
             shelf.trackPendingAdds(ids)
             Handler(Looper.getMainLooper()).post {
-                if (!shelf.available()) {
-                    shelf.clearPendingAdds(ids)
-                    notice(app, CARD_SAVE_UNAVAILABLE)
-                    return@post
-                }
                 runCatching { DownloadService.start(app, shelf.service) }
                 if (batchKey != null) SaveBatches.accepted(batchKey, ids)
                 for (save in saves) shelf.manager.addDownload(save.request)
@@ -341,7 +327,6 @@ internal object OfflineStore {
                 else -> Unit
             }
             Handler(Looper.getMainLooper()).post {
-                if (!shelf.available()) { notice(app, unavailable); return@post }
                 runCatching { DownloadService.start(app, shelf.service) }
                 shelf.manager.removeDownload(ref.requestId)
             }
@@ -372,10 +357,8 @@ internal object OfflineStore {
             Handler(Looper.getMainLooper()).post {
                 var sent = 0
                 for ((shelf, ids) in targets) {
-                    if (!shelf.available()) continue
                     runCatching { DownloadService.start(app, shelf.service) }
                     for (id in ids) shelf.manager.removeDownload(id)
-                    shelf.clearPendingAdds(ids)
                     sent += ids.size
                 }
                 if (sent > 0) {
@@ -409,7 +392,6 @@ internal object OfflineStore {
             }
             Handler(Looper.getMainLooper()).post {
                 for ((shelf, ids) in byShelf) {
-                    if (!shelf.available()) { kept += ids.size; continue }
                     runCatching { DownloadService.start(app, shelf.service) }
                     for (id in ids) shelf.manager.removeDownload(id)
                 }
