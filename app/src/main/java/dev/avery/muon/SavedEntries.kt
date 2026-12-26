@@ -100,23 +100,57 @@ internal fun isSavedHandle(text: String?): Boolean = text?.startsWith("$SAVED_SC
 internal enum class SavedCoverage { Full, Partial, Missing, UnknownLength }
 
 /**
- * One saved copy as listed. [song] is its stored tags, for display only, null when they are missing or
- * unreadable; [from] is the address it was saved from, also only for display. [state] is the download
- * row's state, null for a played copy.
+ * One saved copy as listed. [song] is its stored tags, null when missing or unreadable; [from] is its
+ * server origin; [state] is the download state, null for a played copy; [otherRefs] are hidden copies.
  */
 internal data class SavedEntry(val ref: SavedRef, val song: TauonTrack?, val from: String?, val state: Int?,
     val coverage: SavedCoverage, val bytes: Long, val ownCover: Boolean, val stoppedAfterRestart: Boolean = false,
     /** The retained encoded record exceeded the display budget, so it was never decoded. */
     val storedMetadataTooLarge: Boolean = false,
     /** Orders Recently added: a download's start time, or a played copy's last play; 0 when unknown. */
-    val addedMs: Long = 0L) {
+    val addedMs: Long = 0L,
+    val otherRefs: List<SavedRef> = emptyList()) {
     /** Whether every byte is held and its download, if any, finished: what can be played. */
     val complete: Boolean get() = coverage == SavedCoverage.Full && (state == null || state == Download.STATE_COMPLETED || stoppedAfterRestart)
     // Old index/cache metadata predates incoming tag limits. Keep its record, but never put unsafe
     // text into Compose/Media3 IPC. Evaluated once while inventory is projected off the main thread.
     val displaySong: TauonTrack? = song?.takeIf { runCatching { requireTrackMetadataBudget(it) }.isSuccess }
     val metadataTooLarge: Boolean get() = storedMetadataTooLarge || (song != null && displaySong == null)
+    val allRefs: List<SavedRef> get() = if (otherRefs.isEmpty()) listOf(ref) else listOf(ref) + otherRefs
 }
+
+/**
+ * What makes two copies, or a copy and a live song, the same song: the server and track number it was
+ * saved from plus every stored detail. A copy without readable details or a known server has no key,
+ * so it stays apart and never blocks a save.
+ */
+internal data class SavedSongKey(
+    val origin: String,
+    val id: Long,
+    val title: String,
+    val artist: String,
+    val album: String,
+    val albumArtist: String,
+    val trackNumber: String,
+    val durationMs: Long,
+) {
+    companion object {
+        fun of(origin: String?, song: TauonTrack?): SavedSongKey? {
+            if (origin == null || song == null) return null
+            return SavedSongKey(origin, song.id, song.title, song.artist, song.album,
+                song.albumArtist, song.trackNumber, song.durationMs)
+        }
+    }
+}
+
+/** Everything Tauon lists about a song agrees, so its reused track number does not name another one. */
+internal fun sameSong(first: TauonTrack, second: TauonTrack): Boolean =
+    SavedSongKey.of("", first) == SavedSongKey.of("", second)
+
+internal fun SavedEntry.songKey(): SavedSongKey? = SavedSongKey.of(from, displaySong)
+
+internal fun Download.songKey(): SavedSongKey? =
+    SavedSongKey.of(savedOrigin(request.uri.toString()), readableSavedSong(request.data))
 
 internal fun keyOf(download: Download): String = download.request.customCacheKey ?: download.request.uri.toString()
 
@@ -271,7 +305,7 @@ internal fun savedCoverage(cache: Cache, key: String): Pair<SavedCoverage, Long>
     return state.coverage to state.bytes
 }
 
-/** "http://host:port" from a download's request address or a "origin/track" provenance; display only. */
+/** "http://host:port" from a download's request address or a "origin/track" provenance. */
 internal fun savedOrigin(address: String?): String? = address?.let {
     runCatching { ServerEndpoint.parse(Uri.parse(it).let { uri -> "${uri.scheme}://${uri.encodedAuthority}" }).origin }.getOrNull()
 }
@@ -376,9 +410,13 @@ private fun projectSavedInventory(shelf: SavedShelf, downloads: () -> Sequence<D
     }
 }
 
-/** Refuse oversized retained tags before String/split/Base64 expansion; never change stored data. */
+// Refuse oversized retained tags before String/split/Base64 expansion; never change stored data.
 private fun decodeSavedSong(data: ByteArray): TauonTrack? =
     if (data.size > TRACK_METADATA_MAX_BYTES) null else decodeSong(data)
+
+/** Decoded tags that fit the display budget; null when missing, malformed or oversized. */
+internal fun readableSavedSong(data: ByteArray): TauonTrack? =
+    decodeSavedSong(data)?.takeIf { runCatching { requireTrackMetadataBudget(it) }.isSuccess }
 
 /** A fresh random request ID and cache key for a new save. */
 internal fun newSaveId(): String = NEW_SAVE_PREFIX + UUID.randomUUID()

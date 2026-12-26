@@ -65,8 +65,8 @@ private const val SAVE_PROGRESS_POLL_MS = 1_000L
 
 /**
  * Every copy plays only from here, with no network: Muon can't tell whether a copy is still the song
- * Tauon has under the number it was saved from. Each is its own row, however many share a song's
- * details. Search, filter and sort pick the rows shown; a tap, Play and Shuffle queue exactly those rows.
+ * Tauon has under the number it was saved from. Search, filter and sort pick the rows shown; a tap, Play
+ * and Shuffle queue exactly those rows.
  * [retryBlocker] says why Retry save can't start for a copy from that origin (null: any), or null when it can.
  */
 @OptIn(ExperimentalMaterial3Api::class)

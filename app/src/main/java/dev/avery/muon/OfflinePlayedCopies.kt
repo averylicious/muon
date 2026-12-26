@@ -24,9 +24,11 @@ internal fun copyPlayedCopy(id: String, song: ByteArray?, lyrics: Boolean = fals
             val origin = id.substringBeforeLast('/')
             val number = id.substringAfterLast('/')
             val endpoint = ServerEndpoint.parse(origin)
+            val songKey = SavedSongKey.of(endpoint.origin, readableSavedSong(song))
+            if (songKey != null && hasActiveOrCompleteDownload(store.shelves, songKey)) return@runCatching
             fun extras(key: String) =
                 store.playedExtras?.queue(key, endpoint.url("/api1/pic/medium/$number"), id.takeIf { lyrics })
-            playedCopyFrom(store, id, song)?.let { kept -> extras(kept); return@runCatching }
+            playedCopyFrom(store, songKey)?.let { kept -> extras(kept); return@runCatching }
             val call = AtomicReference<Call?>()
             val writer = AtomicReference<CacheWriter?>()
             owner.onCancel { writer.get()?.cancel(); call.get()?.cancel() }
@@ -60,16 +62,20 @@ internal fun copyPlayedCopy(id: String, song: ByteArray?, lyrics: Boolean = fals
     }
 }
 
-private fun playedCopyFrom(store: OfflineStore.Store, id: String, song: ByteArray): String? = runCatching {
-    fun matches(key: String): Boolean {
-        if (!key.startsWith(playedKey(NEW_SAVE_PREFIX))) return false
-        val state = store.phone.audio.inspect(key)
-        return state.metadata.get(SAVED_FROM_METADATA, null as String?) == id &&
-            state.metadata.get(SONG_METADATA, null as ByteArray?)?.contentEquals(song) == true &&
-            state.coverage == SavedCoverage.Full
-    }
-    store.phoneCache.keys.firstOrNull(::matches)
-}.getOrNull()
+private fun playedCopyFrom(store: OfflineStore.Store, target: SavedSongKey?): String? {
+    if (target == null) return null
+    return runCatching {
+        fun matches(key: String): Boolean {
+            if (!key.startsWith(PLAYED_PREFIX)) return false
+            val state = store.phone.audio.inspect(key)
+            if (state.coverage != SavedCoverage.Full) return false
+            val from = state.metadata.get(SAVED_FROM_METADATA, null as String?) ?: key.removePrefix(PLAYED_PREFIX)
+            val songData = state.metadata.get(SONG_METADATA, null as ByteArray?) ?: return false
+            return SavedSongKey.of(savedOrigin(from), readableSavedSong(songData)) == target
+        }
+        store.phoneCache.keys.firstOrNull(::matches)
+    }.getOrNull()
+}
 
 internal fun listSavedEntries(context: Context, checkpoint: () -> Unit = {}): List<SavedEntry> {
     val store = OfflineStore.get(context)

@@ -28,7 +28,7 @@ internal const val SAVED_READ_FAILED = "Saved copies couldn't be read. Refresh t
 internal sealed interface SavedLibraryState {
     data object Loading : SavedLibraryState
 
-    /** Every copy on the device in load order, one entry per [SavedRef.handle]; counts cover them all. */
+    /** One entry per song ([deduplicateSavedEntries]); bytes cover every copy on the device. */
     data class Ready(val items: List<SavedEntry>, val downloadCount: Int, val playedCount: Int, val completeCount: Int,
         val downloadBytes: Long, val playedBytes: Long) : SavedLibraryState
 
@@ -36,20 +36,79 @@ internal sealed interface SavedLibraryState {
 }
 
 /**
- * Keyed by handle, which names the shelf, so a legacy row with the same request ID on the phone and the
- * card stays two copies; a handle seen twice keeps its first entry.
+ * Keeps one listed entry per song: finished download, then cached copy, then running download,
+ * then unfinished; newest within the same kind. Other copies travel in [SavedEntry.otherRefs]
+ * so Delete removes them too. Copies without readable details or a known server stay apart.
+ */
+internal fun deduplicateSavedEntries(entries: List<SavedEntry>): List<SavedEntry> {
+    val groups = LinkedHashMap<SavedSongKey, MutableList<SavedEntry>>()
+    val slots = ArrayList<Any>(entries.size)
+    for (entry in entries) {
+        val key = entry.songKey()
+        if (key == null) {
+            slots += entry
+        } else {
+            val group = groups[key]
+            if (group == null) {
+                groups[key] = arrayListOf(entry)
+                slots += key
+            } else {
+                group += entry
+            }
+        }
+    }
+    return slots.map { slot ->
+        when (slot) {
+            is SavedEntry -> slot
+            else -> {
+                val group = groups.getValue(slot as SavedSongKey)
+                if (group.size == 1) group[0]
+                else {
+                    var best = group[0]
+                    for (i in 1 until group.size) {
+                        val next = group[i]
+                        if (isBetterSavedCopy(next, best)) best = next
+                    }
+                    val others = group.flatMap { it.allRefs }.filter { it != best.ref }.distinct()
+                    best.copy(otherRefs = others)
+                }
+            }
+        }
+    }
+}
+
+private fun isBetterSavedCopy(candidate: SavedEntry, current: SavedEntry): Boolean {
+    val a = candidate.copyPriority()
+    val b = current.copyPriority()
+    return a < b || (a == b && candidate.addedMs > current.addedMs)
+}
+
+private fun SavedEntry.copyPriority(): Int = when {
+    ref.source == SavedSource.Download && complete -> 0
+    ref.source == SavedSource.Played -> 1
+    mightBeSaving -> 2
+    else -> 3
+}
+
+/**
+ * Keyed by handle first (first seen wins), then collapsed to one listed entry per song via
+ * [deduplicateSavedEntries]. Counts reflect the listed songs; bytes stay the total of every copy.
  */
 internal fun savedLibraryReady(entries: Iterable<SavedEntry>): SavedLibraryState.Ready {
     val byHandle = LinkedHashMap<String, SavedEntry>()
     for (entry in entries) if (entry.ref.handle !in byHandle) byHandle[entry.ref.handle] = entry
-    var downloads = 0; var played = 0; var complete = 0
     var downloadBytes = 0L; var playedBytes = 0L
     for (entry in byHandle.values) {
-        if (entry.ref.source == SavedSource.Played) { played++; playedBytes += entry.bytes }
-        else { downloads++; downloadBytes += entry.bytes }
+        if (entry.ref.source == SavedSource.Played) playedBytes += entry.bytes
+        else downloadBytes += entry.bytes
+    }
+    val items = deduplicateSavedEntries(ArrayList(byHandle.values))
+    var downloads = 0; var played = 0; var complete = 0
+    for (entry in items) {
+        if (entry.ref.source == SavedSource.Played) played++ else downloads++
         if (entry.complete) complete++
     }
-    return SavedLibraryState.Ready(ArrayList(byHandle.values), downloads, played, complete, downloadBytes, playedBytes)
+    return SavedLibraryState.Ready(items, downloads, played, complete, downloadBytes, playedBytes)
 }
 
 /**
