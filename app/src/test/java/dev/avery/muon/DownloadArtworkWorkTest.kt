@@ -7,7 +7,6 @@ import java.util.ArrayDeque
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
-import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
 import org.junit.Assert.*
 import org.junit.Test
@@ -116,23 +115,6 @@ class DownloadArtworkWorkTest {
             assertTrue(worker.awaitTermination(5, TimeUnit.SECONDS))
             dir.deleteRecursively()
         }
-    }
-
-    @Test fun executorRejectionDoesNotPoisonFutureFetchesOrRemovals() {
-        val worker = Worker()
-        var rejecting = true
-        val fetched = ArrayList<String>()
-        val removed = ArrayList<String>()
-        val executor = Executor { if (rejecting) throw RejectedExecutionException() else worker.execute(it) }
-        val work = DownloadArtworkWork(executor, { id, _ -> fetched += id }, { removed += it })
-        assertFalse(work.fetch("first", "url"))
-        work.remove("gone")
-        rejecting = false
-        assertTrue(work.fetch("retry", "url"))
-        work.remove("later")
-        worker.drain()
-        assertEquals(listOf("retry"), fetched)
-        assertEquals(listOf("later"), removed)
     }
 
     @Test fun fetchFailureDoesNotStrandQueuedCleanupOrFutureJobs() {

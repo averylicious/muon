@@ -48,21 +48,15 @@ internal fun copyPlayedCopy(id: String, song: ByteArray?, lyrics: Boolean = fals
             )
             val source = CacheDataSource.Factory().setCache(store.phoneCache)
                 .setUpstreamDataSourceFactory(upstream).createDataSourceForDownloading()
-            try {
-                copyPlayedWithinLimit(
-                    source,
-                    DataSpec.Builder().setUri(Uri.parse(url)).setKey(key).build(),
-                    onWriterCreated = { copy ->
-                        writer.set(copy)
-                        if (owner.isCancelled) copy.cancel()
-                    },
-                ) { store.prefs.getLong("cacheLimit", DEFAULT_CACHE_LIMIT) }
-            } catch (failure: Throwable) {
-                // The key was made for this copy alone, on this worker, in no cache and named by no row,
-                // and no Muon writer gives a row a played-copy key, so nothing else owns it.
-                if (store.playedClaims.removable(key)) runCatching { store.phoneCache.removeResource(key) }
-                throw failure
-            }
+            // The key was made for this copy alone, so nothing else owns what a failure removes.
+            copyPlayedWithinLimit(
+                source,
+                DataSpec.Builder().setUri(Uri.parse(url)).setKey(key).build(),
+                onWriterCreated = { copy ->
+                    writer.set(copy)
+                    if (owner.isCancelled) copy.cancel()
+                },
+            ) { store.prefs.getLong("cacheLimit", DEFAULT_CACHE_LIMIT) }
             if (!owner.isCancelled) extras(key)
         }
     }

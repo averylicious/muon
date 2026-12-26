@@ -22,10 +22,8 @@ internal class DownloadArtworkWork(
         active?.takeIf { it.id == id }?.let { return@synchronized !it.cancelled && it.url == url }
         if (id in pending) return@synchronized pending[id] == url
         pending[id] = url
-        schedule() || run {
-            pending.remove(id)
-            false
-        }
+        schedule()
+        true
     }
 
     fun remove(id: String) = synchronized(lock) {
@@ -33,58 +31,35 @@ internal class DownloadArtworkWork(
             it.cancelled = true
             return@synchronized
         }
-        val had = id in pending
-        val previous = pending.put(id, null)
-        if (!schedule()) {
-            if (had) pending[id] = previous else pending.remove(id)
-        }
+        pending[id] = null
+        schedule()
     }
 
     // Under lock: submits at most one drain task regardless of queue size.
-    private fun schedule(): Boolean {
-        if (scheduled || pending.isEmpty()) return true
+    private fun schedule() {
+        if (scheduled) return
         scheduled = true
-        return try {
-            worker.execute(::drain)
-            true
-        } catch (_: Exception) {
-            scheduled = false
-            false
-        }
+        worker.execute(::drain)
     }
 
     private fun drain() {
-        try {
-            while (true) {
-                val job = synchronized(lock) {
-                    val iterator = pending.entries.iterator()
-                    if (!iterator.hasNext()) {
-                        scheduled = false
-                        return
-                    }
-                    val next = iterator.next()
-                    iterator.remove()
-                    Active(next.key, next.value).also { active = it }
-                }
-                if (job.url == null) {
-                    try { removeCover(job.id) } catch (_: Exception) {}
-                } else {
-                    try { fetchCover(job.id, job.url) } catch (_: Exception) {}
-                }
-                val cleanUp = synchronized(lock) {
-                    active = null
-                    job.url != null && job.cancelled
-                }
-                if (cleanUp) try { removeCover(job.id) } catch (_: Exception) {}
-            }
-        } finally {
-            synchronized(lock) {
-                active = null
-                if (scheduled) {
+        while (true) {
+            val job = synchronized(lock) {
+                val iterator = pending.entries.iterator()
+                if (!iterator.hasNext()) {
                     scheduled = false
-                    schedule()
+                    return
                 }
+                val next = iterator.next()
+                iterator.remove()
+                Active(next.key, next.value).also { active = it }
             }
+            try { if (job.url == null) removeCover(job.id) else fetchCover(job.id, job.url) } catch (_: Exception) {}
+            val cleanUp = synchronized(lock) {
+                active = null
+                job.url != null && job.cancelled
+            }
+            if (cleanUp) try { removeCover(job.id) } catch (_: Exception) {}
         }
     }
 }

@@ -80,15 +80,7 @@ internal class PlayedCopyWork(
     private fun schedule() {
         if (scheduled || (pending == null && clear == null && resize == null)) return
         scheduled = true
-        try {
-            worker.execute(::drain)
-        } catch (failure: Throwable) {
-            scheduled = false
-            pending = null
-            clear = null
-            resize = null
-            throw failure
-        }
+        worker.execute(::drain)
     }
 
     private fun drain() {

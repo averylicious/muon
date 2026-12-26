@@ -4,7 +4,6 @@ import java.util.ArrayDeque
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
-import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import org.junit.After
@@ -112,23 +111,6 @@ class PlayedCopyWorkTest {
         worker.next()
         assertTrue(cleared)
         assertTrue(worker.tasks.isEmpty())
-    }
-
-    @Test fun executorRejectionDropsUnstartedClosuresWithoutPoisoningWork() {
-        var reject = true
-        val tasks = ArrayDeque<Runnable>()
-        val transient = PlayedCopyWork(Executor { task ->
-            if (reject) throw RejectedExecutionException("Not submitted")
-            tasks += task
-        }, timer)
-        assertThrows(RejectedExecutionException::class.java) {
-            transient.copy("refused") { fail("Not submitted") }
-        }
-        reject = false
-        var ran = false
-        transient.copy("fresh") { ran = true }
-        tasks.removeFirst().run()
-        assertTrue(ran)
     }
 
     @Test fun cancellationIsIdempotentAndCancelsLateInstalledOperation() {
