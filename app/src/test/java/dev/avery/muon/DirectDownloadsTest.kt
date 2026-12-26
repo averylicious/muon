@@ -430,7 +430,7 @@ class DirectDownloadsTest {
         // Song changed in Tauon: nothing matched, old row stays.
         OfflineStore.setStoreOnCard(app, false)
         val changedEntry = OfflineStore.savedEntries(app).single { it.ref.requestId == "saved/old-changed" }
-        assertEquals(RetryMatch.Changed, matchRetryTrack(changedEntry, endpoint, listOf(changed.copy(title = "New title"))))
+        assertEquals(RetryMatch.Changed, matchRetryTracks(listOf(changedEntry), endpoint, listOf(changed.copy(title = "New title"))).single())
         OfflineStore.retry(app, endpoint, emptyList(), skippedChanged = 1)
         awaitAll()
         assertNotNull(rawPhoneIndex.getDownload("saved/old-changed"))

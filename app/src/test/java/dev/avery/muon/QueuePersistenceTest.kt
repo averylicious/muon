@@ -89,13 +89,7 @@ class QueuePersistenceTest {
         assertFalse(isValidPersistedUri("http://192.168.1.10:7814/1", Uri.parse("http://192.168.1.10:7814/api1/file/1?x=1")))
         assertTrue(isValidPersistedUri("http://192.168.1.10:7814/1", Uri.parse("http://192.168.1.10:7814/api1/file/1")))
 
-        val endpoint = ServerEndpoint.parse("http://192.168.1.10:7814")
-        val items = List(12) { i ->
-            TauonTrack(i.toLong(), "S$i", "A", "Al", 1000L, true, false).mediaItem(endpoint)
-        }
-        val (windowed, rebased) = windowQueue(items, index = 8, limit = 5)
-        assertEquals(5, windowed.size)
-        assertEquals(items[8].mediaId, windowed[rebased].mediaId)
+        assertEquals(QueueWindow(start = 6, count = 5, index = 2), queueWindow(totalCount = 12, index = 8, limit = 5))
     }
 
     @Test fun filterAdmittedQueueDropsMissingSavedCopiesAndAdjustsIndex() {

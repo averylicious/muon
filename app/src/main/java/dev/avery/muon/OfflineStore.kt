@@ -252,7 +252,7 @@ internal object OfflineStore {
         saveTracks(context, endpoint, tracks, batchKey)
 
     /**
-     * Each copy in [pairs] is saved again as a fresh copy of the live song it matched ([matchRetryTrack]),
+     * Each copy in [pairs] is saved again as a fresh copy of the live song it matched ([matchRetryTracks]),
      * never by resuming its old row. An old row is removed by the same checked removal as Delete only after
      * its new save has been handed to the manager.
      */

@@ -131,7 +131,7 @@ class SavedAudioBoundaryTest {
         assertThrows(IOException::class.java) { savedInventory(SavedShelf.Phone, tracking, audio, null) { false } }
         assertTrue(closed)
         assertNotNull(index.getDownload("saved/one"))
-        assertEquals(4L, savedCoverage(cache, "saved/one").second)
+        assertEquals(4L, savedAudioState(cache, "saved/one").bytes)
     }
 
     @Test fun offlinePlaybackUsesTheShelfBackendAndKeepsLiveStreamingSeparate() {

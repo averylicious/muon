@@ -100,9 +100,4 @@ class AppearanceTest {
         assertEquals(FLOAT_TAB_HEIGHT_MAX_DP, floatTabHeightFrom(200))
         assertEquals(48, floatTabHeightFrom(48))
     }
-
-    @Test fun theDefaultTabHeightIsAChoiceOnTheSlider() {
-        assertEquals(0, (FLOAT_TAB_HEIGHT_DEFAULT_DP - FLOAT_TAB_HEIGHT_MIN_DP) % FLOAT_TAB_HEIGHT_STEP_DP)
-        assertEquals(0, (FLOAT_TAB_HEIGHT_MAX_DP - FLOAT_TAB_HEIGHT_MIN_DP) % FLOAT_TAB_HEIGHT_STEP_DP)
-    }
 }

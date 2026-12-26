@@ -120,14 +120,6 @@ private suspend fun artworkSeed(context: android.content.Context, request: Artwo
     bitmapSeed(bitmap)
 }
 
-/** Every [step]th pixel of every [step]th row of [pixels], a [width] by [height] image stored row by row. */
-internal fun gridSample(pixels: IntArray, width: Int, height: Int, step: Int): IntArray {
-    val sample = IntArray(((width + step - 1) / step) * ((height + step - 1) / step))
-    var i = 0
-    for (y in 0 until height step step) for (x in 0 until width step step) sample[i++] = pixels[y * width + x]
-    return sample
-}
-
 /**
  * [pixels] are ARGB samples; null only if there are none. Each counts by its saturation, so a small
  * bright accent can outweigh a large grey field. Only the result's hue and saturation are meaningful.

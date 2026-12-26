@@ -78,6 +78,7 @@ class SavedCoverageTest {
         assertEquals(SavedCoverage.Full to 4L,savedCoverage(cache,"original"))
     }
 
+    private fun savedCoverage(cache: Cache, key: String) = savedAudioState(cache, key).let { it.coverage to it.bytes }
     private fun withoutSnapshots(): Cache = object : Cache by cache {
         override fun getCachedSpans(key: String): NavigableSet<CacheSpan> =
             throw AssertionError("Coverage must not clone all span references")

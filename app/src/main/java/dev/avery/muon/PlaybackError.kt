@@ -116,9 +116,6 @@ internal fun playbackErrorInfo(error: PlaybackException): PlaybackErrorInfo {
     }
 }
 
-/** Short title suitable for banners and tests; raw exception text stays behind Details. */
-internal fun playbackErrorMessage(error: PlaybackException): String = playbackErrorInfo(error).title
-
 internal sealed interface PlaybackBannerState {
     data object Hidden : PlaybackBannerState
     data class Error(val info: PlaybackErrorInfo, val shownAtMs: Long) : PlaybackBannerState
