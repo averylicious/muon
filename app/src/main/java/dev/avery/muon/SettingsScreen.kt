@@ -4,7 +4,6 @@ import android.content.pm.ApplicationInfo
 import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -17,7 +16,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onPlaced
@@ -31,8 +29,6 @@ import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-
-private val GroupOuterCorner = 20.dp
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -76,7 +72,7 @@ internal fun SettingsScreen(model: LibraryModel, appearance: AppearanceSettings,
                 NowPlayingFold(place, appearance) { open(SettingsPage.Player) }
                 VolumeFold(place)
                 LyricsFold(place)
-                StorageFold(place, openSaved = { open(SettingsPage.Saved) }, clearPlayed = { confirmClearPlayed = true }) { confirmClear = true }
+                StorageFold(place, model, openSaved = { open(SettingsPage.Saved) }, clearPlayed = { confirmClearPlayed = true }) { confirmClear = true }
             }
             SettingsGroup {
                 SettingsRow(index = 0, count = 1, headline = "Open-source licenses", leading = rowIcon("info"),
@@ -259,7 +255,7 @@ private fun LyricsFold(place: SettingsPlace) {
 }
 
 @Composable
-private fun StorageFold(place: SettingsPlace, openSaved: () -> Unit, clearPlayed: () -> Unit, clear: () -> Unit) {
+private fun StorageFold(place: SettingsPlace, model: LibraryModel, openSaved: () -> Unit, clearPlayed: () -> Unit, clear: () -> Unit) {
     val availability by OfflineStore.availability.collectAsState()
     val songs = DownloadMarks.done
     SettingsFoldCard(place, SettingsFold.Storage, "phone", "Storage",
@@ -270,12 +266,12 @@ private fun StorageFold(place: SettingsPlace, openSaved: () -> Unit, clearPlayed
             songs == 0L -> "No downloads yet"
             else -> "$songs ${if (songs == 1L) "download" else "downloads"}" +
                 if (DownloadMarks.bytesKnown) ", ${formatBytes(DownloadMarks.bytes)}" else ""
-        }) { StorageGroup(openSaved, clearPlayed, clear) }
+        }) { StorageGroup(model, openSaved, clearPlayed, clear) }
 }
 
 /** Downloads are kept across disconnecting, since offline is exactly when they are wanted. */
 @Composable
-private fun StorageGroup(openSaved: () -> Unit, clearPlayed: () -> Unit, clear: () -> Unit) {
+private fun StorageGroup(model: LibraryModel, openSaved: () -> Unit, clearPlayed: () -> Unit, clear: () -> Unit) {
     val context = LocalContext.current
     val availability by OfflineStore.availability.collectAsState()
     if(availability!=StorageAvailability.Ready || OfflineStore.current()==null) {
@@ -301,9 +297,11 @@ private fun StorageGroup(openSaved: () -> Unit, clearPlayed: () -> Unit, clear: 
     // choice can be turned off.
     val cardUnavailable = card == null && (store.card != null || onCard)
     val rows = if (card != null || cardUnavailable) 5 else 4
-    // Free space where new downloads go: the card's when they go there.
-    val cardFreeSpace = remember(card) { card?.let { runCatching { android.os.StatFs(it.path).availableBytes }.getOrNull() } }
-    StorageBar(if (DownloadMarks.bytesKnown && DownloadMarks.countsKnown && DownloadMarks.summary == DownloadSummaryStatus.Ready) DownloadMarks.bytes else 0L, used, if (onCard && cardFreeSpace != null) cardFreeSpace else free)
+    val cardFree = remember(card) { card?.let { runCatching { android.os.StatFs(it.path).availableBytes }.getOrDefault(0L) } }
+    val saved by model.savedLibrary.state.collectAsState()
+    // Nothing else reads the saved songs until one of their screens opens.
+    LaunchedEffect(model) { if (saved !is SavedLibraryState.Ready) model.refreshSaved() }
+    StorageBreakdown(saved, model.allTracks.takeIf { !model.offline }, model.endpoint?.origin, used, free, cardFree, context)
     SettingsGroup {
         SettingsRow(index = 0, count = rows, headline = "On this device",
             supporting = if (DownloadMarks.summary == DownloadSummaryStatus.Loading) "Loading totals…"
@@ -331,9 +329,8 @@ private fun StorageGroup(openSaved: () -> Unit, clearPlayed: () -> Unit, clear: 
             leading = rowIcon("download"))
         if (card != null) {
             val cardName = remember(card) { cardDescription(context, card) }
-            val cardFree = remember(card) { runCatching { android.os.StatFs(card.path).availableBytes }.getOrDefault(0L) }
             SettingsRow(index = 4, count = rows, headline = "Store on SD card", leading = rowIcon("sd-card"),
-                supporting = "$cardName · ${formatBytes(cardFree)} free",
+                supporting = "$cardName · ${formatBytes(cardFree ?: 0L)} free",
                 trailing = { Switch(checked = onCard, onCheckedChange = null) },
                 toggled = onCard, onToggle = { onCard = it; OfflineStore.setStoreOnCard(context, it) })
         } else if (cardUnavailable) {
@@ -368,48 +365,6 @@ private fun CacheMeter(used: Long, limit: Long) {
 }
 
 @Composable
-private fun StorageBar(downloads: Long, cache: Long, free: Long) {
-    val colors = MaterialTheme.colorScheme
-    val total = (downloads + cache + free).coerceAtLeast(1)
-    Surface(shape = RoundedCornerShape(GroupOuterCorner), color = rowGround(), modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
-            Row(verticalAlignment = Alignment.Bottom) {
-                Text("Muon uses ${formatBytes(downloads + cache)}", style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.weight(1f))
-                Text("${formatBytes(free)} free", style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-            }
-            Row(Modifier.padding(vertical = 12.dp).fillMaxWidth().height(10.dp).clip(RoundedCornerShape(5.dp))
-                .background(colors.surfaceVariant)) {
-                // Anything stored shows at least as a sliver: a few megabytes of a phone's gigabytes would
-                // otherwise draw nothing, and the bar would read as empty.
-                val downloadShare = storageShare(downloads, total)
-                val cacheShare = storageShare(cache, total)
-                if (downloadShare > 0f) Box(Modifier.fillMaxHeight().weight(downloadShare).background(colors.primary))
-                if (cacheShare > 0f) Box(Modifier.fillMaxHeight().weight(cacheShare).background(colors.primary.copy(alpha = 0.45f)))
-                val rest = 1f - downloadShare - cacheShare
-                if (rest > 0f) Spacer(Modifier.weight(rest))
-            }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Legend(colors.primary, "Downloads")
-                Legend(colors.primary.copy(alpha = 0.45f), "Played-song cache")
-                Legend(colors.surfaceVariant, "Free", outlined = true)
-            }
-        }
-    }
-}
-
-@Composable
-private fun Legend(color: Color, label: String, outlined: Boolean = false) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        // Free matches its card's own colour, so it is drawn with an outline to be seen at all.
-        Box(Modifier.size(10.dp).clip(RoundedCornerShape(5.dp)).background(color)
-            .then(if (outlined) Modifier.border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(5.dp)) else Modifier))
-        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = 6.dp))
-    }
-}
-
-@Composable
 private fun DiagnosticBuildBanner() {
     // A temporary debuggable test build (docs/ci.md). Error colours make it hard to miss, and the
     // words say what it is, so the warning never depends on colour; TalkBack reads it as one item.
@@ -431,7 +386,7 @@ internal fun CollapsingTitle(text: String) {
 }
 
 @Composable
-private fun rowGround(): Color = LocalRowGround.current ?: MaterialTheme.colorScheme.surfaceContainerHigh
+internal fun rowGround(): Color = LocalRowGround.current ?: MaterialTheme.colorScheme.surfaceContainerHigh
 
 @Composable
 internal fun SettingsGroup(content: @Composable ColumnScope.() -> Unit) =
@@ -571,7 +526,3 @@ internal fun PrivacyNote() {
 private fun appVersion(context: android.content.Context): String =
     runCatching { "Version " + context.packageManager.getPackageInfo(context.packageName, 0).versionName }
         .getOrDefault("Muon")
-
-/** A stored amount's share of the storage bar: its true share, but never less than a visible sliver. */
-internal fun storageShare(bytes: Long, total: Long): Float =
-    if (bytes <= 0 || total <= 0) 0f else maxOf(bytes.toFloat() / total, 0.015f).coerceAtMost(1f)
