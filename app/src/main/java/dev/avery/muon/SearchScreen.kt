@@ -165,12 +165,14 @@ private const val SEARCH_FADE_HOLD = 0.7f
 
 @Composable
 private fun ArtistAvatarRow(artists: List<LibraryArtist>, pictures: CoverSource?, openArtist: (LibraryArtist) -> Unit) {
+    val masks = rememberArtistMasks(80.dp)
     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items(artists, key = { it.key }, contentType = { "artist" }) { artist ->
+            val mask = masks.forArtist(artist.key)
             Column(Modifier.width(96.dp).clip(RoundedCornerShape(16.dp))
                 .clickable(onClickLabel = "Open artist") { openArtist(artist) }.padding(vertical = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
-                ArtistAvatar(artist, side = 80.dp, pictures = pictures, shape = artistShape(artist.key), covers = 1)
+                ArtistAvatar(artist, side = 80.dp, pictures = pictures, shape = mask.shape, covers = 1, mask = mask)
                 Text(artistLabel(artist.name), style = MaterialTheme.typography.labelLarge, maxLines = 1,
                     overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
                     modifier = Modifier.padding(top = 6.dp, start = 4.dp, end = 4.dp))
@@ -222,6 +224,7 @@ private fun SearchSuggestions(artists: List<LibraryArtist>, albums: List<Library
     openArtist: (LibraryArtist) -> Unit, openAlbum: (LibraryAlbum) -> Unit,
     recent: List<String>, again: (String) -> Unit, clearRecent: () -> Unit) {
     val suggestions = remember(artists, albums) { searchSuggestions(artists, albums) }
+    val masks = rememberArtistMasks(48.dp)
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp + LocalUnderBars.current)) {
         if (recent.isNotEmpty()) item(key = "recent", contentType = "recent") { RecentSearchChips(recent, again, clearRecent) }
         if (suggestions.isNotEmpty()) item(key = "label", contentType = "label") {
@@ -231,8 +234,9 @@ private fun SearchSuggestions(artists: List<LibraryArtist>, albums: List<Library
         items(suggestions, key = { it.fold({ a -> a.key }, { a -> a.key }) },
             contentType = { it.fold({ "artist" }, { "album" }) }) { suggestion ->
             suggestion.fold({ artist ->
+                val mask = masks.forArtist(artist.key)
                 ListItem(onClick = { openArtist(artist) },
-                    supportingContent = { Text("Artist") }, leadingContent = { ArtistAvatar(artist, side = 48.dp, pictures = pictures, shape = artistShape(artist.key), covers = 1) },
+                    supportingContent = { Text("Artist") }, leadingContent = { ArtistAvatar(artist, side = 48.dp, pictures = pictures, shape = mask.shape, covers = 1, mask = mask) },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.padding(horizontal = 8.dp)
