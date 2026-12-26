@@ -24,11 +24,7 @@ internal fun queueLength(durations: List<Long?>): QueueLength {
     var total = 0L
     var complete = true
     for (duration in durations) {
-        if (duration == null || duration <= 0) { complete = false; continue }
-        if (duration > Long.MAX_VALUE - total) {
-            total = Long.MAX_VALUE
-            complete = false // The representable total is only a lower bound.
-        } else total += duration
+        if (duration == null || duration <= 0) complete = false else total += duration
     }
     return QueueLength(total, complete)
 }
@@ -36,8 +32,7 @@ internal fun queueLength(durations: List<Long?>): QueueLength {
 internal fun queueSummary(count: Int, length: QueueLength): String {
     val songs = "$count ${if (count == 1) "song" else "songs"}"
     if (count == 0 || length.millis <= 0) return songs
-    // Divide before rounding: adding 30 seconds first can overflow.
-    val minutes = (length.millis / 60_000 + if (length.millis % 60_000 >= 30_000) 1 else 0).coerceAtLeast(1)
+    val minutes = ((length.millis + 30_000) / 60_000).coerceAtLeast(1)
     val time = if (minutes < 60) "$minutes ${if (minutes == 1L) "minute" else "minutes"}"
         else "${minutes / 60} ${if (minutes / 60 == 1L) "hour" else "hours"}" +
             (if (minutes % 60 > 0) " ${minutes % 60} min" else "")

@@ -327,14 +327,6 @@ private fun savedInventory(shelf: SavedShelf, downloads: () -> Sequence<Download
     projectSavedInventory(shelf, downloads, audio, played, ownsCover) { entries += it }
 }
 
-/** A removal disposition is not a failed scan or missing audio. Only omit the exact key the storage
- * identified; never turn an unrelated I/O error into a successful partial catalog. */
-private fun inventoryAudioState(audio: SavedAudio, key: String): SavedAudioState? =
-    try { audio.inspect(key) } catch (retired: SavedCopyRetired) {
-        if (retired.key != key) throw retired
-        null
-    }
-
 private fun projectSavedInventory(shelf: SavedShelf, downloads: () -> Sequence<Download>, audio: SavedAudio, played: PlayedClaims?,
     ownsCover: (String) -> Boolean, include: (SavedRef) -> Boolean = { true },
     checkpoint: () -> Unit = {}, emit: (SavedEntry) -> Unit) {
@@ -344,7 +336,7 @@ private fun projectSavedInventory(shelf: SavedShelf, downloads: () -> Sequence<D
         val key = keyOf(download)
         val ref = SavedRef.download(shelf, request.id, key) ?: continue
         if (!include(ref)) continue
-        val state = inventoryAudioState(audio, key) ?: continue
+        val state = audio.inspect(key)
         val (coverage, bytes) = state
         // Only a new save's own cover is shown, and only for the row it was fetched for (see DownloadArt).
         val newSave = request.id.startsWith(NEW_SAVE_PREFIX) && request.customCacheKey == request.id
@@ -360,7 +352,7 @@ private fun projectSavedInventory(shelf: SavedShelf, downloads: () -> Sequence<D
             checkpoint()
             val ref = SavedRef.played(key) ?: return true
             if (!include(ref)) return true
-            val state = inventoryAudioState(audio, key) ?: return true
+            val state = audio.inspect(key)
             val (coverage, bytes) = state
             if (coverage != SavedCoverage.Full) return true
             val metadata = state.metadata
@@ -368,7 +360,7 @@ private fun projectSavedInventory(shelf: SavedShelf, downloads: () -> Sequence<D
             val songData = metadata.get(SONG_METADATA, null as ByteArray?)
             emit(SavedEntry(ref, songData?.let(::decodeSavedSong),
                 savedOrigin(from), null, coverage, bytes, ownCover = ownsCover(key),
-                storedMetadataTooLarge = state.displayMetadataLimited || (songData != null && songData.size > TRACK_METADATA_MAX_BYTES),
+                storedMetadataTooLarge = songData != null && songData.size > TRACK_METADATA_MAX_BYTES,
                 addedMs = state.touchedMs))
             return true
         }

@@ -7,6 +7,7 @@ import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import androidx.media3.database.DatabaseProvider
+import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.NoOpCacheEvictor
@@ -97,7 +98,7 @@ internal fun prepareLegacyStorage(context: Context): OfflineStore.PreparedStorag
     check(Looper.myLooper() != Looper.getMainLooper()) { "Native storage preparation requires a worker" }
     deleteRetiredStorageFiles(context.noBackupFilesDir)
     val prefs = context.getSharedPreferences("storage", Context.MODE_PRIVATE)
-    val database = PreservingMediaDatabase(context)
+    val database = StandaloneDatabaseProvider(context)
     val limit = prefs.getLong("cacheLimit", DEFAULT_CACHE_LIMIT)
     val main = Handler(Looper.getMainLooper())
     val files = context.filesDir.canonicalFile
