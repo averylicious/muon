@@ -121,6 +121,34 @@ class DownloadSummaryTest {
         assertEquals(0, cardIndex.getCalls)
     }
 
+    @Test fun aSongSavedTwiceCountsOnceUntilItsLastCopyIsGone() {
+        val song = SavedSongKey("http://127.0.0.1:7814", 7L, "Title", "Artist", "Album", "Artist", "1", 200_000L)
+        store.record(DownloadStatus("saved/first", Download.STATE_COMPLETED, 3_000L, song))
+        store.record(DownloadStatus("saved/second", Download.STATE_COMPLETED, 2_000L, song))
+        store.record(DownloadStatus("saved/other", Download.STATE_COMPLETED, 1_000L, song.copy(title = "Title (Live)")))
+        store.record(DownloadStatus("saved/second", Download.STATE_COMPLETED, 2_000L, song))
+        assertEquals(2L, DownloadMarks.done)
+        assertEquals(6_000L, DownloadMarks.bytes)
+
+        store.removed(download("saved/first", Download.STATE_COMPLETED, 3_000L))
+        assertEquals(2L, DownloadMarks.done)
+        assertEquals(3_000L, DownloadMarks.bytes)
+
+        store.removed(download("saved/second", Download.STATE_COMPLETED, 2_000L))
+        assertEquals(1L, DownloadMarks.done)
+        assertEquals(1_000L, DownloadMarks.bytes)
+    }
+
+    @Test fun aFinishedDownloadsStatusNamesItsSong() {
+        val track = TauonTrack(7L, "Title", "Artist", "Album", 200_000L, playable = true, hasLyrics = false,
+            albumArtist = "Artist", trackNumber = "1")
+        val request = DownloadRequest.Builder("saved/first", Uri.parse("http://127.0.0.1:7814/api1/file/7"))
+            .setData(encodeSong(track)).build()
+        val status = DownloadStatus.of(Download(request, Download.STATE_COMPLETED, 1L, 1L, 1L,
+            Download.STOP_REASON_NONE, Download.FAILURE_REASON_NONE))
+        assertEquals(SavedSongKey.of("http://127.0.0.1:7814", track), status.song)
+    }
+
     @Test fun removedReadsCardOnceAndProtectsSameIdAndUnreadableRows() {
         val sharedComplete = "saved/both-complete"
         val sharedUnfinished = "saved/card-unfinished"

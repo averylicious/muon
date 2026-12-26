@@ -63,9 +63,11 @@ internal class Shelf(val cache: SimpleCache, val manager: DownloadManager,
  * Holds no reference to the row it was read from, so a status waiting to be published does not keep the
  * row's request, URI or stored song record alive.
  */
-internal data class DownloadStatus(val id: String, val state: Int, val bytesDownloaded: Long) {
+internal data class DownloadStatus(val id: String, val state: Int, val bytesDownloaded: Long,
+    val song: SavedSongKey? = null) {
     companion object {
-        fun of(download: Download) = DownloadStatus(download.request.id, download.state, download.bytesDownloaded)
+        fun of(download: Download) = DownloadStatus(download.request.id, download.state, download.bytesDownloaded,
+            download.songKey())
     }
 }
 
@@ -179,24 +181,36 @@ internal fun bindPreparedStorage(
         return Shelf(cache, manager, prepared.service, prepared.present)
     }
     val phone = shelf(ready.phone)
-    // Completed request IDs and their sizes; application looper only.
-    val completed = HashMap<String, Long>()
+    // Completed rows by request ID; application looper only.
+    val completed = HashMap<String, DownloadStatus>()
+    // How many completed rows each song has. A row without readable details counts as its own song.
+    val copies = HashMap<Any, Int>()
     var totalBytes = 0L
+    fun forget(id: String) {
+        val row = completed.remove(id) ?: return
+        totalBytes -= row.bytesDownloaded
+        val song = row.song ?: id
+        val left = copies.getValue(song) - 1
+        if (left == 0) copies.remove(song) else copies[song] = left
+    }
     fun publish() {
-        DownloadMarks.done = completed.size.toLong()
+        DownloadMarks.done = copies.size.toLong()
         DownloadMarks.bytes = totalBytes
     }
     fun record(download: DownloadStatus) {
         val id = download.id
         DownloadMarks.revision++
         if (download.state == Download.STATE_COMPLETED) {
-            val previous = completed.put(id, download.bytesDownloaded)
-            totalBytes += download.bytesDownloaded - (previous ?: 0L)
+            forget(id)
+            completed[id] = download
+            totalBytes += download.bytesDownloaded
+            val song = download.song ?: id
+            copies[song] = (copies[song] ?: 0) + 1
         } else {
             if (id !in completed) return
             // An older same-ID row on the other shelf can still hold it complete: it stays downloaded.
             if (listOfNotNull(phone, OfflineStore.current()?.card).any { it.completed(id) }) return
-            completed.remove(id)?.let { totalBytes -= it }
+            forget(id)
         }
         // No cover is fetched here for an older download: one fetched now by its track number could
         // be another song's. A new save fetches its own when it is asked for (see [OfflineStore.add]).
@@ -216,7 +230,7 @@ internal fun bindPreparedStorage(
             artwork.remove(id)
             lyricsWork.remove(id)
         }
-        completed.remove(id)?.let { totalBytes -= it }
+        forget(id)
         publish()
     }
     val made = OfflineStore.Store(
