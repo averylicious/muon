@@ -6,7 +6,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -83,10 +82,11 @@ internal fun BestMatchCard(match: SearchMatch, pictures: CoverSource?, canPlay: 
     }
     CoverTheme(cover) {
         val colors = MaterialTheme.colorScheme
+        val mask = rememberArtistMask(key, 128.dp)
         Surface(onClick = open, shape = RoundedCornerShape(30.dp), color = colors.primaryContainer, contentColor = colors.onPrimaryContainer,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).semantics { onClick(label = opens) { open(); true } }) {
             Box(Modifier.heightIn(min = 92.dp)) {
-                Artwork(cover, Modifier.align(Alignment.CenterEnd).requiredSize(128.dp).offset(x = 22.dp).clip(artistShape(key)).clearAndSetSemantics {})
+                Artwork(cover, Modifier.align(Alignment.CenterEnd).requiredSize(128.dp).offset(x = 22.dp).clearAndSetSemantics {}, mask = mask)
                 Row(Modifier.fillMaxWidth().align(Alignment.CenterStart).padding(start = 18.dp, end = 116.dp, top = 12.dp, bottom = 12.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f).padding(end = 12.dp)) {
@@ -105,12 +105,13 @@ internal class SearchShortcut(val title: String, val detail: String, val covers:
 
 @Composable
 internal fun SearchShortcuts(shortcuts: List<SearchShortcut>) {
+    val masks = rememberArtistMasks(58.dp)
     BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
         val columns = playlistColumns(maxWidth.value, LocalDensity.current.fontScale)
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             shortcuts.chunked(columns).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    row.forEach { ShortcutCard(it, Modifier.weight(1f)) }
+                    row.forEach { ShortcutCard(it, masks, Modifier.weight(1f)) }
                     if (row.size < columns) Spacer(Modifier.weight((columns - row.size).toFloat()))
                 }
             }
@@ -119,14 +120,14 @@ internal fun SearchShortcuts(shortcuts: List<SearchShortcut>) {
 }
 
 @Composable
-private fun ShortcutCard(shortcut: SearchShortcut, modifier: Modifier) {
+private fun ShortcutCard(shortcut: SearchShortcut, masks: List<ShapeMask>, modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
     Surface(onClick = shortcut.go, shape = RoundedCornerShape(28.dp), color = colors.surfaceContainerHigh, modifier = modifier) {
         Box(Modifier.heightIn(min = 118.dp)) {
             // From the front one, at the end, backwards.
             Box(Modifier.align(Alignment.BottomEnd).padding(end = 8.dp).offset(y = 8.dp).clearAndSetSemantics {}) {
                 shortcut.covers.take(3).forEachIndexed { i, cover ->
-                    Artwork(cover, Modifier.align(Alignment.BottomEnd).padding(end = 36.dp * i).size(58.dp).clip(artistShape(cover)))
+                    Artwork(cover, Modifier.align(Alignment.BottomEnd).padding(end = 36.dp * i).size(58.dp), mask = masks.forArtist(cover))
                 }
             }
             Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 62.dp)) {
