@@ -2,9 +2,8 @@ package dev.avery.muon
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -17,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -69,25 +69,30 @@ private const val LENS_SATURATION = 2f
 internal fun BoxScope.AlphabetScroller(indicator: ScrollIndicator, count: Int, section: (Int) -> String) {
     val active by remember(indicator) { derivedStateOf { indicator.held || indicator.shown.value > 0.01f } }
     if (!active || count <= 0) return
-    BoxWithConstraints(Modifier.matchParentSize()) {
-        val density = LocalDensity.current
-        val height = constraints.maxHeight.toFloat()
-        val margin = with(density) { INDICATOR_MARGIN.toPx() }
-        val minLength = with(density) { SCROLLER_MIN_LENGTH.toPx() }
-        val touch = with(density) { SCROLLER_TOUCH.toPx() }
-        var frozenCenter by remember { mutableStateOf<Float?>(null) }
-        var letter by remember { mutableStateOf("") }
-        val haptics = LocalHapticFeedback.current
-        // The gesture outlives the composition that started it: a rotation changes the height, and a
-        // refresh the rows, while a finger may be down.
-        val currentHeight by rememberUpdatedState(height)
-        val currentCount by rememberUpdatedState(count)
-        val currentSection by rememberUpdatedState(section)
-        fun center(h: Float): Float? = indicator.thumb(h, margin, minLength)?.let { margin + it.start + it.length / 2 }
-        val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-        val end = if (rtl) Alignment.TopStart else Alignment.TopEnd
+    val density = LocalDensity.current
+    val margin = with(density) { INDICATOR_MARGIN.toPx() }
+    val minLength = with(density) { SCROLLER_MIN_LENGTH.toPx() }
+    val touch = with(density) { SCROLLER_TOUCH.toPx() }
+    val heightHolder = remember { FloatArray(1) }
+    var frozenCenter by remember { mutableStateOf<Float?>(null) }
+    var letter by remember { mutableStateOf("") }
+    val haptics = LocalHapticFeedback.current
+    val currentCount by rememberUpdatedState(count)
+    val currentSection by rememberUpdatedState(section)
+    fun center(h: Float): Float? = indicator.thumb(h, margin, minLength)?.let { margin + it.start + it.length / 2 }
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val end = if (rtl) Alignment.TopStart else Alignment.TopEnd
+    // Measured directly instead of BoxWithConstraints so greeting-fold height changes skip subcomposition.
+    Box(Modifier.matchParentSize().layout { measurable, constraints ->
+        heightHolder[0] = constraints.maxHeight.toFloat()
+        val placed = measurable.measure(constraints)
+        layout(placed.width, placed.height) { placed.place(0, 0) }
+    }) {
         Box(Modifier.align(end)
-            .offset { IntOffset(0, scrollerOffset(frozenCenter ?: center(height) ?: 0f, touch, height).roundToInt()) }
+            .offset {
+                val h = heightHolder[0]
+                IntOffset(0, scrollerOffset(frozenCenter ?: center(h) ?: 0f, touch, h).roundToInt())
+            }
             .size(SCROLLER_TOUCH)
             .clearAndSetSemantics {}
             .pointerInput(indicator) {
@@ -95,7 +100,7 @@ internal fun BoxScope.AlphabetScroller(indicator: ScrollIndicator, count: Int, s
                 fun release() { indicator.held = false; indicator.dragFraction = null; frozenCenter = null }
                 detectVerticalDragGestures(
                     onDragStart = {
-                        val h = currentHeight
+                        val h = heightHolder[0]
                         val thumb = indicator.thumb(h, margin, minLength)
                         val range = (h - 2 * margin - (thumb?.length ?: 0f)).coerceAtLeast(1f)
                         fraction = ((thumb?.start ?: 0f) / range).coerceIn(0f, 1f)
@@ -108,7 +113,7 @@ internal fun BoxScope.AlphabetScroller(indicator: ScrollIndicator, count: Int, s
                     onDragCancel = { release() },
                 ) { change, dy ->
                     change.consume()
-                    val h = currentHeight
+                    val h = heightHolder[0]
                     val thumb = indicator.thumb(h, margin, minLength)
                     val range = (h - 2 * margin - (thumb?.length ?: 0f)).coerceAtLeast(1f)
                     fraction = (fraction + dy / range).coerceIn(0f, 1f)
@@ -132,8 +137,9 @@ internal fun BoxScope.AlphabetScroller(indicator: ScrollIndicator, count: Int, s
             val gap = with(density) { (SCROLLER_TOUCH + 8.dp).toPx() }
             Box(Modifier.align(end)
                 .offset {
+                    val h = heightHolder[0]
                     val x = if (end == Alignment.TopStart) gap else -gap
-                    IntOffset(x.roundToInt(), scrollerOffset(center(height) ?: 0f, bubble, height).roundToInt())
+                    IntOffset(x.roundToInt(), scrollerOffset(center(h) ?: 0f, bubble, h).roundToInt())
                 }
                 .size(BUBBLE)
                 .backdropBlur(BlurRadiusSpec.uniform(LENS_BLUR), CircleShape, enabled = look == GlassLook.Glass, saturation = LENS_SATURATION)

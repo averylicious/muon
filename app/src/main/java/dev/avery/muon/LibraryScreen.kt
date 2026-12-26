@@ -283,22 +283,31 @@ internal fun <T> OrderButton(options: List<T>, current: T, label: (T) -> String,
 @Composable
 internal fun PlaylistsView(playlists: List<TauonPlaylist>, loading: Boolean, state: LazyListState, tracks: Map<String, List<TauonTrack>>,
     endpoint: ServerEndpoint?, canPlay: Boolean, play: (TauonPlaylist, List<TauonTrack>) -> Unit, open: (String) -> Unit) {
-    val listed = playlists.filter { it.count > 0 }
+    val listed = remember(playlists) { playlists.filter { it.count > 0 } }
     if (listed.isEmpty()) EmptyMessageList(
         if (loading) "Loading playlists…" else "No playlists yet. Add one in Tauon, then refresh.")
+    // Isolate maxWidth so greeting-fold height changes skip recomposing the list.
     else BoxWithConstraints(Modifier.fillMaxSize()) {
-        val columns = playlistColumns(maxWidth.value - 2 * PLAYLIST_TILE_INSET.value, LocalDensity.current.fontScale)
-        LazyColumn(Modifier.fillMaxSize().scrollIndicator(rememberScrollIndicator(state),
-            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f), bottomInset = LocalUnderBars.current), state = state,
-            contentPadding = PaddingValues(start = PLAYLIST_TILE_INSET, end = PLAYLIST_TILE_INSET, top = 10.dp, bottom = 12.dp + LocalUnderBars.current)) {
-            itemsIndexed(listed.chunked(columns), key = { _, row -> row.first().id }, contentType = { _, _ -> "playlists" }) { i, row ->
-                Row(Modifier.fillMaxWidth().then(arriving(state, i))) {
-                    row.forEach { playlist ->
-                        val songs = tracks[playlist.id].orEmpty()
-                        PlaylistTile(playlist, songs, endpoint, canPlay && songs.any { it.playable }, Modifier.weight(1f), { play(playlist, songs) }) { open(playlist.id) }
-                    }
-                    if (row.size < columns) Spacer(Modifier.weight((columns - row.size).toFloat()))
+        PlaylistsContent(maxWidth, listed, state, tracks, endpoint, canPlay, play, open)
+    }
+}
+
+@Composable
+private fun PlaylistsContent(maxWidth: Dp, listed: List<TauonPlaylist>, state: LazyListState,
+    tracks: Map<String, List<TauonTrack>>, endpoint: ServerEndpoint?, canPlay: Boolean,
+    play: (TauonPlaylist, List<TauonTrack>) -> Unit, open: (String) -> Unit) {
+    val columns = playlistColumns(maxWidth.value - 2 * PLAYLIST_TILE_INSET.value, LocalDensity.current.fontScale)
+    val rows = remember(listed, columns) { listed.chunked(columns) }
+    LazyColumn(Modifier.fillMaxSize().scrollIndicator(rememberScrollIndicator(state),
+        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f), bottomInset = LocalUnderBars.current), state = state,
+        contentPadding = PaddingValues(start = PLAYLIST_TILE_INSET, end = PLAYLIST_TILE_INSET, top = 10.dp, bottom = 12.dp + LocalUnderBars.current)) {
+        itemsIndexed(rows, key = { _, row -> row.first().id }, contentType = { _, _ -> "playlists" }) { i, row ->
+            Row(Modifier.fillMaxWidth().then(arriving(state, i))) {
+                row.forEach { playlist ->
+                    val songs = tracks[playlist.id].orEmpty()
+                    PlaylistTile(playlist, songs, endpoint, canPlay && songs.any { it.playable }, Modifier.weight(1f), { play(playlist, songs) }) { open(playlist.id) }
                 }
+                if (row.size < columns) Spacer(Modifier.weight((columns - row.size).toFloat()))
             }
         }
     }
@@ -367,36 +376,44 @@ internal fun artistShape(key: String): Shape = artistShapes().ofArtist(key)
 @Composable
 internal fun <A : Any> ArtistTiles(artists: List<A>, key: (A) -> String, name: (A) -> String, songs: (A) -> Int, state: LazyListState,
     podium: Boolean, picture: @Composable (A, Dp, ShapeMask) -> Unit, leadItems: Int = 0, lead: LazyListScope.() -> Unit = {}, open: (A) -> Unit) {
+    // Isolate maxWidth so greeting-fold height changes skip recomposing the list.
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        ArtistTilesContent(maxWidth, artists, key, name, songs, state, podium, picture, leadItems, lead, open)
+    }
+}
+
+@Composable
+private fun <A : Any> ArtistTilesContent(maxWidth: Dp, artists: List<A>, key: (A) -> String, name: (A) -> String, songs: (A) -> Int,
+    state: LazyListState, podium: Boolean, picture: @Composable (A, Dp, ShapeMask) -> Unit,
+    leadItems: Int, lead: LazyListScope.() -> Unit, open: (A) -> Unit) {
     val shapes = artistShapes()
     val density = LocalDensity.current
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val width = maxWidth - ARTIST_TILE_INSET * 2
-        val columns = artistColumns(width.value, density.fontScale)
-        val tiers = remember(artists, podium, columns) { artistTiers(artists, podium, columns) }
-        val starts = remember(tiers) { rowStarts(tiers.map { it.size }) }
-        KeepPlace(state, leadItems, starts, columns.rest)
-        // Shared by every tile of a size, so scrolling draws no shapes.
-        val masks = remember(shapes, width, columns, density) {
-            listOf(columns.first, columns.second, columns.rest).map { across ->
-                val side = with(density) { (width / across - ARTIST_TILE_INSET * 2).roundToPx() }
-                shapes.map { ShapeMask(it, side) }
-            }
+    val width = maxWidth - ARTIST_TILE_INSET * 2
+    val columns = artistColumns(width.value, density.fontScale)
+    val tiers = remember(artists, podium, columns) { artistTiers(artists, podium, columns) }
+    val starts = remember(tiers) { rowStarts(tiers.map { it.size }) }
+    KeepPlace(state, leadItems, starts, columns.rest)
+    // Shared by every tile of a size, so scrolling draws no shapes.
+    val masks = remember(shapes, width, columns, density) {
+        listOf(columns.first, columns.second, columns.rest).map { across ->
+            val side = with(density) { (width / across - ARTIST_TILE_INSET * 2).roundToPx() }
+            shapes.map { ShapeMask(it, side) }
         }
-        LazyColumn(Modifier.fillMaxSize().scrollIndicator(rememberScrollIndicator(state),
-            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f), bottomInset = LocalUnderBars.current), state = state,
-            contentPadding = PaddingValues(start = ARTIST_TILE_INSET, end = ARTIST_TILE_INSET, bottom = 12.dp + LocalUnderBars.current)) {
-            lead()
-            itemsIndexed(tiers, key = { _, tier -> "artists:" + key(tier.first()) },
-                contentType = { i, _ -> if (podium) minOf(i, 2) else 1 }) { i, tier ->
-                val rank = if (podium) minOf(i, 2) else 1
-                val across = when (rank) { 0 -> columns.first; 1 -> columns.second; else -> columns.rest }
-                val cell = width / across
-                // An unfinished row stands in the middle, as the rows above do.
-                Row(Modifier.fillMaxWidth().then(arriving(state, leadItems + i)), horizontalArrangement = Arrangement.Center) {
-                    tier.forEach { artist ->
-                        ArtistTile(name(artist), songs(artist), rank, flightWords(artistPictureKey(key(artist))), Modifier.width(cell), { open(artist) }) {
-                            picture(artist, cell - ARTIST_TILE_INSET * 2, masks[rank].ofArtist(key(artist)))
-                        }
+    }
+    LazyColumn(Modifier.fillMaxSize().scrollIndicator(rememberScrollIndicator(state),
+        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f), bottomInset = LocalUnderBars.current), state = state,
+        contentPadding = PaddingValues(start = ARTIST_TILE_INSET, end = ARTIST_TILE_INSET, bottom = 12.dp + LocalUnderBars.current)) {
+        lead()
+        itemsIndexed(tiers, key = { _, tier -> "artists:" + key(tier.first()) },
+            contentType = { i, _ -> if (podium) minOf(i, 2) else 1 }) { i, tier ->
+            val rank = if (podium) minOf(i, 2) else 1
+            val across = when (rank) { 0 -> columns.first; 1 -> columns.second; else -> columns.rest }
+            val cell = width / across
+            // An unfinished row stands in the middle, as the rows above do.
+            Row(Modifier.fillMaxWidth().then(arriving(state, leadItems + i)), horizontalArrangement = Arrangement.Center) {
+                tier.forEach { artist ->
+                    ArtistTile(name(artist), songs(artist), rank, flightWords(artistPictureKey(key(artist))), Modifier.width(cell), { open(artist) }) {
+                        picture(artist, cell - ARTIST_TILE_INSET * 2, masks[rank].ofArtist(key(artist)))
                     }
                 }
             }
