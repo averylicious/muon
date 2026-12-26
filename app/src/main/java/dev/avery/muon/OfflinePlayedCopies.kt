@@ -24,7 +24,8 @@ internal fun copyPlayedCopy(id: String, song: ByteArray?, lyrics: Boolean = fals
             val origin = id.substringBeforeLast('/')
             val number = id.substringAfterLast('/')
             val endpoint = ServerEndpoint.parse(origin)
-            val songKey = readableSavedSong(song)?.let(SavedSongKey::of)
+            val details = readableSavedSong(song)
+            val songKey = details?.let(SavedSongKey::of)
             if (songKey in activeOrCompleteDownloadKeys(store.shelves)) return@runCatching
             fun extras(key: String) =
                 store.playedExtras?.queue(key, endpoint.url("/api1/pic/medium/$number"), id.takeIf { lyrics })
@@ -47,7 +48,8 @@ internal fun copyPlayedCopy(id: String, song: ByteArray?, lyrics: Boolean = fals
                 ContentMetadataMutations().set(SONG_METADATA, song).set(SAVED_FROM_METADATA, id),
             )
             val source = CacheDataSource.Factory().setCache(store.phoneCache)
-                .setUpstreamDataSourceFactory(upstream).createDataSourceForDownloading()
+                .setUpstreamDataSourceFactory { WholeSongSource(upstream.createDataSource(), details?.durationMs ?: 0L) }
+                .createDataSourceForDownloading()
             // The key was made for this copy alone, so nothing else owns what a failure removes.
             copyPlayedWithinLimit(
                 source,
