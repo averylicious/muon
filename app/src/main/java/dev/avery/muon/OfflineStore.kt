@@ -1,3 +1,5 @@
+@file:androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+
 package dev.avery.muon
 
 import android.content.Context
@@ -48,7 +50,6 @@ internal fun saveResultMessage(queued: Int, alreadySaved: Int, extraSuffix: Stri
     else -> ""
 }
 
-@androidx.annotation.OptIn(UnstableApi::class)
 private val ACTIVE_OR_COMPLETE_DOWNLOAD_STATES = intArrayOf(
     Download.STATE_COMPLETED,
     Download.STATE_QUEUED,
@@ -57,7 +58,6 @@ private val ACTIVE_OR_COMPLETE_DOWNLOAD_STATES = intArrayOf(
 )
 
 /** Song keys that already have a finished or running download on an available shelf. Off the main thread. */
-@androidx.annotation.OptIn(UnstableApi::class)
 internal fun activeOrCompleteDownloadKeys(shelves: List<Shelf>): Set<SavedSongKey> {
     val keys = HashSet<SavedSongKey>()
     for (shelf in availableShelves(shelves)) {
@@ -73,7 +73,6 @@ internal fun activeOrCompleteDownloadKeys(shelves: List<Shelf>): Set<SavedSongKe
 }
 
 /** Whether [target] already has a finished or running download on an available shelf. Off the main thread. */
-@androidx.annotation.OptIn(UnstableApi::class)
 internal fun hasActiveOrCompleteDownload(shelves: List<Shelf>, target: SavedSongKey): Boolean {
     for (shelf in availableShelves(shelves)) {
         if (target in shelf.snapshotPendingKeys()) return true
