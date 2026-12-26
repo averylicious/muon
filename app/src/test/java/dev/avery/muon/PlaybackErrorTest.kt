@@ -136,6 +136,32 @@ class PlaybackErrorTest {
         assertTrue(restoreAfterBoundary.remainingOriginals.isEmpty())
     }
 
+    @Test fun savedCopiesAndStreamsTakeTheSamePlacesInTheShuffle() {
+        val origin = "http://192.168.100.69:7814"
+        val tracks = List(8) { track(it + 1L) }
+        // The playing song is the last in the list, and two songs have no copy.
+        val copies = completeSavedByLiveId(tracks.filter { it.id !in setOf(3L, 6L) }
+            .map { savedEntry("saved/${it.id}", origin, it, SavedSource.Download, complete = true, addedMs = 1L) })
+        val order = listOf(3, 6, 1, 7, 0, 5, 2, 4)
+        val player = androidx.media3.exoplayer.ExoPlayer.Builder(org.robolectric.RuntimeEnvironment.getApplication()).build()
+        try {
+            player.setMediaItems(tracks.map { it.mediaItem(ServerEndpoint.parse(origin)) }, 7, 0L)
+            player.shuffleModeEnabled = true
+            player.setShuffleOrder(QueueShuffleOrder.restored(order))
+            fun items() = List(player.mediaItemCount) { player.getMediaItemAt(it) }
+
+            val plan = planQueueSwitchToSaved(items(), copies)
+            applyQueueSwitchToSaved(player, player.currentMediaItemIndex, 0L, plan)
+            assertEquals(6, items().count { isSavedHandle(it.mediaId) })
+            assertEquals(order, queueShuffledOrder(player))
+
+            val back = planQueueRestoreToStreams(items(), player.currentMediaItemIndex, plan.originalsByOccurrence)
+            applyQueueReplacementBatches(player, batchQueueReplacements(back.replacements))
+            assertEquals(1, items().count { isSavedHandle(it.mediaId) })
+            assertEquals(order, queueShuffledOrder(player))
+        } finally { player.release() }
+    }
+
     @Test fun aSavedCopyNeverStandsInForAnotherSongUnderItsReusedNumber() {
         val origin = "http://192.168.100.69:7814"
         val live = track(1).copy(title = "Another song").mediaItem(ServerEndpoint.parse(origin))

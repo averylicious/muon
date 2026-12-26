@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -130,6 +131,14 @@ internal class SavedLibrary(private val scope: CoroutineScope, private val worke
     fun refresh(quiet: Boolean = false): Long {
         start()
         return requests.updateAndGet { Request(it.revision + 1, quiet) }.revision
+    }
+
+    /** Takes a copy being deleted off the list now. The read that follows brings it back if it couldn't be deleted. */
+    fun deleting(entry: SavedEntry) {
+        published.update { state ->
+            if (state is SavedLibraryState.Ready) state.copy(items = state.items.filter { it.ref != entry.ref }) else state
+        }
+        refresh(quiet = true)
     }
 
     /** Reads now and returns the state once that read, or a newer one, has finished. */

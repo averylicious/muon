@@ -60,6 +60,18 @@ class QueueShuffleOrderTest {
         assertEquals(start.order().filter { it !in 2 until 4 }.map { if (it >= 4) it - 2 else it }, played)
     }
 
+    @Test fun replacedSongsKeepTheirPlaces() {
+        val start = QueueShuffleOrder.startingWith(8, 3, Random(6))
+        for ((from, to) in listOf(0 to 3, 4 to 8, 7 to 8, 0 to 8)) {
+            // Media3's replaceMediaItems: insert after the range, then remove the range.
+            assertEquals("$from until $to", start.order(), order(start.cloneAndInsert(to, to - from).cloneAndRemove(from, to)))
+        }
+        // More songs than were removed: not a replacement, so the new ones follow the song before them.
+        val longer = order(start.cloneAndInsert(3, 2).cloneAndRemove(2, 3))
+        assertEquals(listOf(2, 3), longer.dropWhile { it != 2 }.take(2))
+        assertEquals((0 until 9).toSet(), longer.toSet())
+    }
+
     @Test fun aMoveCarriesEachSongsPlaceWithIt() {
         val start = QueueShuffleOrder.startingWith(5, 1, Random(9))
         // Queue [a b c d e] becomes [a c d b e]: b (1) moved to index 3.

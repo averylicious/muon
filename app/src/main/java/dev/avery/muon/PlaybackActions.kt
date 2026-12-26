@@ -83,7 +83,11 @@ internal fun rememberPlaybackActions(
         applySavedQueue(plan)
     }
 
-    fun removeSaved(entry: SavedEntry) = OfflineStore.removeSaved(context, entry.allRefs)
+    fun removeSaved(entry: SavedEntry) {
+        // Off the list first: a queue made from a list that still shows it would be refused.
+        model.savedLibrary.deleting(entry)
+        OfflineStore.removeSaved(context, entry.allRefs)
+    }
 
     // Retry save matches each copy to the live library first (SavedRetry.kt), so it needs that library loaded.
     val retryEndpoint by rememberUpdatedState(model.endpoint.takeIf { !model.offline })
