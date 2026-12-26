@@ -67,14 +67,14 @@ private const val SAVE_PROGRESS_POLL_MS = 1_000L
  * Every copy plays only from here, with no network: Muon can't tell whether a copy is still the song
  * Tauon has under the number it was saved from. Search, filter and sort pick the rows shown; a tap, Play
  * and Shuffle queue exactly those rows.
- * [retryBlocker] says why Retry save can't start for a copy from that origin (null: any), or null when it can.
+ * [retryBlocker] says why Retry save can't start, or null when it can.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun SavedCopies(library: SavedLibraryState, current: String?, playing: () -> Boolean, ready: Boolean, offline: Boolean,
     cardUnavailable: Boolean, play: (shown: List<SavedEntry>, SavedEntry) -> Unit,
     playAll: (shown: List<SavedEntry>, shuffle: Boolean) -> Unit, remove: (SavedEntry) -> Unit, refresh: () -> Unit,
-    back: (() -> Unit)? = null, retryBlocker: (from: String?) -> String? = { RetryMatch.Blocked.NeedsTauon.reason },
+    back: (() -> Unit)? = null, retryBlocker: () -> String? = { RETRY_NEEDS_TAUON },
     retry: (List<SavedEntry>) -> Unit = {}) {
     val colors = MaterialTheme.colorScheme
     val scroll = rememberLazyListState()
@@ -107,7 +107,7 @@ internal fun SavedCopies(library: SavedLibraryState, current: String?, playing: 
     fun LazyItemScope.row(entry: SavedEntry, index: Int, size: Int) {
         val isCurrent = current == entry.ref.handle
         SavedRow(entry, isCurrent, if (isCurrent) playing() else false, ready, groupPlace(index, size),
-            progress = progress[entry.ref.requestId], retryBlocked = retryBlocker(entry.from),
+            progress = progress[entry.ref.requestId], retryBlocked = retryBlocker(),
             retry = if (entry.canRetry) ({ retry(listOf(entry)) }) else null,
             open = { details = entry }, play = { play(shown, entry) },
             modifier = Modifier.animateItem(fadeInSpec = motionMedium(), placementSpec = motionSpatial(), fadeOutSpec = motionShort()))
@@ -204,22 +204,20 @@ internal fun LazyListScope.savedNotices(library: SavedLibraryState, cardUnavaila
     val retryable = items.filter { it.canRetry }
     val banner = retryBannerText(retryable) ?: return
     item(key = "retry-all") {
-        val eligible = retryable.filter { actions.retryBlocker(it.from) == null }
-        val blocker = actions.retryBlocker(null) ?: if (eligible.isEmpty()) RetryMatch.Blocked.OtherServer.reason else null
-        RetryAllNotice(banner, blocker) { actions.retry(eligible) }
+        RetryAllNotice(banner, actions.retryBlocker()) { actions.retry(retryable) }
     }
 }
 
 /** A copy's details, and the question its Delete asks. [readable] is false when the list could not be read, so nothing is deleted. */
 @Composable
 internal fun SavedCopySheets(details: SavedEntry?, current: String?, playing: () -> Boolean, ready: Boolean, readable: Boolean,
-    progress: Map<String, ActiveDownloadProgress>, retryBlocker: (from: String?) -> String?, dismiss: () -> Unit,
+    progress: Map<String, ActiveDownloadProgress>, retryBlocker: () -> String?, dismiss: () -> Unit,
     play: (SavedEntry) -> Unit, remove: (SavedEntry) -> Unit, retry: (SavedEntry) -> Unit) {
     var confirm by remember { mutableStateOf<SavedEntry?>(null) }
     details?.let { entry ->
         val isCurrent = current == entry.ref.handle
         SavedDetailsSheet(entry, if (isCurrent) playing() else null, canPlay = ready && entry.complete, canDelete = readable,
-            progress = progress[entry.ref.requestId], retryBlocked = retryBlocker(entry.from),
+            progress = progress[entry.ref.requestId], retryBlocked = retryBlocker(),
             dismiss = dismiss, play = { play(entry) }, delete = { if (readable) confirm = entry }, retry = { retry(entry) })
     }
     confirm?.let { entry ->
@@ -571,15 +569,15 @@ private fun SavedDetailsSheet(entry: SavedEntry, playing: Boolean?, canPlay: Boo
                 Fact("info", "Plays from", "This device only", "Not matched to Tauon's live library")
                 entry.statusText(playing, progress)?.let {
                     Fact(statusIcon(entry, playing), "Status", it,
-                        if (entry.canRetry) retryBlocked ?: "Starts over from Tauon as it is now" else null)
+                        if (entry.canRetry && playing == null) retryBlocked ?: "Starts over from Tauon as it is now" else null)
                 }
             }
-            Row(Modifier.padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 24.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(Modifier.padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 24.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (entry.complete || !entry.canRetry) Button(enabled = canPlay, onClick = { choose(play) }) {
+                    MuonIcon("play", Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Play")
+                }
                 if (entry.canRetry) Button(enabled = retryBlocked == null, onClick = { choose(retry) }) {
                     MuonIcon("refresh", Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Retry save")
-                }
-                else Button(enabled = canPlay, onClick = { choose(play) }) {
-                    MuonIcon("play", Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Play")
                 }
                 OutlinedButton(enabled = canDelete, onClick = { choose(delete) }) {
                     MuonIcon("delete", Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Delete")

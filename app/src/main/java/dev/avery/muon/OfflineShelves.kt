@@ -35,11 +35,11 @@ internal class Shelf(val cache: SimpleCache, val manager: DownloadManager,
         present: () -> Boolean = { true }) : this(cache, manager, service, LegacySavedAudio(cache), present)
 
     // Save IDs handed to the manager and not yet reported back by onDownloadChanged, with their song key.
-    private val pendingAdds = HashMap<String, SavedSongKey?>()
-    fun trackPendingAdds(entries: Map<String, SavedSongKey?>) = synchronized(pendingAdds) { pendingAdds.putAll(entries) }
+    private val pendingAdds = HashMap<String, SavedSongKey>()
+    fun trackPendingAdds(entries: Map<String, SavedSongKey>) = synchronized(pendingAdds) { pendingAdds.putAll(entries) }
     fun clearPendingAdd(id: String) = synchronized(pendingAdds) { pendingAdds.remove(id) }
     fun snapshotPendingAdds(): List<String> = synchronized(pendingAdds) { pendingAdds.keys.toList() }
-    fun snapshotPendingKeys(): Set<SavedSongKey> = synchronized(pendingAdds) { pendingAdds.values.filterNotNull().toSet() }
+    fun snapshotPendingKeys(): Set<SavedSongKey> = synchronized(pendingAdds) { pendingAdds.values.toSet() }
 
     /**
      * No cache is read or written at all, so no kept copy, even one whose key is exactly the live address,
@@ -213,7 +213,7 @@ internal fun bindPreparedStorage(
             forget(id)
         }
         // No cover is fetched here for an older download: one fetched now by its track number could
-        // be another song's. A new save fetches its own when it is asked for (see [OfflineStore.add]).
+        // be another song's. A new save fetches its own when it finishes ([fetchExtras]).
         publish()
     }
     fun removed(download: Download) {
@@ -263,7 +263,10 @@ internal fun watchShelf(shelf: Shelf, store: OfflineStore.Store, main: Handler) 
             store.record(DownloadStatus.of(download))
             if (saveSettled(download.state)) SaveBatches.settled(id)
             when (download.state) {
-                Download.STATE_COMPLETED -> consecutiveFailures = 0
+                Download.STATE_COMPLETED -> {
+                    consecutiveFailures = 0
+                    fetchExtras(store, download)
+                }
                 Download.STATE_FAILED -> {
                     consecutiveFailures++
                     val unavailable = !shelf.available()
@@ -317,6 +320,15 @@ internal fun watchShelf(shelf: Shelf, store: OfflineStore.Store, main: Handler) 
             main.post { finish(statuses) }
         }
     } finally { bootstrap.shutdown() }
+}
+
+// Once the audio is here Tauon is answering; asked for earlier, a dropout would lose them for good.
+private fun fetchExtras(store: OfflineStore.Store, download: Download) {
+    val uri = download.request.uri
+    val origin = savedOrigin(uri.toString()) ?: return
+    val track = uri.lastPathSegment ?: return
+    store.lyricsWork.fetch(download.request.id, "$origin/$track")
+    store.artwork.fetch(download.request.id, "$origin/api1/pic/medium/$track")
 }
 
 private fun stopActiveSaves(shelf: Shelf): Boolean {

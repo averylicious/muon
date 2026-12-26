@@ -45,7 +45,7 @@ internal fun LazyItemScope.OfflineRow(entry: SavedEntry, shown: List<SavedEntry>
     progress: Map<String, ActiveDownloadProgress>, actions: SavedActions, open: () -> Unit) {
     val isCurrent = current == entry.ref.handle
     SavedRow(entry, isCurrent, if (isCurrent) playing() else false, ready, groupPlace(index, shown.size),
-        progress = progress[entry.ref.requestId], retryBlocked = actions.retryBlocker(entry.from),
+        progress = progress[entry.ref.requestId], retryBlocked = actions.retryBlocker(),
         retry = if (entry.canRetry) ({ actions.retry(listOf(entry)) }) else null, marked = true,
         open = open, play = { actions.play(shown, entry) },
         modifier = Modifier.animateItem(fadeInSpec = motionMedium(), placementSpec = motionSpatial(), fadeOutSpec = motionShort()))
@@ -54,7 +54,7 @@ internal fun LazyItemScope.OfflineRow(entry: SavedEntry, shown: List<SavedEntry>
 /** What the rows and pages do with copies; [play] queues the copies shown, from the one tapped. */
 internal class SavedActions(val play: (shown: List<SavedEntry>, SavedEntry) -> Unit,
     val playAll: (shown: List<SavedEntry>, shuffle: Boolean) -> Unit, val remove: (SavedEntry) -> Unit,
-    val retryBlocker: (from: String?) -> String?, val retry: (List<SavedEntry>) -> Unit)
+    val retryBlocker: () -> String?, val retry: (List<SavedEntry>) -> Unit)
 
 /**
  * Library while Tauon can't be reached: the same views and header, over the copies on this device alone.

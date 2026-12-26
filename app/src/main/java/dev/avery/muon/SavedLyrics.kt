@@ -10,7 +10,7 @@ import okio.source
 
 /**
  * Tauon's plain lyrics for one saved copy, kept so the copy shows them with no network. Fetched only
- * from the Tauon server the copy came from, and only for a song Tauon says has lyrics; LRCLIB is never
+ * from the Tauon server the copy came from, and kept only when Tauon has some; LRCLIB is never
  * asked from here. One file per copy, named like [DownloadArt]'s covers. Text outside the lyrics budget
  * is neither written nor read back, and every failure to read is a miss.
  */

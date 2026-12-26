@@ -60,7 +60,7 @@ class SavedSongsOnceTest {
     private val app get() = RuntimeEnvironment.getApplication()
     private val copier get() = copierField.get(null) as ExecutorService
     private val endpoint = ServerEndpoint.parse("192.168.1.20")
-    private val otherServer = ServerEndpoint.parse("192.168.1.21")
+    private val newAddress = ServerEndpoint.parse("192.168.1.21")
     private val payload = ByteArray(64) { (it % 251).toByte() }
     private val cachedPayload = ByteArray(64) { ((it + 37) % 251).toByte() }
     private val collator = libraryCollator(Locale.US)
@@ -390,19 +390,20 @@ class SavedSongsOnceTest {
         assertEquals(failedNew.ref, savedLibraryReady(listOf(failedOld, failedNew)).items.single().ref)
     }
 
-    @Test fun differentVersionsReusedNumbersOtherServersAndUnreadableCopiesStayApartAndCanBeSaved() {
+    @Test fun differentVersionsReusedNumbersAndUnreadableCopiesStayApartAndCanBeSavedAndANewAddressChangesNothing() {
         val originalMix = TauonTrack(70, "Blame (Original Mix)", "Artist", "Album", 214_000, true, false)
         val radioEdit = TauonTrack(71, "Blame (Radio Edit)", "Artist", "Album", 190_000, true, false)
         val reusedSameNumber = originalMix.copy(title = "Different Song Reusing 70")
 
-        // Save original mix, radio edit, a reused track number with different details, and the same song on another server.
+        // Save original mix, radio edit, a reused track number with different details, and the same song from Tauon at a new address.
         OfflineStore.add(app, endpoint, listOf(originalMix, radioEdit))
         awaitAll()
         OfflineStore.add(app, endpoint, listOf(reusedSameNumber))
         awaitAll()
-        OfflineStore.add(app, otherServer, listOf(originalMix))
+        OfflineStore.add(app, newAddress, listOf(originalMix))
         awaitAll()
-        assertEquals(4, countDownloads(phoneIndex, Download.STATE_COMPLETED))
+        assertEquals("That song is already saved.", ShadowToast.getTextOfLatestToast())
+        assertEquals(3, countDownloads(phoneIndex, Download.STATE_COMPLETED))
 
         // An unreadable download under the same track number is still listed and never blocks saving.
         val unreadableReq = DownloadRequest.Builder("saved/corrupt", Uri.parse(endpoint.url("/api1/fileopus/72")))
@@ -412,15 +413,14 @@ class SavedSongsOnceTest {
         val song72 = track(72)
         OfflineStore.add(app, endpoint, listOf(song72))
         awaitAll()
-        assertEquals(6, countDownloads(phoneIndex, Download.STATE_COMPLETED))
+        assertEquals(5, countDownloads(phoneIndex, Download.STATE_COMPLETED))
 
         val ready = savedLibraryReady(OfflineStore.savedEntries(app))
-        assertEquals(6, ready.items.size)
+        assertEquals(5, ready.items.size)
         assertTrue(ready.items.any { it.ref.requestId == "saved/corrupt" && it.displaySong == null })
         assertTrue(ready.items.any { it.displaySong?.title == originalMix.title && it.from == endpoint.origin })
         assertTrue(ready.items.any { it.displaySong?.title == radioEdit.title })
         assertTrue(ready.items.any { it.displaySong?.title == reusedSameNumber.title })
-        assertTrue(ready.items.any { it.displaySong?.title == originalMix.title && it.from == otherServer.origin })
         assertTrue(ready.items.any { it.displaySong?.id == 72L })
     }
 

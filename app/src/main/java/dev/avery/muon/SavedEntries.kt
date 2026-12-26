@@ -109,7 +109,9 @@ internal data class SavedEntry(val ref: SavedRef, val song: TauonTrack?, val fro
     val storedMetadataTooLarge: Boolean = false,
     /** Orders Recently added: a download's start time, or a played copy's last play; 0 when unknown. */
     val addedMs: Long = 0L,
-    val otherRefs: List<SavedRef> = emptyList()) {
+    val otherRefs: List<SavedRef> = emptyList(),
+    /** One of [otherRefs] is a save that didn't finish, and nothing is saving the song now. */
+    val unfinishedSave: Boolean = false) {
     /** Whether every byte is held and its download, if any, finished: what can be played. */
     val complete: Boolean get() = coverage == SavedCoverage.Full && (state == null || state == Download.STATE_COMPLETED || stoppedAfterRestart)
     // Old index/cache metadata predates incoming tag limits. Keep its record, but never put unsafe
@@ -120,12 +122,11 @@ internal data class SavedEntry(val ref: SavedRef, val song: TauonTrack?, val fro
 }
 
 /**
- * What makes two copies, or a copy and a live song, the same song: the server and track number it was
- * saved from plus every stored detail. A copy without readable details or a known server has no key,
- * so it stays apart and never blocks a save.
+ * What makes two copies, or a copy and a live song, the same song: the track number and every stored
+ * detail. Not the server's address, which changes with the network the same Tauon is reached over.
+ * A copy without readable details has no key, so it stays apart and never blocks a save.
  */
 internal data class SavedSongKey(
-    val origin: String,
     val id: Long,
     val title: String,
     val artist: String,
@@ -135,22 +136,14 @@ internal data class SavedSongKey(
     val durationMs: Long,
 ) {
     companion object {
-        fun of(origin: String?, song: TauonTrack?): SavedSongKey? {
-            if (origin == null || song == null) return null
-            return SavedSongKey(origin, song.id, song.title, song.artist, song.album,
-                song.albumArtist, song.trackNumber, song.durationMs)
-        }
+        fun of(song: TauonTrack) = SavedSongKey(song.id, song.title, song.artist, song.album,
+            song.albumArtist, song.trackNumber, song.durationMs)
     }
 }
 
-/** Everything Tauon lists about a song agrees, so its reused track number does not name another one. */
-internal fun sameSong(first: TauonTrack, second: TauonTrack): Boolean =
-    SavedSongKey.of("", first) == SavedSongKey.of("", second)
+internal fun SavedEntry.songKey(): SavedSongKey? = displaySong?.let(SavedSongKey::of)
 
-internal fun SavedEntry.songKey(): SavedSongKey? = SavedSongKey.of(from, displaySong)
-
-internal fun Download.songKey(): SavedSongKey? =
-    SavedSongKey.of(savedOrigin(request.uri.toString()), readableSavedSong(request.data))
+internal fun Download.songKey(): SavedSongKey? = readableSavedSong(request.data)?.let(SavedSongKey::of)
 
 internal fun keyOf(download: Download): String = download.request.customCacheKey ?: download.request.uri.toString()
 

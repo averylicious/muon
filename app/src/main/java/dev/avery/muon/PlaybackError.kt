@@ -272,25 +272,15 @@ internal fun lanNetworkChanges(context: Context): Flow<Unit> = callbackFlow {
     awaitClose { runCatching { connectivity.unregisterNetworkCallback(callback) } }
 }
 
-/** Complete saved copies by the media ID their song has in a live queue, best first: downloads, then the newest. */
-internal fun completeSavedByLiveId(entries: List<SavedEntry>): Map<String, List<SavedEntry>> {
-    val found = HashMap<String, MutableList<SavedEntry>>()
-    for (entry in entries) {
-        val song = entry.displaySong
-        if (!entry.complete || song == null || entry.from == null) continue
-        found.getOrPut(downloadId(entry.from, song.id)) { ArrayList(1) } += entry
-    }
-    val best = compareBy<SavedEntry> { it.ref.source != SavedSource.Download }.thenByDescending { it.addedMs }
-    for (copies in found.values) copies.sortWith(best)
-    return found
+/** The complete saved copy to play for each song: a download, then the newest. */
+internal fun completeSavedBySong(entries: List<SavedEntry>): Map<SavedSongKey, SavedEntry> {
+    val best = compareBy<SavedEntry> { it.ref.source == SavedSource.Download }.thenBy { it.addedMs }
+    return entries.filter { it.complete && it.songKey() != null }.sortedWith(best).associateBy { requireNotNull(it.songKey()) }
 }
 
-/** The best copy of the live song [item] plays, or null. Tauon reuses track numbers, so the details must agree too. */
-internal fun Map<String, List<SavedEntry>>.copyOf(item: MediaItem): SavedEntry? {
-    val copies = this[item.mediaId] ?: return null
-    val live = item.mediaMetadata.extras?.getByteArray(SONG_EXTRA)?.let(::decodeSong) ?: return null
-    return copies.firstOrNull { entry -> entry.displaySong?.let { sameSong(live, it) } == true }
-}
+/** The saved copy of the live song [item] plays, or null. */
+internal fun Map<SavedSongKey, SavedEntry>.copyOf(item: MediaItem): SavedEntry? =
+    item.mediaMetadata.extras?.getByteArray(SONG_EXTRA)?.let(::decodeSong)?.let { this[SavedSongKey.of(it)] }
 
 internal data class QueueSavedSwitchPlan(
     val replacements: Map<Int, MediaItem>,
@@ -300,7 +290,7 @@ internal data class QueueSavedSwitchPlan(
 /** Plans switching every live queue item that has a complete saved copy to its local handle. */
 internal fun planQueueSwitchToSaved(
     items: List<MediaItem>,
-    copies: Map<String, List<SavedEntry>>,
+    copies: Map<SavedSongKey, SavedEntry>,
 ): QueueSavedSwitchPlan {
     val replacements = LinkedHashMap<Int, MediaItem>()
     val originals = LinkedHashMap<String, MediaItem>()
@@ -422,7 +412,7 @@ internal fun rememberPlaybackRecoveryState(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val completeSaved = remember(savedLibrary) {
-        (savedLibrary as? SavedLibraryState.Ready)?.let { completeSavedByLiveId(it.items) } ?: emptyMap()
+        (savedLibrary as? SavedLibraryState.Ready)?.let { completeSavedBySong(it.items) } ?: emptyMap()
     }
     val currentPlayer by rememberUpdatedState(player)
     val currentCompleteSaved by rememberUpdatedState(completeSaved)

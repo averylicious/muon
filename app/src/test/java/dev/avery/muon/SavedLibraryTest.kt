@@ -115,7 +115,7 @@ class SavedLibraryTest {
 
     @Test fun readyKeepsSameIdPhoneAndCardCopiesApartAndCountsTheWholeLibrary() {
         val phone = download("legacy", "Same", bytes = 100)
-        val card = download("legacy", "Same", shelf = SavedShelf.Card, bytes = 200)
+        val card = download("legacy", "Same (Live)", shelf = SavedShelf.Card, bytes = 200)
         val partial = download("partial", "Partial", complete = false, bytes = 1)
         val cached = played("p", "Cached", bytes = 50)
         val ready = savedLibraryReady(listOf(phone, card, partial, cached, phone))

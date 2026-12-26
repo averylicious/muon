@@ -39,12 +39,13 @@ internal sealed interface SavedLibraryState {
 /**
  * Keeps one listed entry per song: finished download, then cached copy, then running download,
  * then unfinished; newest within the same kind. Other copies travel in [SavedEntry.otherRefs]
- * so Delete removes them too. Copies without readable details or a known server stay apart.
+ * so Delete removes them too. Copies without readable details stay apart.
  */
 internal fun deduplicateSavedEntries(entries: Collection<SavedEntry>): List<SavedEntry> =
     entries.groupBy { it.songKey() ?: it.ref }.values.map { copies ->
         val best = copies.minWith(compareBy<SavedEntry> { it.copyPriority() }.thenByDescending { it.addedMs })
-        if (copies.size == 1) best else best.copy(otherRefs = copies.filter { it !== best }.map { it.ref })
+        if (copies.size == 1) best else best.copy(otherRefs = copies.filter { it !== best }.map { it.ref },
+            unfinishedSave = best.ref.source == SavedSource.Played && copies.any { it.canRetry } && copies.none { it.mightBeSaving })
     }
 
 private fun SavedEntry.copyPriority(): Int = when {

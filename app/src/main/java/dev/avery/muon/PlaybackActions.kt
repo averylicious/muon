@@ -21,7 +21,7 @@ internal class PlaybackActions(
     val playSaved: (shown: List<SavedEntry>, entry: SavedEntry) -> Unit,
     val playAllSaved: (shown: List<SavedEntry>, shuffle: Boolean) -> Unit,
     val removeSaved: (SavedEntry) -> Unit,
-    val retryBlockerFor: (from: String?) -> String?,
+    val retryBlocker: () -> String?,
     val retrySaved: (List<SavedEntry>) -> Unit,
     val queueSong: (track: TauonTrack, next: Boolean) -> Unit,
     val queueFromSwipe: (track: TauonTrack, next: Boolean) -> Unit,
@@ -92,18 +92,18 @@ internal fun rememberPlaybackActions(
     // Retry save matches each copy to the live library first (SavedRetry.kt), so it needs that library loaded.
     val retryEndpoint by rememberUpdatedState(model.endpoint.takeIf { !model.offline })
     val retryReady by rememberUpdatedState(!model.busy && all.isNotEmpty())
-    fun retryBlockerFor(from: String?) = savedRetryBlocker(from, retryEndpoint, retryReady)
+    fun retryBlocker() = savedRetryBlocker(retryEndpoint != null, retryReady)
     fun retrySaved(entries: List<SavedEntry>) {
         val endpoint = retryEndpoint ?: return
         if (!retryReady || entries.isEmpty()) return
         val live = currentAll
         scope.launch {
-            val matches = withContext(Dispatchers.Default) { matchRetryTracks(entries, endpoint, live) }
-            val pairs = entries.zip(matches).flatMap { (entry, match) ->
-                val track = (match as? RetryMatch.Matched)?.track ?: return@flatMap emptyList()
+            val matches = withContext(Dispatchers.Default) { matchRetryTracks(entries, live) }
+            val pairs = entries.zip(matches).flatMap { (entry, track) ->
+                if (track == null) return@flatMap emptyList()
                 entry.allRefs.filter { it.source == SavedSource.Download }.map { it to track }
             }
-            OfflineStore.retry(context, endpoint, pairs, skippedChanged = matches.count { it == RetryMatch.Changed })
+            OfflineStore.retry(context, endpoint, pairs, skippedChanged = matches.count { it == null })
         }
     }
 
@@ -145,7 +145,7 @@ internal fun rememberPlaybackActions(
         playSaved = ::playSaved,
         playAllSaved = ::playAllSaved,
         removeSaved = ::removeSaved,
-        retryBlockerFor = ::retryBlockerFor,
+        retryBlocker = ::retryBlocker,
         retrySaved = ::retrySaved,
         queueSong = ::queueSong,
         queueFromSwipe = queueFromSwipe,

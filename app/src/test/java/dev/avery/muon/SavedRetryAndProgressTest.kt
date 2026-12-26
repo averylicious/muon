@@ -32,40 +32,31 @@ class SavedRetryAndProgressTest {
         SavedEntry(requireNotNull(SavedRef.download(SavedShelf.Phone, id, id)), saved, from, state, coverage, 10, false,
             stoppedAfterRestart = stopped)
 
-    private fun matchRetryTrack(entry: SavedEntry, endpoint: ServerEndpoint?, live: List<TauonTrack>) =
-        matchRetryTracks(listOf(entry), endpoint, live).single()
+    private fun matchRetryTrack(entry: SavedEntry, live: List<TauonTrack>) = matchRetryTracks(listOf(entry), live).single()
 
-    @Test fun exactMatchOnTheSameServerIsRetried() {
+    @Test fun anExactMatchIsRetriedWhicheverAddressTauonHasNow() {
         val live = song.copy()
-        assertEquals(RetryMatch.Matched(live), matchRetryTrack(entry(), endpoint, listOf(song.copy(id = 7), live)))
-        assertSame(live, (matchRetryTrack(entry(), endpoint, listOf(live)) as RetryMatch.Matched).track)
-    }
-
-    @Test fun noConnectionOrAnotherServerBlocksBeforeAnyMatching() {
-        assertEquals(RetryMatch.Blocked.NeedsTauon, matchRetryTrack(entry(), null, listOf(song)))
-        assertEquals("Retry needs Tauon", RetryMatch.Blocked.NeedsTauon.reason)
-        val other = entry(from = ServerEndpoint.parse("192.168.1.11:7814").origin)
-        assertEquals(RetryMatch.Blocked.OtherServer, matchRetryTrack(other, endpoint, listOf(song)))
-        assertEquals("Saved from another Tauon server", RetryMatch.Blocked.OtherServer.reason)
+        assertSame(live, matchRetryTrack(entry(), listOf(song.copy(id = 7), live)))
+        assertSame(live, matchRetryTrack(entry(from = ServerEndpoint.parse("192.168.1.11:7814").origin), listOf(live)))
     }
 
     @Test fun anyChangedDetailOrAnUnplayableSongIsChanged() {
         val changed = listOf(song.copy(id = 43), song.copy(title = "Other"), song.copy(artist = "Other"),
             song.copy(album = "Other"), song.copy(albumArtist = "Other"), song.copy(trackNumber = "4"),
             song.copy(durationMs = 200_001), song.copy(playable = false))
-        for (live in changed) assertEquals(live.toString(), RetryMatch.Changed, matchRetryTrack(entry(), endpoint, listOf(live)))
-        assertEquals(RetryMatch.Changed, matchRetryTrack(entry(), endpoint, emptyList()))
+        for (live in changed) assertNull(live.toString(), matchRetryTrack(entry(), listOf(live)))
+        assertNull(matchRetryTrack(entry(), emptyList()))
     }
 
     @Test fun unreadableTagsCanNotBeChecked() {
-        assertEquals(RetryMatch.Changed, matchRetryTrack(entry(saved = null), endpoint, listOf(song)))
+        assertNull(matchRetryTrack(entry(saved = null), listOf(song)))
     }
 
     @Test fun batchMatchingKeepsEntryOrder() {
         val other = song.copy(id = 9, title = "Nine")
         val matches = matchRetryTracks(listOf(entry(saved = other, id = "saved/a"), entry(saved = song.copy(title = "Gone"), id = "saved/b"),
-            entry(id = "saved/c")), endpoint, listOf(song, other))
-        assertEquals(listOf(RetryMatch.Matched(other), RetryMatch.Changed, RetryMatch.Matched(song)), matches)
+            entry(id = "saved/c")), listOf(song, other))
+        assertEquals(listOf(other, null, song), matches)
     }
 
     @Test fun onlyInterruptedOrFailedDownloadsCanRetry() {
@@ -79,12 +70,24 @@ class SavedRetryAndProgressTest {
         assertFalse(played.canRetry)
     }
 
+    @Test fun aSaveThatDidNotFinishCanRetryThoughTheSongIsAlsoCached() {
+        val cached = SavedEntry(requireNotNull(SavedRef.played("${PLAYED_PREFIX}x")), song, endpoint.origin, null, SavedCoverage.Full, 1, false)
+        val interrupted = entry(state = Download.STATE_STOPPED, stopped = true)
+        val saving = entry(state = Download.STATE_DOWNLOADING, id = "saved/two")
+        val finished = entry(state = Download.STATE_COMPLETED, coverage = SavedCoverage.Full, id = "saved/three")
+
+        val listed = deduplicateSavedEntries(listOf(cached, interrupted)).single()
+        assertEquals("The cached copy still plays", cached.ref, listed.ref)
+        assertTrue(listed.complete && listed.canRetry)
+        assertEquals("Save didn't finish", listed.statusText(null))
+        assertFalse("Being saved again", deduplicateSavedEntries(listOf(cached, interrupted, saving)).single().canRetry)
+        assertFalse("Saved since", deduplicateSavedEntries(listOf(cached, interrupted, finished)).single().canRetry)
+    }
+
     @Test fun blockersNameWhatRetryWaitsFor() {
-        assertEquals("Retry needs Tauon", savedRetryBlocker(endpoint.origin, null, true))
-        assertEquals("Saved from another Tauon server", savedRetryBlocker("http://192.168.1.11:7814", endpoint, true))
-        assertEquals("Retry when your library finishes loading", savedRetryBlocker(endpoint.origin, endpoint, false))
-        assertNull(savedRetryBlocker(endpoint.origin, endpoint, true))
-        assertNull(savedRetryBlocker(null, endpoint, true))
+        assertEquals("Retry needs Tauon", savedRetryBlocker(connected = false, libraryReady = true))
+        assertEquals("Retry when your library finishes loading", savedRetryBlocker(connected = true, libraryReady = false))
+        assertNull(savedRetryBlocker(connected = true, libraryReady = true))
     }
 
     @Test fun statusLinesStayShort() {

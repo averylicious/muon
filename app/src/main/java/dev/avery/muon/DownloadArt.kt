@@ -21,8 +21,8 @@ internal fun savedEntryName(salt: String, id: String): String {
  * Saved copies keep their own covers because the artwork cache is trimmed by size and age, and
  * Disconnect clears it.
  *
- * Each new save owns its cover, named from that entry's own request ID, fetched once when the save is
- * asked for and removed with it. Older downloads kept one cover per track number, shared by every copy
+ * Each new save owns its cover, named from that entry's own request ID, fetched once when the save
+ * finishes and removed with it. Older downloads kept one cover per track number, shared by every copy
  * of that number and possibly fetched after the number had moved to another song; those files are
  * neither shown for a saved copy, served for a live song, adopted by a new save nor deleted.
  *

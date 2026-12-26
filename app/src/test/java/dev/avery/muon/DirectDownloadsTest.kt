@@ -65,6 +65,8 @@ class DirectDownloadsTest {
     private val endpoint = ServerEndpoint.parse("192.168.1.20")
     private val payload = ByteArray(64) { (it % 251).toByte() }
     private val fetchedCovers = CopyOnWriteArrayList<String>()
+    private val askedCovers = CopyOnWriteArrayList<String>()
+    private val askedLyrics = CopyOnWriteArrayList<String>()
     private val removedCovers = CopyOnWriteArrayList<String>()
     private val fetchedLyrics = CopyOnWriteArrayList<String>()
     private val removedLyrics = CopyOnWriteArrayList<String>()
@@ -82,8 +84,8 @@ class DirectDownloadsTest {
         phone = shelf("phone", phoneIndex, MuonDownloadService::class.java) { true }
         card = shelf("card", cardIndex, MuonCardDownloadService::class.java) { cardAvailable }
         val direct = Executor { it.run() }
-        val artwork = DownloadArtworkWork(direct, { id, _ -> fetchedCovers += id }, { id -> removedCovers += id })
-        val lyricsWork = DownloadArtworkWork(direct, { id, _ -> fetchedLyrics += id }, { id -> removedLyrics += id })
+        val artwork = DownloadArtworkWork(direct, { id, from -> fetchedCovers += id; askedCovers += from }, { id -> removedCovers += id })
+        val lyricsWork = DownloadArtworkWork(direct, { id, from -> fetchedLyrics += id; askedLyrics += from }, { id -> removedLyrics += id })
         val prefs = app.getSharedPreferences("direct-downloads-fixture", Context.MODE_PRIVATE)
         prefs.edit().clear().commit()
         store = OfflineStore.Store(
@@ -162,6 +164,20 @@ class DirectDownloadsTest {
         assertEquals(3, SaveBatches.batch?.totalCount)
         assertEquals(3, SaveBatches.batch?.doneCount)
         assertTrue(SaveBatches.batch?.justFinished == true)
+    }
+
+    @Test fun coversAndLyricsAreAskedForOnceTheSongIsHere() {
+        val hold = CountDownLatch(1)
+        holdDownload = hold
+        OfflineStore.add(app, endpoint, listOf(track(1)))
+        awaitSaver()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(fetchedCovers.isEmpty() && fetchedLyrics.isEmpty())
+        hold.countDown()
+        awaitAll()
+        val id = OfflineStore.savedEntries(app).single().ref.requestId
+        assertEquals(listOf(id to "${endpoint.origin}/api1/pic/medium/1"), fetchedCovers.zip(askedCovers))
+        assertEquals(listOf(id to "${endpoint.origin}/1"), fetchedLyrics.zip(askedLyrics))
     }
 
     @Test fun savingWholeLibraryOf1000TracksCompletesEveryCopyCoverLyricsAndProgress() {
@@ -430,7 +446,7 @@ class DirectDownloadsTest {
         // Song changed in Tauon: nothing matched, old row stays.
         OfflineStore.setStoreOnCard(app, false)
         val changedEntry = OfflineStore.savedEntries(app).single { it.ref.requestId == "saved/old-changed" }
-        assertEquals(RetryMatch.Changed, matchRetryTracks(listOf(changedEntry), endpoint, listOf(changed.copy(title = "New title"))).single())
+        assertNull(matchRetryTracks(listOf(changedEntry), listOf(changed.copy(title = "New title"))).single())
         OfflineStore.retry(app, endpoint, emptyList(), skippedChanged = 1)
         awaitAll()
         assertNotNull(rawPhoneIndex.getDownload("saved/old-changed"))
@@ -446,7 +462,7 @@ class DirectDownloadsTest {
         val completed = allRows(rawPhoneIndex).filter { it.state == Download.STATE_COMPLETED }
         assertEquals(1, completed.size)
         assertNotEquals("saved/old-stopped", completed.single().request.id)
-        assertTrue(sameSong(original, requireNotNull(decodeSong(completed.single().request.data))))
+        assertEquals(SavedSongKey.of(original), completed.single().songKey())
     }
 
     @Test fun leavingMuonDuringASaveKeepsNotificationAndDownloadsGoing() {
