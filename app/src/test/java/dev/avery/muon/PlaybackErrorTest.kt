@@ -152,6 +152,7 @@ class PlaybackErrorTest {
 
             val plan = planQueueSwitchToSaved(items(), copies)
             applyQueueSwitchToSaved(player, player.currentMediaItemIndex, 0L, plan)
+            assertEquals("The same song plays on", 7, player.currentMediaItemIndex)
             assertEquals(6, items().count { isSavedHandle(it.mediaId) })
             assertEquals(order, queueShuffledOrder(player))
 
