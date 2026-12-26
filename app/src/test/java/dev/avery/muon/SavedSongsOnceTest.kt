@@ -226,6 +226,19 @@ class SavedSongsOnceTest {
         assertEquals(2, countDownloads(phoneIndex, Download.STATE_COMPLETED))
     }
 
+    @Test fun anOldDownloadFiledByTrackNumberDoesNotBlockAFreshSaveAndTheSongIsListedOnce() {
+        val song = track(12)
+        val oldId = downloadId(endpoint.origin, song.id)
+        seedDownload(phone, phoneIndex, oldId, endpoint, song, Download.STATE_COMPLETED)
+
+        OfflineStore.add(app, endpoint, listOf(song))
+        awaitAll()
+        assertEquals("Queued one saved copy. It's in On this device.", ShadowToast.getTextOfLatestToast())
+        val listed = savedLibraryReady(OfflineStore.savedEntries(app)).items.single()
+        assertTrue("The fresh copy is the one that plays", listed.ref.requestId.startsWith(NEW_SAVE_PREFIX))
+        assertEquals(listOf(oldId), listed.otherRefs.map { it.requestId })
+    }
+
     @Test fun retrySkipsSavingWhenFinishedDownloadExistsAndStillRemovesOldUnfinishedRow() {
         val song = track(20)
         seedDownload(phone, phoneIndex, "saved/done", endpoint, song, Download.STATE_COMPLETED)

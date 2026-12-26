@@ -40,48 +40,11 @@ internal sealed interface SavedLibraryState {
  * then unfinished; newest within the same kind. Other copies travel in [SavedEntry.otherRefs]
  * so Delete removes them too. Copies without readable details or a known server stay apart.
  */
-internal fun deduplicateSavedEntries(entries: List<SavedEntry>): List<SavedEntry> {
-    val groups = LinkedHashMap<SavedSongKey, MutableList<SavedEntry>>()
-    val slots = ArrayList<Any>(entries.size)
-    for (entry in entries) {
-        val key = entry.songKey()
-        if (key == null) {
-            slots += entry
-        } else {
-            val group = groups[key]
-            if (group == null) {
-                groups[key] = arrayListOf(entry)
-                slots += key
-            } else {
-                group += entry
-            }
-        }
+internal fun deduplicateSavedEntries(entries: Collection<SavedEntry>): List<SavedEntry> =
+    entries.groupBy { it.songKey() ?: it.ref }.values.map { copies ->
+        val best = copies.minWith(compareBy<SavedEntry> { it.copyPriority() }.thenByDescending { it.addedMs })
+        if (copies.size == 1) best else best.copy(otherRefs = copies.filter { it !== best }.map { it.ref })
     }
-    return slots.map { slot ->
-        when (slot) {
-            is SavedEntry -> slot
-            else -> {
-                val group = groups.getValue(slot as SavedSongKey)
-                if (group.size == 1) group[0]
-                else {
-                    var best = group[0]
-                    for (i in 1 until group.size) {
-                        val next = group[i]
-                        if (isBetterSavedCopy(next, best)) best = next
-                    }
-                    val others = group.flatMap { it.allRefs }.filter { it != best.ref }.distinct()
-                    best.copy(otherRefs = others)
-                }
-            }
-        }
-    }
-}
-
-private fun isBetterSavedCopy(candidate: SavedEntry, current: SavedEntry): Boolean {
-    val a = candidate.copyPriority()
-    val b = current.copyPriority()
-    return a < b || (a == b && candidate.addedMs > current.addedMs)
-}
 
 private fun SavedEntry.copyPriority(): Int = when {
     ref.source == SavedSource.Download && complete -> 0
@@ -102,7 +65,7 @@ internal fun savedLibraryReady(entries: Iterable<SavedEntry>): SavedLibraryState
         if (entry.ref.source == SavedSource.Played) playedBytes += entry.bytes
         else downloadBytes += entry.bytes
     }
-    val items = deduplicateSavedEntries(ArrayList(byHandle.values))
+    val items = deduplicateSavedEntries(byHandle.values)
     var downloads = 0; var played = 0; var complete = 0
     for (entry in items) {
         if (entry.ref.source == SavedSource.Played) played++ else downloads++

@@ -35,29 +35,22 @@ internal fun saveQueuedMessage(count: Int): String = if (count == 1) {
     "Queued $count saved copies. They're in On this device."
 }
 
-internal fun saveAlreadySavedMessage(skipped: Int): String =
-    if (skipped == 1) "That song is already saved." else "Those songs are already saved."
-
-internal fun saveAlreadySavedSuffix(skipped: Int): String = when {
-    skipped <= 0 -> ""
-    skipped == 1 -> " 1 was already saved."
-    else -> " $skipped were already saved."
-}
-
-internal fun saveResultMessage(queued: Int, alreadySaved: Int, extraSuffix: String = ""): String = when {
-    queued > 0 -> saveQueuedMessage(queued) + saveAlreadySavedSuffix(alreadySaved) + extraSuffix
-    alreadySaved > 0 -> saveAlreadySavedMessage(alreadySaved) + extraSuffix
-    else -> ""
+internal fun saveResultMessage(queued: Int, alreadySaved: Int): String = when {
+    queued == 0 -> if (alreadySaved == 1) "That song is already saved." else "Those songs are already saved."
+    alreadySaved == 0 -> saveQueuedMessage(queued)
+    else -> saveQueuedMessage(queued) + " $alreadySaved ${if (alreadySaved == 1) "was" else "were"} already saved."
 }
 
 private val ACTIVE_OR_COMPLETE_DOWNLOAD_STATES = intArrayOf(
     Download.STATE_COMPLETED,
     Download.STATE_QUEUED,
     Download.STATE_DOWNLOADING,
-    Download.STATE_RESTARTING,
 )
 
-/** Song keys that already have a finished or running download on an available shelf. Off the main thread. */
+/**
+ * The songs with a finished or running download on an available shelf. Off the main thread. A download
+ * from before [NEW_SAVE_PREFIX] is left out: it was filed by track number, so its audio may be another song's.
+ */
 internal fun activeOrCompleteDownloadKeys(shelves: List<Shelf>): Set<SavedSongKey> {
     val keys = HashSet<SavedSongKey>()
     for (shelf in availableShelves(shelves)) {
@@ -65,26 +58,12 @@ internal fun activeOrCompleteDownloadKeys(shelves: List<Shelf>): Set<SavedSongKe
         keys.addAll(shelf.snapshotPendingKeys())
         runCatching {
             shelf.manager.downloadIndex.getDownloads(*ACTIVE_OR_COMPLETE_DOWNLOAD_STATES).use { cursor ->
-                while (cursor.moveToNext()) cursor.download.songKey()?.let(keys::add)
+                while (cursor.moveToNext()) cursor.download.takeIf { it.request.id.startsWith(NEW_SAVE_PREFIX) }
+                    ?.songKey()?.let(keys::add)
             }
         }
     }
     return keys
-}
-
-/** Whether [target] already has a finished or running download on an available shelf. Off the main thread. */
-internal fun hasActiveOrCompleteDownload(shelves: List<Shelf>, target: SavedSongKey): Boolean {
-    for (shelf in availableShelves(shelves)) {
-        if (target in shelf.snapshotPendingKeys()) return true
-        val found = runCatching {
-            shelf.manager.downloadIndex.getDownloads(*ACTIVE_OR_COMPLETE_DOWNLOAD_STATES).use { cursor ->
-                while (cursor.moveToNext()) if (cursor.download.songKey() == target) return@use true
-                false
-            }
-        }.getOrDefault(false)
-        if (found) return true
-    }
-    return false
 }
 
 /**
@@ -300,19 +279,16 @@ internal object OfflineStore {
             }
             val ids = saves.map { it.request.id }
             // Track before posting so quick taps and Clear downloads see every save before it hits SQLite.
-            if (saves.isNotEmpty()) shelf.trackPendingAdds(saves.associate { it.request.id to it.songKey })
-            val message = saveResultMessage(saves.size, alreadySaved, noticeSuffix)
+            shelf.trackPendingAdds(saves.associate { it.request.id to it.songKey })
             Handler(Looper.getMainLooper()).post {
-                if (saves.isNotEmpty()) {
-                    runCatching { DownloadService.start(app, shelf.service) }
-                    if (batchKey != null) SaveBatches.accepted(batchKey, ids)
-                    for (save in saves) shelf.manager.addDownload(save.request)
-                    for (save in saves) {
-                        save.lyrics?.let { store.lyricsWork.fetch(save.request.id, it) }
-                        store.artwork.fetch(save.request.id, save.cover)
-                    }
+                if (saves.isNotEmpty()) runCatching { DownloadService.start(app, shelf.service) }
+                if (batchKey != null) SaveBatches.accepted(batchKey, ids)
+                for (save in saves) shelf.manager.addDownload(save.request)
+                for (save in saves) {
+                    save.lyrics?.let { store.lyricsWork.fetch(save.request.id, it) }
+                    store.artwork.fetch(save.request.id, save.cover)
                 }
-                if (message.isNotEmpty()) notice(app, message)
+                notice(app, saveResultMessage(saves.size, alreadySaved) + noticeSuffix)
                 onHandedOver(app, store)
             }
         }
@@ -374,21 +350,15 @@ internal object OfflineStore {
     fun removeSaved(context: Context, ref: SavedRef) = removeSaved(context, listOf(ref))
 
     fun removeSaved(context: Context, refs: Collection<SavedRef>) {
-        val unique = refs.distinct()
-        if (unique.isEmpty()) return
         val store = commandStore(context) ?: return
         val app = context.applicationContext
         saver.execute {
             val byShelf = LinkedHashMap<Shelf, MutableList<String>>()
-            var playedPrepared = false
             var failureNotice: String? = null
             fun report(message: String) { if (failureNotice == null) failureNotice = message }
-            for (ref in unique) {
+            for (ref in refs) {
                 if (ref.source == SavedSource.Played) {
-                    if (!playedPrepared) {
-                        store.playedClaims.prepareRemoval(store.phone.manager.downloadIndex)
-                        playedPrepared = true
-                    }
+                    store.playedClaims.prepareRemoval(store.phone.manager.downloadIndex)
                     when (removePlayedCopy(ref.key, store.phoneCache, store.playedClaims::removableForRemoval)) {
                         SavedRemoval.Sent -> store.playedExtras?.forget(ref.key)
                         SavedRemoval.Unavailable -> report(PHONE_UNREADABLE)
@@ -406,14 +376,12 @@ internal object OfflineStore {
                     else -> byShelf.getOrPut(shelf) { ArrayList() } += ref.requestId
                 }
             }
-            if (byShelf.isNotEmpty() || failureNotice != null) {
-                Handler(Looper.getMainLooper()).post {
-                    for ((shelf, ids) in byShelf) {
-                        runCatching { DownloadService.start(app, shelf.service) }
-                        for (id in ids) shelf.manager.removeDownload(id)
-                    }
-                    failureNotice?.let { notice(app, it) }
+            Handler(Looper.getMainLooper()).post {
+                for ((shelf, ids) in byShelf) {
+                    runCatching { DownloadService.start(app, shelf.service) }
+                    for (id in ids) shelf.manager.removeDownload(id)
                 }
+                failureNotice?.let { notice(app, it) }
             }
         }
     }

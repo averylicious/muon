@@ -116,7 +116,7 @@ internal data class SavedEntry(val ref: SavedRef, val song: TauonTrack?, val fro
     // text into Compose/Media3 IPC. Evaluated once while inventory is projected off the main thread.
     val displaySong: TauonTrack? = song?.takeIf { runCatching { requireTrackMetadataBudget(it) }.isSuccess }
     val metadataTooLarge: Boolean get() = storedMetadataTooLarge || (song != null && displaySong == null)
-    val allRefs: List<SavedRef> get() = if (otherRefs.isEmpty()) listOf(ref) else listOf(ref) + otherRefs
+    val allRefs: List<SavedRef> get() = listOf(ref) + otherRefs
 }
 
 /**
