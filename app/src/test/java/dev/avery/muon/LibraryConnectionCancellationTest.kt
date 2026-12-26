@@ -99,6 +99,37 @@ class LibraryConnectionCancellationTest {
         }
     }
 
+    @Test fun allTracksIsBuiltOncePerLoadAndKeptOnUnchangedReload() {
+        val body1 = """{"tracks":[{"id":1,"title":"A","artist":"Art","album":"Alb","duration":120,"has_lyrics":false},{"id":2,"title":"B","artist":"Art","album":"Alb","duration":130,"has_lyrics":false}]}"""
+        val body2 = """{"tracks":[{"id":1,"title":"A","artist":"Art","album":"Alb","duration":120,"has_lyrics":false},{"id":3,"title":"C","artist":"Art","album":"Alb","duration":140,"has_lyrics":false}]}"""
+        Api(holdVersion = 0, tracklistBody = body1).use { api ->
+            model.address = api.origin
+            model.connect(); pump { !model.busy }
+            val first = model.allTracks
+            val firstSnapshot = model.librarySnapshot
+            assertEquals(listOf(1L, 2L), first.map { it.id })
+            assertSame(first, model.allTracks)
+            assertSame(firstSnapshot, model.librarySnapshot)
+
+            // An unchanged refresh keeps the same snapshot instead of regrouping the whole library.
+            model.connect(); pump { !model.busy }
+            assertSame(first, model.allTracks)
+            assertSame(firstSnapshot, model.librarySnapshot)
+
+            // A changed tracklist publishes a fresh snapshot.
+            api.tracklistBody = body2
+            model.connect(); pump { !model.busy }
+            val changed = model.allTracks
+            assertEquals(listOf(1L, 3L), changed.map { it.id })
+            assertNotSame(first, changed)
+            assertNotEquals(firstSnapshot, model.librarySnapshot)
+            assertSame(changed, model.allTracks)
+
+            model.disconnect()
+            assertTrue(model.allTracks.isEmpty())
+        }
+    }
+
     private fun pump(done: () -> Boolean) {
         val end = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
         do {
@@ -110,7 +141,7 @@ class LibraryConnectionCancellationTest {
     }
 
     /** Serial local API; one chosen version body waits for the client's actual socket close. */
-    private class Api(private val holdVersion: Int) : Closeable {
+    private class Api(private val holdVersion: Int, @Volatile var tracklistBody: String = "{\"tracks\":[]}") : Closeable {
         private val server = ServerSocket(0, 4, InetAddress.getByName("127.0.0.1"))
         private val active = AtomicReference<Socket?>()
         private val closing = AtomicBoolean()
@@ -140,7 +171,7 @@ class LibraryConnectionCancellationTest {
                                 playlists.incrementAndGet()
                                 "{\"playlists\":[{\"id\":\"1\",\"name\":\"Fixture\",\"count\":0}]}"
                             }
-                            "/api1/tracklist/1" -> "{\"tracks\":[]}"
+                            "/api1/tracklist/1" -> tracklistBody
                             else -> throw IOException("Unexpected fixture path")
                         }.toByteArray()
                         output.write("HTTP/1.1 200 OK\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n".toByteArray())

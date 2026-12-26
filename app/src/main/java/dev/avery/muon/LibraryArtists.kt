@@ -76,7 +76,7 @@ internal fun artistCoverTracks(artist: LibraryArtist, count: Int): List<TauonTra
     playlistCoverTracks(artist.tracks.sortedByDescending { it.id }, count)
 
 internal fun playlistCoverTracks(tracks: List<TauonTrack>, count: Int): List<TauonTrack> =
-    tracks.distinctBy(::trackAlbumKey).take(count)
+    tracks.asSequence().distinctBy(::trackAlbumKey).take(count).toList()
 
 /** For Search's header; what is not grouped yet is left out. */
 internal fun libraryCounts(songs: Int, albums: Int?, artists: Int?): String? = if (songs == 0) null else listOfNotNull(artistSongCount(songs),
