@@ -183,19 +183,22 @@ internal fun bindPreparedStorage(
     val phone = shelf(ready.phone)
     // Completed request IDs and their sizes; application looper only.
     val completed = HashMap<String, Long>()
+    var totalBytes = 0L
     fun publish() {
         DownloadMarks.done = completed.size.toLong()
-        DownloadMarks.bytes = completed.values.sum()
+        DownloadMarks.bytes = totalBytes
     }
     fun record(download: DownloadStatus) {
         val id = download.id
         DownloadMarks.revision++
         if (download.state == Download.STATE_COMPLETED) {
-            completed[id] = download.bytesDownloaded
+            val previous = completed.put(id, download.bytesDownloaded)
+            totalBytes += download.bytesDownloaded - (previous ?: 0L)
         } else {
+            if (id !in completed) return
             // An older same-ID row on the other shelf can still hold it complete: it stays downloaded.
             if (listOfNotNull(phone, OfflineStore.current()?.card).any { it.completed(id) }) return
-            completed.remove(id)
+            completed.remove(id)?.let { totalBytes -= it }
         }
         // No cover is fetched here for an older download: one fetched now by its track number could
         // be another song's. A new save fetches its own when it is asked for (see [OfflineStore.add]).
@@ -204,16 +207,18 @@ internal fun bindPreparedStorage(
     fun removed(download: Download) {
         val id = download.request.id
         DownloadMarks.revision++
+        val rows = listOfNotNull(phone, OfflineStore.current()?.card)
+            .map { runCatching { it.manager.downloadIndex.getDownload(id) } }
         // Still kept complete under the same ID on the other shelf.
-        if (listOfNotNull(phone, OfflineStore.current()?.card).any { it.completed(id) }) return
+        if (rows.any { it.getOrNull()?.state == Download.STATE_COMPLETED }) return
         // Only a cover this entry owns goes with it, and only once no row of its ID is left anywhere.
         // An older download's cover was kept per track number and may belong to other copies, so it is
         // left where it is.
-        if (id.startsWith(NEW_SAVE_PREFIX) && listOfNotNull(phone, OfflineStore.current()?.card).none { it.holds(id) }) {
+        if (id.startsWith(NEW_SAVE_PREFIX) && rows.all { it.isSuccess && it.getOrNull() == null }) {
             artwork.remove(id)
             lyricsWork.remove(id)
         }
-        completed.remove(id)
+        completed.remove(id)?.let { totalBytes -= it }
         publish()
     }
     val made = OfflineStore.Store(
