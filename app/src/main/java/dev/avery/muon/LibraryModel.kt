@@ -159,7 +159,7 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
 
     /**
      * No live song is listed: none could be streamed, and a copy kept under a track number is not shown
-     * as that song. Each copy is its own entry.
+     * as that song.
      */
     private fun showOffline(server: ServerEndpoint?, saved: SavedLibraryState.Ready, awaited: Boolean) {
         awaitedServer = server.takeIf { awaited }

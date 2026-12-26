@@ -39,14 +39,10 @@ private inline fun matchRetry(entry: SavedEntry, endpoint: ServerEndpoint?, cand
     if (endpoint == null) return RetryMatch.Blocked.NeedsTauon
     if (entry.from != null && entry.from != endpoint.origin) return RetryMatch.Blocked.OtherServer
     val saved = entry.displaySong ?: return RetryMatch.Changed
-    return candidates(saved.id).firstOrNull { it.playable && sameSong(it, saved) }?.let { RetryMatch.Matched(it) }
-        ?: RetryMatch.Changed
+    val target = SavedSongKey.of(entry.from ?: endpoint.origin, saved) ?: return RetryMatch.Changed
+    return candidates(saved.id).firstOrNull { it.playable && SavedSongKey.of(endpoint.origin, it) == target }
+        ?.let { RetryMatch.Matched(it) } ?: RetryMatch.Changed
 }
-
-/** Everything Tauon lists about a song agrees, so its reused track number does not name another one. */
-internal fun sameSong(live: TauonTrack, saved: TauonTrack): Boolean = live.id == saved.id && live.title == saved.title &&
-    live.artist == saved.artist && live.album == saved.album && live.albumArtist == saved.albumArtist &&
-    live.trackNumber == saved.trackNumber && live.durationMs == saved.durationMs
 
 /** Why Retry save can't start now, or null. [from] is the copy's origin; null checks only the connection. */
 internal fun savedRetryBlocker(from: String?, endpoint: ServerEndpoint?, libraryReady: Boolean): String? = when {

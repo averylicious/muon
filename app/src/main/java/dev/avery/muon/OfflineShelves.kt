@@ -33,11 +33,12 @@ internal class Shelf(val cache: SimpleCache, val manager: DownloadManager,
     constructor(cache: SimpleCache, manager: DownloadManager, service: Class<out DownloadService>,
         present: () -> Boolean = { true }) : this(cache, manager, service, LegacySavedAudio(cache), present)
 
-    // Save IDs handed to the manager and not yet reported back by onDownloadChanged.
-    private val pendingAdds = HashSet<String>()
-    fun trackPendingAdds(ids: Collection<String>) = synchronized(pendingAdds) { pendingAdds.addAll(ids) }
+    // Save IDs handed to the manager and not yet reported back by onDownloadChanged, with their song key.
+    private val pendingAdds = HashMap<String, SavedSongKey?>()
+    fun trackPendingAdds(entries: Map<String, SavedSongKey?>) = synchronized(pendingAdds) { pendingAdds.putAll(entries) }
     fun clearPendingAdd(id: String) = synchronized(pendingAdds) { pendingAdds.remove(id) }
-    fun snapshotPendingAdds(): List<String> = synchronized(pendingAdds) { pendingAdds.toList() }
+    fun snapshotPendingAdds(): List<String> = synchronized(pendingAdds) { pendingAdds.keys.toList() }
+    fun snapshotPendingKeys(): Set<SavedSongKey> = synchronized(pendingAdds) { pendingAdds.values.filterNotNull().toSet() }
 
     /**
      * No cache is read or written at all, so no kept copy, even one whose key is exactly the live address,

@@ -1,3 +1,5 @@
+@file:androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+
 package dev.avery.muon
 
 import android.content.Context
@@ -81,6 +83,37 @@ internal class StorageInitialization<P : Any, T : Any>(
             "Saved storage is still opening. Wait until it is ready before trying again."
         },
     )
+}
+
+internal fun saveResultMessage(queued: Int, alreadySaved: Int): String = when {
+    queued == 0 -> if (alreadySaved == 1) "That song is already saved." else "Those songs are already saved."
+    alreadySaved == 0 -> saveQueuedMessage(queued)
+    else -> saveQueuedMessage(queued) + " $alreadySaved ${if (alreadySaved == 1) "was" else "were"} already saved."
+}
+
+private val ACTIVE_OR_COMPLETE_DOWNLOAD_STATES = intArrayOf(
+    Download.STATE_COMPLETED,
+    Download.STATE_QUEUED,
+    Download.STATE_DOWNLOADING,
+)
+
+/**
+ * The songs with a finished or running download on an available shelf. Off the main thread. A download
+ * from before [NEW_SAVE_PREFIX] is left out: it was filed by track number, so its audio may be another song's.
+ */
+internal fun activeOrCompleteDownloadKeys(shelves: List<Shelf>): Set<SavedSongKey> {
+    val keys = HashSet<SavedSongKey>()
+    for (shelf in availableShelves(shelves)) {
+        // Snapshot pending adds before reading the index so a save reaching SQLite mid-scan is in one or both.
+        keys.addAll(shelf.snapshotPendingKeys())
+        runCatching {
+            shelf.manager.downloadIndex.getDownloads(*ACTIVE_OR_COMPLETE_DOWNLOAD_STATES).use { cursor ->
+                while (cursor.moveToNext()) cursor.download.takeIf { it.request.id.startsWith(NEW_SAVE_PREFIX) }
+                    ?.songKey()?.let(keys::add)
+            }
+        }
+    }
+    return keys
 }
 
 /**
@@ -182,9 +215,9 @@ internal object OfflineStore {
         }) }
 
     /**
-     * Keeps a new played copy under its own fresh key, unless a complete one saved from the same address
-     * with the same details is already kept. An older copy under the song's number is never resumed or
-     * reused. Runs behind playback; a copy that does not finish is removed.
+     * Keeps a new played copy under its own fresh key, unless a finished or running download on an
+     * available shelf, or a complete played copy, of the same song ([SavedSongKey]) is already kept.
+     * Runs behind playback; a copy that does not finish is removed.
      * Once the audio is kept, its cover is asked for, and Tauon's lyrics when [lyrics] says it has some
      * ([PlayedExtras]); the kept copy gets them too if it has none yet.
      */
@@ -209,11 +242,11 @@ internal object OfflineStore {
 
     internal val saver = Executors.newSingleThreadExecutor()
 
-    private class PreparedSave(val request: DownloadRequest, val cover: String, val lyrics: String?)
+    private class PreparedSave(val request: DownloadRequest, val songKey: SavedSongKey?, val cover: String, val lyrics: String?)
 
     /**
-     * Every copy is a new, independent entry with its own random UUID request ID and cache key, so an older
-     * copy of the same track number is never replaced or merged into. With the card unavailable, nothing is queued.
+     * Saves each playable song under a fresh UUID, skipping any with a finished or running download on an
+     * available shelf ([SavedSongKey]). With the card unavailable, nothing is queued.
      */
     fun add(context: Context, endpoint: ServerEndpoint, tracks: List<TauonTrack>, batchKey: String? = null) =
         saveTracks(context, endpoint, tracks, batchKey)
@@ -262,7 +295,16 @@ internal object OfflineStore {
         if (playable.isEmpty()) return
         val app = context.applicationContext
         saver.execute {
-            val saves = playable.map { track ->
+            val existing = activeOrCompleteDownloadKeys(store.shelves)
+            val seen = HashSet<SavedSongKey>()
+            val toSave = ArrayList<Pair<TauonTrack, SavedSongKey?>>(playable.size)
+            var alreadySaved = 0
+            for (track in playable) {
+                val key = SavedSongKey.of(endpoint.origin, track)
+                if (key != null && !seen.add(key)) continue
+                if (key != null && key in existing) alreadySaved++ else toSave += track to key
+            }
+            val saves = toSave.map { (track, key) ->
                 val id = newSaveId()
                 val request = DownloadRequest.Builder(id, Uri.parse(endpoint.url("/api1/fileopus/${track.id}")))
                     .setCustomCacheKey(id)
@@ -270,22 +312,23 @@ internal object OfflineStore {
                     .build()
                 PreparedSave(
                     request = request,
+                    songKey = key,
                     cover = endpoint.url("/api1/pic/medium/${track.id}"),
                     lyrics = if (track.hasLyrics) downloadId(endpoint.origin, track.id) else null,
                 )
             }
             val ids = saves.map { it.request.id }
-            // Track before posting so a queued Clear downloads sees every ID even before it hits SQLite.
-            shelf.trackPendingAdds(ids)
+            // Track before posting so quick taps and Clear downloads see every save before it hits SQLite.
+            shelf.trackPendingAdds(saves.associate { it.request.id to it.songKey })
             Handler(Looper.getMainLooper()).post {
-                runCatching { DownloadService.start(app, shelf.service) }
+                if (saves.isNotEmpty()) runCatching { DownloadService.start(app, shelf.service) }
                 if (batchKey != null) SaveBatches.accepted(batchKey, ids)
                 for (save in saves) shelf.manager.addDownload(save.request)
                 for (save in saves) {
                     save.lyrics?.let { store.lyricsWork.fetch(save.request.id, it) }
                     store.artwork.fetch(save.request.id, save.cover)
                 }
-                notice(app, saveQueuedMessage(saves.size) + noticeSuffix)
+                notice(app, saveResultMessage(saves.size, alreadySaved) + noticeSuffix)
                 onHandedOver(app, store)
             }
         }
@@ -342,33 +385,43 @@ internal object OfflineStore {
     /**
      * A download row goes only when its shelf is available and a census of that shelf's index finds it the
      * sole owner of its bytes ([soleOwner]); a played copy only when no download row names its key
-     * ([PlayedClaims]). A refusal leaves the copy as it was.
+     * ([PlayedClaims]). A refusal leaves it as it was.
      */
-    fun removeSaved(context: Context, ref: SavedRef) {
+    fun removeSaved(context: Context, ref: SavedRef) = removeSaved(context, listOf(ref))
+
+    fun removeSaved(context: Context, refs: Collection<SavedRef>) {
         val store = commandStore(context) ?: return
         val app = context.applicationContext
         saver.execute {
-            if (ref.source == SavedSource.Played) {
-                store.playedClaims.prepareRemoval(store.phone.manager.downloadIndex)
-                when (removePlayedCopy(ref.key, store.phoneCache, store.playedClaims::removableForRemoval)) {
-                    SavedRemoval.Sent -> store.playedExtras?.forget(ref.key)
-                    SavedRemoval.Unavailable -> notice(app, PHONE_UNREADABLE)
-                    SavedRemoval.NotOwned -> notice(app, NOT_SOLE_OWNER)
-                    SavedRemoval.Failed -> notice(app, "Muon couldn't remove that saved copy. Restart Muon before retrying.")
+            val byShelf = LinkedHashMap<Shelf, MutableList<String>>()
+            var failureNotice: String? = null
+            fun report(message: String) { if (failureNotice == null) failureNotice = message }
+            for (ref in refs) {
+                if (ref.source == SavedSource.Played) {
+                    store.playedClaims.prepareRemoval(store.phone.manager.downloadIndex)
+                    when (removePlayedCopy(ref.key, store.phoneCache, store.playedClaims::removableForRemoval)) {
+                        SavedRemoval.Sent -> store.playedExtras?.forget(ref.key)
+                        SavedRemoval.Unavailable -> report(PHONE_UNREADABLE)
+                        SavedRemoval.NotOwned -> report(NOT_SOLE_OWNER)
+                        SavedRemoval.Failed -> report("Muon couldn't remove that saved copy. Restart Muon before retrying.")
+                    }
+                    continue
                 }
-                return@execute
-            }
-            val unavailable = if (ref.shelf == SavedShelf.Card) CARD_UNREADABLE else PHONE_UNREADABLE
-            val shelf = (if (ref.shelf == SavedShelf.Card) store.card else store.phone)?.takeIf { it.available() }
-            if (shelf == null) { notice(app, unavailable); return@execute }
-            when (legacyRemovalRefusal(shelf.manager.downloadIndex, ref)) {
-                SavedRemoval.Unavailable -> { notice(app, unavailable); return@execute }
-                SavedRemoval.NotOwned -> { notice(app, NOT_SOLE_OWNER); return@execute }
-                else -> Unit
+                val unavailable = if (ref.shelf == SavedShelf.Card) CARD_UNREADABLE else PHONE_UNREADABLE
+                val shelf = (if (ref.shelf == SavedShelf.Card) store.card else store.phone)?.takeIf { it.available() }
+                if (shelf == null) { report(unavailable); continue }
+                when (legacyRemovalRefusal(shelf.manager.downloadIndex, ref)) {
+                    SavedRemoval.Unavailable -> report(unavailable)
+                    SavedRemoval.NotOwned -> report(NOT_SOLE_OWNER)
+                    else -> byShelf.getOrPut(shelf) { ArrayList() } += ref.requestId
+                }
             }
             Handler(Looper.getMainLooper()).post {
-                runCatching { DownloadService.start(app, shelf.service) }
-                shelf.manager.removeDownload(ref.requestId)
+                for ((shelf, ids) in byShelf) {
+                    runCatching { DownloadService.start(app, shelf.service) }
+                    for (id in ids) shelf.manager.removeDownload(id)
+                }
+                failureNotice?.let { notice(app, it) }
             }
         }
     }
