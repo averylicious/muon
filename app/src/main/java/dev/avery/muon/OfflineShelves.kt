@@ -19,6 +19,7 @@ import androidx.media3.exoplayer.offline.Download
 import androidx.media3.exoplayer.offline.DownloadIndex
 import androidx.media3.exoplayer.offline.DownloadManager
 import androidx.media3.exoplayer.offline.DownloadService
+import androidx.media3.exoplayer.offline.DownloaderFactory
 import java.io.File
 import java.util.concurrent.Executors
 
@@ -169,14 +170,15 @@ internal fun bindPreparedStorage(
     PlayedCacheState.limit = limit
     fun shelf(prepared: OfflineStore.PreparedShelf): Shelf {
         val index = prepared.index; val cache = prepared.cache
-        val downloads = CacheDataSource.Factory().setCache(cache)
-            .setUpstreamDataSourceFactory(OkHttpDataSource.Factory(Transport.client))
-        val manager = DownloadManager(
-            context,
-            RetainedDownloadIndex(DefaultDownloadIndex(database, index)),
+        val tauon = OkHttpDataSource.Factory(Transport.client)
+        val downloaders = DownloaderFactory { request ->
+            val listedMs = readableSavedSong(request.data)?.durationMs ?: 0L
+            val downloads = CacheDataSource.Factory().setCache(cache)
+                .setUpstreamDataSourceFactory { WholeSongSource(tauon.createDataSource(), listedMs) }
             // Direct executor: each download runs on the manager's own task thread.
-            DefaultDownloaderFactory(downloads, java.util.concurrent.Executor { it.run() }),
-        )
+            DefaultDownloaderFactory(downloads, java.util.concurrent.Executor { it.run() }).createDownloader(request)
+        }
+        val manager = DownloadManager(context, RetainedDownloadIndex(DefaultDownloadIndex(database, index)), downloaders)
         manager.maxParallelDownloads = 2
         return Shelf(cache, manager, prepared.service, prepared.present)
     }
