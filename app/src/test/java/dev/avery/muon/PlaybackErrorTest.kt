@@ -113,12 +113,12 @@ class PlaybackErrorTest {
         val partialEntry = savedEntry("saved/p-2", origin, track(2), SavedSource.Download, complete = false, addedMs = 300L)
         val playedEntry3 = savedEntry("played:3", origin, track(3), SavedSource.Played, complete = true, addedMs = 400L)
 
-        val byOrigin = completeSavedByLiveId(listOf(playedDuplicate, dlEntry, partialEntry, playedEntry3))
-        assertEquals(setOf(live0.mediaId, live2.mediaId), byOrigin.keys)
-        assertEquals(dlEntry, byOrigin.copyOf(live0))
-        assertNull(byOrigin.copyOf(live1))
+        val bySong = completeSavedBySong(listOf(playedDuplicate, dlEntry, partialEntry, playedEntry3))
+        assertEquals(setOf(track(1), track(3)).map(SavedSongKey::of).toSet(), bySong.keys)
+        assertEquals(dlEntry, bySong.copyOf(live0))
+        assertNull(bySong.copyOf(live1))
 
-        val switchPlan = planQueueSwitchToSaved(listOf(live0, live1, live2), byOrigin)
+        val switchPlan = planQueueSwitchToSaved(listOf(live0, live1, live2), bySong)
         assertEquals(setOf(0, 2), switchPlan.replacements.keys)
         assertTrue(isSavedHandle(switchPlan.replacements[0]!!.mediaId))
         assertTrue(isSavedHandle(switchPlan.replacements[2]!!.mediaId))
@@ -140,7 +140,7 @@ class PlaybackErrorTest {
         val origin = "http://192.168.100.69:7814"
         val tracks = List(8) { track(it + 1L) }
         // The playing song is the last in the list, and two songs have no copy.
-        val copies = completeSavedByLiveId(tracks.filter { it.id !in setOf(3L, 6L) }
+        val copies = completeSavedBySong(tracks.filter { it.id !in setOf(3L, 6L) }
             .map { savedEntry("saved/${it.id}", origin, it, SavedSource.Download, complete = true, addedMs = 1L) })
         val order = listOf(3, 6, 1, 7, 0, 5, 2, 4)
         val player = androidx.media3.exoplayer.ExoPlayer.Builder(org.robolectric.RuntimeEnvironment.getApplication()).build()
@@ -166,10 +166,11 @@ class PlaybackErrorTest {
         val origin = "http://192.168.100.69:7814"
         val live = track(1).copy(title = "Another song").mediaItem(ServerEndpoint.parse(origin))
         val old = savedEntry("saved/old", origin, track(1), SavedSource.Download, complete = true, addedMs = 900L)
-        assertNull(completeSavedByLiveId(listOf(old)).copyOf(live))
+        assertNull(completeSavedBySong(listOf(old)).copyOf(live))
         val right = savedEntry("played:new", origin, track(1).copy(title = "Another song"), SavedSource.Played, complete = true, addedMs = 1L)
-        assertEquals(right, completeSavedByLiveId(listOf(old, right)).copyOf(live))
-        assertNull("another server", completeSavedByLiveId(listOf(right.copy(from = "http://192.168.100.70:7814"))).copyOf(live))
+        assertEquals(right, completeSavedBySong(listOf(old, right)).copyOf(live))
+        val savedElsewhere = right.copy(from = "http://100.64.0.2:7814")
+        assertEquals("the same Tauon over another network", savedElsewhere, completeSavedBySong(listOf(savedElsewhere)).copyOf(live))
     }
 
     @Test fun reachabilityProbeVerifiesVersion1AndBackoffIsBounded() {
@@ -232,7 +233,7 @@ class PlaybackErrorTest {
         val endpoint = ServerEndpoint.parse(origin)
         val live = List(5) { track(it + 1L).mediaItem(endpoint) }
         val entries = List(5) { savedEntry("saved/dl-${it + 1}", origin, track(it + 1L), SavedSource.Download, complete = true, addedMs = 100L) }
-        val plan = planQueueSwitchToSaved(live, completeSavedByLiveId(entries))
+        val plan = planQueueSwitchToSaved(live, completeSavedBySong(entries))
 
         val backing = ExoPlayer.Builder(RuntimeEnvironment.getApplication()).build()
         try {

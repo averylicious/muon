@@ -129,7 +129,7 @@ internal object OfflineStore {
         /** Fixtures leave it doing nothing. */
         val artwork: DownloadArtworkWork = DownloadArtworkWork(java.util.concurrent.Executor { it.run() }, { _, _ -> }, {}),
         val playedClaims: PlayedClaims = PlayedClaims.none(),
-        /** A new save's Tauon lyrics, by request ID; null in fixtures. */
+        /** A download's Tauon lyrics, by request ID; null in fixtures. */
         val lyrics: SavedLyrics? = null,
         /** Fixtures leave it doing nothing. */
         val lyricsWork: DownloadArtworkWork = DownloadArtworkWork(java.util.concurrent.Executor { it.run() }, { _, _ -> }, {}),
@@ -242,8 +242,6 @@ internal object OfflineStore {
 
     internal val saver = Executors.newSingleThreadExecutor()
 
-    private class PreparedSave(val request: DownloadRequest, val songKey: SavedSongKey?, val cover: String, val lyrics: String?)
-
     /**
      * Saves each playable song under a fresh UUID, skipping any with a finished or running download on an
      * available shelf ([SavedSongKey]). With the card unavailable, nothing is queued.
@@ -297,37 +295,26 @@ internal object OfflineStore {
         saver.execute {
             val existing = activeOrCompleteDownloadKeys(store.shelves)
             val seen = HashSet<SavedSongKey>()
-            val toSave = ArrayList<Pair<TauonTrack, SavedSongKey?>>(playable.size)
+            val saves = ArrayList<Pair<DownloadRequest, SavedSongKey>>(playable.size)
             var alreadySaved = 0
             for (track in playable) {
-                val key = SavedSongKey.of(endpoint.origin, track)
-                if (key != null && !seen.add(key)) continue
-                if (key != null && key in existing) alreadySaved++ else toSave += track to key
-            }
-            val saves = toSave.map { (track, key) ->
+                val key = SavedSongKey.of(track)
+                if (!seen.add(key)) continue
+                if (key in existing) { alreadySaved++; continue }
                 val id = newSaveId()
                 val request = DownloadRequest.Builder(id, Uri.parse(endpoint.url("/api1/fileopus/${track.id}")))
                     .setCustomCacheKey(id)
                     .setData(encodeSong(track))
                     .build()
-                PreparedSave(
-                    request = request,
-                    songKey = key,
-                    cover = endpoint.url("/api1/pic/medium/${track.id}"),
-                    lyrics = if (track.hasLyrics) downloadId(endpoint.origin, track.id) else null,
-                )
+                saves += request to key
             }
-            val ids = saves.map { it.request.id }
+            val ids = saves.map { (request) -> request.id }
             // Track before posting so quick taps and Clear downloads see every save before it hits SQLite.
-            shelf.trackPendingAdds(saves.associate { it.request.id to it.songKey })
+            shelf.trackPendingAdds(saves.associate { (request, key) -> request.id to key })
             Handler(Looper.getMainLooper()).post {
                 if (saves.isNotEmpty()) runCatching { DownloadService.start(app, shelf.service) }
                 if (batchKey != null) SaveBatches.accepted(batchKey, ids)
-                for (save in saves) shelf.manager.addDownload(save.request)
-                for (save in saves) {
-                    save.lyrics?.let { store.lyricsWork.fetch(save.request.id, it) }
-                    store.artwork.fetch(save.request.id, save.cover)
-                }
+                for ((request) in saves) shelf.manager.addDownload(request)
                 notice(app, saveResultMessage(saves.size, alreadySaved) + noticeSuffix)
                 onHandedOver(app, store)
             }

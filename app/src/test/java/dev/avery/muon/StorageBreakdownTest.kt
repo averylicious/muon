@@ -30,23 +30,23 @@ class StorageBreakdownTest {
     @Test fun songsOfTheLibraryCountOnceByTheirListedCopy() {
         val library = (1L..10L).map { track(it) }
         val items = savedLibraryReady(listOf(download(1), played(1), download(2), played(3))).items
-        assertEquals(LibraryShare(downloads = 2, played = 1, total = 10), libraryShare(items, library, origin))
+        assertEquals(LibraryShare(downloads = 2, played = 1, total = 10), libraryShare(items, library))
     }
 
-    @Test fun onlyFinishedCopiesOfTheSameSongFromThisServerCount() {
+    @Test fun onlyFinishedCopiesOfTheSameSongCountWhicheverAddressTheyCameFrom() {
         val library = listOf(track(1), track(2), track(3), track(4))
         val items = listOf(download(1, Download.STATE_FAILED), download(2, from = "http://192.168.1.30:7814"),
             download(3, song = track(3).copy(title = "Another song")), download(4))
-        assertEquals(LibraryShare(1, 0, 4), libraryShare(items, library, origin))
+        assertEquals(LibraryShare(2, 0, 4), libraryShare(items, library))
     }
 
     @Test fun songsThatCannotBeSavedDoNotKeepTheLibraryFromBeingComplete() {
-        val share = libraryShare(listOf(download(1), download(2)), listOf(track(1), track(2), track(3, playable = false)), origin)
+        val share = libraryShare(listOf(download(1), download(2)), listOf(track(1), track(2), track(3, playable = false)))
         assertEquals("All 2 songs saved", savedHeadline(share, 2))
     }
 
     @Test fun withoutTheLibraryThereIsNothingToCompareWith() {
-        assertNull(libraryShare(listOf(download(1)), emptyList(), origin))
+        assertNull(libraryShare(listOf(download(1)), emptyList()))
         assertEquals("1 song saved", savedHeadline(null, 1))
         assertEquals("125 songs saved", savedHeadline(null, 125))
         assertEquals("No songs saved yet", savedHeadline(null, 0))
@@ -57,7 +57,7 @@ class StorageBreakdownTest {
         assertEquals("All 959 songs saved", savedHeadline(LibraryShare(959, 0, 959), 959))
         assertEquals("No songs saved yet", savedHeadline(LibraryShare(0, 0, 959), 0))
         assertEquals("1 of 1 song saved", savedHeadline(LibraryShare(1, 0, 1), 1))
-        // Saved, but from another server or no longer in the library.
+        // Saved, but no longer in the library.
         assertEquals("0 of 959 songs saved", savedHeadline(LibraryShare(0, 0, 959), 3))
     }
 

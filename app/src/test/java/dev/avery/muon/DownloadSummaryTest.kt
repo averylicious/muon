@@ -122,7 +122,7 @@ class DownloadSummaryTest {
     }
 
     @Test fun aSongSavedTwiceCountsOnceUntilItsLastCopyIsGone() {
-        val song = SavedSongKey("http://127.0.0.1:7814", 7L, "Title", "Artist", "Album", "Artist", "1", 200_000L)
+        val song = SavedSongKey(7L, "Title", "Artist", "Album", "Artist", "1", 200_000L)
         store.record(DownloadStatus("saved/first", Download.STATE_COMPLETED, 3_000L, song))
         store.record(DownloadStatus("saved/second", Download.STATE_COMPLETED, 2_000L, song))
         store.record(DownloadStatus("saved/other", Download.STATE_COMPLETED, 1_000L, song.copy(title = "Title (Live)")))
@@ -146,7 +146,7 @@ class DownloadSummaryTest {
             .setData(encodeSong(track)).build()
         val status = DownloadStatus.of(Download(request, Download.STATE_COMPLETED, 1L, 1L, 1L,
             Download.STOP_REASON_NONE, Download.FAILURE_REASON_NONE))
-        assertEquals(SavedSongKey.of("http://127.0.0.1:7814", track), status.song)
+        assertEquals(SavedSongKey.of(track), status.song)
     }
 
     @Test fun removedReadsCardOnceAndProtectsSameIdAndUnreadableRows() {

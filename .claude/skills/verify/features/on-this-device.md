@@ -11,7 +11,7 @@ On this device lists each saved or cached song on the phone once (picking a fini
 - `saved-play`: `Play` and `Shuffle` for the copies shown.
 - `saved-order`: `Order: A–Z` menu (A–Z, Artist, Recently added).
 - `saved-rows`: each song as `title, artists, m:ss`; a tap plays the shown list from it. A long press opens its details (`Kept as`, `Stored on`, `Plays from`) with `Play` and `Delete`. Delete asks first and removes any hidden copies of the same song too.
-- `saved-retry`: `Retry save` per interrupted or failed copy, `Retry all` with two or more. If a finished download of the song is already kept, Retry removes the unfinished row without saving it again.
+- `saved-retry`: `Retry save` per interrupted or failed copy, `Retry all` with two or more. A song that is also cached still plays, reads `Save didn't finish`, and has both `Play` and `Retry save` in its details. If a finished download of the song is already kept, Retry removes the unfinished row without saving it again.
 
 ## How to get to it (user POV)
 
@@ -38,4 +38,4 @@ Preconditions:
 - The filter, order and search text reset when you leave the screen. They survive rotation.
 - `Play`, `Shuffle` and row taps replace the queue. Tap them only when the task is about playing offline copies.
 - `Delete` removes a copy the user saved. Only delete copies the run itself saved.
-- `Retry save` downloads again. It needs the same Tauon server and the library loaded, and it skips songs that changed on the desktop.
+- `Retry save` downloads again. It needs Tauon and the library loaded, and it skips songs that changed on the desktop.

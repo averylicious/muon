@@ -5,45 +5,28 @@ package dev.avery.muon
 import androidx.media3.exoplayer.offline.Download
 
 /** A download that stopped unfinished at a restart, or that failed: Retry save starts it over. */
-internal val SavedEntry.canRetry: Boolean get() = ref.source == SavedSource.Download &&
-    ((stoppedAfterRestart && !complete) || state == Download.STATE_FAILED)
+internal val SavedEntry.canRetry: Boolean get() = unfinishedSave || (ref.source == SavedSource.Download &&
+    ((stoppedAfterRestart && !complete) || state == Download.STATE_FAILED))
 
-internal sealed interface RetryMatch {
-    data class Matched(val track: TauonTrack) : RetryMatch
-    data object Changed : RetryMatch
-    enum class Blocked(val reason: String) : RetryMatch {
-        NeedsTauon("Retry needs Tauon"),
-        OtherServer("Saved from another Tauon server"),
-    }
-}
+internal const val RETRY_NEEDS_TAUON = "Retry needs Tauon"
 
 internal const val RETRY_LOADING = "Retry when your library finishes loading"
 
 internal const val RETRY_CHANGED_ONE = "This song changed in Tauon, so it wasn't retried. Save it again from your library."
 
 /**
- * Each entry's live song, in order. Strict: it must be playable, on the server the copy came from, under the
- * same track ID and with the same tags and length. Tauon reuses IDs, so anything less could save a different
+ * Each entry's live song, in order, or null when it changed. Strict: it must be playable, under the same
+ * track ID and with the same tags and length. Tauon reuses IDs, so anything less could save a different
  * song in its place; a copy whose tags can't be read can't be checked at all.
  */
-internal fun matchRetryTracks(entries: List<SavedEntry>, endpoint: ServerEndpoint?, liveTracks: List<TauonTrack>): List<RetryMatch> {
-    val byId = liveTracks.groupBy { it.id }
-    return entries.map { entry -> matchRetry(entry, endpoint, byId) }
+internal fun matchRetryTracks(entries: List<SavedEntry>, liveTracks: List<TauonTrack>): List<TauonTrack?> {
+    val live = liveTracks.filter { it.playable }.associateBy(SavedSongKey::of)
+    return entries.map { entry -> entry.songKey()?.let(live::get) }
 }
 
-private fun matchRetry(entry: SavedEntry, endpoint: ServerEndpoint?, byId: Map<Long, List<TauonTrack>>): RetryMatch {
-    if (endpoint == null) return RetryMatch.Blocked.NeedsTauon
-    if (entry.from != null && entry.from != endpoint.origin) return RetryMatch.Blocked.OtherServer
-    val saved = entry.displaySong ?: return RetryMatch.Changed
-    val target = SavedSongKey.of(entry.from ?: endpoint.origin, saved) ?: return RetryMatch.Changed
-    return byId[saved.id].orEmpty().firstOrNull { it.playable && SavedSongKey.of(endpoint.origin, it) == target }
-        ?.let { RetryMatch.Matched(it) } ?: RetryMatch.Changed
-}
-
-/** Why Retry save can't start now, or null. [from] is the copy's origin; null checks only the connection. */
-internal fun savedRetryBlocker(from: String?, endpoint: ServerEndpoint?, libraryReady: Boolean): String? = when {
-    endpoint == null -> RetryMatch.Blocked.NeedsTauon.reason
-    from != null && from != endpoint.origin -> RetryMatch.Blocked.OtherServer.reason
+/** Why Retry save can't start now, or null. */
+internal fun savedRetryBlocker(connected: Boolean, libraryReady: Boolean): String? = when {
+    !connected -> RETRY_NEEDS_TAUON
     !libraryReady -> RETRY_LOADING
     else -> null
 }

@@ -24,7 +24,7 @@ internal fun copyPlayedCopy(id: String, song: ByteArray?, lyrics: Boolean = fals
             val origin = id.substringBeforeLast('/')
             val number = id.substringAfterLast('/')
             val endpoint = ServerEndpoint.parse(origin)
-            val songKey = SavedSongKey.of(endpoint.origin, readableSavedSong(song))
+            val songKey = readableSavedSong(song)?.let(SavedSongKey::of)
             if (songKey in activeOrCompleteDownloadKeys(store.shelves)) return@runCatching
             fun extras(key: String) =
                 store.playedExtras?.queue(key, endpoint.url("/api1/pic/medium/$number"), id.takeIf { lyrics })
@@ -70,9 +70,8 @@ private fun playedCopyFrom(store: OfflineStore.Store, target: SavedSongKey?): St
             if (!key.startsWith(playedKey(NEW_SAVE_PREFIX))) return false
             val state = store.phone.audio.inspect(key)
             if (state.coverage != SavedCoverage.Full) return false
-            val from = state.metadata.get(SAVED_FROM_METADATA, null as String?)
             val songData = state.metadata.get(SONG_METADATA, null as ByteArray?) ?: return false
-            return SavedSongKey.of(savedOrigin(from), readableSavedSong(songData)) == target
+            return readableSavedSong(songData)?.let(SavedSongKey::of) == target
         }
         store.phoneCache.keys.firstOrNull(::matches)
     }.getOrNull()

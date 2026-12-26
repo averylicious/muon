@@ -301,7 +301,7 @@ private fun StorageGroup(model: LibraryModel, openSaved: () -> Unit, clearPlayed
     val saved by model.savedLibrary.state.collectAsState()
     // Nothing else reads the saved songs until one of their screens opens.
     LaunchedEffect(model) { if (saved !is SavedLibraryState.Ready) model.refreshSaved() }
-    StorageBreakdown(saved, model.allTracks.takeIf { !model.offline }, model.endpoint?.origin, used, free, cardFree, context)
+    StorageBreakdown(saved, model.allTracks.takeIf { !model.offline }, used, free, cardFree, context)
     SettingsGroup {
         SettingsRow(index = 0, count = rows, headline = "On this device",
             supporting = if (DownloadMarks.summary == DownloadSummaryStatus.Loading) "Loading totals…"

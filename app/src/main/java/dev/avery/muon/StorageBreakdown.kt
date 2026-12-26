@@ -34,12 +34,12 @@ internal data class LibraryShare(val downloads: Int, val played: Int, val total:
 }
 
 /** Null without a library to compare with. Songs Tauon can't play can't be saved, so they don't count. */
-internal fun libraryShare(items: List<SavedEntry>, library: List<TauonTrack>, origin: String): LibraryShare? {
+internal fun libraryShare(items: List<SavedEntry>, library: List<TauonTrack>): LibraryShare? {
     val songs = library.filter { it.playable }
     if (songs.isEmpty()) return null
     val kept = HashMap<SavedSongKey, SavedSource>()
     for (item in items) if (item.complete) item.songKey()?.let { kept[it] = item.ref.source }
-    val sources = songs.mapNotNull { kept[SavedSongKey.of(origin, it)] }
+    val sources = songs.mapNotNull { kept[SavedSongKey.of(it)] }
     val downloads = sources.count { it == SavedSource.Download }
     return LibraryShare(downloads, sources.size - downloads, songs.size)
 }
@@ -71,12 +71,12 @@ internal fun storageShare(part: Long, total: Long): Float =
 
 /** [library] is null while the live library isn't there to compare with; [cardFree] is null without a card. */
 @Composable
-internal fun StorageBreakdown(saved: SavedLibraryState, library: List<TauonTrack>?, origin: String?, played: Long,
+internal fun StorageBreakdown(saved: SavedLibraryState, library: List<TauonTrack>?, played: Long,
     phoneFree: Long, cardFree: Long?, context: Context) {
     val ready = saved as? SavedLibraryState.Ready
-    val share by produceState<LibraryShare?>(null, ready, library, origin) {
-        value = if (ready == null || library == null || origin == null) null
-            else withContext(Dispatchers.Default) { libraryShare(ready.items, library, origin) }
+    val share by produceState<LibraryShare?>(null, ready, library) {
+        value = if (ready == null || library == null) null
+            else withContext(Dispatchers.Default) { libraryShare(ready.items, library) }
     }
     val extras by produceState<Long?>(null, ready) {
         if (ready != null) value = withContext(Dispatchers.IO) { runCatching { coverAndLyricsBytes(context) }.getOrDefault(0L) }

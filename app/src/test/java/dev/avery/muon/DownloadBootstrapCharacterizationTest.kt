@@ -66,7 +66,7 @@ class DownloadBootstrapCharacterizationTest {
         "Stored $id " + "t".repeat(15 * 1024), "Fixture artist", "Disposable album", 1000, true, false))
 
     private fun finished(id: String) = DownloadStatus(id, Download.STATE_COMPLETED, payload.size.toLong(),
-        SavedSongKey.of("http://127.0.0.1:7814", decodeSong(metadata(id))))
+        SavedSongKey.of(requireNotNull(decodeSong(metadata(id)))))
 
     @Before fun setUp() {
         app = RuntimeEnvironment.getApplication()
