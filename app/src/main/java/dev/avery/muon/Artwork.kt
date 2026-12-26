@@ -41,6 +41,9 @@ import okhttp3.Request
 private val artworkLoads = Semaphore(2)
 private val artworkLocks = Array(16) { Mutex() }
 
+/** One load at a time for [key]. Other covers can share its lock, and then load in turn. */
+internal fun artworkLock(key: ArtworkMemoryKey): Mutex = artworkLocks[Math.floorMod(key.hashCode(), artworkLocks.size)]
+
 internal const val ARTWORK_MEMORY_BYTES = 12 * 1024 * 1024
 private const val ARTWORK_MEMORY_MAX_BYTES = 48 * 1024 * 1024
 private const val ARTWORK_MEMORY_ENTRY_FLOOR = 32 * 1024
@@ -149,7 +152,7 @@ private fun cachedArtwork(request: ArtworkRequest): LoadedArtwork? {
  */
 private suspend fun fetchArtwork(request: ArtworkRequest, size: Int, disk: ArtworkDiskCache, seedTheme: Boolean = false): Bitmap? {
     val key = request.memoryKey(size)
-    return artworkLocks[Math.floorMod(key.hashCode(), artworkLocks.size)].withLock {
+    return artworkLock(key).withLock {
         val current = ArtworkIdentities.ifCurrent(request) { artCache.get(key) to true } ?: return@withLock null
         current.first?.let { cached ->
             if (seedTheme && knownCoverSeed(request) == null) withContext(Dispatchers.Default) {

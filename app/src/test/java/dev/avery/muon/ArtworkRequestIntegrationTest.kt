@@ -83,8 +83,8 @@ class ArtworkRequestIntegrationTest {
 
     @Test fun concurrentActualLoadsWaitBeforeHttpAndCancelledWaiterCannotConsumeTheNextPermit() = runBlocking(Dispatchers.IO) {
         forgetArtwork(disk)
-        HeldArtworkServer(png()).use { first -> HeldArtworkServer(png()).use { second ->
-            HeldArtworkServer(png()).use { third ->
+        HeldArtworkServer(png()).use { first -> serverOnAnotherLock(first).use { second ->
+            serverOnAnotherLock(first, second).use { third ->
                 val servers = listOf(first, second, third)
                 ArtworkIdentities.publish(servers.associate { it.url to "current" })
                 val one = async { artworkBitmap(context, ArtworkIdentities.request(first.url)) }
@@ -238,6 +238,16 @@ class ArtworkRequestIntegrationTest {
 
     private fun png() = requireNotNull(javaClass.getResourceAsStream(
         "/fixtures/notification-art-64.png")).use { it.readBytes() }
+
+    // Covers that share a lock load in turn, and a random port decides which lock a server's cover gets.
+    private fun serverOnAnotherLock(vararg others: HeldArtworkServer): HeldArtworkServer {
+        fun lock(server: HeldArtworkServer) = artworkLock(ArtworkRequest(server.url, "current").memoryKey(MINI_PLAYER_ARTWORK_SIZE))
+        while (true) {
+            val server = HeldArtworkServer(png())
+            if (others.none { lock(it) === lock(server) }) return server
+            server.close()
+        }
+    }
 
     /** Local fixture gates a partial body; close drains its only worker on both success and failure. */
     private class HeldArtworkServer(private val bytes: ByteArray) : Closeable {
