@@ -284,6 +284,48 @@ class ReplayGainSettingsTest {
         assertEquals(5f, settings.gainFor(saved)!!, 0f)
     }
 
+    @Test fun remembersAtMost200SongsInOnePreferenceAndNeverRescansAllPreferences() {
+        var allReads = 0
+        val counting = object : SharedPreferences by prefs {
+            override fun getAll(): MutableMap<String, *> {
+                allReads++
+                return prefs.all
+            }
+        }
+        val settings = ReplayGainSettings(counting)
+        for (i in 1..250) {
+            settings.remember("http://[fd00::1]:7814/$i?\"special,chars\"\u0000", -(i % 20).toFloat())
+            settings.playbackGainFor("http://192.168.1.20:7814/untagged", null)
+        }
+        assertEquals(1, allReads)
+        assertTrue(prefs.all.keys.none { it.startsWith("gain:") })
+        val restored = ReplayGainSettings(prefs)
+        assertNull(restored.gainFor("http://[fd00::1]:7814/1?\"special,chars\"\u0000"))
+        assertNull(restored.gainFor("http://[fd00::1]:7814/50?\"special,chars\"\u0000"))
+        assertEquals(-11f, restored.gainFor("http://[fd00::1]:7814/51?\"special,chars\"\u0000")!!, 0f)
+        assertEquals(-10f, restored.gainFor("http://[fd00::1]:7814/250?\"special,chars\"\u0000")!!, 0f)
+    }
+
+    @Test fun legacyGainKeysKeepSavedHandlesFirstAndCleanUpInOneEdit() {
+        val saved = (1..5).map { SavedRef.download(SavedShelf.Phone, "saved/$it", "saved/$it")!!.handle }
+        val edit = prefs.edit().putString("unrelated", "kept")
+        for (i in 1..250) edit.putFloat("gain:http://192.168.1.20:7814/$i", -8f)
+        for ((idx, handle) in saved.withIndex()) edit.putFloat("gain:$handle", -(idx + 1).toFloat())
+        assertTrue(edit.commit())
+
+        val settings = ReplayGainSettings(prefs)
+        for ((idx, handle) in saved.withIndex()) assertEquals(-(idx + 1).toFloat(), settings.gainFor(handle)!!, 0f)
+        assertEquals(-8f, settings.playbackGainFor("unknown", null)!!, 0f)
+
+        settings.remember("http://192.168.1.20:7814/new", -8f)
+        assertTrue(prefs.all.keys.none { it.startsWith("gain:") })
+        assertEquals("kept", prefs.getString("unrelated", null))
+
+        val restored = ReplayGainSettings(prefs)
+        for ((idx, handle) in saved.withIndex()) assertEquals(-(idx + 1).toFloat(), restored.gainFor(handle)!!, 0f)
+        assertEquals(-8f, restored.playbackGainFor("unknown", null)!!, 0f)
+    }
+
     private fun audioGroup(tag: String?, selected: Boolean): Tracks.Group {
         val format = Format.Builder().setSampleMimeType(MimeTypes.AUDIO_FLAC)
             .setMetadata(tag?.let { Metadata(VorbisComment("REPLAYGAIN_TRACK_GAIN", it)) }).build()
