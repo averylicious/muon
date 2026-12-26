@@ -670,8 +670,8 @@ class RetainedDownloadStartupTest {
     }
 
     /**
-     * Pinned Media3 hazards of the two bulk commands for a row the manager never loaded. Called here directly on
-     * the manager only: production refuses both before Media3 (OfflineStore.admitCommand).
+     * Pinned Media3 hazards of the two bulk commands for a row the manager never loaded; Muon never
+     * calls removeAllDownloads or setStopReason(null, ...).
      */
     @Test fun directSetStopReasonIgnoresAnOmittedRowAndRemoveAllOnlyMarksItRemoving() {
         val old = retained("old", byteArrayOf(4, 4))

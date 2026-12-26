@@ -18,12 +18,10 @@ internal class DownloadArtworkWork(
     private var active: Active? = null
     private var scheduled = false
 
-    fun fetch(id: String, url: String): Boolean = synchronized(lock) {
-        active?.takeIf { it.id == id }?.let { return@synchronized !it.cancelled && it.url == url }
-        if (id in pending) return@synchronized pending[id] == url
+    fun fetch(id: String, url: String) = synchronized(lock) {
+        if (active?.id == id || id in pending) return@synchronized
         pending[id] = url
         schedule()
-        true
     }
 
     fun remove(id: String) = synchronized(lock) {

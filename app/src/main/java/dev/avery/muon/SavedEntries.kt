@@ -128,8 +128,8 @@ internal fun keyOf(download: Download): String = download.request.customCacheKey
  * row's ID or a played-copy key, fail this and are kept.
  *
  * A census is a snapshot. It stays true until the removal runs because Muon's only writer of index rows
- * cannot add another row naming this key: a new save uses a fresh `saved/<uuid>` request ID and key found
- * in no row of either index and no cache ([newSaveId] in [OfflineStore.add]).
+ * cannot add another row naming this key: a new save uses a fresh random `saved/<uuid>` request ID and key
+ * ([newSaveId] in [OfflineStore.add]).
  */
 internal fun soleOwner(rows: List<Download>, requestId: String): Boolean = IndexCensus.of(rows).soleOwner(requestId)
 
@@ -372,14 +372,8 @@ private fun projectSavedInventory(shelf: SavedShelf, downloads: () -> Sequence<D
 private fun decodeSavedSong(data: ByteArray): TauonTrack? =
     if (data.size > TRACK_METADATA_MAX_BYTES) null else decodeSong(data)
 
-/** A fresh request ID and key for a new save that no row and no cached resource already uses. */
-internal fun newSaveId(taken: (String) -> Boolean): String {
-    repeat(8) {
-        val id = NEW_SAVE_PREFIX + UUID.randomUUID()
-        if (!taken(id)) return id
-    }
-    error("No unused saved-copy name found")
-}
+/** A fresh random request ID and cache key for a new save. */
+internal fun newSaveId(): String = NEW_SAVE_PREFIX + UUID.randomUUID()
 
 /** The address an entry-owned cover is drawn from; resolved only from that entry's own file. */
 internal const val SAVED_ART_SCHEME = "muon-saved-art"

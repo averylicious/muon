@@ -22,7 +22,7 @@ class DownloadArtworkWorkTest {
         val worker = Worker()
         val seen = ArrayList<String>(5_000)
         val work = DownloadArtworkWork(worker, { id, _ -> seen += id }, {})
-        repeat(5_000) { assertTrue(work.fetch("id$it", "http://example.invalid/pic/$it")) }
+        repeat(5_000) { work.fetch("id$it", "http://example.invalid/pic/$it") }
         assertEquals(1, worker.tasks.size)
         worker.drain()
         assertEquals(5_000, seen.size)
@@ -37,12 +37,12 @@ class DownloadArtworkWorkTest {
         lateinit var work: DownloadArtworkWork
         work = DownloadArtworkWork(worker, { id, url ->
             seen += "$id:$url"
-            assertTrue(work.fetch(id, url))
-            assertFalse(work.fetch(id, "different"))
+            work.fetch(id, url)
+            work.fetch(id, "different")
         }, {})
-        assertTrue(work.fetch("active", "url"))
-        assertTrue(work.fetch("active", "url"))
-        assertFalse(work.fetch("active", "different"))
+        work.fetch("active", "url")
+        work.fetch("active", "url")
+        work.fetch("active", "different")
         worker.drain()
         assertEquals(listOf("active:url"), seen)
     }
@@ -55,10 +55,10 @@ class DownloadArtworkWorkTest {
             { _, _ -> fail("Removed fetch must not run") },
             { events += "remove:$it" },
         )
-        assertTrue(work.fetch("id", "url"))
+        work.fetch("id", "url")
         work.remove("id")
         work.remove("id")
-        assertFalse(work.fetch("id", "url"))
+        work.fetch("id", "url")
         assertEquals(1, worker.tasks.size)
         worker.drain()
         assertEquals(listOf("remove:id"), events)
@@ -71,14 +71,14 @@ class DownloadArtworkWorkTest {
         lateinit var work: DownloadArtworkWork
         work = DownloadArtworkWork(worker, { id, _ ->
             work.remove(id)
-            assertFalse(work.fetch(id, "url"))
+            work.fetch(id, "url")
             files += id
             events += "published"
         }, {
             files -= it
             events += "removed"
         })
-        assertTrue(work.fetch("id", "url"))
+        work.fetch("id", "url")
         worker.drain()
         assertTrue(files.isEmpty())
         assertEquals(listOf("published", "removed"), events)
@@ -100,10 +100,10 @@ class DownloadArtworkWorkTest {
             file(id).writeBytes(byteArrayOf(1, 2, 3))
         }, art::removeEntry)
         try {
-            assertTrue(work.fetch("active", "url"))
+            work.fetch("active", "url")
             assertTrue(entered.await(5, TimeUnit.SECONDS))
             work.remove("active")
-            assertFalse(work.fetch("active", "url"))
+            work.fetch("active", "url")
             publish.countDown()
             worker.submit {}.get(5, TimeUnit.SECONDS)
             assertFalse(art.hasEntry("active"))
@@ -125,11 +125,11 @@ class DownloadArtworkWorkTest {
             { _, _ -> throw IOException("cover failed") },
             { removed += it },
         )
-        assertTrue(work.fetch("bad", "url"))
+        work.fetch("bad", "url")
         work.remove("other")
         worker.drain()
         assertEquals(listOf("other"), removed)
-        assertTrue(work.fetch("retry", "url"))
+        work.fetch("retry", "url")
         worker.drain()
         assertTrue(worker.tasks.isEmpty())
     }

@@ -109,10 +109,10 @@ class SavedRetryAndProgressTest {
         assertFalse(entry(state = Download.STATE_FAILED).mightBeSaving)
     }
 
-    @Test fun bannerNeedsTwoRetryableCopiesAndSaysWhy() {
+    @Test fun bannerNeedsTwoRetryableCopies() {
         val stopped = entry(state = Download.STATE_STOPPED, stopped = true)
         assertNull(retryBannerText(listOf(stopped, entry(state = Download.STATE_COMPLETED, coverage = SavedCoverage.Full))))
-        assertEquals("Muon stopped 2 unfinished saves when it restarted.", retryBannerText(listOf(stopped, stopped)))
+        assertEquals("2 saves didn't finish.", retryBannerText(listOf(stopped, stopped)))
         assertEquals("3 saves didn't finish.", retryBannerText(listOf(stopped, stopped, entry())))
     }
 
@@ -122,14 +122,13 @@ class SavedRetryAndProgressTest {
         assertEquals(" 2 songs changed in Tauon and weren't retried.", retrySkippedText(2))
         assertEquals("This song changed in Tauon, so it wasn't retried. Save it again from your library.", retryChangedMessage(1))
         assertEquals("Queued one saved copy. It's in On this device. 1 song changed in Tauon and wasn't retried.",
-            saveDeliveryMessage(SaveDeliveryResult(1, 1, 0, 0)) + retrySkippedText(1))
+            saveQueuedMessage(1) + retrySkippedText(1))
     }
 
-    @Test fun batchCountsOnlyAcceptedRequestsUntilEachSettles() {
+    @Test fun batchCountsAcceptedRequestsUntilEachSettles() {
         val published = ArrayList<ActiveSaveBatch?>()
         val tracker = SaveBatchTracker { published += it }
-        tracker.accepted("album:a", "saved/1")
-        tracker.accepted("album:a", "saved/2")
+        tracker.accepted("album:a", listOf("saved/1", "saved/2"))
         tracker.settled("saved/1")
         tracker.settled("saved/other")
         val running = requireNotNull(tracker.batch)
@@ -138,8 +137,6 @@ class SavedRetryAndProgressTest {
         assertEquals(0.5f, running.progress, 0f)
         assertTrue(running.active)
         tracker.settled("saved/2")
-        assertTrue("Still confirming requests: not finished yet", requireNotNull(tracker.batch).active)
-        tracker.delivered("album:a")
         val done = requireNotNull(tracker.batch)
         assertTrue(done.justFinished)
         assertFalse(done.active)
@@ -150,24 +147,22 @@ class SavedRetryAndProgressTest {
 
     @Test fun settlingTwiceCountsOnceAndAnotherPageReplacesTheBatch() {
         val tracker = SaveBatchTracker()
-        tracker.accepted("album:a", "saved/1")
+        tracker.accepted("album:a", listOf("saved/1"))
         tracker.settled("saved/1")
         tracker.settled("saved/1")
         assertEquals(1, requireNotNull(tracker.batch).doneCount)
-        tracker.accepted("artist:b", "saved/2")
+        tracker.accepted("artist:b", listOf("saved/2"))
         assertEquals("artist:b", requireNotNull(tracker.batch).sourceKey)
         assertEquals(setOf("saved/2"), requireNotNull(tracker.batch).requestIds)
-        tracker.delivered("album:a")
-        assertTrue("Another page's delivery doesn't end it", requireNotNull(tracker.batch).delivering)
+        assertTrue(requireNotNull(tracker.batch).active)
     }
 
     @Test fun aBatchClearedOnlyWhenItIsStillTheOneThatFinished() {
         val tracker = SaveBatchTracker()
-        tracker.accepted("album:a", "saved/1")
-        tracker.delivered("album:a")
+        tracker.accepted("album:a", listOf("saved/1"))
         tracker.settled("saved/1")
         val finished = requireNotNull(tracker.batch)
-        tracker.accepted("album:a", "saved/2")
+        tracker.accepted("album:a", listOf("saved/2"))
         assertEquals("A finished batch isn't joined", setOf("saved/2"), requireNotNull(tracker.batch).requestIds)
         tracker.clear(finished)
         assertNotNull(tracker.batch)
@@ -188,24 +183,18 @@ class SavedRetryAndProgressTest {
         assertFalse(showGlobalPill(batchActive = false, contextualVisible = false, onSavedScreen = false))
     }
 
-    @Test fun plannedTotalShowsFullSelectionAcrossWavesAndClearsIfAbortedEmpty() {
+    @Test fun samePageBatchJoinsActiveIds() {
         val tracker = SaveBatchTracker()
-        tracker.started("playlist:all", 959)
-        assertEquals(959, requireNotNull(tracker.batch).totalCount)
-        assertTrue(requireNotNull(tracker.batch).active)
-        tracker.accepted("playlist:all", "saved/1")
+        tracker.accepted("playlist:all", listOf("saved/1", "saved/2"))
         tracker.settled("saved/1")
-        assertEquals(1, requireNotNull(tracker.batch).doneCount)
-        assertEquals(959, requireNotNull(tracker.batch).totalCount)
-        tracker.delivered("playlist:all")
-        val done = requireNotNull(tracker.batch)
-        assertEquals(1, done.totalCount)
-        assertTrue(done.justFinished)
-
-        val aborted = SaveBatchTracker()
-        aborted.started("playlist:all", 959)
-        aborted.delivered("playlist:all")
-        assertNull(aborted.batch)
+        tracker.accepted("playlist:all", listOf("saved/3"))
+        val active = requireNotNull(tracker.batch)
+        assertEquals(3, active.totalCount)
+        assertEquals(1, active.doneCount)
+        assertTrue(active.active)
+        tracker.settled("saved/2")
+        tracker.settled("saved/3")
+        assertTrue(requireNotNull(tracker.batch).justFinished)
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
