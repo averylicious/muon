@@ -1,10 +1,15 @@
 package dev.avery.muon
 
+import java.io.File
+import java.io.IOException
+import java.nio.file.Files
+import java.util.ArrayDeque
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executor
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import org.junit.Assert.*
 import org.junit.Test
-import java.util.ArrayDeque
-import java.util.concurrent.Executor
-import java.util.concurrent.RejectedExecutionException
 
 class DownloadArtworkWorkTest {
     private class Worker : Executor {
@@ -13,134 +18,119 @@ class DownloadArtworkWorkTest {
         fun drain() { tasks.removeFirst().run() }
     }
 
-    @Test fun countBoundaryRetainsOneDrainAndRefusesExtraFetchUntilCompletion() {
-        val worker = Worker(); val seen = ArrayList<String>()
-        val work = DownloadArtworkWork(worker, { id, _ -> seen += id }, {}, maxJobs = 3)
-        repeat(3) { assertTrue(work.fetch("id$it", "url")) }
-        repeat(100) { assertFalse(work.fetch("overflow$it", "url")) }
+    @Test fun queuesThousandsOfCoversWithoutRefusingAnyAndSubmitsOneDrain() {
+        val worker = Worker()
+        val seen = ArrayList<String>(5_000)
+        val work = DownloadArtworkWork(worker, { id, _ -> seen += id }, {})
+        repeat(5_000) { assertTrue(work.fetch("id$it", "http://example.invalid/pic/$it")) }
         assertEquals(1, worker.tasks.size)
         worker.drain()
-        assertEquals(listOf("id0", "id1", "id2"), seen)
+        assertEquals(5_000, seen.size)
+        assertEquals("id0", seen.first())
+        assertEquals("id4999", seen.last())
         assertTrue(worker.tasks.isEmpty())
-        assertTrue(work.fetch("retry", "url")); worker.drain()
-        assertEquals("retry", seen.last())
     }
 
-    @Test fun textBudgetIsExactAndReleasedWithoutRetainingRejectedMetadata() {
+    @Test fun duplicateFetchDoesNotQueueTwiceOrChangeUrl() {
         val worker = Worker()
-        val work = DownloadArtworkWork(worker, { _, _ -> }, {}, maxTextBytes = 74)
-        assertFalse(work.fetch("id", "long")) // 64 + 2 * 6 = 76.
-        assertTrue(worker.tasks.isEmpty())
-        assertTrue(work.fetch("id", "url")) // 64 + 2 * 5 = 74.
-        assertFalse(work.fetch("x", "y"))
-        worker.drain()
-        assertTrue(work.fetch("id", "url")); worker.drain()
-    }
-
-    @Test fun activeJobCountsAndDuplicateCannotChangeItsCoverIdentity() {
-        val worker = Worker()
+        val seen = ArrayList<String>()
         lateinit var work: DownloadArtworkWork
         work = DownloadArtworkWork(worker, { id, url ->
+            seen += "$id:$url"
             assertTrue(work.fetch(id, url))
             assertFalse(work.fetch(id, "different"))
-            assertFalse(work.fetch("another", "url"))
-        }, {}, maxJobs = 1)
-        assertTrue(work.fetch("active", "url")); worker.drain()
-        assertTrue(work.fetch("retry", "url")); worker.drain()
+        }, {})
+        assertTrue(work.fetch("active", "url"))
+        assertTrue(work.fetch("active", "url"))
+        assertFalse(work.fetch("active", "different"))
+        worker.drain()
+        assertEquals(listOf("active:url"), seen)
     }
 
-    @Test fun removingWaitingFetchReplacesItWithOneCleanupAndCoalescesDuplicates() {
-        val worker = Worker(); val events = ArrayList<String>()
-        val work = DownloadArtworkWork(worker, { _, _ -> fail("Removed fetch must not run") },
-            { events += "remove:$it" }, maxJobs = 1)
+    @Test fun removingWaitingFetchSkipsFetchAndRunsOneCleanup() {
+        val worker = Worker()
+        val events = ArrayList<String>()
+        val work = DownloadArtworkWork(
+            worker,
+            { _, _ -> fail("Removed fetch must not run") },
+            { events += "remove:$it" },
+        )
         assertTrue(work.fetch("id", "url"))
-        work.remove("id"); work.remove("id")
+        work.remove("id")
+        work.remove("id")
         assertFalse(work.fetch("id", "url"))
         assertEquals(1, worker.tasks.size)
         worker.drain()
         assertEquals(listOf("remove:id"), events)
     }
 
-    @Test fun callerCleanupAndLateActiveFetchCannotLeaveTheCoverResurrected() {
-        val worker = Worker(); val files = HashSet<String>(); val events = ArrayList<String>()
+    @Test fun removingActiveFetchDeletesWhatItPublished() {
+        val worker = Worker()
+        val files = HashSet<String>()
+        val events = ArrayList<String>()
         lateinit var work: DownloadArtworkWork
         work = DownloadArtworkWork(worker, { id, _ ->
-            work.remove(id) // Active counts as the only slot, so cleanup runs on this caller.
+            work.remove(id)
             assertFalse(work.fetch(id, "url"))
-            files += id // Model the blocking fetch publishing after the earlier delete.
+            files += id
             events += "published"
-        }, { files -= it; events += "removed" }, maxJobs = 1)
-        assertTrue(work.fetch("id", "url")); worker.drain()
+        }, {
+            files -= it
+            events += "removed"
+        })
+        assertTrue(work.fetch("id", "url"))
+        worker.drain()
         assertTrue(files.isEmpty())
-        assertEquals(listOf("removed", "published", "removed"), events)
+        assertEquals(listOf("published", "removed"), events)
         assertTrue(worker.tasks.isEmpty())
     }
 
     @Test fun deletionDuringHeldPublicationRemovesTheRealEntryAndPreservesOtherCovers() {
-        val dir = java.nio.file.Files.createTempDirectory("held-saved-cover").toFile()
-        val worker = java.util.concurrent.Executors.newSingleThreadExecutor()
-        val entered = java.util.concurrent.CountDownLatch(1)
-        val publish = java.util.concurrent.CountDownLatch(1)
+        val dir = Files.createTempDirectory("held-saved-cover").toFile()
+        val worker = Executors.newSingleThreadExecutor()
+        val entered = CountDownLatch(1)
+        val publish = CountDownLatch(1)
         val art = DownloadArt(dir)
-        fun file(id: String) = java.io.File(dir, "entry-" + java.security.MessageDigest.getInstance("SHA-256")
-            .digest("muon-saved-entry\u0000$id".toByteArray()).joinToString("") { "%02x".format(it) })
+        fun file(id: String) = File(dir, savedEntryName(SAVED_ENTRY_SALT, id))
         file("other").writeBytes(byteArrayOf(7, 8))
-        val legacy = java.io.File(dir, "older-per-track-cover").apply { writeBytes(byteArrayOf(9)) }
+        val legacy = File(dir, "older-per-track-cover").apply { writeBytes(byteArrayOf(9)) }
         val work = DownloadArtworkWork(worker, { id, _ ->
             entered.countDown()
-            check(publish.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            check(publish.await(5, TimeUnit.SECONDS))
             file(id).writeBytes(byteArrayOf(1, 2, 3))
-        }, art::removeEntry, maxJobs = 1)
+        }, art::removeEntry)
         try {
             assertTrue(work.fetch("active", "url"))
-            assertTrue(entered.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            assertTrue(entered.await(5, TimeUnit.SECONDS))
             work.remove("active")
             assertFalse(work.fetch("active", "url"))
             publish.countDown()
-            worker.submit {}.get(5, java.util.concurrent.TimeUnit.SECONDS)
+            worker.submit {}.get(5, TimeUnit.SECONDS)
             assertFalse(art.hasEntry("active"))
             assertArrayEquals(byteArrayOf(7, 8), art.forEntry("other"))
             assertArrayEquals(byteArrayOf(9), legacy.readBytes())
         } finally {
-            publish.countDown(); worker.shutdownNow()
-            assertTrue(worker.awaitTermination(5, java.util.concurrent.TimeUnit.SECONDS))
+            publish.countDown()
+            worker.shutdownNow()
+            assertTrue(worker.awaitTermination(5, TimeUnit.SECONDS))
             dir.deleteRecursively()
         }
     }
 
-    @Test fun cleanupDisplacesOptionalFetchButNeverAnotherCleanup() {
-        val worker = Worker(); val events = ArrayList<String>()
-        val work = DownloadArtworkWork(worker, { id, _ -> events += "fetch:$id" },
-            { events += "remove:$it" }, maxJobs = 2)
-        assertTrue(work.fetch("old", "url")); assertTrue(work.fetch("kept", "url"))
-        work.remove("gone") // Displaces the oldest optional waiting fetch.
-        worker.drain()
-        assertEquals(listOf("fetch:kept", "remove:gone"), events)
-        events.clear()
-        work.remove("a"); work.remove("b"); work.remove("c")
-        assertEquals(listOf("remove:c"), events) // Caller fallback, no unlimited cleanup queue.
-        assertEquals(1, worker.tasks.size); worker.drain()
-        assertEquals(listOf("remove:c", "remove:a", "remove:b"), events)
-    }
-
-    @Test fun executorRejectionReleasesAdmissionAndCleanupStillRuns() {
-        val worker = Worker(); var rejecting = true; val removed = ArrayList<String>()
-        val executor = Executor { if (rejecting) throw RejectedExecutionException() else worker.execute(it) }
-        val work = DownloadArtworkWork(executor, { _, _ -> }, { removed += it }, maxJobs = 1, knownRejectionBeforeSubmission = true)
-        assertFalse(work.fetch("first", "url"))
-        work.remove("id")
-        assertEquals(listOf("id"), removed)
-        rejecting = false
-        assertTrue(work.fetch("retry", "url")); worker.drain()
-    }
-
     @Test fun fetchFailureDoesNotStrandQueuedCleanupOrFutureJobs() {
-        val worker = Worker(); val removed = ArrayList<String>()
-        val work = DownloadArtworkWork(worker, { _, _ -> throw java.io.IOException("cover failed") },
-            { removed += it })
-        assertTrue(work.fetch("bad", "url")); work.remove("other"); worker.drain()
+        val worker = Worker()
+        val removed = ArrayList<String>()
+        val work = DownloadArtworkWork(
+            worker,
+            { _, _ -> throw IOException("cover failed") },
+            { removed += it },
+        )
+        assertTrue(work.fetch("bad", "url"))
+        work.remove("other")
+        worker.drain()
         assertEquals(listOf("other"), removed)
-        assertTrue(work.fetch("retry", "url")); worker.drain()
+        assertTrue(work.fetch("retry", "url"))
+        worker.drain()
         assertTrue(worker.tasks.isEmpty())
     }
 }

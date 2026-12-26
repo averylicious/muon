@@ -1,13 +1,15 @@
 package dev.avery.muon
 
-import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.common.C
+import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.ByteArrayDataSource
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.CacheWriter
 import androidx.media3.datasource.cache.SimpleCache
+import java.io.IOException
+import java.io.InterruptedIOException
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -44,41 +46,6 @@ class PlayedCopyTest {
         assertArrayEquals(payload, cache.getCachedSpans(key).first().file!!.readBytes())
     }
 
-    @Test fun localSavedCopyUsesBoundedLargerReadsAndKeepsEveryByte() {
-        val bytes=ByteArray(2*LOCAL_SAVED_READ_BYTES+17) {it.toByte()}
-        val cache=open(bytes.size.toLong()*2);val saved="saved/local-read-blocks"
-        val raw=ByteArrayDataSource(bytes);val requests=mutableListOf<Int>();var closes=0
-        val upstream=object:DataSource by raw {
-            override fun read(buffer:ByteArray,offset:Int,length:Int):Int {
-                requests+=length;return raw.read(buffer,offset,length)
-            }
-            override fun close() {closes++;raw.close()}
-        }
-        PlayedCopyWriter(source(cache,upstream),spec(saved),localSaved=true,limit={bytes.size.toLong()}).cache()
-        assertEquals(1,closes);assertEquals(3,requests.size)
-        assertTrue(requests.all {it in 1..LOCAL_SAVED_READ_BYTES})
-        assertEquals(LOCAL_SAVED_READ_BYTES,requests.first().toInt())
-        assertTrue(cache.isCached(saved,0,bytes.size.toLong()))
-        val actual=java.io.ByteArrayOutputStream()
-        cache.getCachedSpans(saved).forEach {actual.write(requireNotNull(it.file).readBytes())}
-        assertArrayEquals(bytes,actual.toByteArray())
-    }
-    @Test fun localSavedCopyCancellationAfterShortPhysicalReadClosesWithoutSecondRead() {
-        val bytes=ByteArray(2*LOCAL_SAVED_READ_BYTES+17)
-        val cache=open(bytes.size.toLong()*2);val raw=ByteArrayDataSource(bytes)
-        var reads=0;var closes=0;lateinit var writer:PlayedCopyWriter
-        val upstream=object:DataSource by raw {
-            override fun read(buffer:ByteArray,offset:Int,length:Int):Int {
-                reads++;val count=raw.read(buffer,offset,minOf(length,4093));writer.cancel();return count
-            }
-            override fun close() {closes++;raw.close()}
-        }
-        writer=PlayedCopyWriter(source(cache,upstream),spec("saved/local-read-cancel"),localSaved=true) {bytes.size.toLong()}
-        assertThrows(java.io.InterruptedIOException::class.java) {writer.cache()}
-        assertEquals(1,reads);assertEquals(1,closes)
-        assertEquals(4093L,cache.cacheSpace) // Known partial is retained; this writer does not delete it.
-    }
-
     @Test fun cancellationAtWriterInstallationPreventsOpeningTheSource() {
         val cache = open(512)
         seed(cache, "explicit-download", ByteArray(64) { 7 })
@@ -90,9 +57,12 @@ class PlayedCopyTest {
                 return raw.open(dataSpec)
             }
         }
-        assertThrows(java.io.InterruptedIOException::class.java) {
-            copyPlayedWithinLimit(source(cache, upstream), spec(key),
-                onWriterCreated = { it.cancel() }) { 512 }
+        assertThrows(InterruptedIOException::class.java) {
+            copyPlayedWithinLimit(
+                source(cache, upstream),
+                spec(key),
+                onWriterCreated = { it.cancel() },
+            ) { 512 }
         }
         assertEquals(0, opened)
         assertFalse(cache.isCached(key, 0, 1))
@@ -133,7 +103,6 @@ class PlayedCopyTest {
         assertTrue(read <= budget + CacheWriter.DEFAULT_BUFFER_SIZE_BYTES)
         assertFalse(cache.isCached(key, 0, 1))
         assertEquals(0L, cache.cacheSpace)
-        // Rejection closed/released the writer's hole lock: Retry can write this same key.
         copyPlayedWithinLimit(source(cache, ByteArray(64)), spec(key)) { budget }
         assertTrue(cache.isCached(key, 0, 64))
     }
@@ -150,98 +119,30 @@ class PlayedCopyTest {
         assertEquals(0L, cache.cacheSpace)
     }
 
-    @Test fun readFailureWithUnknownCloseKeepsActualCopyAndNeverRetriesCloseOrOpen() {
-        val cache=open(512_000); var opens=0; var reads=0; var closes=0
-        val raw=ByteArrayDataSource(ByteArray(256_000))
-        val upstream=object:DataSource by raw {
-            override fun open(spec:DataSpec):Long { opens++; return raw.open(spec) }
-            override fun read(buffer:ByteArray,offset:Int,length:Int):Int {
-                if(++reads==2) throw java.io.IOException("Injected read failure")
-                return raw.read(buffer,offset,length)
+    @Test fun readFailureRemovesPartialPlayedSpansAndReleasesKey() {
+        val cache = open(512_000)
+        var reads = 0
+        val raw = ByteArrayDataSource(ByteArray(256_000))
+        val upstream = object : DataSource by raw {
+            override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+                if (++reads == 2) throw IOException("Injected read failure")
+                return raw.read(buffer, offset, length)
             }
-            override fun close():Unit { closes++; throw java.io.IOException("Injected unknown close") }
         }
-        val unknown=assertThrows(PlayedCopyCloseUncertain::class.java) {
-            copyPlayedWithinLimit(source(cache,upstream),spec(key)) { 512_000 }
+        assertThrows(IOException::class.java) {
+            copyPlayedWithinLimit(source(cache, upstream), spec(key)) { 512_000 }
         }
-        assertNotNull(unknown.owner)
-        assertThrows(java.io.IOException::class.java) { unknown.owner.cache() }
-        assertEquals(1,opens); assertEquals(1,closes)
-        assertTrue(cache.getCachedSpans(key).isNotEmpty())
-        // Disposable fixture retires its raw participant; production must retain, never retry it.
-        raw.close()
-    }
-    @Test fun oversizeWithUnknownCloseKeepsSpansInsteadOfTakingKnownCloseCleanupPath() {
-        val budget=CacheWriter.DEFAULT_BUFFER_SIZE_BYTES.toLong(); val cache=open(budget)
-        val raw=ByteArrayDataSource(ByteArray((budget*4).toInt())); var closes=0
-        val upstream=object:DataSource by raw {
-            override fun open(spec:DataSpec):Long { raw.open(spec); return C.LENGTH_UNSET.toLong() }
-            override fun close():Unit { closes++; throw java.io.IOException("Injected close failure") }
-        }
-        assertThrows(PlayedCopyCloseUncertain::class.java) {
-            copyPlayedWithinLimit(source(cache,upstream),spec(key)) { budget }
-        }
-        assertEquals(1,closes); assertTrue(cache.getCachedSpans(key).isNotEmpty())
-        raw.close()
-    }
-
-    @Test fun knownFailureRemovesTheCopyAfterNativeCopyClose() {
-        val cache=open(512_000)
-        val tasks=java.util.ArrayDeque<Runnable>()
-        val timer=java.util.concurrent.ScheduledThreadPoolExecutor(1).apply { removeOnCancelPolicy=true }
-        try {
-            val work=PlayedCopyWork(java.util.concurrent.Executor { tasks.add(it) },timer)
-            val raw=ByteArrayDataSource(ByteArray(256)); var closes=0; var removed=0
-            cache.addListener(key,object: androidx.media3.datasource.cache.Cache.Listener {
-                override fun onSpanAdded(cache: androidx.media3.datasource.cache.Cache,span: androidx.media3.datasource.cache.CacheSpan) {}
-                override fun onSpanTouched(cache: androidx.media3.datasource.cache.Cache,old: androidx.media3.datasource.cache.CacheSpan,new: androidx.media3.datasource.cache.CacheSpan) {}
-                override fun onSpanRemoved(cache: androidx.media3.datasource.cache.Cache,span: androidx.media3.datasource.cache.CacheSpan) {
-                    removed++
-                }
-            })
-            val upstream=object:DataSource by raw {
-                override fun open(spec:DataSpec):Long { raw.open(spec); return C.LENGTH_UNSET.toLong() }
-                override fun close() { closes++; raw.close() }
-            }
-            work.copy("actual") {
-                assertThrows(PlayedCopyTooLarge::class.java) {
-                    copyPlayedWithinLimit(source(cache,upstream),spec(key)) { 64 }
-                }
-            }
-            tasks.removeFirst().run()
-            assertEquals(1,closes); assertTrue(removed>0); assertFalse(cache.isCached(key,0,1))
-        } finally { timer.shutdownNow(); assertTrue(timer.awaitTermination(5,java.util.concurrent.TimeUnit.SECONDS)) }
-    }
-
-    @Test fun actualUnknownSourceCloseRetainsOwnerAndPreventsNativeCacheMaintenance() {
-        val cache=open(512_000)
-        seed(cache,"explicit-download",ByteArray(64) { 7 })
-        val tasks=java.util.ArrayDeque<Runnable>()
-        val timer=java.util.concurrent.ScheduledThreadPoolExecutor(1).apply { removeOnCancelPolicy=true }
-        val raw=ByteArrayDataSource(ByteArray(256)); var closes=0
-        try {
-            val work=PlayedCopyWork(java.util.concurrent.Executor { tasks.add(it) },timer)
-            val upstream=object:DataSource by raw {
-                override fun close():Unit { closes++; throw java.io.IOException("Unknown actual close") }
-            }
-            work.copy("actual") {
-                work.clear { fail("Clear cannot overtake unknown source") }
-                work.resize { fail("Resize cannot overtake unknown source") }
-                copyPlayedWithinLimit(source(cache,upstream),spec(key)) { 512_000 }
-            }
-            val failure=assertThrows(PlayedCopyCloseUncertain::class.java) { tasks.removeFirst().run() }
-            assertSame(failure.owner,PlayedCopyWork::class.java.getDeclaredField("retained").apply { isAccessible=true }.get(work))
-            assertEquals(1,closes)
-            assertTrue(tasks.isEmpty()); assertTrue(timer.queue.isEmpty())
-            assertTrue(cache.isCached(key,0,256)); assertTrue(cache.isCached("explicit-download",0,64))
-        } finally { raw.close(); timer.shutdownNow(); assertTrue(timer.awaitTermination(5,java.util.concurrent.TimeUnit.SECONDS)) }
+        assertFalse(cache.isCached(key, 0, 1))
+        assertEquals(0L, cache.cacheSpace)
+        copyPlayedWithinLimit(source(cache, ByteArray(64)), spec(key)) { 512_000 }
+        assertTrue(cache.isCached(key, 0, 64))
     }
 
     @Test fun startupTrimsOldOversizedPlayedCopyButPreservesExplicitDownload() {
         val folder = folders.newFolder()
         val cache = open(128, folder)
         seed(cache, "explicit-download", ByteArray(64) { 7 })
-        seed(cache, key, ByteArray(256)) // Models an oversize copy already on disk.
+        seed(cache, key, ByteArray(256))
         assertTrue(cache.isCached(key, 0, 256))
         cache.release()
         val reopened = open(128, folder)
@@ -268,7 +169,6 @@ class PlayedCopyTest {
     }
 
     private fun reject(block: () -> Unit) {
-        try { block(); fail("Expected oversized played copy rejection") }
-        catch (_: PlayedCopyTooLarge) { }
+        assertThrows(InterruptedIOException::class.java) { block() }
     }
 }

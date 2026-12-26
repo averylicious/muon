@@ -1,124 +1,65 @@
 package dev.avery.muon
 
-import java.util.ArrayDeque
 import java.util.concurrent.Executor
-import java.util.concurrent.RejectedExecutionException
-
-internal const val DOWNLOAD_ARTWORK_JOBS = 256
-internal const val DOWNLOAD_ARTWORK_TEXT_BYTES = 512L * 1024
 
 /**
- * Optional saved covers: one worker invocation, bounded jobs/text including the active job, no
- * per-song closures on the executor. Saturation refuses only a cover, never its audio command.
- * A removal cancels a waiting/running fetch; its final cleanup cannot be overtaken by that fetch.
- * If cleanup cannot queue, delete that one internal cover on the caller instead of retaining an
- * unlimited removal backlog.
+ * Queues optional cover or lyrics fetches and removals onto one worker in order. A removal cancels
+ * a waiting or running fetch for the same ID so its file cannot be left behind.
  */
 internal class DownloadArtworkWork(
     private val worker: Executor,
     private val fetchCover: (String, String) -> Unit,
     private val removeCover: (String) -> Unit,
-    private val maxJobs: Int = DOWNLOAD_ARTWORK_JOBS,
-    private val maxTextBytes: Long = DOWNLOAD_ARTWORK_TEXT_BYTES,
-    /** True only for a known executor whose rejection proves execute did not accept this task. */
-    private val knownRejectionBeforeSubmission:Boolean=false,
 ) {
-    private class Job(val id: String, val url: String?) {
-        @Volatile var cancelled = false
-        val bytes: Long get() = 64L + 2L * (id.length.toLong() + (url?.length ?: 0))
-    }
+    private class Active(val id: String, val url: String?, var cancelled: Boolean = false)
+
     private val lock = Any()
-    private val pending = ArrayDeque<Job>()
-    private var active: Job? = null
-    private var bytes = 0L
+    private val pending = LinkedHashMap<String, String?>()
+    private var active: Active? = null
     private var scheduled = false
-    private var retained:Any?=null
-    val isUncertain:Boolean get()=synchronized(lock) { retained!=null }
-    private fun quarantine(owner:Any)=synchronized(lock) {
-        if(retained==null) retained=owner
-        pending.clear(); bytes=active?.bytes ?: 0L
-    }
 
-    /** False means this optional cover was not queued. */
     fun fetch(id: String, url: String): Boolean = synchronized(lock) {
-        if(retained!=null) return@synchronized false
-        val existing = active?.takeIf { it.id == id } ?: pending.firstOrNull { it.id == id }
-        if (existing != null) return@synchronized !existing.cancelled && existing.url == url
-        val job = Job(id, url)
-        if (!fits(job)) return@synchronized false
-        enqueue(job)
+        active?.takeIf { it.id == id }?.let { return@synchronized !it.cancelled && it.url == url }
+        if (id in pending) return@synchronized pending[id] == url
+        pending[id] = url
+        schedule()
+        true
     }
 
-    fun remove(id: String) {
-        val queued = synchronized(lock) {
-            if(retained!=null) return
-            active?.takeIf { it.id == id }?.cancelled = true
-            val iterator = pending.iterator()
-            while (iterator.hasNext()) {
-                val job = iterator.next()
-                if (job.id != id) continue
-                if (job.url == null) return // A cleanup for this entry already waits.
-                bytes -= job.bytes
-                iterator.remove()
-            }
-            // Cleanup can displace an optional waiting fetch, but never another cleanup.
-            val job = Job(id, null)
-            val iterator2 = pending.iterator()
-            while (!fits(job) && iterator2.hasNext()) {
-                val old = iterator2.next()
-                if (old.url != null) { bytes -= old.bytes; iterator2.remove() }
-            }
-            fits(job) && enqueue(job)
+    fun remove(id: String) = synchronized(lock) {
+        active?.takeIf { it.id == id }?.let {
+            it.cancelled = true
+            return@synchronized
         }
-        if (!queued) protected { swallowKnownFailure { removeCover(id) } }
+        pending[id] = null
+        schedule()
     }
 
-    private fun fits(job: Job) = pending.size + (if (active == null) 0 else 1) < maxJobs &&
-        job.bytes <= maxTextBytes - bytes
-
-    /** Under lock. Only one task enters the executor, regardless of how many covers wait. */
-    private fun enqueue(job: Job): Boolean {
-        pending.addLast(job)
-        bytes += job.bytes
-        if (scheduled) return true
+    // Under lock: submits at most one drain task regardless of queue size.
+    private fun schedule() {
+        if (scheduled) return
         scheduled = true
-        return try { worker.execute(::drain); true } catch (failure: Throwable) {
-            if(failure is RejectedExecutionException && knownRejectionBeforeSubmission) {
-                pending.remove(job); bytes -= job.bytes; scheduled = false
-            } else {
-                // execute may have accepted or even run the task before throwing.
-                quarantine(job)
-            }
-            false
-        }
+        worker.execute(::drain)
     }
 
     private fun drain() {
         while (true) {
             val job = synchronized(lock) {
-                if (retained!=null || pending.isEmpty()) { scheduled = false; return }
-                pending.removeFirst().also { active = it }
-            }
-            try {
-                protected {
-                    if (job.url == null) swallowKnownFailure { removeCover(job.id) }
-                    else if (!job.cancelled) swallowKnownFailure { fetchCover(job.id, job.url) }
-                    // After the actual fetch/close. Unknown close throws before this cleanup.
-                    if (job.cancelled && job.url != null) swallowKnownFailure { removeCover(job.id) }
+                val iterator = pending.entries.iterator()
+                if (!iterator.hasNext()) {
+                    scheduled = false
+                    return
                 }
-            } finally {
-                synchronized(lock) { active = null; if(retained==null) bytes -= job.bytes else bytes=0 }
+                val next = iterator.next()
+                iterator.remove()
+                Active(next.key, next.value).also { active = it }
             }
+            try { if (job.url == null) removeCover(job.id) else fetchCover(job.id, job.url) } catch (_: Exception) {}
+            val cleanUp = synchronized(lock) {
+                active = null
+                job.url != null && job.cancelled
+            }
+            if (cleanUp) try { removeCover(job.id) } catch (_: Exception) {}
         }
-    }
-    // Exact unknown owners stop all work.
-    private fun swallowKnownFailure(work:()->Unit) {
-        try { work() } catch(unknown:SavedCoverCloseUncertain) { throw unknown } catch(_:Exception) { }
-    }
-    private fun protected(work:()->Unit) {
-        if(synchronized(lock) { retained!=null }) return
-        try { work() }
-        catch(failure:SavedCoverCloseUncertain) { quarantine(failure.owner) }
-        catch(failure:Throwable) { quarantine(failure) }
     }
 }

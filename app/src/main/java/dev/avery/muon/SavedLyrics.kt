@@ -4,8 +4,6 @@ import java.io.File
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
-import java.nio.file.Files
-import java.nio.file.LinkOption
 import kotlinx.coroutines.runBlocking
 import okio.buffer
 import okio.source
@@ -19,9 +17,9 @@ import okio.source
 internal class SavedLyrics(private val dir: File, private val salt: String,
     private val tauon: (ServerEndpoint, Long) -> String = { endpoint, track -> runBlocking { TauonApi(endpoint).lyrics(track) } }) {
 
-    private fun file(id: String): File = File(dir, savedEntryName(salt, id)).also(::checkPath)
+    private fun file(id: String): File = File(dir, savedEntryName(salt, id))
 
-    fun has(id: String): Boolean = try { file(id).isFile } catch (_: IOException) { false }
+    fun has(id: String): Boolean = file(id).isFile
 
     /** Null when absent, blank, not UTF-8 or over the lyrics budget. Blocking. */
     fun read(id: String): String? {
@@ -44,11 +42,9 @@ internal class SavedLyrics(private val dir: File, private val salt: String,
         if (bytes.size > LYRICS_RESPONSE_BYTES) throw LyricsResourceLimit()
         val target = file(id)
         dir.mkdirs()
-        checkPath(target)
         val temp = File.createTempFile(target.name + ".", ".tmp", dir)
         try {
             temp.writeBytes(bytes)
-            checkPath(target)
             if (!temp.renameTo(target)) throw IOException("Lyrics weren't stored")
         } finally { temp.delete() }
     }
@@ -66,8 +62,8 @@ internal class SavedLyrics(private val dir: File, private val salt: String,
 
     fun remove(id: String) { file(id).delete() }
 
-    /** The stored file's size in bytes; 0 when there is none or it cannot be checked. */
-    fun size(id: String): Long = try { file(id).let { if (it.isFile) it.length() else 0L } } catch (_: IOException) { 0L }
+    /** The stored file's size in bytes; 0 when there is none. */
+    fun size(id: String): Long = file(id).let { if (it.isFile) it.length() else 0L }
 
     /**
      * Only before anything can fetch or write: deletes every entry file and leftover temporary no ID in
@@ -77,18 +73,11 @@ internal class SavedLyrics(private val dir: File, private val salt: String,
         val names = keep.associateBy { savedEntryName(salt, it) }
         val sizes = HashMap<String, Long>()
         for (file in dir.listFiles().orEmpty()) {
-            if (!file.name.startsWith("entry-") || !Files.isRegularFile(file.toPath(), LinkOption.NOFOLLOW_LINKS)) continue
-            checkPath(file)
+            if (!file.name.startsWith("entry-") || !file.isFile) continue
             val id = names[file.name]
             if (id == null) file.delete() else sizes[id] = file.length()
         }
         return sizes
-    }
-
-    private fun checkPath(file: File) {
-        if (dir.absoluteFile != dir.canonicalFile || file.absoluteFile != file.canonicalFile ||
-            Files.isSymbolicLink(dir.toPath()) || Files.isSymbolicLink(file.toPath()) ||
-            (dir.exists() && !dir.isDirectory)) throw IOException("Saved lyrics path changed")
     }
 }
 

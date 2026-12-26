@@ -6,6 +6,7 @@ import android.content.Context
 import android.net.Uri
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.datasource.cache.CacheWriter
 import androidx.media3.datasource.cache.ContentMetadataMutations
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.offline.Download
@@ -27,7 +28,7 @@ internal fun copyPlayedCopy(id: String, song: ByteArray?, lyrics: Boolean = fals
                 store.playedExtras?.queue(key, endpoint.url("/api1/pic/medium/$number"), id.takeIf { lyrics })
             playedCopyFrom(store, id, song)?.let { kept -> extras(kept); return@runCatching }
             val call = AtomicReference<Call?>()
-            val writer = AtomicReference<PlayedCopyWriter?>()
+            val writer = AtomicReference<CacheWriter?>()
             owner.onCancel { writer.get()?.cancel(); call.get()?.cancel() }
             val url = endpoint.url("/api1/fileopus/$number")
             val key = playedKey(newSaveId { candidate ->
@@ -47,22 +48,15 @@ internal fun copyPlayedCopy(id: String, song: ByteArray?, lyrics: Boolean = fals
             )
             val source = CacheDataSource.Factory().setCache(store.phoneCache)
                 .setUpstreamDataSourceFactory(upstream).createDataSourceForDownloading()
-            try {
-                copyPlayedWithinLimit(
-                    source,
-                    DataSpec.Builder().setUri(Uri.parse(url)).setKey(key).build(),
-                    onWriterCreated = { copy ->
-                        writer.set(copy)
-                        if (owner.isCancelled) copy.cancel()
-                    },
-                ) { store.prefs.getLong("cacheLimit", DEFAULT_CACHE_LIMIT) }
-            } catch (failure: Throwable) {
-                if (failure is PlayedCopyCloseUncertain) throw failure // The writer may still hold the key.
-                // The key was made for this copy alone, on this worker, in no cache and named by no row,
-                // and no Muon writer gives a row a played-copy key, so nothing else owns it.
-                if (store.playedClaims.removable(key)) runCatching { store.phoneCache.removeResource(key) }
-                throw failure
-            }
+            // The key was made for this copy alone, so nothing else owns what a failure removes.
+            copyPlayedWithinLimit(
+                source,
+                DataSpec.Builder().setUri(Uri.parse(url)).setKey(key).build(),
+                onWriterCreated = { copy ->
+                    writer.set(copy)
+                    if (owner.isCancelled) copy.cancel()
+                },
+            ) { store.prefs.getLong("cacheLimit", DEFAULT_CACHE_LIMIT) }
             if (!owner.isCancelled) extras(key)
         }
     }
