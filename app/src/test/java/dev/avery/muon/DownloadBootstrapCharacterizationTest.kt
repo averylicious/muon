@@ -171,11 +171,9 @@ class DownloadBootstrapCharacterizationTest {
             PlayedSongEvictor(DEFAULT_CACHE_LIMIT) {},
             app.getSharedPreferences("bootstrap-fixture", Context.MODE_PRIVATE), database,
             { statuses += it; events += Event(it.id, it.state) }, { events += Event(it.request.id, null) })
-        val watch = OfflineStore::class.java.getDeclaredMethod("watch",
-            Shelf::class.java, OfflineStore.Store::class.java, Handler::class.java).apply { isAccessible = true }
         index.arm.set(true)
         watching = true
-        watch.invoke(OfflineStore, shelf, fixture, Handler(Looper.getMainLooper()))
+        watchShelf(shelf, fixture, Handler(Looper.getMainLooper()))
         assertTrue("Production bootstrap must capture/close its real index cursor",
             index.captured.await(5, TimeUnit.SECONDS))
     }

@@ -1,12 +1,10 @@
 package dev.avery.muon
 
 import android.app.Notification
-import android.content.Intent
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.offline.Download
 import androidx.media3.exoplayer.offline.DownloadManager
 import androidx.media3.exoplayer.offline.DownloadNotificationHelper
-import androidx.media3.exoplayer.offline.DownloadService
 import androidx.media3.exoplayer.scheduler.Scheduler
 
 private const val DOWNLOAD_CHANNEL = "downloads"
@@ -23,11 +21,6 @@ class MuonDownloadService : InitializedDownloadService(DOWNLOAD_NOTIFICATION) {
 
     override fun getDownloadManager(): DownloadManager = OfflineStore.get(this).phone.manager
 
-    override fun handleReadyCommand(intent: Intent?, flags: Int, startId: Int): Int =
-        OfflineStore.deliverCommand(this, intent, OfflineStore.get(this).phone) { admitted ->
-            startAdmitted(admitted, flags, startId)
-        }
-
     override fun getScheduler(): Scheduler? = null
 
     override fun getForegroundNotification(downloads: MutableList<Download>, notMetRequirements: Int): Notification =
@@ -36,58 +29,13 @@ class MuonDownloadService : InitializedDownloadService(DOWNLOAD_NOTIFICATION) {
 
 private const val CARD_NOTIFICATION = 3
 
-/**
- * [MuonDownloadService] for the card's own manager. Only started while a card is in; created with none,
- * it is given the phone's manager for the rest of the process, and then refuses card commands rather than
- * carry them out on the phone's downloads. That fallback is still resumed when the service is created,
- * and Media3's own restarts still run.
- */
+/** [MuonDownloadService] for the card's own manager; falls back to the phone's when started with no card. */
 @androidx.annotation.OptIn(UnstableApi::class)
 class MuonCardDownloadService : InitializedDownloadService(CARD_NOTIFICATION) {
     private val notifications by lazy { DownloadNotificationHelper(this, DOWNLOAD_CHANNEL) }
 
-    /** The manager this instance's commands reach, copied once Media3 has attached it. */
-    private var attachedManager: DownloadManager? = null
-
-    // Media3 asks only when it makes this class's helper, then builds the helper with this manager and
-    // reuses it for every later instance without asking again.
     override fun getDownloadManager(): DownloadManager =
-        OfflineStore.get(this).let { (it.card ?: it.phone).manager }.also { processHelperManager = it }
-
-    override fun onStorageAttached() {
-        // Per instance: a live instance keeps its helper even if a later instance is given a new one.
-        attachedManager = processHelperManager
-    }
-
-    override fun handleReadyCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val action = intent?.action
-        // A command this binding may carry out still passes the same admission as the phone's.
-        if (intent == null || action == null || action !in CHANGING_ACTIONS || isCardManager(attachedManager))
-            return OfflineStore.deliverCommand(this, intent, OfflineStore.current()?.card) { admitted ->
-                startAdmitted(admitted, flags, startId)
-            }
-        OfflineStore.refusedSaveCommand(intent)
-        OfflineStore.refusedRemovalCommand(intent, OfflineStore.current()?.card)
-        // A copy that changes nothing, with the same extras, so a foreground start still shows its notification.
-        return startAdmitted(Intent(intent).setAction(DownloadService.ACTION_INIT), flags, startId)
-    }
-
-    private fun isCardManager(manager: DownloadManager?): Boolean {
-        val store = OfflineStore.current() ?: return false
-        val card = store.card ?: return false
-        // Also refused while the card is unavailable, as the senders already do. A snapshot: the card can
-        // go right after this check.
-        return manager != null && manager === card.manager && manager !== store.phone.manager && card.available()
-    }
-
-    private companion object {
-        val CHANGING_ACTIONS = setOf(DownloadService.ACTION_ADD_DOWNLOAD, DownloadService.ACTION_REMOVE_DOWNLOAD,
-            DownloadService.ACTION_REMOVE_ALL_DOWNLOADS, DownloadService.ACTION_RESUME_DOWNLOADS, DownloadService.ACTION_PAUSE_DOWNLOADS,
-            DownloadService.ACTION_SET_STOP_REASON, DownloadService.ACTION_SET_REQUIREMENTS)
-
-        /** The manager Media3 built this class's helper with; kept as long as its helper map, the process. */
-        @Volatile var processHelperManager: DownloadManager? = null
-    }
+        OfflineStore.get(this).let { (it.card ?: it.phone).manager }
 
     override fun getScheduler(): Scheduler? = null
 

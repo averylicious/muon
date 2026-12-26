@@ -31,9 +31,7 @@ internal fun copyPlayedCopy(id: String, song: ByteArray?, lyrics: Boolean = fals
             val writer = AtomicReference<CacheWriter?>()
             owner.onCancel { writer.get()?.cancel(); call.get()?.cancel() }
             val url = endpoint.url("/api1/fileopus/$number")
-            val key = playedKey(newSaveId { candidate ->
-                store.phone.audio.contains(playedKey(candidate)) || !store.playedClaims.removable(playedKey(candidate))
-            })
+            val key = playedKey(newSaveId())
             val upstream = OkHttpDataSource.Factory(object : Call.Factory {
                 override fun newCall(request: Request): Call {
                     val made = Transport.client.newCall(request)

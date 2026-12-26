@@ -13,14 +13,13 @@ internal const val SAVE_BATCH_DONE_MS = 1_500L
 
 /**
  * One Save copies batch from a page ([sourceKey], as in "album:…"), counted only by the request IDs this
- * process had accepted for it, never by matching live track IDs to saved copies. [delivering] while the
- * save delivery is still confirming requests, so a batch can't finish before all of them are counted.
+ * process handed to the manager for it, never by matching live track IDs to saved copies.
  */
 internal data class ActiveSaveBatch(val sourceKey: String, val requestIds: Set<String> = emptySet(),
-    val settled: Set<String> = emptySet(), val delivering: Boolean = true, val plannedTotal: Int = 0) {
-    val totalCount: Int get() = if (delivering) maxOf(plannedTotal, requestIds.size) else requestIds.size
+    val settled: Set<String> = emptySet()) {
+    val totalCount: Int get() = requestIds.size
     val doneCount: Int get() = settled.size
-    val justFinished: Boolean get() = !delivering && totalCount > 0 && doneCount >= totalCount
+    val justFinished: Boolean get() = totalCount > 0 && doneCount >= totalCount
     val active: Boolean get() = totalCount > 0 && !justFinished
     val progress: Float get() = if (totalCount == 0) 0f else doneCount.toFloat() / totalCount
 }
@@ -34,25 +33,12 @@ internal class SaveBatchTracker(private val publish: (ActiveSaveBatch?) -> Unit 
     var batch: ActiveSaveBatch? = null
         private set(value) { field = value; publish(value) }
 
-    fun started(sourceKey: String, plannedTotal: Int) {
-        if (plannedTotal <= 0) return
+    fun accepted(sourceKey: String, requestIds: Collection<String>) {
+        if (requestIds.isEmpty()) return
         val current = batch
         batch = if (current != null && current.sourceKey == sourceKey && !current.justFinished)
-            current.copy(plannedTotal = current.plannedTotal + plannedTotal, delivering = true)
-        else ActiveSaveBatch(sourceKey, delivering = true, plannedTotal = plannedTotal)
-    }
-
-    fun accepted(sourceKey: String, requestId: String) {
-        val current = batch
-        batch = if (current != null && current.sourceKey == sourceKey && !current.justFinished)
-            current.copy(requestIds = current.requestIds + requestId, delivering = true)
-        else ActiveSaveBatch(sourceKey, setOf(requestId))
-    }
-
-    fun delivered(sourceKey: String) {
-        val current = batch ?: return
-        if (current.sourceKey != sourceKey || !current.delivering) return
-        batch = if (current.requestIds.isEmpty()) null else current.copy(delivering = false)
+            current.copy(requestIds = current.requestIds + requestIds)
+        else ActiveSaveBatch(sourceKey, requestIds.toSet())
     }
 
     /** A download that settled or was removed. */
@@ -82,9 +68,7 @@ internal object SaveBatches {
     private val saveButtons = mutableStateMapOf<Any, String>()
     private val pageToolbars = mutableStateMapOf<Any, Boolean>()
 
-    fun started(sourceKey: String, plannedTotal: Int) = tracker.started(sourceKey, plannedTotal)
-    fun accepted(sourceKey: String, requestId: String) = tracker.accepted(sourceKey, requestId)
-    fun delivered(sourceKey: String) = tracker.delivered(sourceKey)
+    fun accepted(sourceKey: String, requestIds: Collection<String>) = tracker.accepted(sourceKey, requestIds)
     fun settled(requestId: String) = tracker.settled(requestId)
     fun clear(finished: ActiveSaveBatch) = tracker.clear(finished)
 

@@ -58,7 +58,8 @@ abstract class InitializedDownloadService(private val notificationId:Int):Downlo
     protected open suspend fun awaitStorage() { OfflineStore.await(this) }
     protected open fun onStorageAttached() {}
     private fun superOnStart(intent:Intent?,flags:Int,startId:Int)=super.onStartCommand(intent,flags,startId)
-    protected abstract fun handleReadyCommand(intent:Intent?,flags:Int,startId:Int):Int
+    protected open fun handleReadyCommand(intent:Intent?,flags:Int,startId:Int):Int =
+        startAdmitted(intent,flags,startId)
     /** Concrete command policies call this only after attachment; bypassing them is INIT-only above. */
     protected fun startAdmitted(intent:Intent?,flags:Int,startId:Int):Int {
         check(attached && !destroyed)
@@ -69,10 +70,6 @@ abstract class InitializedDownloadService(private val notificationId:Int):Downlo
         if(destroyed) return START_NOT_STICKY
         pendingStartId=startId
         if(intent!=null) {
-            OfflineStore.refusedSaveCommand(intent)
-            OfflineStore.refusedRemovalCommand(intent,OfflineStore.current()?.let { ready ->
-                if(this is MuonCardDownloadService) ready.card else ready.phone
-            })
             // Media3's private RESTART implies foreground even without KEY_FOREGROUND.
             foreground=foreground || intent.getBooleanExtra(KEY_FOREGROUND,false) ||
                 intent.action=="androidx.media3.exoplayer.downloadService.action.RESTART"

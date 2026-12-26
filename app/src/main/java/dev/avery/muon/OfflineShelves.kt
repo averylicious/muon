@@ -15,10 +15,13 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.offline.DefaultDownloadIndex
 import androidx.media3.exoplayer.offline.DefaultDownloaderFactory
 import androidx.media3.exoplayer.offline.Download
+import androidx.media3.exoplayer.offline.DownloadIndex
 import androidx.media3.exoplayer.offline.DownloadManager
 import androidx.media3.exoplayer.offline.DownloadService
 import java.io.File
 import java.util.concurrent.Executors
+
+private const val SAVE_MAX_CONSECUTIVE_FAILURES = 8
 
 /**
  * Where downloads are kept: the phone's own storage, or a removable SD card. Each has its own cache, its
@@ -29,8 +32,13 @@ internal class Shelf(val cache: SimpleCache, val manager: DownloadManager,
     val service: Class<out DownloadService>, val audio: SavedAudio, private val present: () -> Boolean = { true }) : ShelfState {
     constructor(cache: SimpleCache, manager: DownloadManager, service: Class<out DownloadService>,
         present: () -> Boolean = { true }) : this(cache, manager, service, LegacySavedAudio(cache), present)
-    /** Current-process service command/request retention; main-thread use only. */
-    internal var serviceCommandBudget = DownloadCommandBudget()
+
+    // Save IDs handed to the manager and not yet reported back by onDownloadChanged.
+    private val pendingAdds = HashSet<String>()
+    fun trackPendingAdds(ids: Collection<String>) = synchronized(pendingAdds) { pendingAdds.addAll(ids) }
+    fun clearPendingAdd(id: String) = synchronized(pendingAdds) { pendingAdds.remove(id) }
+    fun clearPendingAdds(ids: Collection<String>) = synchronized(pendingAdds) { pendingAdds.removeAll(ids.toSet()) }
+    fun snapshotPendingAdds(): List<String> = synchronized(pendingAdds) { pendingAdds.toList() }
 
     /**
      * No cache is read or written at all, so no kept copy, even one whose key is exactly the live address,
@@ -158,7 +166,7 @@ internal fun sweepDownloadExtras(database: DatabaseProvider, art: DownloadArt, l
 internal fun bindPreparedStorage(
     ready: OfflineStore.PreparedStorage,
     owner: StorageStartup<OfflineStore.Store>.Opening,
-    watch: (Shelf, OfflineStore.Store, Handler) -> Unit,
+    watch: (Shelf, OfflineStore.Store, Handler) -> Unit = ::watchShelf,
 ): OfflineStore.Store {
     check(Looper.myLooper() == Looper.getMainLooper()) { "Download managers require main" }
     owner.own { ready } // Retain the complete prepared root even if binding fails partway.
@@ -229,7 +237,7 @@ internal fun bindPreparedStorage(
     }
     val made = OfflineStore.Store(
         phone, art, played, prefs, database, ::record, ::removed, artwork, claims,
-        ready.lyrics, lyricsWork, ready.extras,
+        ready.lyrics, lyricsWork, ready.extras, notify = { OfflineStore.notice(context, it) },
     )
     ready.card?.let { made.card = shelf(it); made.cardFolder = ready.cardFolder }
     watch(phone, made, main)
@@ -248,18 +256,46 @@ internal fun watchShelf(shelf: Shelf, store: OfflineStore.Store, main: Handler) 
     store.bootstrapPending++
     DownloadMarks.summary = DownloadSummaryStatus.Loading
     var changed: HashSet<String>? = HashSet()
+    var consecutiveFailures = 0
+    var notifiedUnavailable = false
     shelf.manager.addListener(object : DownloadManager.Listener {
         override fun onDownloadChanged(m: DownloadManager, download: Download, finalException: Exception?) {
-            changed?.add(download.request.id)
-            shelf.serviceCommandBudget.onDownloadSettled(m, download)
+            val id = download.request.id
+            changed?.add(id)
+            shelf.clearPendingAdd(id)
             store.record(DownloadStatus.of(download))
-            if (saveSettled(download.state)) SaveBatches.settled(download.request.id)
+            if (saveSettled(download.state)) SaveBatches.settled(id)
+            when (download.state) {
+                Download.STATE_COMPLETED -> {
+                    consecutiveFailures = 0
+                    notifiedUnavailable = false
+                }
+                Download.STATE_FAILED -> {
+                    consecutiveFailures++
+                    val unavailable = !shelf.available()
+                    if (unavailable || consecutiveFailures >= SAVE_MAX_CONSECUTIVE_FAILURES) {
+                        val stopped = stopActiveSaves(shelf)
+                        consecutiveFailures = 0
+                        if (unavailable) {
+                            if (stopped || !notifiedUnavailable) {
+                                notifiedUnavailable = true
+                                store.notify("The SD card isn't available, so saving stopped.")
+                            }
+                        } else {
+                            notifiedUnavailable = false
+                            store.notify("Stopped saving after repeated download failures.")
+                        }
+                    }
+                }
+                else -> if (shelf.available()) notifiedUnavailable = false
+            }
         }
         override fun onDownloadRemoved(m: DownloadManager, download: Download) {
-            changed?.add(download.request.id)
-            shelf.serviceCommandBudget.onDownloadRemoved(m, download)
-            SaveBatches.settled(download.request.id)
-            OfflineStore.confirmRemovalCallback(shelf.manager.downloadIndex, download.request.id, {
+            val id = download.request.id
+            changed?.add(id)
+            shelf.clearPendingAdd(id)
+            SaveBatches.settled(id)
+            confirmDownloadRemovalCallback(shelf.manager.downloadIndex, id, {
                 store.removed(download)
             }) {
                 DownloadMarks.countsKnown = false; DownloadMarks.bytesKnown = false
@@ -295,4 +331,27 @@ internal fun watchShelf(shelf: Shelf, store: OfflineStore.Store, main: Handler) 
             main.post { finish(statuses) }
         }
     } finally { bootstrap.shutdown() }
+}
+
+private fun stopActiveSaves(shelf: Shelf): Boolean {
+    val ids = LinkedHashSet<String>()
+    for (download in shelf.manager.currentDownloads) {
+        if (download.state == Download.STATE_QUEUED || download.state == Download.STATE_DOWNLOADING) {
+            ids += download.request.id
+        }
+    }
+    ids.addAll(shelf.snapshotPendingAdds())
+    for (id in ids) shelf.manager.setStopReason(id, RETAINED_STOP_REASON)
+    return ids.isNotEmpty()
+}
+
+// Media3 emits onDownloadRemoved even after an index-removal failure; verify the row is gone first.
+private fun confirmDownloadRemovalCallback(
+    index: DownloadIndex,
+    id: String,
+    confirmed: () -> Unit,
+    unavailable: () -> Unit,
+) {
+    val gone = try { index.getDownload(id) == null } catch (_: Exception) { false }
+    if (gone) confirmed() else unavailable()
 }

@@ -58,11 +58,8 @@ internal fun savedRetryBlocker(from: String?, endpoint: ServerEndpoint?, library
 
 /** Above the list once two or more copies can be retried; null otherwise. */
 internal fun retryBannerText(entries: List<SavedEntry>): String? {
-    val retryable = entries.filter { it.canRetry }
-    val count = retryable.size
-    if (count < 2) return null
-    return if (retryable.all { it.stoppedAfterRestart }) "Muon stopped $count unfinished saves when it restarted."
-        else "$count saves didn't finish."
+    val count = entries.count { it.canRetry }
+    return if (count < 2) null else "$count saves didn't finish."
 }
 
 /** Appended to the queued message; empty when nothing was skipped. */

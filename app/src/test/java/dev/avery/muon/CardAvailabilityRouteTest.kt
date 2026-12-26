@@ -3,6 +3,7 @@ package dev.avery.muon
 import android.content.Context
 import android.net.Uri
 import android.os.Environment
+import android.os.Looper
 import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.cache.ContentMetadataMutations
@@ -12,6 +13,7 @@ import androidx.media3.exoplayer.offline.DefaultDownloadIndex
 import androidx.media3.exoplayer.offline.Download
 import androidx.media3.exoplayer.offline.DownloadManager
 import androidx.media3.exoplayer.offline.DownloadRequest
+import androidx.media3.exoplayer.offline.Downloader
 import androidx.media3.exoplayer.offline.DownloaderFactory
 import androidx.media3.exoplayer.offline.WritableDownloadIndex
 import org.junit.After
@@ -27,7 +29,9 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.SQLiteMode
 import org.robolectric.shadows.ShadowEnvironment
+import org.robolectric.shadows.ShadowToast
 import java.io.File
+import java.util.concurrent.TimeUnit
 
 /**
  * The production route, listing and remove decisions with real disposable caches and indexes, against
@@ -143,13 +147,19 @@ class CardAvailabilityRouteTest {
         remove()
         val started = shadowOf(app)
         while (started.nextStartedService != null) Unit
-        assertEquals(OfflineStore.SavedRemoval.Unavailable,
-            OfflineStore.removeSavedNow(app, entries.single { it.song == onCard }.ref))
-        assertEquals(OfflineStore.SavedRemoval.Sent,
-            OfflineStore.removeSavedNow(app, entries.single { it.song == onPhone }.ref))
+        OfflineStore.removeSaved(app, entries.single { it.song == onCard }.ref)
+        OfflineStore.saver.submit {}.get(10, TimeUnit.SECONDS)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals("SD card unavailable or unreadable. Check the card and try again.",
+            ShadowToast.getTextOfLatestToast())
+        OfflineStore.removeSaved(app, entries.single { it.song == onPhone }.ref)
+        OfflineStore.saver.submit {}.get(10, TimeUnit.SECONDS)
+        shadowOf(Looper.getMainLooper()).idle()
+        awaitSettled(phone.manager)
         val services = generateSequence { started.nextStartedService }.map { it.component?.className }.toList()
         assertEquals(listOf(MuonDownloadService::class.java.name), services)
         assertTrue(card.completed(id(onCard)))
+        assertNull(phone.manager.downloadIndex.getDownload(id(onPhone)))
     }
 
     private fun saved(entry: SavedEntry): DataSpec = DataSpec.Builder().setUri(Uri.parse(entry.ref.handle)).build()
@@ -174,8 +184,15 @@ class CardAvailabilityRouteTest {
         present: () -> Boolean): Shelf {
         val cache = SimpleCache(folder, NoOpCacheEvictor(), database)
         cache.checkInitialization()
-        return Shelf(cache, DownloadManager(app, DefaultDownloadIndex(database, name),
-            DownloaderFactory { error("Fixture must not start a downloader/network") }), service, present)
+        val downloaders = DownloaderFactory { request ->
+            object : Downloader {
+                override fun download(progressListener: Downloader.ProgressListener?) =
+                    error("Fixture must not start a downloader/network")
+                override fun cancel() = Unit
+                override fun remove() { cache.removeResource(request.customCacheKey ?: request.id) }
+            }
+        }
+        return Shelf(cache, DownloadManager(app, DefaultDownloadIndex(database, name), downloaders), service, present)
             .also(shelves::add)
     }
 
