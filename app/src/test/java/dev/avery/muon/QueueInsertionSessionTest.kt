@@ -72,6 +72,14 @@ class QueueInsertionSessionTest {
             assertEquals(1, ids().count { it == song(2).mediaId })
             assertFalse(awaitReceipt { insertedNext.undo(connected) })
 
+            // Added last, and still last once the song above it is removed: it did not replace that song.
+            native.setMediaItems(listOf(song(1), song(2), song(3)), 0, 0L)
+            native.setShuffleOrder(QueueShuffleOrder.restored(listOf(2, 0, 1)))
+            pump { connected.mediaItemCount == 3 && connected.currentMediaItemIndex == 0 }
+            assertTrue(confirm(capture(4, next = false)))
+            native.removeMediaItem(2)
+            assertEquals(listOf(0, 1, 2), queueShuffledOrder(native))
+
             native.setMediaItems(listOf(song(1), song(2), song(3)))
             assertFalse(confirm(stale)) // A new queue of the same songs has different occurrences.
             assertEquals(3, native.mediaItemCount)

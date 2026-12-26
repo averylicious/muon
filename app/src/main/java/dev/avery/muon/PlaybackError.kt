@@ -391,7 +391,8 @@ internal fun applyQueueSwitchToSaved(
     plan.replacements[currentIdx]?.let { currentSaved ->
         onCurrentSwitched()
         player.replaceMediaItem(currentIdx, currentSaved)
-        if (positionMs > 0L) player.seekTo(currentIdx, positionMs)
+        // Even to 0: with shuffle on, replacing the queue's last song makes Media3 move on to another one.
+        player.seekTo(currentIdx, positionMs)
         player.prepare()
         player.play()
     }

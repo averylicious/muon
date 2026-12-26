@@ -56,7 +56,7 @@ With floating bars, the Search tab widens into a field. Tapped, it takes over th
 - **Connecting:** the first time, Muon asks for local network access, looks for Tauon on your Wi-Fi and connects when it finds exactly one server. Found several, it lists them. **Enter address** is there for the rest. The big shape's lines pulse while Muon is looking, and it grows as your playlists load. When it's connected, the shape moves up into the Library's header.
 - **When Tauon can't be reached:** opening Muon shows **Reconnecting…** with **Play saved copies**, then the Library with only what's on the phone: **Songs**, **Albums** and **Artists** from your saved and cached songs. The big shape becomes a dashed outline until Tauon is back. The search button beside the views searches saved songs. An icon on each song shows whether it's a download or a cached copy. Muon keeps checking while it's open and returns to the live library by itself; **Retry** checks at once.
 - **Lossless streams:** these play from memory and are never written to storage.
-- **SD card:** on phones with a card slot, **Store on SD card** sends new copies to the card. Changing it affects only new copies; copies already saved stay where they are, and play and delete from there. Taking the card out hides its copies until it's back.
+- **SD card:** on phones with a card slot, **Store on SD card** sends new copies to the card. Changing it affects only new copies; copies already saved stay where they are, and play and delete from there. Taking the card out hides its copies until it's back; songs from it stay in the queue.
 
 ## Settings
 
