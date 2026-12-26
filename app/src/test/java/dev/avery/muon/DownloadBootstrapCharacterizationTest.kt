@@ -65,6 +65,9 @@ class DownloadBootstrapCharacterizationTest {
     private fun metadata(id: String) = encodeSong(TauonTrack(7,
         "Stored $id " + "t".repeat(15 * 1024), "Fixture artist", "Disposable album", 1000, true, false))
 
+    private fun finished(id: String) = DownloadStatus(id, Download.STATE_COMPLETED, payload.size.toLong(),
+        SavedSongKey.of("http://127.0.0.1:7814", decodeSong(metadata(id))))
+
     @Before fun setUp() {
         app = RuntimeEnvironment.getApplication()
         database = StandaloneDatabaseProvider(app)
@@ -107,8 +110,7 @@ class DownloadBootstrapCharacterizationTest {
         assertTrue(cache.isCached(control, 0, payload.size.toLong()))
         // The bootstrap publishes each row's exact recorded byte count, and reading the index through it
         // leaves every stored song record exactly as it was.
-        assertEquals(listOf(DownloadStatus(victim, Download.STATE_COMPLETED, payload.size.toLong()),
-            DownloadStatus(control, Download.STATE_COMPLETED, payload.size.toLong())), statuses)
+        assertEquals(listOf(finished(victim), finished(control)), statuses)
         for (id in listOf(victim, control)) {
             val row = requireNotNull(index.getDownload(id))
             assertArrayEquals(metadata(id), row.request.data)
@@ -128,7 +130,7 @@ class DownloadBootstrapCharacterizationTest {
         assertFalse("Obsolete completed records must not follow newer removal",
             events.drop(removalPosition + 1).any { it.id == victim })
         assertEquals("The bootstrap published only the unchanged row",
-            listOf(DownloadStatus(control, Download.STATE_COMPLETED, payload.size.toLong())),
+            listOf(finished(control)),
             statuses.filter { it.state == Download.STATE_COMPLETED })
         assertArrayEquals(metadata(control), index.getDownload(control)?.request?.data)
         assertNull("The actual index is still removed: this is stale UI publication", index.getDownload(victim))

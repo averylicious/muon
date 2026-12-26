@@ -27,6 +27,7 @@ internal fun formatBytes(bytes: Long): String = when {
 
 /** Scalar download summaries for Compose, written by the application-looper listener. */
 internal object DownloadMarks {
+    /** Songs with a finished download, each once however many copies it has. [bytes] covers every copy. */
     var done by mutableLongStateOf(0L)
     var countsKnown by mutableStateOf(true)
     var summary by mutableStateOf(DownloadSummaryStatus.Loading)
