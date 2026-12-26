@@ -1,6 +1,18 @@
 package dev.avery.muon
 
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
 import androidx.media3.exoplayer.offline.Download
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -194,5 +206,53 @@ class SavedRetryAndProgressTest {
         aborted.started("playlist:all", 959)
         aborted.delivered("playlist:all")
         assertNull(aborted.batch)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun savedProgressPollingStopsWhenLifecycleStopsAndResumesWhenStarted() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        try {
+            lateinit var registry: LifecycleRegistry
+            val owner = object : LifecycleOwner {
+                override val lifecycle: Lifecycle get() = registry
+            }
+            registry = LifecycleRegistry.createUnsafe(owner)
+            registry.currentState = Lifecycle.State.STARTED
+
+            var polls = 0
+            val seen = ArrayList<Map<String, ActiveDownloadProgress>>()
+            val job = launch {
+                pollSavedProgressWhileStarted(
+                    lifecycle = registry,
+                    sample = {
+                        polls++
+                        mapOf("saved/1" to ActiveDownloadProgress(polls * 10f, polls * 100L))
+                    },
+                    onProgress = { seen += it },
+                )
+            }
+            runCurrent()
+            assertEquals(1, polls)
+            advanceTimeBy(1_000L)
+            runCurrent()
+            assertEquals(2, polls)
+
+            // Screen off / backgrounded: polling must stop completely.
+            registry.currentState = Lifecycle.State.CREATED
+            runCurrent()
+            advanceTimeBy(10_000L)
+            runCurrent()
+            assertEquals(2, polls)
+
+            // Back on screen: polling resumes immediately.
+            registry.currentState = Lifecycle.State.STARTED
+            runCurrent()
+            assertEquals(3, polls)
+            assertEquals(3, seen.size)
+            job.cancel()
+        } finally {
+            Dispatchers.resetMain()
+        }
     }
 }

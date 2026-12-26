@@ -134,12 +134,7 @@ internal fun prepareLegacyStorage(
         DownloadArtworkWork(workers, art::fetchEntry, art::removeEntry, knownRejectionBeforeSubmission = true)
     }
     val lyrics = owner.own { SavedLyrics(File(files, "downloads-lyrics"), SAVED_ENTRY_SALT) }
-    // Both indexes, the card's even while it is out; a failed read keeps every file.
-    runCatching {
-        val ids = HashSet<String>()
-        for (index in listOf("", "card")) forEachIndexRow(DefaultDownloadIndex(database, index)) { ids += it.id }
-        lyrics.sweep(ids)
-    }
+    sweepDownloadExtras(database, art, lyrics)
     val lyricsWork = owner.own {
         DownloadArtworkWork(workers, lyrics::fetch, lyrics::remove, knownRejectionBeforeSubmission = true)
     }
@@ -147,6 +142,21 @@ internal fun prepareLegacyStorage(
         context, prefs, database, limit, claims, played, phone, card, folder, art, artwork,
         lyrics, lyricsWork, extras,
     )
+}
+
+/**
+ * Sweeps orphaned per-entry covers and lyrics at startup against both indexes (including the card's
+ * even while it is out). Older per-track covers lack the `entry-` prefix and stay untouched; any
+ * failed index read skips both sweeps.
+ */
+internal fun sweepDownloadExtras(database: DatabaseProvider, art: DownloadArt, lyrics: SavedLyrics) {
+    val ids = runCatching {
+        HashSet<String>().also { found ->
+            for (index in listOf("", "card")) forEachIndexRow(DefaultDownloadIndex(database, index)) { found += it.id }
+        }
+    }.getOrNull() ?: return
+    runCatching { art.sweep(ids) }
+    runCatching { lyrics.sweep(ids) }
 }
 
 internal fun bindPreparedStorage(

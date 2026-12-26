@@ -24,6 +24,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -166,14 +169,25 @@ internal fun SavedCopies(library: SavedLibraryState, current: String?, playing: 
 internal fun rememberSavedProgress(items: List<SavedEntry>): Map<String, ActiveDownloadProgress> {
     val saving = items.any { it.mightBeSaving }
     var progress by remember { mutableStateOf<Map<String, ActiveDownloadProgress>>(emptyMap()) }
-    LaunchedEffect(saving) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(saving, lifecycle) {
         if (!saving) { progress = emptyMap(); return@LaunchedEffect }
+        pollSavedProgressWhileStarted(lifecycle, { OfflineStore.activeDownloadProgress() }) { progress = it }
+    }
+    return progress
+}
+
+internal suspend fun pollSavedProgressWhileStarted(
+    lifecycle: Lifecycle,
+    sample: () -> Map<String, ActiveDownloadProgress>,
+    onProgress: (Map<String, ActiveDownloadProgress>) -> Unit,
+) {
+    lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
         while (true) {
-            progress = OfflineStore.activeDownloadProgress()
+            onProgress(sample())
             delay(SAVE_PROGRESS_POLL_MS)
         }
     }
-    return progress
 }
 
 /** What stands in the way of some copies, above them. [refresh] is for a screen with no Refresh button of its own. */

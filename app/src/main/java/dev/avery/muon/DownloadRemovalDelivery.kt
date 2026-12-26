@@ -200,7 +200,7 @@ internal class DownloadRemovalDelivery(
         val listener = object : DownloadManager.Listener {
             override fun onDownloadRemoved(downloadManager: DownloadManager, download: Download) {
                 synchronized(this@DownloadRemovalDelivery) {
-                    if (current.watching?.first === downloadManager) current.running--
+                    if (current.watching?.first === downloadManager && current.running > 0) current.running--
                     current.progressed = true
                 }
                 advance(current)
