@@ -6,7 +6,6 @@ import android.os.Handler
 import android.os.Looper
 import android.widget.Toast
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.database.DatabaseProvider
 import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.cache.Cache
@@ -16,8 +15,19 @@ import androidx.media3.exoplayer.offline.DownloadIndex
 import androidx.media3.exoplayer.offline.DownloadRequest
 import androidx.media3.exoplayer.offline.DownloadService
 import java.io.File
+import java.io.IOException
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledThreadPoolExecutor
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.withContext
 
 private const val CARD_SAVE_UNAVAILABLE =
     "The SD card isn't available, so nothing was saved. Try again when it's back, " +
@@ -31,6 +41,46 @@ internal fun saveQueuedMessage(count: Int): String = if (count == 1) {
     "Queued one saved copy. It's in On this device."
 } else {
     "Queued $count saved copies. They're in On this device."
+}
+
+internal enum class StorageAvailability { Opening, Ready, Failed }
+
+/**
+ * Opens saved storage once per process: prepares caches off main, then binds managers on main.
+ * Callers await the same job so cancelling one does not cancel startup, and a failure stays failed
+ * until Muon restarts.
+ */
+internal class StorageInitialization<P : Any, T : Any>(
+    private val scope: CoroutineScope,
+    private val main: CoroutineDispatcher,
+    private val io: CoroutineDispatcher,
+    private val prepare: () -> P,
+    private val bind: (P) -> T,
+) {
+    private val state = MutableStateFlow(StorageAvailability.Opening)
+    val availability: StateFlow<StorageAvailability> = state
+    private var job: Deferred<T>? = null
+
+    suspend fun await(): T = withContext(main) {
+        val work = job ?: scope.async(main, start = CoroutineStart.LAZY) {
+            try {
+                val prepared = withContext(io) { prepare() }
+                bind(prepared).also { state.value = StorageAvailability.Ready }
+            } catch (failure: Throwable) {
+                state.value = StorageAvailability.Failed
+                throw failure
+            }
+        }.also { job = it; it.start() }
+        work.await()
+    }
+
+    fun unavailable(): IOException = IOException(
+        if (state.value == StorageAvailability.Failed) {
+            "Saved storage couldn't open. Existing copies were kept; fully restart Muon before retrying."
+        } else {
+            "Saved storage is still opening. Wait until it is ready before trying again."
+        },
+    )
 }
 
 /**
@@ -74,42 +124,32 @@ internal object OfflineStore {
     /** The store, if something has already made it; never makes one. */
     fun current(): Store? = store
 
-    // Neither a screen cancellation nor a cold service restart may allocate a second native owner.
-    private val preparation = StorageStartup<PreparedStorage>()
-    private val startup = StorageStartup<Store>()
+    @Volatile private var startupContext: Context? = null
     private val initialization = StorageInitialization(
-        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob()+kotlinx.coroutines.Dispatchers.Main.immediate),
-        kotlinx.coroutines.Dispatchers.Main.immediate,kotlinx.coroutines.Dispatchers.IO,
-        prepare={ preparation.open { prepareLegacy(requireNotNull(startupContext),it) } },
-        bind={ ready:PreparedStorage -> startup.open { bindStorage(ready,it) }.also { store=it } })
-    @Volatile private var startupContext:Context?=null
-    val availability:kotlinx.coroutines.flow.StateFlow<StorageAvailability> get()=initialization.availability
-    suspend fun await(context:Context):Store {
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+        main = Dispatchers.Main.immediate,
+        io = Dispatchers.IO,
+        prepare = { prepareLegacyStorage(requireNotNull(startupContext)) },
+        bind = { ready -> bindPreparedStorage(ready).also { store = it } },
+    )
+    val availability: StateFlow<StorageAvailability> get() = initialization.availability
+
+    suspend fun await(context: Context): Store {
         current()?.let { return it }
-        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
-            if(startupContext==null) startupContext=context.applicationContext
-            initialization.await()
-        }
+        startupContext = context.applicationContext
+        return initialization.await()
     }
+
     /** Never allocates on a random caller/looper or blocks main waiting for background preparation. */
     @Suppress("UNUSED_PARAMETER")
-    fun get(context:Context):Store=store ?: throw initialization.unavailable()
+    fun get(context: Context): Store = store ?: throw initialization.unavailable()
 
-    internal class PreparedShelf(val cache:SimpleCache,val index:String,
-        val service:Class<out DownloadService>,val present:()->Boolean)
-    internal class PreparedStorage(val context:Context,val prefs:android.content.SharedPreferences,
-        val database:StandaloneDatabaseProvider,val limit:Long,val claims:PlayedClaims,val played:PlayedSongEvictor,
-        val phone:PreparedShelf,val card:PreparedShelf?,val cardFolder:File?,val art:DownloadArt,
-        val artwork:DownloadArtworkWork,val lyrics:SavedLyrics,val lyricsWork:DownloadArtworkWork,val extras:PlayedExtras)
-
-    internal fun prepareLegacy(context: Context, owner: StorageStartup<PreparedStorage>.Opening): PreparedStorage =
-        prepareLegacyStorage(context, owner)
-
-    internal fun openCardCache(folder: File, database: DatabaseProvider): SimpleCache? =
-        openCardCacheShelf(folder, database)
-
-    internal fun bindStorage(ready: PreparedStorage, owner: StorageStartup<Store>.Opening): Store =
-        bindPreparedStorage(ready, owner)
+    internal class PreparedShelf(val cache: SimpleCache, val index: String,
+        val service: Class<out DownloadService>, val present: () -> Boolean)
+    internal class PreparedStorage(val context: Context, val prefs: android.content.SharedPreferences,
+        val database: StandaloneDatabaseProvider, val limit: Long, val claims: PlayedClaims, val played: PlayedSongEvictor,
+        val phone: PreparedShelf, val card: PreparedShelf?, val cardFolder: File?, val art: DownloadArt,
+        val artwork: DownloadArtworkWork, val lyrics: SavedLyrics, val lyricsWork: DownloadArtworkWork, val extras: PlayedExtras)
 
     /** UI commands are known refusals while startup is pending/failed, never uncaught callbacks. */
     internal fun commandStore(context: Context): Store? = current() ?: run {
@@ -400,13 +440,8 @@ internal object OfflineStore {
         }
     }
 
-    /**
-     * Starts services for current-process saves. Retained unfinished operations are stopped by
-     * RetainedDownloadIndex; they never fetch replacement audio or resume an old deletion.
-     */
+    /** Starts services for available shelves once storage is ready; retained unfinished rows stay stopped. */
     fun resume(context: Context) {
-        // An unavailable card's service is not started here, so its queued downloads are not resumed onto
-        // missing storage. A card service already running, or restarted by the system, is not covered.
         availableShelves((current() ?: return).shelves).forEach { runCatching { DownloadService.start(context, it.service) } }
     }
 }

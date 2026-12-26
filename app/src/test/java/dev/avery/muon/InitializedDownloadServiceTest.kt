@@ -1,25 +1,22 @@
 @file:androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+
 package dev.avery.muon
 
-import android.app.Notification
+import android.app.Service
+import android.content.Context
 import android.content.Intent
 import android.os.Looper
 import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.ByteArrayDataSource
-import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.cache.NoOpCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
-import androidx.media3.exoplayer.offline.Download
 import androidx.media3.exoplayer.offline.DownloadManager
-import androidx.media3.exoplayer.offline.DownloadNotificationHelper
-import androidx.media3.exoplayer.offline.DownloadRequest
 import androidx.media3.exoplayer.offline.DownloadService
-import androidx.media3.exoplayer.scheduler.Scheduler
-import java.io.File
-import java.time.Duration
 import java.util.concurrent.TimeUnit
-import kotlinx.coroutines.CompletableDeferred
+import org.junit.After
 import org.junit.Assert.*
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -31,87 +28,136 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.SQLiteMode
 
-/** Actual Media3 helper/lifecycle, with a controlled readiness boundary only. No phone or network. */
-class PendingStorageService:InitializedDownloadService(12) {
-    lateinit var readiness:CompletableDeferred<Unit>
-    lateinit var manager:DownloadManager
-    var bound=0; var commands=0
-    override fun storageReady()=false
-    override suspend fun awaitStorage() { readiness.await() }
-    override fun onStorageAttached() { bound++ }
-    override fun getDownloadManager():DownloadManager=manager
-    override fun getScheduler():Scheduler?=null
-    override fun getForegroundNotification(downloads:MutableList<Download>,notMetRequirements:Int):Notification=
-        DownloadNotificationHelper(this,"downloads").buildProgressNotification(this,R.drawable.ic_notification,null,null,downloads,notMetRequirements)
-    override fun handleReadyCommand(intent:Intent?,flags:Int,startId:Int):Int {
-        commands++; return startAdmitted(intent,flags,startId)
-    }
-}
-
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk=[34])
+@Config(sdk = [34])
 @SQLiteMode(SQLiteMode.Mode.NATIVE)
 class InitializedDownloadServiceTest {
-    @get:Rule val folders=TemporaryFolder()
-    private val app get()=RuntimeEnvironment.getApplication()
-    private inner class Fixture:java.io.Closeable {
-        val database=StandaloneDatabaseProvider(app)
-        val cache=SimpleCache(folders.newFolder(),NoOpCacheEvictor(),database)
-        val manager=DownloadManager(app,database,cache,androidx.media3.datasource.DataSource.Factory { ByteArrayDataSource(byteArrayOf(1,2)) },java.util.concurrent.Executor { it.run() })
-        val readiness=CompletableDeferred<Unit>()
-        val controller=Robolectric.buildService(PendingStorageService::class.java)
-        val service=controller.get().also { it.manager=manager; it.readiness=readiness }
-        init { DownloadService.clearDownloadManagerHelpers(); controller.create() }
+    @get:Rule val folders = TemporaryFolder()
+    private val app get() = RuntimeEnvironment.getApplication()
+    private val storeField = OfflineStore::class.java.getDeclaredField("store").apply { isAccessible = true }
+    private var previousStore: Any? = null
+
+    @Before fun setUp() {
+        DownloadService.clearDownloadManagerHelpers()
+        previousStore = storeField.get(null)
+        storeField.set(null, null)
+    }
+
+    @After fun tearDown() {
+        storeField.set(null, previousStore)
+        DownloadService.clearDownloadManagerHelpers()
+    }
+
+    @Test fun stickyRestartBeforeStorageOpensStopsWithoutAttachingOrCrashing() {
+        for (clazz in listOf(MuonDownloadService::class.java, MuonCardDownloadService::class.java)) {
+            val controller = Robolectric.buildService(clazz).create()
+            val service = controller.get()
+            val mode = service.onStartCommand(null, 0, 1)
+            assertEquals(Service.START_NOT_STICKY, mode)
+            assertTrue(shadowOf(service).isStoppedBySelf)
+            assertNull(shadowOf(service).lastForegroundNotification)
+            service.onTaskRemoved(Intent())
+            controller.destroy()
+            assertNull(OfflineStore.current())
+        }
+    }
+
+    @Test fun actionIntentBeforeStorageOpensStopsWithoutCrashing() {
+        val controller = Robolectric.buildService(MuonDownloadService::class.java).create()
+        val service = controller.get()
+        val mode = service.onStartCommand(Intent(app, MuonDownloadService::class.java).setAction(DownloadService.ACTION_INIT), 0, 1)
+        assertEquals(Service.START_NOT_STICKY, mode)
+        assertTrue(shadowOf(service).isStoppedBySelf)
+        assertNull(shadowOf(service).lastForegroundNotification)
+        controller.destroy()
+    }
+
+    @Test fun afterEarlyStopResumeStartsServiceAndFreshInstanceAttaches() {
+        val early = Robolectric.buildService(MuonDownloadService::class.java).create()
+        assertEquals(Service.START_NOT_STICKY, early.get().onStartCommand(null, 0, 1))
+        assertTrue(shadowOf(early.get()).isStoppedBySelf)
+        early.destroy()
+
+        ReadyStore().use { ready ->
+            OfflineStore.resume(app)
+            val started = shadowOf(app).nextStartedService
+            assertNotNull(started)
+            assertEquals(MuonDownloadService::class.java.name, started.component?.className)
+            assertEquals(DownloadService.ACTION_INIT, started.action)
+
+            val fresh = Robolectric.buildService(MuonDownloadService::class.java).create()
+            try {
+                val mode = fresh.get().onStartCommand(started, 0, 2)
+                assertEquals(Service.START_STICKY, mode)
+                ready.settle()
+                assertFalse(ready.manager.downloadsPaused)
+            } finally {
+                fresh.destroy()
+            }
+        }
+    }
+
+    @Test fun earlyServiceStillAliveWhenStorageOpensAttachesOnNextStartCommand() {
+        val controller = Robolectric.buildService(MuonDownloadService::class.java).create()
+        val service = controller.get()
+        assertEquals(Service.START_NOT_STICKY, service.onStartCommand(null, 0, 1))
+        assertTrue(shadowOf(service).isStoppedBySelf)
+
+        ReadyStore().use { ready ->
+            try {
+                val mode = service.onStartCommand(
+                    Intent(app, MuonDownloadService::class.java).setAction(DownloadService.ACTION_INIT), 0, 2,
+                )
+                assertEquals(Service.START_STICKY, mode)
+                ready.settle()
+                assertFalse(ready.manager.downloadsPaused)
+            } finally {
+                controller.destroy()
+            }
+        }
+    }
+
+    private inner class ReadyStore : java.io.Closeable {
+        val database = StandaloneDatabaseProvider(app)
+        val cache = SimpleCache(folders.newFolder(), NoOpCacheEvictor(), database).apply { checkInitialization() }
+        val manager = DownloadManager(
+            app,
+            database,
+            cache,
+            DataSource.Factory { ByteArrayDataSource(byteArrayOf(1, 2)) },
+            java.util.concurrent.Executor { it.run() },
+        )
+
+        init {
+            val phone = Shelf(cache, manager, MuonDownloadService::class.java)
+            val store = OfflineStore.Store(
+                phone = phone,
+                art = DownloadArt(folders.newFolder("art")),
+                played = PlayedSongEvictor(DEFAULT_CACHE_LIMIT) {},
+                prefs = app.getSharedPreferences("service-ready-fixture", Context.MODE_PRIVATE),
+                database = database,
+                record = {},
+                removed = {},
+            )
+            storeField.set(null, store)
+        }
+
         fun settle() {
-            val end=System.nanoTime()+TimeUnit.SECONDS.toNanos(10)
-            while(!manager.isInitialized || !manager.isIdle) {
-                shadowOf(Looper.getMainLooper()).idle(); check(System.nanoTime()<end); Thread.sleep(5)
+            val end = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+            while (!manager.isInitialized || !manager.isIdle) {
+                shadowOf(Looper.getMainLooper()).idle()
+                check(System.nanoTime() < end)
+                Thread.sleep(5)
             }
             shadowOf(Looper.getMainLooper()).idle()
         }
+
         override fun close() {
-            controller.destroy(); DownloadService.clearDownloadManagerHelpers(); manager.release(); cache.release(); database.close()
-        }
-    }
-    @Test fun coldForegroundAddShowsPreparationThenOnlyInitAndNeverReplaysPayload() {
-        Fixture().use { f ->
-            val request=DownloadRequest.Builder("early",android.net.Uri.parse("http://127.0.0.1/unused")).build()
-            f.service.onStartCommand(DownloadService.buildAddDownloadIntent(app,PendingStorageService::class.java,request,true),0,1)
-            assertNotNull(shadowOf(f.service).lastForegroundNotification)
-            assertEquals(0,f.service.bound); assertEquals(0,f.service.commands)
-            f.readiness.complete(Unit); shadowOf(Looper.getMainLooper()).idle(); f.settle()
-            assertEquals(1,f.service.bound); assertEquals(0,f.service.commands)
-            assertNull(f.manager.downloadIndex.getDownload(request.id))
-            // Subsequent harmless commands use the exact already-attached helper.
-            f.service.onStartCommand(Intent(app,PendingStorageService::class.java).setAction(DownloadService.ACTION_INIT),0,2)
-            assertEquals(1,f.service.commands); assertEquals(1,f.service.bound)
-        }
-    }
-    @Test fun privateRestartKeepsForegroundObligationWhilePreparationIsPending() {
-        Fixture().use { f ->
-            f.service.onStartCommand(Intent(app,PendingStorageService::class.java)
-                .setAction("androidx.media3.exoplayer.downloadService.action.RESTART"),0,1)
-            assertNotNull(shadowOf(f.service).lastForegroundNotification)
-            f.readiness.complete(Unit); shadowOf(Looper.getMainLooper()).idle(); f.settle()
-            assertEquals(1,f.service.bound); assertTrue(f.manager.currentDownloads.isEmpty())
-        }
-    }
-    @Test fun destroyingPendingServiceCannotAttachLaterOrCancelProcessReadiness() {
-        val f=Fixture()
-        try {
-            f.controller.destroy()
-            assertFalse(f.readiness.isCancelled)
-            f.readiness.complete(Unit); shadowOf(Looper.getMainLooper()).idle()
-            assertEquals(0,f.service.bound)
-        } finally { DownloadService.clearDownloadManagerHelpers(); f.manager.release(); f.cache.release(); f.database.close() }
-    }
-    @Test fun failedPreparationStopsServiceWithoutCallingMedia3DestroyWithMissingHelper() {
-        Fixture().use { f ->
-            f.service.onStartCommand(Intent(app,PendingStorageService::class.java).setAction(DownloadService.ACTION_INIT),0,1)
-            f.readiness.completeExceptionally(java.io.IOException("Unavailable card"))
-            shadowOf(Looper.getMainLooper()).idle()
-            assertTrue(shadowOf(f.service).isStoppedBySelf)
-            assertEquals(0,f.service.bound); assertEquals(0,f.service.commands)
+            storeField.set(null, null)
+            DownloadService.clearDownloadManagerHelpers()
+            manager.release()
+            cache.release()
+            database.close()
         }
     }
 }

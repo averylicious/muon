@@ -94,36 +94,29 @@ internal fun openCardCacheShelf(folder: File, database: DatabaseProvider): Simpl
     }
 }
 
-internal fun prepareLegacyStorage(
-    context: Context,
-    owner: StorageStartup<OfflineStore.PreparedStorage>.Opening,
-): OfflineStore.PreparedStorage {
+internal fun prepareLegacyStorage(context: Context): OfflineStore.PreparedStorage {
     check(Looper.myLooper() != Looper.getMainLooper()) { "Native storage preparation requires a worker" }
     deleteRetiredStorageFiles(context.noBackupFilesDir)
     val prefs = context.getSharedPreferences("storage", Context.MODE_PRIVATE)
-    val database = owner.own { StandaloneDatabaseProvider(context) }
+    val database = StandaloneDatabaseProvider(context)
     val limit = prefs.getLong("cacheLimit", DEFAULT_CACHE_LIMIT)
     val main = Handler(Looper.getMainLooper())
     val files = context.filesDir.canonicalFile
-    val workers = owner.own { Executors.newSingleThreadExecutor() }
-    val extras = owner.own {
-        PlayedExtras(
-            DownloadArt(File(files, "played-art"), salt = PLAYED_ENTRY_SALT),
-            SavedLyrics(File(files, "played-lyrics"), PLAYED_ENTRY_SALT),
-            workers,
-        ) { url, identity -> ArtworkStore.disk(context).read(url, identity) }
-    }
+    val workers = Executors.newSingleThreadExecutor()
+    val extras = PlayedExtras(
+        DownloadArt(File(files, "played-art"), salt = PLAYED_ENTRY_SALT),
+        SavedLyrics(File(files, "played-lyrics"), PLAYED_ENTRY_SALT),
+        workers,
+    ) { url, identity -> ArtworkStore.disk(context).read(url, identity) }
     extras.report = { bytes -> main.post { PlayedCacheState.extras = bytes } }
     // Nothing played is evicted until the phone index has been read ([PlayedClaims]).
     val claims = PlayedClaims()
-    val played = owner.own {
-        PlayedSongEvictor(limit, claims::removable, side = extras) { used -> main.post { PlayedCacheState.audio = used } }
-    }
+    val played = PlayedSongEvictor(limit, claims::removable, side = extras) { used -> main.post { PlayedCacheState.audio = used } }
     fun sweep(cache: SimpleCache, index: String, spare: (String) -> Boolean) {
         // No manager, download or reader exists yet. The raw index, since RetainedDownloadIndex rewrites rows.
         runCatching { sweepOrphans(cache, DefaultDownloadIndex(database, index), spare) }
     }
-    val phoneCache = owner.own { SimpleCache(File(context.filesDir, "downloads"), played, database) }
+    val phoneCache = SimpleCache(File(context.filesDir, "downloads"), played, database)
     phoneCache.checkInitialization() // Includes the real cache initializer; never wait on main.
     sweep(phoneCache, "") { it.startsWith(PLAYED_PREFIX) }
     runCatching { extras.sweep(phoneCache.keys.filter { it.startsWith(PLAYED_PREFIX) }) }
@@ -132,16 +125,15 @@ internal fun prepareLegacyStorage(
     val folder = cardFolder(context)
     val card = folder?.let { dir ->
         openCardCacheShelf(File(dir, "downloads"), database)?.let { cache ->
-            owner.own { cache }
             sweep(cache, "card") { false }
             OfflineStore.PreparedShelf(cache, "card", MuonCardDownloadService::class.java) { cardPresent(dir) }
         }
     }
-    val art = owner.own { DownloadArt(File(files, "downloads-art")) }
-    val artwork = owner.own { DownloadArtworkWork(workers, art::fetchEntry, art::removeEntry) }
-    val lyrics = owner.own { SavedLyrics(File(files, "downloads-lyrics"), SAVED_ENTRY_SALT) }
+    val art = DownloadArt(File(files, "downloads-art"))
+    val artwork = DownloadArtworkWork(workers, art::fetchEntry, art::removeEntry)
+    val lyrics = SavedLyrics(File(files, "downloads-lyrics"), SAVED_ENTRY_SALT)
     sweepDownloadExtras(database, art, lyrics)
-    val lyricsWork = owner.own { DownloadArtworkWork(workers, lyrics::fetch, lyrics::remove) }
+    val lyricsWork = DownloadArtworkWork(workers, lyrics::fetch, lyrics::remove)
     return OfflineStore.PreparedStorage(
         context, prefs, database, limit, claims, played, phone, card, folder, art, artwork,
         lyrics, lyricsWork, extras,
@@ -165,11 +157,9 @@ internal fun sweepDownloadExtras(database: DatabaseProvider, art: DownloadArt, l
 
 internal fun bindPreparedStorage(
     ready: OfflineStore.PreparedStorage,
-    owner: StorageStartup<OfflineStore.Store>.Opening,
     watch: (Shelf, OfflineStore.Store, Handler) -> Unit = ::watchShelf,
 ): OfflineStore.Store {
     check(Looper.myLooper() == Looper.getMainLooper()) { "Download managers require main" }
-    owner.own { ready } // Retain the complete prepared root even if binding fails partway.
     val context = ready.context; val prefs = ready.prefs; val database = ready.database
     val limit = ready.limit; val claims = ready.claims; val played = ready.played; val art = ready.art
     val artwork = ready.artwork; val lyricsWork = ready.lyricsWork; val main = Handler(Looper.getMainLooper())
@@ -178,19 +168,12 @@ internal fun bindPreparedStorage(
         val index = prepared.index; val cache = prepared.cache
         val downloads = CacheDataSource.Factory().setCache(cache)
             .setUpstreamDataSourceFactory(OkHttpDataSource.Factory(Transport.client))
-        val manager = owner.own {
-            DownloadManager(
-                context,
-                ManagerStartupIndex(
-                    RetainedDownloadIndex(
-                        DefaultDownloadIndex(database, index),
-                        File(context.cacheDir, "muon-retained-startup-${index.ifEmpty { "phone" }}.ids"),
-                    ),
-                ),
-                // Direct executor: each download runs on the manager's own task thread.
-                DefaultDownloaderFactory(downloads, java.util.concurrent.Executor { it.run() }),
-            )
-        }
+        val manager = DownloadManager(
+            context,
+            RetainedDownloadIndex(DefaultDownloadIndex(database, index)),
+            // Direct executor: each download runs on the manager's own task thread.
+            DefaultDownloaderFactory(downloads, java.util.concurrent.Executor { it.run() }),
+        )
         manager.maxParallelDownloads = 2
         return Shelf(cache, manager, prepared.service, prepared.present)
     }
