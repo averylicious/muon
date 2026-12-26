@@ -85,9 +85,7 @@ class DownloadSummaryTest {
             lyricsWork = DownloadArtworkWork(direct, { _, _ -> }, { removedLyrics += it }),
             extras = extras,
         )
-        store = StorageStartup<OfflineStore.Store>().open { owner ->
-            bindPreparedStorage(ready, owner) { _, _, _ -> }
-        }
+        store = bindPreparedStorage(ready) { _, _, _ -> }
         store.card = card
         previousStore = storeField.get(null)
         storeField.set(null, store)
