@@ -222,13 +222,6 @@ internal object OfflineStore {
     /** Whether [savedLyrics] has a file to read for [handle]; checks without reading it. */
     fun hasSavedLyrics(handle: String): Boolean = hasSavedLyricsFile(handle)
 
-    /**
-     * Calling thread. One checked removal batch for [refs]: each must still be its own row on an available
-     * shelf and the sole owner of its bytes ([soleOwner]), as for Delete. False when any was kept.
-     */
-    internal fun removeRetriedNow(context: Context, refs: List<SavedRef>): Boolean =
-        removeRetriedCopiesNow(context, refs)
-
     /** The downloads Media3 is fetching now, by request ID. Main thread; reads no index. */
     fun activeDownloadProgress(): Map<String, ActiveDownloadProgress> = listActiveDownloadProgress()
 
