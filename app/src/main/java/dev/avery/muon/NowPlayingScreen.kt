@@ -929,18 +929,21 @@ internal fun softEdgeGeometry(heightPx: Float, edgePx: Float, blur: Boolean, top
  * [top] only the lower end fades, unblurred.
  */
 internal fun Modifier.softEdges(top: Boolean = true): Modifier =
-    then(SoftEdgesElement(top, Expressive.blur && top && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU))
+    // Own layer keeps sibling redraws (such as the rolling seek wave) from re-recording the edge strips.
+    graphicsLayer().then(SoftEdgesElement(top, Expressive.blur && top && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU))
 
 private data class SoftEdgesElement(val top: Boolean, val blur: Boolean) : ModifierNodeElement<SoftEdgesNode>() {
     override fun create() = SoftEdgesNode(top, blur)
     override fun update(node: SoftEdgesNode) = node.update(top, blur)
 }
 
-// Keep only the narrow edge bands offscreen and blurred so the middle draws directly without full-viewport shader passes.
+// Outer offscreen layers cache the post-RenderEffect edge strips across steady moving-backdrop frames.
 private class SoftEdgesNode(private var top: Boolean, private var blur: Boolean) : Modifier.Node(), DrawModifierNode {
     private var graphicsContext: GraphicsContext? = null
     private var topLayer: GraphicsLayer? = null
     private var bottomLayer: GraphicsLayer? = null
+    private var topCache: GraphicsLayer? = null
+    private var bottomCache: GraphicsLayer? = null
     private var keyWidth = -1
     private var keyHeight = -1
     private var keyDensity = Float.NaN
@@ -960,7 +963,18 @@ private class SoftEdgesNode(private var top: Boolean, private var blur: Boolean)
         }
     }
 
+    private fun releaseCaches() {
+        graphicsContext?.let { ctx ->
+            topCache?.let(ctx::releaseGraphicsLayer)
+            bottomCache?.let(ctx::releaseGraphicsLayer)
+        }
+        topCache = null
+        bottomCache = null
+    }
+
     override fun onDetach() {
+        // Release outer caches before their child layers so parent references drop cleanly.
+        releaseCaches()
         graphicsContext?.let { ctx ->
             topLayer?.let(ctx::releaseGraphicsLayer)
             bottomLayer?.let(ctx::releaseGraphicsLayer)
@@ -989,6 +1003,7 @@ private class SoftEdgesNode(private var top: Boolean, private var blur: Boolean)
         } else {
             topEffect = null
             bottomEffect = null
+            releaseCaches()
         }
     }
 
@@ -1003,26 +1018,44 @@ private class SoftEdgesNode(private var top: Boolean, private var blur: Boolean)
         if (bottomY > g.topBand) clipRect(0f, g.topBand.toFloat(), size.width, bottomY) { this@draw.drawContent() }
         val ctx = graphicsContext ?: requireGraphicsContext().also { graphicsContext = it }
         if (g.topBand > 0) {
+            val strip = IntSize(w, g.topBand)
             val layer = topLayer ?: ctx.createGraphicsLayer().also { topLayer = it }
             layer.compositingStrategy = LayerCompositing.Offscreen
             layer.clip = true
             layer.renderEffect = topEffect
-            layer.record(IntSize(w, g.topBand)) {
+            layer.record(strip) {
                 this@draw.drawContent()
                 topFade?.let { drawRect(it, blendMode = BlendMode.DstIn) }
             }
-            drawLayer(layer)
+            if (topEffect != null) {
+                val cache = topCache ?: ctx.createGraphicsLayer().also { topCache = it }
+                cache.compositingStrategy = LayerCompositing.Offscreen
+                cache.clip = true
+                cache.record(strip) { drawLayer(layer) }
+                drawLayer(cache)
+            } else {
+                drawLayer(layer)
+            }
         }
         if (g.bottomBand > 0) {
+            val strip = IntSize(w, g.bottomBand)
             val layer = bottomLayer ?: ctx.createGraphicsLayer().also { bottomLayer = it }
             layer.compositingStrategy = LayerCompositing.Offscreen
             layer.clip = true
             layer.renderEffect = bottomEffect
-            layer.record(IntSize(w, g.bottomBand)) {
+            layer.record(strip) {
                 translate(top = -bottomY) { this@draw.drawContent() }
                 bottomFade?.let { drawRect(it, blendMode = BlendMode.DstIn) }
             }
-            translate(top = bottomY) { drawLayer(layer) }
+            if (bottomEffect != null) {
+                val cache = bottomCache ?: ctx.createGraphicsLayer().also { bottomCache = it }
+                cache.compositingStrategy = LayerCompositing.Offscreen
+                cache.clip = true
+                cache.record(strip) { drawLayer(layer) }
+                translate(top = bottomY) { drawLayer(cache) }
+            } else {
+                translate(top = bottomY) { drawLayer(layer) }
+            }
         }
     }
 }
