@@ -24,21 +24,24 @@ class DownloadArtTest {
     private fun entryFile(dir: File, id: String, salt: String = SAVED_ENTRY_SALT): File =
         File(dir, savedEntryName(salt, id))
 
-    private fun client(code: Int = 200, source: () -> BufferedSource) = OkHttpClient.Builder()
-        .addInterceptor { chain ->
-            Response.Builder()
-                .request(chain.request())
-                .protocol(Protocol.HTTP_1_1)
-                .code(code)
-                .message(if (code == 200) "OK" else "Error")
-                .body(object : ResponseBody() {
-                    override fun contentType(): MediaType? = null
-                    override fun contentLength(): Long = -1L
-                    override fun source(): BufferedSource = source()
-                })
-                .build()
-        }
-        .build()
+    private fun client(code: Int = 200, onRequest: () -> Unit = {}, source: () -> BufferedSource) =
+        OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                onRequest()
+                val bodySource = source()
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(code)
+                    .message(if (code == 200) "OK" else "Error")
+                    .body(object : ResponseBody() {
+                        override fun contentType(): MediaType? = null
+                        override fun contentLength(): Long = -1L
+                        override fun source(): BufferedSource = bodySource
+                    })
+                    .build()
+            }
+            .build()
 
     @Test fun anEntrysCoverIsFoundOnlyByItsOwnIdAndRemovedWithIt() {
         val dir = Files.createTempDirectory("art").toFile()
@@ -78,8 +81,7 @@ class DownloadArtTest {
     @Test fun fetchEntryPublishesReadableCoverLeavesNoTemporaryAndSkipsSecondFetch() {
         val dir = Files.createTempDirectory("cover-fetch").toFile()
         var requests = 0
-        val art = DownloadArt(dir, client {
-            requests++
+        val art = DownloadArt(dir, client(onRequest = { requests++ }) {
             Buffer().write(byteArrayOf(4, 3, 2))
         })
         try {
