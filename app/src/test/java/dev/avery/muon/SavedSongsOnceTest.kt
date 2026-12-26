@@ -472,7 +472,7 @@ class SavedSongsOnceTest {
         assertEquals("saved/dl-90", listed.ref.requestId)
         assertEquals(listOf(hiddenRef), listed.otherRefs)
 
-        assertTrue(OfflineStore.admitSaved(app, hiddenRef))
+        assertTrue(OfflineStore.admitsSaved(app, hiddenRef))
         val source = OfflineDataSource { routeOfflineRequest(it, phone, card) }
         val read = ByteArray(cachedPayload.size)
         source.open(DataSpec.Builder().setUri(Uri.parse(hiddenRef.handle)).build())
