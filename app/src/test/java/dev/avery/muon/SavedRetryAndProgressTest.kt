@@ -32,10 +32,13 @@ class SavedRetryAndProgressTest {
         SavedEntry(requireNotNull(SavedRef.download(SavedShelf.Phone, id, id)), saved, from, state, coverage, 10, false,
             stoppedAfterRestart = stopped)
 
+    private fun matchRetryTrack(entry: SavedEntry, endpoint: ServerEndpoint?, live: List<TauonTrack>) =
+        matchRetryTracks(listOf(entry), endpoint, live).single()
+
     @Test fun exactMatchOnTheSameServerIsRetried() {
         val live = song.copy()
         assertEquals(RetryMatch.Matched(live), matchRetryTrack(entry(), endpoint, listOf(song.copy(id = 7), live)))
-        assertSame(live, (matchRetryTracks(listOf(entry()), endpoint, listOf(live)).single() as RetryMatch.Matched).track)
+        assertSame(live, (matchRetryTrack(entry(), endpoint, listOf(live)) as RetryMatch.Matched).track)
     }
 
     @Test fun noConnectionOrAnotherServerBlocksBeforeAnyMatching() {

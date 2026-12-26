@@ -8,6 +8,8 @@
 
 <!-- Behaviour first. Mention a rejected alternative only if a reviewer would ask about it. -->
 
+- New guards: <!-- What went wrong without them, seen in an issue, a test, on a phone or in a library's source. Delete if the app gains none. -->
+
 ## Who did what
 
 - Implementation: <!-- model; tool or client; effort if known -->

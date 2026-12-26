@@ -204,7 +204,8 @@ class ArtworkRequestIntegrationTest {
             }
             bitmap.setPixels(pixels, 0, w, 0, 0, w, h)
             val step = maxOf(1, minOf(w, h) / 48)
-            assertEquals("$w x $h", coverSeed(gridSample(pixels, w, h, step)), bitmapSeed(bitmap))
+            val sample = (0 until h step step).flatMap { y -> (0 until w step step).map { x -> pixels[y * w + x] } }
+            assertEquals("$w x $h", coverSeed(sample.toIntArray()), bitmapSeed(bitmap))
         }
     }
 

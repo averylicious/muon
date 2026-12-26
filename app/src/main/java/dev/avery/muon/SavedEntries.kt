@@ -299,12 +299,6 @@ internal class PlayedClaims private constructor(@Volatile private var claimed: S
     }
 }
 
-@androidx.annotation.OptIn(UnstableApi::class)
-internal fun savedCoverage(cache: Cache, key: String): Pair<SavedCoverage, Long> {
-    val state = savedAudioState(cache, key)
-    return state.coverage to state.bytes
-}
-
 /** "http://host:port" from a download's request address or a "origin/track" provenance. */
 internal fun savedOrigin(address: String?): String? = address?.let {
     runCatching { ServerEndpoint.parse(Uri.parse(it).let { uri -> "${uri.scheme}://${uri.encodedAuthority}" }).origin }.getOrNull()

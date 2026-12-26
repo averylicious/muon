@@ -22,25 +22,21 @@ internal const val RETRY_LOADING = "Retry when your library finishes loading"
 internal const val RETRY_CHANGED_ONE = "This song changed in Tauon, so it wasn't retried. Save it again from your library."
 
 /**
- * Strict: the live song must be playable, on the server the copy came from, under the same track ID and
- * with the same tags and length. Tauon reuses IDs, so anything less could save a different song in its
- * place; a copy whose tags can't be read can't be checked at all.
+ * Each entry's live song, in order. Strict: it must be playable, on the server the copy came from, under the
+ * same track ID and with the same tags and length. Tauon reuses IDs, so anything less could save a different
+ * song in its place; a copy whose tags can't be read can't be checked at all.
  */
-internal fun matchRetryTrack(entry: SavedEntry, endpoint: ServerEndpoint?, liveTracks: List<TauonTrack>): RetryMatch =
-    matchRetry(entry, endpoint) { id -> liveTracks.asSequence().filter { it.id == id } }
-
-/** [matchRetryTrack] for each entry, in order, indexing [liveTracks] once. */
 internal fun matchRetryTracks(entries: List<SavedEntry>, endpoint: ServerEndpoint?, liveTracks: List<TauonTrack>): List<RetryMatch> {
     val byId = liveTracks.groupBy { it.id }
-    return entries.map { entry -> matchRetry(entry, endpoint) { id -> byId[id].orEmpty().asSequence() } }
+    return entries.map { entry -> matchRetry(entry, endpoint, byId) }
 }
 
-private inline fun matchRetry(entry: SavedEntry, endpoint: ServerEndpoint?, candidates: (Long) -> Sequence<TauonTrack>): RetryMatch {
+private fun matchRetry(entry: SavedEntry, endpoint: ServerEndpoint?, byId: Map<Long, List<TauonTrack>>): RetryMatch {
     if (endpoint == null) return RetryMatch.Blocked.NeedsTauon
     if (entry.from != null && entry.from != endpoint.origin) return RetryMatch.Blocked.OtherServer
     val saved = entry.displaySong ?: return RetryMatch.Changed
     val target = SavedSongKey.of(entry.from ?: endpoint.origin, saved) ?: return RetryMatch.Changed
-    return candidates(saved.id).firstOrNull { it.playable && SavedSongKey.of(endpoint.origin, it) == target }
+    return byId[saved.id].orEmpty().firstOrNull { it.playable && SavedSongKey.of(endpoint.origin, it) == target }
         ?.let { RetryMatch.Matched(it) } ?: RetryMatch.Changed
 }
 

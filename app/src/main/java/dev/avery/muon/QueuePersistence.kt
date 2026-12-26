@@ -40,13 +40,6 @@ internal fun queueWindow(totalCount: Int, index: Int, limit: Int = MAX_PERSISTED
     return QueueWindow(start, limit, clamped - start)
 }
 
-/** Windows large queues around [index] so disk and restore work stay bounded. */
-internal fun windowQueue(items: List<MediaItem>, index: Int, limit: Int = MAX_PERSISTED_QUEUE_ITEMS): Pair<List<MediaItem>, Int> {
-    val window = queueWindow(items.size, index, limit)
-    if (window.count == 0) return emptyList<MediaItem>() to 0
-    return items.subList(window.start, window.start + window.count) to window.index
-}
-
 internal fun capturePersistedQueue(player: Player): PersistedQueue? {
     val count = player.mediaItemCount
     if (count <= 0) return null

@@ -27,7 +27,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 
 internal val BAR_EDGE_DP = 0..28
-internal const val BAR_EDGE_STEP_DP = 2
 internal val BAR_GAP_DP = 2..20
 
 enum class TabLabels(val label: String) { All("All"), Chosen("Current"), None("None") }
