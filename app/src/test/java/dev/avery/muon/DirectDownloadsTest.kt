@@ -447,7 +447,7 @@ class DirectDownloadsTest {
         val completed = allRows(rawPhoneIndex).filter { it.state == Download.STATE_COMPLETED }
         assertEquals(1, completed.size)
         assertNotEquals("saved/old-stopped", completed.single().request.id)
-        assertEquals(original, decodeSong(completed.single().request.data))
+        assertTrue(sameSong(original, requireNotNull(decodeSong(completed.single().request.data))))
     }
 
     @Test fun leavingMuonDuringASaveKeepsNotificationAndDownloadsGoing() {
