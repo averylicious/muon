@@ -1,7 +1,6 @@
 package dev.avery.muon
 
 import java.util.concurrent.Executor
-import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
 
@@ -15,7 +14,10 @@ internal class PlayedCopyCancellation {
     val isCancelled: Boolean get() = cancelled
 
     fun onCancel(action: () -> Unit) {
-        val alreadyCancelled = synchronized(this) { this.action = action; cancelled }
+        val alreadyCancelled = synchronized(this) {
+            this.action = action
+            cancelled
+        }
         if (alreadyCancelled) action()
     }
 
@@ -38,25 +40,17 @@ internal class PlayedCopyWork(
     private val worker: Executor,
     private val deadlines: ScheduledExecutorService,
     private val lifetimeMillis: Long = PLAYED_COPY_LIFETIME_MILLIS,
-    private val knownRejectionBeforeSubmission: Boolean = false,
 ) {
     private class Copy(val id: String, val run: (PlayedCopyCancellation) -> Unit)
+
     private val lock = Any()
     private var pending: Copy? = null
     private var clear: (() -> Unit)? = null
     private var resize: (() -> Unit)? = null
     private var active: Pair<String, PlayedCopyCancellation>? = null
     private var scheduled = false
-    private var retained:Any?=null
-    /** One exact uncertain source survives; discard queued closures and refuse maintenance/retry. */
-    fun quarantine(owner:Any)=synchronized(lock) {
-        if(retained==null) retained=owner
-        pending=null; clear=null; resize=null
-    }
-    val isUncertain:Boolean get()=synchronized(lock) { retained!=null }
 
     fun copy(id: String, run: (PlayedCopyCancellation) -> Unit) = synchronized(lock) {
-        if(retained!=null) return@synchronized
         val running = active
         if (running?.first == id && !running.second.isCancelled) return@synchronized
         pending = Copy(id, run)
@@ -65,7 +59,6 @@ internal class PlayedCopyWork(
 
     fun clear(run: () -> Unit) {
         val cancel = synchronized(lock) {
-            if(retained!=null) return
             pending = null
             clear = run
             schedule()
@@ -76,7 +69,6 @@ internal class PlayedCopyWork(
 
     fun resize(run: () -> Unit) {
         val cancel = synchronized(lock) {
-            if(retained!=null) return
             resize = run
             schedule()
             active?.second
@@ -86,26 +78,15 @@ internal class PlayedCopyWork(
 
     /** Called under lock; only a single draining task is ever submitted. */
     private fun schedule() {
-        if (retained!=null || scheduled || (pending == null && clear == null && resize == null)) return
+        if (scheduled || (pending == null && clear == null && resize == null)) return
         scheduled = true
-        val owners = listOfNotNull(pending, clear, resize).toTypedArray()
-        try { worker.execute(::drain) } catch (failure: Throwable) {
-            if (failure is RejectedExecutionException && knownRejectionBeforeSubmission) {
-                scheduled = false
-                pending = null; clear = null; resize = null
-            } else {
-                // An arbitrary Executor may accept the runnable and then throw. Keep the exact
-                // bounded operation set reachable; a late drain must never run or submit a retry.
-                quarantine(owners)
-            }
-            throw failure
-        }
-    }
-
-    private fun protected(run: () -> Unit) {
-        if (isUncertain) return
-        try { run() } catch (failure: PlayedCopyCloseUncertain) {
-            quarantine(failure.owner)
+        try {
+            worker.execute(::drain)
+        } catch (failure: Throwable) {
+            scheduled = false
+            pending = null
+            clear = null
+            resize = null
             throw failure
         }
     }
@@ -114,21 +95,27 @@ internal class PlayedCopyWork(
         try {
             while (true) {
                 val run = synchronized(lock) {
-                    if (retained != null) return
-                    clear?.let { task -> clear = null; { protected(task) } }
-                        ?: resize?.let { task -> resize = null; { protected(task) } }
+                    clear?.let { task -> clear = null; task }
+                        ?: resize?.let { task -> resize = null; task }
                         ?: pending?.let { copy ->
                             pending = null
                             val token = PlayedCopyCancellation()
                             active = copy.id to token
                             val runCopy: () -> Unit = {
                                 try {
-                                    protected {
-                                        val expiry = deadlines.schedule(Runnable { token.cancel() }, lifetimeMillis, TimeUnit.MILLISECONDS)
-                                        try { if (!token.isCancelled) copy.run(token) }
-                                        finally { expiry.cancel(false) }
+                                    val expiry = deadlines.schedule(
+                                        Runnable { token.cancel() },
+                                        lifetimeMillis,
+                                        TimeUnit.MILLISECONDS,
+                                    )
+                                    try {
+                                        if (!token.isCancelled) copy.run(token)
+                                    } finally {
+                                        expiry.cancel(false)
                                     }
-                                } finally { synchronized(lock) { active = null } }
+                                } finally {
+                                    synchronized(lock) { active = null }
+                                }
                             }
                             runCopy
                         }
@@ -136,9 +123,11 @@ internal class PlayedCopyWork(
                 run()
             }
         } finally {
-            // An uncertain writer blocks maintenance. No new work is submitted just because an
-            // execute call threw.
-            synchronized(lock) { active = null; scheduled = false; schedule() }
+            synchronized(lock) {
+                active = null
+                scheduled = false
+                schedule()
+            }
         }
     }
 }

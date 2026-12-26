@@ -62,7 +62,7 @@ internal object OfflineStore {
 
     private val copier = Executors.newSingleThreadExecutor()
     private val copyDeadlines = ScheduledThreadPoolExecutor(1).apply { removeOnCancelPolicy = true }
-    internal val playedWork = PlayedCopyWork(copier, copyDeadlines, knownRejectionBeforeSubmission=true)
+    internal val playedWork = PlayedCopyWork(copier, copyDeadlines)
 
     @Volatile private var store: Store? = null
 
@@ -140,7 +140,7 @@ internal object OfflineStore {
     /**
      * Keeps a new played copy under its own fresh key, unless a complete one saved from the same address
      * with the same details is already kept. An older copy under the song's number is never resumed or
-     * reused. Runs behind playback; a copy that does not finish is removed unless its close is uncertain.
+     * reused. Runs behind playback; a copy that does not finish is removed.
      * Once the audio is kept, its cover is asked for, and Tauon's lyrics when [lyrics] says it has some
      * ([PlayedExtras]); the kept copy gets them too if it has none yet.
      */

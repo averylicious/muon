@@ -1,15 +1,16 @@
 package dev.avery.muon
 
-import org.junit.After
-import org.junit.Assert.*
-import org.junit.Before
-import org.junit.Test
 import java.util.ArrayDeque
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Test
 
 class PlayedCopyWorkTest {
     private class ManualWorker : Executor {
@@ -17,6 +18,7 @@ class PlayedCopyWorkTest {
         override fun execute(task: Runnable) { tasks.add(task) }
         fun next() { tasks.removeFirst().run() }
     }
+
     private lateinit var worker: ManualWorker
     private lateinit var timer: ScheduledThreadPoolExecutor
     private lateinit var work: PlayedCopyWork
@@ -26,6 +28,7 @@ class PlayedCopyWorkTest {
         timer = ScheduledThreadPoolExecutor(1).apply { removeOnCancelPolicy = true }
         work = PlayedCopyWork(worker, timer)
     }
+
     @After fun tearDown() {
         timer.shutdownNow()
         assertTrue(timer.awaitTermination(5, TimeUnit.SECONDS))
@@ -111,45 +114,20 @@ class PlayedCopyWorkTest {
         assertTrue(worker.tasks.isEmpty())
     }
 
-    @Test fun unknownSourceOwnershipDiscardsQueuedWorkAndNeverRunsMaintenanceOrRetry() {
-        val exact=Any()
-        work.copy("active") {
-            work.copy("waiting") { fail("Unknown source must refuse next copy") }
-            work.clear { fail("Unknown source must refuse clear") }
-            work.resize { fail("Unknown source must refuse resize") }
-            work.quarantine(exact)
+    @Test fun executorRejectionDropsUnstartedClosuresWithoutPoisoningWork() {
+        var reject = true
+        val tasks = ArrayDeque<Runnable>()
+        val transient = PlayedCopyWork(Executor { task ->
+            if (reject) throw RejectedExecutionException("Not submitted")
+            tasks += task
+        }, timer)
+        assertThrows(RejectedExecutionException::class.java) {
+            transient.copy("refused") { fail("Not submitted") }
         }
-        worker.next()
-        assertTrue(work.isUncertain); assertTrue(worker.tasks.isEmpty())
-        work.quarantine(Any())
-        assertSame(exact,PlayedCopyWork::class.java.getDeclaredField("retained").apply { isAccessible=true }.get(work))
-        work.copy("retry") { fail("No retry") }; work.clear { fail("No clear") }; work.resize { fail("No resize") }
-        assertTrue(worker.tasks.isEmpty()); assertTrue(timer.queue.isEmpty())
-    }
-
-    @Test fun acceptedThenThrowingExecutorCannotRunLateMutationOrRetry() {
-        var late:Runnable?=null; var submits=0
-        val ambiguous=PlayedCopyWork(Executor { task -> late=task; submits++; throw java.util.concurrent.RejectedExecutionException("Accepted first") },timer)
-        assertThrows(java.util.concurrent.RejectedExecutionException::class.java) {
-            ambiguous.copy("uncertain") { fail("No late mutation") }
-        }
-        assertTrue(ambiguous.isUncertain)
-        late!!.run(); ambiguous.clear { fail("No maintenance") }
-        ambiguous.copy("retry") { fail("No retry") }
-        assertEquals(1,submits); assertTrue(timer.queue.isEmpty())
-    }
-
-    @Test fun knownExecutorRejectionDropsUnstartedClosuresWithoutPoisoningWork() {
-        var reject=true; val tasks=ArrayDeque<Runnable>()
-        val known=PlayedCopyWork(Executor { task ->
-            if(reject) throw java.util.concurrent.RejectedExecutionException("Not submitted")
-            tasks+=task
-        },timer,knownRejectionBeforeSubmission=true)
-        assertThrows(java.util.concurrent.RejectedExecutionException::class.java) {
-            known.copy("refused") { fail("Not submitted") }
-        }
-        assertFalse(known.isUncertain)
-        reject=false; var ran=false; known.copy("fresh") { ran=true }; tasks.removeFirst().run()
+        reject = false
+        var ran = false
+        transient.copy("fresh") { ran = true }
+        tasks.removeFirst().run()
         assertTrue(ran)
     }
 
@@ -165,6 +143,7 @@ class PlayedCopyWorkTest {
     }
 
     @Test fun deadlineCancelsARunningJobAndWorkerAcceptsSubsequentWork() {
+        assertEquals(120_000L, PLAYED_COPY_LIFETIME_MILLIS)
         val realWorker = Executors.newSingleThreadExecutor()
         try {
             val bounded = PlayedCopyWork(realWorker, timer, lifetimeMillis = 1000)

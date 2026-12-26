@@ -130,14 +130,10 @@ internal fun prepareLegacyStorage(
         }
     }
     val art = owner.own { DownloadArt(File(files, "downloads-art")) }
-    val artwork = owner.own {
-        DownloadArtworkWork(workers, art::fetchEntry, art::removeEntry, knownRejectionBeforeSubmission = true)
-    }
+    val artwork = owner.own { DownloadArtworkWork(workers, art::fetchEntry, art::removeEntry) }
     val lyrics = owner.own { SavedLyrics(File(files, "downloads-lyrics"), SAVED_ENTRY_SALT) }
     sweepDownloadExtras(database, art, lyrics)
-    val lyricsWork = owner.own {
-        DownloadArtworkWork(workers, lyrics::fetch, lyrics::remove, knownRejectionBeforeSubmission = true)
-    }
+    val lyricsWork = owner.own { DownloadArtworkWork(workers, lyrics::fetch, lyrics::remove) }
     return OfflineStore.PreparedStorage(
         context, prefs, database, limit, claims, played, phone, card, folder, art, artwork,
         lyrics, lyricsWork, extras,
