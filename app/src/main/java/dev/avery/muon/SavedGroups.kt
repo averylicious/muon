@@ -3,8 +3,8 @@ package dev.avery.muon
 import java.text.Collator
 
 /**
- * Copies whose tags name one album or artist. A way to browse, never identity: two copies of what looks like
- * one song stay two, as in [SavedEntry]. [artist] is an album's; blank labels stay blank, as in [LibraryAlbum].
+ * Copies whose tags name one album or artist, grouped after [savedLibraryReady]. [artist] is an album's;
+ * blank labels stay blank, as in [LibraryAlbum].
  */
 internal data class SavedGroup(val key: String, val name: String, val artist: String, val copies: List<SavedEntry>) {
     fun albumFace() = AlbumFace(key, name, artist, copies.firstNotNullOfOrNull { it.coverUrl() })

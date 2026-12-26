@@ -83,7 +83,7 @@ internal fun rememberPlaybackActions(
         applySavedQueue(plan)
     }
 
-    fun removeSaved(entry: SavedEntry) = OfflineStore.removeSaved(context, entry.ref)
+    fun removeSaved(entry: SavedEntry) = OfflineStore.removeSaved(context, entry.allRefs)
 
     // Retry save matches each copy to the live library first (SavedRetry.kt), so it needs that library loaded.
     val retryEndpoint by rememberUpdatedState(model.endpoint.takeIf { !model.offline })
@@ -95,7 +95,10 @@ internal fun rememberPlaybackActions(
         val live = currentAll
         scope.launch {
             val matches = withContext(Dispatchers.Default) { matchRetryTracks(entries, endpoint, live) }
-            val pairs = entries.zip(matches).mapNotNull { (entry, match) -> (match as? RetryMatch.Matched)?.let { entry.ref to it.track } }
+            val pairs = entries.zip(matches).flatMap { (entry, match) ->
+                val track = (match as? RetryMatch.Matched)?.track ?: return@flatMap emptyList()
+                entry.allRefs.filter { it.source == SavedSource.Download }.map { it to track }
+            }
             OfflineStore.retry(context, endpoint, pairs, skippedChanged = matches.count { it == RetryMatch.Changed })
         }
     }

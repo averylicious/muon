@@ -145,22 +145,22 @@ class DirectDownloadsTest {
         assertTrue(started.isNotEmpty())
         assertTrue(started.all { it.action == DownloadService.ACTION_INIT })
 
-        // Two quick taps run in order on saver without any busy refusal, and saving track 1 again makes a new copy.
+        // Two quick taps run in order on saver without any busy refusal; track 1 is already saved and skipped.
         OfflineStore.add(app, endpoint, listOf(track(1), track(2), track(3)), batchKey = "album:a")
         OfflineStore.add(app, endpoint, listOf(track(4)), batchKey = "album:a")
         awaitAll()
 
         val entries = OfflineStore.savedEntries(app)
-        assertEquals(5, entries.size)
+        assertEquals(4, entries.size)
         assertTrue(entries.all { it.complete })
         val ids = entries.map { it.ref.requestId }
-        assertEquals(5, ids.toSet().size)
+        assertEquals(4, ids.toSet().size)
         assertTrue(ids.all { it.startsWith(NEW_SAVE_PREFIX) })
         assertTrue(entries.all { it.ref.key == it.ref.requestId })
         assertEquals(ids.toSet(), fetchedCovers.toSet())
         assertEquals(ids.toSet(), fetchedLyrics.toSet())
-        assertEquals(4, SaveBatches.batch?.totalCount)
-        assertEquals(4, SaveBatches.batch?.doneCount)
+        assertEquals(3, SaveBatches.batch?.totalCount)
+        assertEquals(3, SaveBatches.batch?.doneCount)
         assertTrue(SaveBatches.batch?.justFinished == true)
     }
 

@@ -1,6 +1,6 @@
 # On this device
 
-On this device lists every saved copy and played-song cache entry on the phone in one list. It shows how much each part uses, filters by kind, searches, sorts, and plays or shuffles the copies shown. Failed or interrupted saves can be retried. It is drawn by `SavedScreen.kt`, with `SavedLibrary.kt` (search, filter, order), `SavedPresentation.kt`, `SavedRetry.kt` and `OfflineUi.kt` (saving progress).
+On this device lists each saved or cached song on the phone once (picking a finished download before a cached copy, newest first), while the summary size covers every copy on the device. It shows how much each part uses, filters by kind, searches, sorts, and plays or shuffles the songs shown. Failed or interrupted saves can be retried. It is drawn by `SavedScreen.kt`, with `SavedLibrary.kt` (deduplication, search, filter, order), `SavedPresentation.kt`, `SavedRetry.kt` and `OfflineUi.kt` (saving progress).
 
 ## Sub-features
 
@@ -10,8 +10,8 @@ On this device lists every saved copy and played-song cache entry on the phone i
 - `saved-filter`: `All`, `Downloads`, `Cached` chips; one is `checked`.
 - `saved-play`: `Play` and `Shuffle` for the copies shown.
 - `saved-order`: `Order: A–Z` menu (A–Z, Artist, Recently added).
-- `saved-rows`: each copy as `title, artists, m:ss`; a tap plays the shown list from it. A long press opens its details (`Kept as`, `Stored on`, `Plays from`) with `Play` and `Delete`. Delete asks first.
-- `saved-retry`: `Retry save` per interrupted or failed copy, `Retry all` with two or more.
+- `saved-rows`: each song as `title, artists, m:ss`; a tap plays the shown list from it. A long press opens its details (`Kept as`, `Stored on`, `Plays from`) with `Play` and `Delete`. Delete asks first and removes any hidden copies of the same song too.
+- `saved-retry`: `Retry save` per interrupted or failed copy, `Retry all` with two or more. If a finished download of the song is already kept, Retry removes the unfinished row without saving it again.
 
 ## How to get to it (user POV)
 
