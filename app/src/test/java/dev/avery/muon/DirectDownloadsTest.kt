@@ -298,7 +298,7 @@ class DirectDownloadsTest {
     }
 
     @Test fun eightConsecutiveFailuresStopQueuedRowsWithRetainedStopReasonForRetry() {
-        downloadRule = { throw IOException("Tauon closed") }
+        downloadRule = failThenHang(8) { throw IOException("Tauon closed") }
         OfflineStore.add(app, endpoint, (1..15).map { track(it.toLong()) }, batchKey = "album:fail")
         awaitAll()
 
@@ -306,9 +306,8 @@ class DirectDownloadsTest {
         assertEquals(15, rows.size)
         val failed = rows.filter { it.state == Download.STATE_FAILED }
         val stopped = rows.filter { it.state == Download.STATE_STOPPED && it.stopReason == RETAINED_STOP_REASON }
-        assertTrue("Expected at least 8 failed rows, got ${failed.size}", failed.size >= 8)
-        assertTrue("Expected queued rows stopped instead of failing, got ${stopped.size}", stopped.isNotEmpty())
-        assertEquals(15, failed.size + stopped.size)
+        assertEquals(8, failed.size)
+        assertEquals(7, stopped.size)
 
         val entries = OfflineStore.savedEntries(app)
         assertEquals(15, entries.size)
@@ -334,7 +333,7 @@ class DirectDownloadsTest {
     @Test fun cardRemovedMidSaveStopsQueuedRowsAndSaysCardUnavailable() {
         card.manager.maxParallelDownloads = 1
         OfflineStore.setStoreOnCard(app, true)
-        downloadRule = {
+        downloadRule = failThenHang(1) {
             cardAvailable = false
             throw IOException("Card removed")
         }
@@ -484,6 +483,12 @@ class DirectDownloadsTest {
         awaitSettledAndDrain(phone.manager)
         assertEquals(4, countDownloads(rawPhoneIndex, Download.STATE_COMPLETED))
         assertTrue("Service stops once all downloads finish", shadowOf(service.get()).isStoppedBySelf)
+    }
+
+    // The manager starts the next download before main hears of a failure, so later ones wait to be stopped.
+    private fun failThenHang(failures: Int, fail: () -> Unit): (DownloadRequest) -> Unit {
+        val attempts = AtomicInteger(0)
+        return { if (attempts.incrementAndGet() <= failures) fail() else Thread.sleep(30_000) }
     }
 
     private fun track(id: Long, hasLyrics: Boolean = true) =
