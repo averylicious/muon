@@ -331,9 +331,9 @@ internal object OfflineStore {
         listSavedEntries(context, checkpoint)
 
     /**
-     * Whether [ref] names a saved copy that is here now: a row on its shelf whose key is the one named, or
-     * a played copy in the phone's cache. Reads one index row, so it is called off the main thread. Existence
-     * only: it says nothing about what the audio is.
+     * Whether [ref] names a saved copy: a row on its shelf whose key is the one named, or a played copy in
+     * the phone's cache. Reads one index row, so it is called off the main thread. It doesn't ask whether
+     * the card is in, which takes milliseconds per song: [OfflineDataSource] does.
      */
     fun admitsSaved(context: Context, ref: SavedRef): Boolean = admitSavedRef(context, ref)
 

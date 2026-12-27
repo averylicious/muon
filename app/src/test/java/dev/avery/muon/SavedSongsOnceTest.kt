@@ -31,6 +31,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
 import org.robolectric.annotation.SQLiteMode
 import org.robolectric.shadows.ShadowToast
+import java.io.IOException
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.SocketException
@@ -65,6 +66,7 @@ class SavedSongsOnceTest {
     private val cachedPayload = ByteArray(64) { ((it + 37) % 251).toByte() }
     private val collator = libraryCollator(Locale.US)
     @Volatile private var cardAvailable = true
+    private val cardChecks = AtomicInteger()
     @Volatile private var holdDownload: CountDownLatch? = null
 
     @Before fun setUp() {
@@ -73,7 +75,7 @@ class SavedSongsOnceTest {
         phoneIndex = DefaultDownloadIndex(database, "once_phone")
         cardIndex = DefaultDownloadIndex(database, "once_card")
         phone = shelf("phone", phoneIndex, MuonDownloadService::class.java) { true }
-        card = shelf("card", cardIndex, MuonCardDownloadService::class.java) { cardAvailable }
+        card = shelf("card", cardIndex, MuonCardDownloadService::class.java) { cardChecks.incrementAndGet(); cardAvailable }
         val prefs = app.getSharedPreferences("saved-songs-once-fixture", Context.MODE_PRIVATE)
         prefs.edit().clear().commit()
         store = OfflineStore.Store(
@@ -499,6 +501,24 @@ class SavedSongsOnceTest {
             }
             assertEquals(cachedPayload.size, offset)
             assertArrayEquals(cachedPayload, read)
+        } finally { source.close() }
+    }
+
+    @Test fun aCardSongIsQueuedFromItsRowAndOnlyPlayingItNeedsTheCard() {
+        seedDownload(card, cardIndex, "saved/card-91", endpoint, track(91), Download.STATE_COMPLETED)
+        val ref = requireNotNull(SavedRef.download(SavedShelf.Card, "saved/card-91", "saved/card-91"))
+        val gone = requireNotNull(SavedRef.download(SavedShelf.Card, "saved/card-92", "saved/card-92"))
+        cardChecks.set(0)
+        cardAvailable = false
+
+        assertTrue(OfflineStore.admitsSaved(app, ref))
+        assertFalse(OfflineStore.admitsSaved(app, gone))
+        assertEquals("A long queue can't ask about the card for every song", 0, cardChecks.get())
+        val source = OfflineDataSource { routeOfflineRequest(it, phone, card) }
+        try {
+            assertThrows(IOException::class.java) {
+                source.open(DataSpec.Builder().setUri(Uri.parse(ref.handle)).build())
+            }
         } finally { source.close() }
     }
 
