@@ -80,7 +80,7 @@ internal fun playbackErrorInfo(error: PlaybackException): PlaybackErrorInfo {
             error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ->
             PlaybackErrorInfo(
                 PlaybackErrorKind.Network,
-                "Can't reach Tauon",
+                TAUON_AWAY,
                 "Your computer may be asleep. Muon checks automatically.",
                 rawDetail,
             )
@@ -103,12 +103,12 @@ internal fun playbackErrorInfo(error: PlaybackException): PlaybackErrorInfo {
                 cause?.message?.startsWith("Unexpected ") == true) ||
             cause is ParserException ||
             cause is Loader.UnexpectedLoaderException ->
-            PlaybackErrorInfo(PlaybackErrorKind.Unreadable, UNREADABLE_AUDIO_FILE, null, rawDetail)
+            PlaybackErrorInfo(PlaybackErrorKind.Unreadable, UNREADABLE_AUDIO_FILE, "Check the file on your computer.", rawDetail)
         cause is ConnectException || cause is InterruptedIOException ||
             cause is UnknownHostException || cause is NoRouteToHostException ->
             PlaybackErrorInfo(
                 PlaybackErrorKind.Network,
-                "Can't reach Tauon",
+                TAUON_AWAY,
                 "Your computer may be asleep. Muon checks automatically.",
                 rawDetail,
             )

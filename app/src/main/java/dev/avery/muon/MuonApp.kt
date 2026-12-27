@@ -1213,10 +1213,9 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                 Modifier.align(androidx.compose.ui.Alignment.BottomCenter).safeDrawingPadding().padding(12.dp)) { data ->
                 SurfaceSnackbar(queueNotices.observeAction(data), surface)
             }
-            if (loudnessDetails) AlertDialog(onDismissRequest = { loudnessDetails = false },
-                title = { Text("Loudness tags missing") },
-                text = { Text("Add ReplayGain tags on your computer. Muon estimates volume when possible; otherwise it stays unchanged.") },
-                confirmButton = { TextButton(onClick = { loudnessDetails = false }) { Text("Got it") } })
+            if (loudnessDetails) MuonDialog("loudness", "Loudness tags missing",
+                "Add ReplayGain tags on your computer. Muon estimates volume when possible; otherwise it stays unchanged.",
+                close = { loudnessDetails = false }, confirm = "Got it", onConfirm = { loudnessDetails = false })
         }
     }
 }

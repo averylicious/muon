@@ -95,7 +95,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -741,7 +740,7 @@ private fun ColumnScope.PlayerControls(p: PlaybackUi, position: () -> Long, play
     bottom: @Composable () -> Unit = {}) {
     val item = p.item ?: return
     if (errorBanner !is PlaybackBannerState.Hidden) {
-        PlaybackErrorCard(errorBanner, canPlaySavedCopy, onRetryStream, playSavedCopy, onRecoveryPlay)
+        PlaybackNote(errorBanner, canPlaySavedCopy, onRetryStream, playSavedCopy, onRecoveryPlay)
     }
     Column((if (dissolve) sharedText("controls", shared, Alignment.BottomCenter) else sharedPart("controls", shared)).fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(gap)) {
@@ -757,82 +756,59 @@ private fun ColumnScope.PlayerControls(p: PlaybackUi, position: () -> Long, play
     bottom()
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
+// Dashed while Tauon is away, as in the Library, and filled for anything else.
 @Composable
-private fun PlaybackErrorCard(
-    banner: PlaybackBannerState,
-    canPlaySaved: Boolean,
-    retry: () -> Unit,
-    playSaved: () -> Unit,
-    playRecovered: () -> Unit,
-) {
-    val colors = MaterialTheme.colorScheme
-    val context = LocalContext.current
-    var detailsText by remember { mutableStateOf<String?>(null) }
+private fun PlaybackNote(banner: PlaybackBannerState, canPlaySaved: Boolean, retry: () -> Unit, playSaved: () -> Unit, playRecovered: () -> Unit) {
+    var details by remember { mutableStateOf<PlaybackErrorInfo?>(null) }
     when (banner) {
         is PlaybackBannerState.Error -> {
-            Surface(color = colors.errorContainer, contentColor = colors.onErrorContainer,
-                shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        MuonIcon("info", Modifier.padding(top = 2.dp).size(20.dp))
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(banner.info.title, style = MaterialTheme.typography.titleSmall)
-                            banner.info.supporting?.let {
-                                Text(it, style = MaterialTheme.typography.bodySmall)
-                            }
-                        }
-                    }
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Button(onClick = retry, shapes = ButtonDefaults.shapes(),
-                            colors = ButtonDefaults.buttonColors(containerColor = colors.error, contentColor = colors.onError)) {
-                            Text("Retry")
-                        }
-                        if (canPlaySaved) {
-                            FilledTonalButton(onClick = playSaved, shapes = ButtonDefaults.shapes()) {
-                                Text("Play saved copy")
-                            }
-                        }
-                        TextButton(onClick = { detailsText = banner.info.details }, shapes = ButtonDefaults.shapes(),
-                            colors = ButtonDefaults.textButtonColors(contentColor = colors.onErrorContainer)) {
-                            Text("Details")
-                        }
-                    }
-                }
+            val info = banner.info
+            val away = info.kind == PlaybackErrorKind.Network
+            NoteRow(if (away) "desktop-off" else "info", info.title.removeSuffix("."), dashed = away, details = { details = info }) {
+                if (canPlaySaved) Button(onClick = playSaved) { Text("Play saved", maxLines = 1, softWrap = false) }
+                // An unreadable file fails again the same way.
+                else if (info.kind != PlaybackErrorKind.Unreadable) TextButton(onClick = retry) { Text("Retry", maxLines = 1, softWrap = false) }
             }
         }
-        is PlaybackBannerState.Recovered -> {
-            Surface(color = colors.secondaryContainer, contentColor = colors.onSecondaryContainer,
-                shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
-                Row(Modifier.padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    MuonIcon("check", Modifier.size(20.dp))
-                    Text("Back on Tauon", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                    FilledTonalButton(onClick = playRecovered, shapes = ButtonDefaults.shapes(),
-                        colors = ButtonDefaults.filledTonalButtonColors(containerColor = colors.primary, contentColor = colors.onPrimary)) {
-                        Text("Play")
-                    }
-                }
-            }
+        is PlaybackBannerState.Recovered -> NoteRow("check", BACK_ON_TAUON, dashed = false, details = null) {
+            Button(onClick = playRecovered) { Text("Play", maxLines = 1, softWrap = false) }
         }
         PlaybackBannerState.Hidden -> Unit
     }
-    detailsText?.let { raw ->
-        AlertDialog(
-            onDismissRequest = { detailsText = null },
-            title = { Text("Playback error details") },
-            text = { SelectionContainer { Text(raw, style = MaterialTheme.typography.bodySmall) } },
-            confirmButton = {
-                TextButton(onClick = {
-                    context.getSystemService(ClipboardManager::class.java)
-                        ?.setPrimaryClip(ClipData.newPlainText("Playback error", raw))
-                    detailsText = null
-                }, shapes = ButtonDefaults.shapes()) { Text("Copy") }
-            },
-            dismissButton = {
-                TextButton(onClick = { detailsText = null }, shapes = ButtonDefaults.shapes()) { Text("Close") }
-            },
-        )
+    val context = LocalContext.current
+    details?.let { info ->
+        MuonDialog(if (info.kind == PlaybackErrorKind.Network) "desktop-off" else "info", info.title.removeSuffix("."),
+            info.supporting ?: "Try again, or play another song.", close = { details = null },
+            confirm = "Retry", onConfirm = { details = null; retry() },
+            other = "Copy", onOther = {
+                context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("Playback error", info.details))
+                details = null
+            }, raw = info.details)
+    }
+}
+
+@Composable
+private fun NoteRow(icon: String, title: String, dashed: Boolean, details: (() -> Unit)?, action: @Composable () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val rim = colors.outline
+    val ground = if (dashed) Modifier.drawBehind { dashedRim(rim, CornerRadius(29.dp.toPx())) }
+        else Modifier.background(colors.secondaryContainer, RoundedCornerShape(29.dp))
+    CompositionLocalProvider(LocalContentColor provides if (dashed) colors.onBackground else colors.onSecondaryContainer) {
+        Row(Modifier.fillMaxWidth().then(ground).heightIn(min = 58.dp).padding(start = 16.dp, end = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+            MuonIcon(icon, Modifier.size(22.dp))
+            Column(Modifier.weight(1f).padding(start = 4.dp).clip(RoundedCornerShape(16.dp))
+                .then(if (details != null) Modifier.clickable(onClickLabel = "Show details", onClick = details) else Modifier)
+                .heightIn(min = 48.dp).padding(horizontal = 8.dp, vertical = 4.dp), verticalArrangement = Arrangement.Center) {
+                Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.announced())
+                if (details != null) CompositionLocalProvider(LocalContentColor provides colors.primary) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Details", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                        MuonIcon("forward", Modifier.size(14.dp))
+                    }
+                }
+            }
+            action()
+        }
     }
 }
 

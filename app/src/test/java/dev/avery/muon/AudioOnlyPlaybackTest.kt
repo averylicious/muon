@@ -178,6 +178,6 @@ class AudioOnlyPlaybackTest {
         val networkError = PlaybackException(
             "Source error", ConnectException("ECONNREFUSED"), PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED
         )
-        assertEquals("Can't reach Tauon", playbackErrorInfo(networkError).title)
+        assertEquals(TAUON_AWAY, playbackErrorInfo(networkError).title)
     }
 }

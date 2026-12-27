@@ -224,7 +224,8 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
 internal suspend fun LibraryModel.returnToTauon(server: ServerEndpoint, networkChanges: Flow<Unit>, allowed: () -> Boolean) =
     retryOnNetworkChanges(networkChanges) { allowed() && probeTauonReachable(server) && resumeFromOffline() }
 
-internal const val OFFLINE_NOTE = "Tauon isn't answering. Saved copies still play."
+internal const val TAUON_AWAY = "Tauon isn't answering"
+internal const val OFFLINE_NOTE = "$TAUON_AWAY. Saved copies still play."
 internal const val NOT_ANSWERING = "Not answering yet"
 
 internal class LocalNetworkDenied : Exception("Muon needs your permission to reach Tauon on your local network.")
