@@ -397,8 +397,7 @@ class DirectDownloadsTest {
         assertEquals(1, countDownloads(rawPhoneIndex))
         assertEquals(1, countDownloads(rawCardIndex))
         assertEquals(
-            "The SD card isn't available, so nothing was saved. Try again when it's back, " +
-                "or turn off Store on SD card in Settings to save to the phone.",
+            "SD card unavailable. Nothing was saved.",
             ShadowToast.getTextOfLatestToast(),
         )
 
@@ -463,7 +462,7 @@ class DirectDownloadsTest {
         OfflineStore.retry(app, endpoint, listOf(stoppedRef to original))
         awaitAll()
         assertNotNull(rawPhoneIndex.getDownload("saved/old-stopped"))
-        assertTrue(ShadowToast.getTextOfLatestToast().orEmpty().contains("SD card isn't available"))
+        assertEquals("SD card unavailable. Nothing was saved.", ShadowToast.getTextOfLatestToast())
 
         // Song changed in Tauon: nothing matched, old row stays.
         OfflineStore.setStoreOnCard(app, false)
