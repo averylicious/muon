@@ -27,23 +27,24 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
 
-private const val CARD_SAVE_UNAVAILABLE =
-    "The SD card isn't available, so nothing was saved. Try again when it's back, " +
-        "or turn off Store on SD card in Settings to save to the phone."
+private const val CARD_SAVE_UNAVAILABLE = "SD card unavailable. Nothing was saved."
 private const val CARD_UNREADABLE = "SD card unavailable or unreadable. Check the card and try again."
 private const val PHONE_UNREADABLE = "Saved copies couldn't be read. Try again or restart Muon."
 private const val NOT_SOLE_OWNER = "Muon can't tell that copy's bytes belong to it alone, so it was kept."
 private const val BULK_REMOVAL_UNREADABLE = "Couldn't check all saved copies. Check storage and retry."
 
-internal fun saveQueuedMessage(count: Int): String = if (count == 1) {
-    "Queued one saved copy. It's in On this device."
-} else {
-    "Queued $count saved copies. They're in On this device."
-}
+/** [title] is the first song's. */
+internal fun saveQueuedMessage(count: Int, title: String): String =
+    if (count == 1) "Saving “${title.ifBlank { "Untitled" }}”" else "Saving $count songs"
+
+/** Something saving has to say, with at most one of the two to offer. */
+internal class StoreNotice(val text: String, val undo: (() -> Unit)?, val toSettings: Boolean)
 
 internal enum class StorageAvailability { Opening, Ready, Failed }
 
@@ -85,10 +86,11 @@ internal class StorageInitialization<P : Any, T : Any>(
     )
 }
 
-internal fun saveResultMessage(queued: Int, alreadySaved: Int): String = when {
-    queued == 0 -> if (alreadySaved == 1) "That song is already saved." else "Those songs are already saved."
-    alreadySaved == 0 -> saveQueuedMessage(queued)
-    else -> saveQueuedMessage(queued) + " $alreadySaved ${if (alreadySaved == 1) "was" else "were"} already saved."
+/** [more] is one or more sentences, with a space before them. */
+internal fun saveResultMessage(queued: Int, alreadySaved: Int, title: String, more: String = ""): String = when {
+    queued == 0 -> if (alreadySaved == 1) "That song is already saved.$more" else "Those songs are already saved.$more"
+    alreadySaved == 0 -> saveQueuedMessage(queued, title) + if (more.isEmpty()) "" else ".$more"
+    else -> saveQueuedMessage(queued, title) + ". $alreadySaved ${if (alreadySaved == 1) "was" else "were"} already saved.$more"
 }
 
 private val ACTIVE_OR_COMPLETE_DOWNLOAD_STATES = intArrayOf(
@@ -195,7 +197,13 @@ internal object OfflineStore {
     /** The card Muon opened with; false with none. */
     fun cardAvailable(): Boolean = current()?.card?.available() == true
 
-    internal fun notice(context: Context, text: String) {
+    /** Collected while Muon is on screen. */
+    val notices: SharedFlow<StoreNotice> get() = said
+    private val said = MutableSharedFlow<StoreNotice>(extraBufferCapacity = 16)
+
+    /** Android's own pop-up only while Muon isn't there to say it. */
+    internal fun notice(context: Context, text: String, undo: (() -> Unit)? = null, toSettings: Boolean = false) {
+        if (said.subscriptionCount.value > 0 && said.tryEmit(StoreNotice(text, undo, toSettings))) return
         val show = { Toast.makeText(context.applicationContext, text, Toast.LENGTH_LONG).show() }
         if (Looper.myLooper() == Looper.getMainLooper()) show() else Handler(Looper.getMainLooper()).post(show)
     }
@@ -267,7 +275,7 @@ internal object OfflineStore {
             if (refs != null) refs += ref else { replaces[track] = arrayListOf(ref); tracks += track }
         }
         val oldRefs = replaces.values.flatten()
-        saveTracks(context, endpoint, tracks, noticeSuffix = retrySkippedText(skippedChanged)) { app, store ->
+        saveTracks(context, endpoint, tracks, noticeSuffix = retrySkippedText(skippedChanged), undoable = false) { app, store ->
             removeRetried(app, store, oldRefs)
         }
     }
@@ -278,6 +286,7 @@ internal object OfflineStore {
         tracks: List<TauonTrack>,
         batchKey: String? = null,
         noticeSuffix: String = "",
+        undoable: Boolean = true,
         onHandedOver: (Context, Store) -> Unit = { _, _ -> },
     ) {
         val store = commandStore(context) ?: return
@@ -285,7 +294,7 @@ internal object OfflineStore {
             DownloadTarget.Phone -> store.phone
             DownloadTarget.Card -> store.card ?: return
             DownloadTarget.CardUnavailable -> {
-                notice(context, CARD_SAVE_UNAVAILABLE)
+                notice(context, CARD_SAVE_UNAVAILABLE, toSettings = true)
                 return
             }
         }
@@ -297,6 +306,7 @@ internal object OfflineStore {
             val seen = HashSet<SavedSongKey>()
             val saves = ArrayList<Pair<DownloadRequest, SavedSongKey>>(playable.size)
             var alreadySaved = 0
+            var title = ""
             for (track in playable) {
                 val key = SavedSongKey.of(track)
                 if (!seen.add(key)) continue
@@ -306,6 +316,7 @@ internal object OfflineStore {
                     .setCustomCacheKey(id)
                     .setData(encodeSong(track))
                     .build()
+                if (saves.isEmpty()) title = track.title
                 saves += request to key
             }
             val ids = saves.map { (request) -> request.id }
@@ -315,7 +326,9 @@ internal object OfflineStore {
                 if (saves.isNotEmpty()) runCatching { DownloadService.start(app, shelf.service) }
                 if (batchKey != null) SaveBatches.accepted(batchKey, ids)
                 for ((request) in saves) shelf.manager.addDownload(request)
-                notice(app, saveResultMessage(saves.size, alreadySaved) + noticeSuffix)
+                // The names are new, so only this save's own copies can go.
+                val undo = { for (id in ids) shelf.manager.removeDownload(id) }.takeIf { undoable && ids.isNotEmpty() }
+                notice(app, saveResultMessage(saves.size, alreadySaved, title, noticeSuffix), undo)
                 onHandedOver(app, store)
             }
         }

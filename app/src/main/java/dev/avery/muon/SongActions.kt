@@ -46,16 +46,31 @@ internal fun queuedMessage(title: String, next: Boolean): String {
     return if (next) "$name will play next" else "$name added to the queue"
 }
 
-/**
- * [album] and [artists] leave out the page already on show. The sheet closes before the chosen action
- * runs.
- */
-@OptIn(ExperimentalMaterial3Api::class)
+/** [album] and [artists] leave out the page already on show. */
 @Composable
 internal fun SongActionsSheet(track: TauonTrack, endpoint: ServerEndpoint?, rise: MenuRise, canQueue: Boolean,
     album: LibraryAlbum?, artists: List<LibraryArtist>, dismiss: () -> Unit,
     queue: (next: Boolean) -> Unit, goToAlbum: (LibraryAlbum) -> Unit, goToArtist: (LibraryArtist) -> Unit,
     canSave: Boolean = false, save: () -> Unit = {}, play: (() -> Unit)? = null) {
+    // A live song never removes or claims a copy saved earlier under its track number.
+    val actions = listOfNotNull(
+        play.takeIf { canQueue }?.let { MenuAction("play", "Play", formatTime(track.durationMs), leads = true, run = it) },
+        if (canQueue) MenuAction("play-next", "Play next") { queue(true) } else null,
+        if (canQueue) MenuAction("add-queue", "Add to queue") { queue(false) } else null,
+        if (canSave) MenuAction("download", "Save a copy", formatBytes(downloadEstimate(listOf(track))), run = save) else null)
+    SongSheet(track.title, track.artist, endpoint?.url("/api1/pic/medium/${track.id}"), track.coverSeed(), rise, dismiss, actions,
+        SongPlaces(endpoint, album, artists, goToAlbum, goToArtist))
+}
+
+/** Where a song's menu can go. */
+internal class SongPlaces(val endpoint: ServerEndpoint?, val album: LibraryAlbum?, val artists: List<LibraryArtist>,
+    val goToAlbum: (LibraryAlbum) -> Unit, val goToArtist: (LibraryArtist) -> Unit)
+
+/** A song's menu: its [cover] over the edge, then [actions], then [places]. The sheet closes before the chosen one runs. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun SongSheet(title: String, credits: String, cover: String?, seed: Int, rise: MenuRise, dismiss: () -> Unit,
+    actions: List<MenuAction>, places: SongPlaces?) {
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     var choosing by remember { mutableStateOf(false) }
@@ -67,7 +82,7 @@ internal fun SongActionsSheet(track: TauonTrack, endpoint: ServerEndpoint?, rise
             finally { choosing = false }
         }
     }
-    CoverTheme(endpoint?.url("/api1/pic/medium/${track.id}")) {
+    CoverTheme(cover) {
         val colors = MaterialTheme.colorScheme
         // Clear, as the cover stands above the sheet's own edge, which the content draws.
         ModalBottomSheet(onDismissRequest = dismiss, sheetState = sheet, shape = RectangleShape, containerColor = Color.Transparent,
@@ -82,40 +97,38 @@ internal fun SongActionsSheet(track: TauonTrack, endpoint: ServerEndpoint?, rise
                     .verticalScroll(rememberScrollState()).navigationBarsPadding().padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
                     Column(Modifier.fillMaxWidth().heightIn(min = MENU_COVER - MENU_COVER_RISE + 16.dp)
                         .padding(start = 6.dp + MENU_COVER + 16.dp, end = 6.dp, top = 14.dp, bottom = 16.dp), verticalArrangement = Arrangement.Bottom) {
-                        Text(track.title.ifBlank { "Untitled" }, style = MaterialTheme.typography.headlineSmall,
+                        Text(title.ifBlank { "Untitled" }, style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        displayCredits(track.artist).ifBlank { null }?.let {
+                        displayCredits(credits).ifBlank { null }?.let {
                             Text(it, style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
-                    // A live song never removes or claims a copy saved earlier under its track number.
-                    val actions = listOfNotNull(
-                        play.takeIf { canQueue }?.let { p -> MenuAction("play", "Play", formatTime(track.durationMs), leads = true) { choose(p) } },
-                        if (canQueue) MenuAction("play-next", "Play next") { choose { queue(true) } } else null,
-                        if (canQueue) MenuAction("add-queue", "Add to queue") { choose { queue(false) } } else null,
-                        if (canSave) MenuAction("download", "Save a copy", formatBytes(downloadEstimate(listOf(track)))) { choose(save) } else null)
                     actions.forEachIndexed { i, action ->
-                        MenuTile(action.label, action.detail, groupPlace(i, actions.size), action.leads, onClick = action.run) { MenuIcon(action.icon, action.leads) }
+                        MenuTile(action.label, action.detail, groupPlace(i, actions.size), action.leads, onClick = { choose(action.run) }) { MenuIcon(action.icon, action.leads) }
                     }
-                    val places = listOfNotNull(album).size + artists.size
-                    if (actions.isNotEmpty() && places > 0) Spacer(Modifier.height(10.dp))
-                    album?.let { a ->
-                        MenuTile(albumLabel(a.title), if (AlbumKind.Singles.lists(a.tracks.size)) "Single" else "Album", groupPlace(0, places),
-                            says = "Go to album, ${albumLabel(a.title)}", onClick = { choose { goToAlbum(a) } }) {
-                            Artwork(albumArt(endpoint, a), Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)), coverSeed(a.title, a.artist))
-                        }
-                    }
-                    artists.forEachIndexed { i, a ->
-                        MenuTile(artistLabel(a.name), "Artist", groupPlace(places - artists.size + i, places),
-                            says = "Go to artist, ${artistLabel(a.name)}", onClick = { choose { goToArtist(a) } }) {
-                            ArtistAvatar(a, 42.dp, endpoint, shape = artistShape(a.key))
-                        }
-                    }
+                    if (places != null) PlaceTiles(places, apart = actions.isNotEmpty(), ::choose)
                 }
-                Artwork(endpoint?.url("/api1/pic/medium/${track.id}"), Modifier.padding(start = 18.dp).size(MENU_COVER)
-                    .shadow(10.dp, RoundedCornerShape(32.dp)), track.coverSeed())
+                Artwork(cover, Modifier.padding(start = 18.dp).size(MENU_COVER).shadow(10.dp, RoundedCornerShape(32.dp)), seed)
             }
+        }
+    }
+}
+
+@Composable
+private fun PlaceTiles(places: SongPlaces, apart: Boolean, choose: (() -> Unit) -> Unit) {
+    val count = listOfNotNull(places.album).size + places.artists.size
+    if (apart && count > 0) Spacer(Modifier.height(10.dp))
+    places.album?.let { a ->
+        MenuTile(albumLabel(a.title), if (AlbumKind.Singles.lists(a.tracks.size)) "Single" else "Album", groupPlace(0, count),
+            says = "Go to album, ${albumLabel(a.title)}", onClick = { choose { places.goToAlbum(a) } }) {
+            Artwork(albumArt(places.endpoint, a), Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)), coverSeed(a.title, a.artist))
+        }
+    }
+    places.artists.forEachIndexed { i, a ->
+        MenuTile(artistLabel(a.name), "Artist", groupPlace(count - places.artists.size + i, count),
+            says = "Go to artist, ${artistLabel(a.name)}", onClick = { choose { places.goToArtist(a) } }) {
+            ArtistAvatar(a, 42.dp, places.endpoint, shape = artistShape(a.key))
         }
     }
 }
