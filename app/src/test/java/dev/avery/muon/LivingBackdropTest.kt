@@ -1,15 +1,20 @@
 package dev.avery.muon
 
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.graphics.shapes.Cubic
+import androidx.graphics.shapes.Morph
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.abs
+import kotlin.math.hypot
 
 class LivingBackdropTest {
     private val frame = 1f / 60f
@@ -373,5 +378,141 @@ class LivingBackdropTest {
         assertTrue(inc.gw > inc.gh)
         assertTrue("uField" in TOPO_SHADER && "fieldHermite" in TOPO_SHADER)
         assertTrue("uField" in HILL_SHADER && "fieldHermite" in HILL_SHADER)
+    }
+
+    private fun distPointToSegment(px: Float, py: Float, ax: Float, ay: Float, bx: Float, by: Float): Float {
+        val dx = bx - ax
+        val dy = by - ay
+        val len2 = dx * dx + dy * dy
+        if (len2 <= 1e-12f) return hypot(px - ax, py - ay)
+        val t = (((px - ax) * dx + (py - ay) * dy) / len2).coerceIn(0f, 1f)
+        return hypot(px - (ax + t * dx), py - (ay + t * dy))
+    }
+
+    private fun maxOutlineErrorPx(cubics: List<Cubic>, mesh: ShapeContourMesh, sidePx: Float): Float {
+        val n = mesh.count
+        var maxDist = 0f
+        for (c in cubics) {
+            for (k in 0 until 16) {
+                val t = k / 16f
+                val u = 1f - t
+                val a = u * u * u
+                val b = 3f * u * u * t
+                val d = 3f * u * t * t
+                val e = t * t * t
+                val cx = a * c.anchor0X + b * c.control0X + d * c.control1X + e * c.anchor1X - 0.5f
+                val cy = a * c.anchor0Y + b * c.control0Y + d * c.control1Y + e * c.anchor1Y - 0.5f
+                var best = Float.MAX_VALUE
+                for (i in 0 until n) {
+                    val j = if (i + 1 == n) 0 else i + 1
+                    val dist = distPointToSegment(cx, cy, mesh.px[i], mesh.py[i], mesh.px[j], mesh.py[j])
+                    if (dist < best) best = dist
+                }
+                if (best > maxDist) maxDist = best
+            }
+        }
+        return maxDist * sidePx
+    }
+
+    @OptIn(ExperimentalMaterial3ExpressiveApi::class)
+    @Test fun shapeContourMeshesStayStarShapedOutwardAndInBounds() {
+        val pairs = welcomeMorphs().toList() + Morph(MaterialShapes.Cookie9Sided, MaterialShapes.SoftBurst)
+        val mesh = ShapeContourMesh()
+        for ((pairIdx, morph) in pairs.withIndex()) {
+            for (p in listOf(0f, 0.25f, 0.5f, 0.75f, 1f)) {
+                mesh.sample(morph.asCubics(p), 800f)
+                assertTrue("pair $pairIdx at $p count=${mesh.count}", mesh.count >= 24)
+                // Outward normal at the farthest vertex from the centre must point away from it.
+                var farIdx = 0
+                var farDist2 = -1f
+                for (i in 0 until mesh.count) {
+                    val d2 = mesh.px[i] * mesh.px[i] + mesh.py[i] * mesh.py[i]
+                    if (d2 > farDist2) { farDist2 = d2; farIdx = i }
+                }
+                val dot = mesh.px[farIdx] * mesh.nx[farIdx] + mesh.py[farIdx] * mesh.ny[farIdx]
+                assertTrue("pair $pairIdx at $p outward dot=$dot", dot > 0f)
+                assertTrue(mesh.buildStroke(540f, 1200f, 800f, 25f, 6f, 0x112233, 0.8f))
+                val strokeVerts = mesh.vertFloatCount / 2
+                assertEquals(mesh.count * 4, strokeVerts)
+                assertTrue("API 28 colors buffer padding", mesh.colors.size >= mesh.vertFloatCount)
+                for (k in 0 until mesh.indexCount) assertTrue(mesh.indices[k].toInt() in 0 until strokeVerts)
+                // Edge vertices keep the same RGB as solid ones with zero alpha.
+                assertEquals(0x00112233, mesh.colors[0])
+                assertEquals(0xCC112233.toInt(), mesh.colors[1])
+                if (mesh.starShaped) {
+                    assertTrue(mesh.buildFill(540f, 1200f, 800f, 25f, 0x112233, 0.8f))
+                    val fillVerts = mesh.vertFloatCount / 2
+                    assertEquals(1 + mesh.count * 2, fillVerts)
+                    assertTrue("API 28 colors buffer padding", mesh.colors.size >= mesh.vertFloatCount)
+                    for (k in 0 until mesh.indexCount) assertTrue(mesh.indices[k].toInt() in 0 until fillVerts)
+                }
+            }
+        }
+    }
+
+    @OptIn(ExperimentalMaterial3ExpressiveApi::class)
+    @Test fun shapeContourMeshesStayWithinSubpixelToleranceAtDrawnSize() {
+        val bodies = welcomeBodies()
+        val morphs = welcomeMorphs()
+        val cases = morphs.indices.map { i -> "body $i" to (morphs[i] to 2f * bodies[i].radius * 1080f) } +
+            listOf(
+                "BigShape portrait" to (Morph(MaterialShapes.Cookie9Sided, MaterialShapes.SoftBurst) to 1080f * 1.3f * 1.03f),
+                "BigShape landscape" to (Morph(MaterialShapes.Cookie9Sided, MaterialShapes.SoftBurst) to 2400f * 1.3f * 1.03f),
+            )
+        val mesh = ShapeContourMesh()
+        for ((label, pair) in cases) {
+            val (morph, sidePx) = pair
+            for (p in listOf(0f, 0.1f, 0.25f, 0.5f, 0.75f, 0.9f, 1f)) {
+                val cubics = morph.asCubics(p)
+                mesh.sample(cubics, sidePx)
+                val errPx = maxOutlineErrorPx(cubics, mesh, sidePx)
+                assertTrue("$label at p=$p deviated ${errPx}px (> 0.1px)", errPx <= 0.1f)
+                // Every cubic anchor (including real corners) stays on a sampled vertex.
+                for (c in cubics) {
+                    val ax = c.anchor0X - 0.5f
+                    val ay = c.anchor0Y - 0.5f
+                    var nearest = Float.MAX_VALUE
+                    for (i in 0 until mesh.count) {
+                        val d = hypot(mesh.px[i] - ax, mesh.py[i] - ay)
+                        if (d < nearest) nearest = d
+                    }
+                    assertTrue("$label at p=$p missed corner by ${nearest * sidePx}px", nearest * sidePx <= 0.05f)
+                }
+            }
+        }
+    }
+
+    @Test fun tideSwellMeshBuildsValidAaBandAndBody() {
+        val mesh = TideSwellMesh()
+        mesh.build(1080f, 2400f, Swell.Back, phase = 2f, macro = 0.5f, punch = 0.25f, rgb24 = 0x445566, alpha = 0.5f)
+        val numVerts = mesh.vertFloatCount / 2
+        assertTrue(mesh.colors.size >= mesh.vertFloatCount)
+        assertEquals(0x00445566, mesh.colors[0])
+        assertEquals(0x80445566.toInt(), mesh.colors[1])
+        assertEquals(0x80445566.toInt(), mesh.colors[2])
+        for (k in 0 until mesh.indexCount) assertTrue(mesh.indices[k].toInt() in 0 until numVerts)
+        val steps = numVerts / 3 - 1
+        for ((width, height) in listOf(1080f to 2400f, 1440f to 3120f)) {
+            for (swell in Swell.entries) {
+                for (stepPhase in 0 until 20) {
+                    val phase = stepPhase * 0.7f
+                    mesh.build(width, height, swell, phase = phase, macro = 1f, punch = 1f, rgb24 = 0x445566, alpha = 0.5f)
+                    for (k in 0 until steps) {
+                        val i0 = k * 6
+                        val i1 = (k + 1) * 6
+                        val x0 = mesh.verts[i0]
+                        val y0 = 0.5f * (mesh.verts[i0 + 1] + mesh.verts[i0 + 3])
+                        val x1 = mesh.verts[i1]
+                        val y1 = 0.5f * (mesh.verts[i1 + 1] + mesh.verts[i1 + 3])
+                        val uMid = (k + 0.5f) / steps
+                        val errPx = distPointToSegment(
+                            uMid * width, tideEdge(swell, uMid, phase, macro = 1f, punch = 1f) * height,
+                            x0, y0, x1, y1,
+                        )
+                        assertTrue("$swell ${width}x$height phase=$phase crest error ${errPx}px", errPx <= 0.1f)
+                    }
+                }
+            }
+        }
     }
 }
