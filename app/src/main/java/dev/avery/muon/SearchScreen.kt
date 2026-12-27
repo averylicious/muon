@@ -168,7 +168,7 @@ private fun ArtistAvatarRow(artists: List<LibraryArtist>, pictures: CoverSource?
     val masks = rememberArtistMasks(80.dp)
     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items(artists, key = { it.key }, contentType = { "artist" }) { artist ->
-            val mask = masks.forArtist(artist.key)
+            val mask = masks.ofArtist(artist.key)
             Column(Modifier.width(96.dp).clip(RoundedCornerShape(16.dp))
                 .clickable(onClickLabel = "Open artist") { openArtist(artist) }.padding(vertical = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
@@ -234,7 +234,7 @@ private fun SearchSuggestions(artists: List<LibraryArtist>, albums: List<Library
         items(suggestions, key = { it.fold({ a -> a.key }, { a -> a.key }) },
             contentType = { it.fold({ "artist" }, { "album" }) }) { suggestion ->
             suggestion.fold({ artist ->
-                val mask = masks.forArtist(artist.key)
+                val mask = masks.ofArtist(artist.key)
                 ListItem(onClick = { openArtist(artist) },
                     supportingContent = { Text("Artist") }, leadingContent = { ArtistAvatar(artist, side = 48.dp, pictures = pictures, shape = mask.shape, covers = 1, mask = mask) },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),

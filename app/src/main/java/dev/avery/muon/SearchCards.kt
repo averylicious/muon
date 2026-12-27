@@ -82,7 +82,7 @@ internal fun BestMatchCard(match: SearchMatch, pictures: CoverSource?, canPlay: 
     }
     CoverTheme(cover) {
         val colors = MaterialTheme.colorScheme
-        val mask = rememberArtistMask(key, 128.dp)
+        val mask = rememberArtistMasks(128.dp).ofArtist(key)
         Surface(onClick = open, shape = RoundedCornerShape(30.dp), color = colors.primaryContainer, contentColor = colors.onPrimaryContainer,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).semantics { onClick(label = opens) { open(); true } }) {
             Box(Modifier.heightIn(min = 92.dp)) {
@@ -127,7 +127,7 @@ private fun ShortcutCard(shortcut: SearchShortcut, masks: List<ShapeMask>, modif
             // From the front one, at the end, backwards.
             Box(Modifier.align(Alignment.BottomEnd).padding(end = 8.dp).offset(y = 8.dp).clearAndSetSemantics {}) {
                 shortcut.covers.take(3).forEachIndexed { i, cover ->
-                    Artwork(cover, Modifier.align(Alignment.BottomEnd).padding(end = 36.dp * i).size(58.dp), mask = masks.forArtist(cover))
+                    Artwork(cover, Modifier.align(Alignment.BottomEnd).padding(end = 36.dp * i).size(58.dp), mask = masks.ofArtist(cover))
                 }
             }
             Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 62.dp)) {
