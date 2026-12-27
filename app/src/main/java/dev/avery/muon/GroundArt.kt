@@ -174,7 +174,7 @@ internal fun artMaskBakeRadius(targetRadius: Float, actualRadius: Float, exact: 
 
 /** [folded], 0 to 1, takes the art up and away with Library's bar. */
 internal fun foldedPlace(place: ArtPlace, folded: Float, unit: Float): ArtPlace =
-    ArtPlace(place.x + 0.10f * unit * folded, place.y - 0.28f * unit * folded, place.radius * (1f - 0.35f * folded))
+    ArtPlace(place.x + 0.10f * unit * folded, place.y - 0.30f * unit * folded, place.radius * (1f - 0.35f * folded))
 
 /** [headerPlace] in a window of [width], and how wide it draws for. */
 internal fun Density.headerPlace(width: Float): ArtPlace = headerPlace(width, minOf(width, HEADER_ART_WIDTH.toPx()))
