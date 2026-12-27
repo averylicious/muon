@@ -477,7 +477,7 @@ class DirectDownloadsTest {
         // Valid retry: new save completes under a fresh ID, old stopped row is removed, changed row stays.
         OfflineStore.retry(app, endpoint, listOf(stoppedRef to original), skippedChanged = 1)
         awaitAll()
-        assertEquals("Queued one saved copy. It's in On this device. 1 song changed in Tauon and wasn't retried.",
+        assertEquals("Saving “${original.title}”. 1 song changed in Tauon and wasn't retried.",
             ShadowToast.getTextOfLatestToast())
         assertNull(rawPhoneIndex.getDownload("saved/old-stopped"))
         assertNotNull(rawPhoneIndex.getDownload("saved/old-changed"))

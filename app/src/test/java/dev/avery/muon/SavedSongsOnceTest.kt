@@ -138,7 +138,7 @@ class SavedSongsOnceTest {
         OfflineStore.add(app, endpoint, listOf(t1, t2, t3), batchKey = "album:mix1")
         awaitAll()
         assertEquals(3, countDownloads(phoneIndex))
-        assertEquals("Queued 2 saved copies. They're in On this device. 1 was already saved.",
+        assertEquals("Saving 2 songs. 1 was already saved.",
             ShadowToast.getTextOfLatestToast())
         assertEquals(2, SaveBatches.batch?.totalCount)
         assertEquals(2, SaveBatches.batch?.doneCount)
@@ -155,7 +155,7 @@ class SavedSongsOnceTest {
         OfflineStore.add(app, endpoint, listOf(t1, t2, t3, t4), batchKey = "album:mix3")
         awaitAll()
         assertEquals(4, countDownloads(phoneIndex))
-        assertEquals("Queued one saved copy. It's in On this device. 3 were already saved.",
+        assertEquals("Saving “${t4.title}”. 3 were already saved.",
             ShadowToast.getTextOfLatestToast())
         assertEquals(1, SaveBatches.batch?.totalCount)
 
@@ -186,7 +186,7 @@ class SavedSongsOnceTest {
         cardAvailable = false
         OfflineStore.add(app, endpoint, listOf(onCard))
         awaitAll()
-        assertEquals("Queued one saved copy. It's in On this device.", ShadowToast.getTextOfLatestToast())
+        assertEquals("Saving “${onCard.title}”", ShadowToast.getTextOfLatestToast())
         assertEquals(6, countDownloads(phoneIndex))
     }
 
@@ -210,7 +210,7 @@ class SavedSongsOnceTest {
         SaveBatches.batch?.let { SaveBatches.clear(it) }
         OfflineStore.add(app, endpoint, listOf(t2, t3, t2), batchKey = "playlist:dups")
         awaitAll()
-        assertEquals("Queued 2 saved copies. They're in On this device.", ShadowToast.getTextOfLatestToast())
+        assertEquals("Saving 2 songs", ShadowToast.getTextOfLatestToast())
         assertEquals(2, SaveBatches.batch?.totalCount)
         assertEquals(3, countDownloads(phoneIndex))
     }
@@ -224,7 +224,7 @@ class SavedSongsOnceTest {
 
         OfflineStore.add(app, endpoint, listOf(stopped, failed))
         awaitAll()
-        assertEquals("Queued 2 saved copies. They're in On this device.", ShadowToast.getTextOfLatestToast())
+        assertEquals("Saving 2 songs", ShadowToast.getTextOfLatestToast())
         assertEquals(2, countDownloads(phoneIndex, Download.STATE_COMPLETED))
     }
 
@@ -235,7 +235,7 @@ class SavedSongsOnceTest {
 
         OfflineStore.add(app, endpoint, listOf(song))
         awaitAll()
-        assertEquals("Queued one saved copy. It's in On this device.", ShadowToast.getTextOfLatestToast())
+        assertEquals("Saving “${song.title}”", ShadowToast.getTextOfLatestToast())
         val listed = savedLibraryReady(OfflineStore.savedEntries(app)).items.single()
         assertTrue("The fresh copy is the one that plays", listed.ref.requestId.startsWith(NEW_SAVE_PREFIX))
         assertEquals(listOf(oldId), listed.otherRefs.map { it.requestId })
