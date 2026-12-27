@@ -109,9 +109,9 @@ private fun TauonFold(place: SettingsPlace, model: LibraryModel, disconnect: () 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FoldButton("Refresh library", Modifier.weight(1f), enabled = !model.busy) { model.connect() }
             val colors = MaterialTheme.colorScheme
-            // The light scheme's full error color is too loud for a button this seldom used.
-            FoldButton("Disconnect", Modifier.weight(1f), color = if (colors.isDark()) colors.onError else colors.onErrorContainer,
-                ground = if (colors.isDark()) colors.error else colors.errorContainer, onClick = disconnect)
+            // Error-colored words are hard to read on the dark scheme's surface; on the light one a filled button is too loud.
+            FoldButton("Disconnect", Modifier.weight(1f), color = if (colors.isDark()) colors.onError else colors.error,
+                ground = if (colors.isDark()) colors.error else colors.surface, onClick = disconnect)
         }
     }
 }
