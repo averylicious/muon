@@ -30,6 +30,12 @@ Every push runs `tools/check_comments.py` right after the Python tool tests, bef
 
 It fails on issue or PR numbers in code comments and on KDoc `[Symbol]` links that name nothing in the code. It warns on dates, KDoc on private declarations, and comment-only edits that make comments longer. It reads comments with a small lexer (Kotlin strings and nested block comments; Python comments and docstrings), not a full parser, and judges no prose. Whether a comment is load-bearing stays a review question ([AGENTS.md](../AGENTS.md)). Run it locally with `python3 tools/check_comments.py --base origin/main`.
 
+### Overbuilding check
+
+`tools/check_overbuilding.py` runs next, over the whole app. It fails on code nothing in the app uses (tests don't count as use), on any file but `OfflineShelves.kt` opening a database or media cache, and on arithmetic guarding against overflow. There are no exceptions to mark: if Muon needs one, ask the user and change the check in the same PR. It finds unused code by name, so a leftover that shares its name with something in use slips through.
+
+The **PR description** job also counts the guards a PR adds to the app (`catch`, `throw`, `require`, `check`, limits). From three up, the description needs a `- New guards:` line saying what went wrong without them and where that was seen. Whether the case is real stays a review question.
+
 ### Stable tags and release notes
 
 Stable `vMAJOR.MINOR.PATCH` tag runs check ancestry with `tools/check_release_policy.py` in the scope job, again in the Stable build job before restoring signing keys, and again before publication: the tag must resolve to the workflow commit, and that commit must already be included in fetched `main`. Shallow history or missing refs fail closed. Branch artifacts and Canary releases are unaffected. This guards accidental cross-track promotion, not trusted writers who can edit workflows or tags pointing at workflows that predate the guard. A passing check does not authorize a Stable release; the user must still request one.

@@ -7,9 +7,8 @@ import org.junit.Test
 
 class MuonIconsTest {
     @Test fun everyKindResolvesToItsOwnDrawable() {
-        val resolved = ICON_KINDS.associateWith { iconRes(it) }
-        assertTrue(resolved.values.all { it != 0 })
-        assertEquals("icon kinds must not share a drawable", ICON_KINDS.size, resolved.values.toSet().size)
+        assertTrue(ICONS.values.all { it != 0 })
+        assertEquals("icon kinds must not share a drawable", ICONS.size, ICONS.values.toSet().size)
     }
 
     @Test fun repeatOneIsDistinctFromRepeat() {
@@ -25,7 +24,6 @@ class MuonIconsTest {
         val fallback = iconRes("nonexistent")
         listOf("back", "collapse", "close", "queue", "lyrics", "play-next", "add-queue",
             "album", "artist", "delete", "drag-handle", "volume-low").forEach {
-            assertTrue("$it must be listed in ICON_KINDS", it in ICON_KINDS)
             assertNotEquals("$it must have its own drawable, not the fallback", fallback, iconRes(it))
         }
     }

@@ -1,6 +1,18 @@
 package dev.avery.muon
 
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
 import androidx.media3.exoplayer.offline.Download
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -20,37 +32,31 @@ class SavedRetryAndProgressTest {
         SavedEntry(requireNotNull(SavedRef.download(SavedShelf.Phone, id, id)), saved, from, state, coverage, 10, false,
             stoppedAfterRestart = stopped)
 
-    @Test fun exactMatchOnTheSameServerIsRetried() {
-        val live = song.copy()
-        assertEquals(RetryMatch.Matched(live), matchRetryTrack(entry(), endpoint, listOf(song.copy(id = 7), live)))
-        assertSame(live, (matchRetryTracks(listOf(entry()), endpoint, listOf(live)).single() as RetryMatch.Matched).track)
-    }
+    private fun matchRetryTrack(entry: SavedEntry, live: List<TauonTrack>) = matchRetryTracks(listOf(entry), live).single()
 
-    @Test fun noConnectionOrAnotherServerBlocksBeforeAnyMatching() {
-        assertEquals(RetryMatch.Blocked.NeedsTauon, matchRetryTrack(entry(), null, listOf(song)))
-        assertEquals("Retry needs Tauon", RetryMatch.Blocked.NeedsTauon.reason)
-        val other = entry(from = ServerEndpoint.parse("192.168.1.11:7814").origin)
-        assertEquals(RetryMatch.Blocked.OtherServer, matchRetryTrack(other, endpoint, listOf(song)))
-        assertEquals("Saved from another Tauon server", RetryMatch.Blocked.OtherServer.reason)
+    @Test fun anExactMatchIsRetriedWhicheverAddressTauonHasNow() {
+        val live = song.copy()
+        assertSame(live, matchRetryTrack(entry(), listOf(song.copy(id = 7), live)))
+        assertSame(live, matchRetryTrack(entry(from = ServerEndpoint.parse("192.168.1.11:7814").origin), listOf(live)))
     }
 
     @Test fun anyChangedDetailOrAnUnplayableSongIsChanged() {
         val changed = listOf(song.copy(id = 43), song.copy(title = "Other"), song.copy(artist = "Other"),
             song.copy(album = "Other"), song.copy(albumArtist = "Other"), song.copy(trackNumber = "4"),
             song.copy(durationMs = 200_001), song.copy(playable = false))
-        for (live in changed) assertEquals(live.toString(), RetryMatch.Changed, matchRetryTrack(entry(), endpoint, listOf(live)))
-        assertEquals(RetryMatch.Changed, matchRetryTrack(entry(), endpoint, emptyList()))
+        for (live in changed) assertNull(live.toString(), matchRetryTrack(entry(), listOf(live)))
+        assertNull(matchRetryTrack(entry(), emptyList()))
     }
 
     @Test fun unreadableTagsCanNotBeChecked() {
-        assertEquals(RetryMatch.Changed, matchRetryTrack(entry(saved = null), endpoint, listOf(song)))
+        assertNull(matchRetryTrack(entry(saved = null), listOf(song)))
     }
 
     @Test fun batchMatchingKeepsEntryOrder() {
         val other = song.copy(id = 9, title = "Nine")
         val matches = matchRetryTracks(listOf(entry(saved = other, id = "saved/a"), entry(saved = song.copy(title = "Gone"), id = "saved/b"),
-            entry(id = "saved/c")), endpoint, listOf(song, other))
-        assertEquals(listOf(RetryMatch.Matched(other), RetryMatch.Changed, RetryMatch.Matched(song)), matches)
+            entry(id = "saved/c")), listOf(song, other))
+        assertEquals(listOf(other, null, song), matches)
     }
 
     @Test fun onlyInterruptedOrFailedDownloadsCanRetry() {
@@ -64,12 +70,24 @@ class SavedRetryAndProgressTest {
         assertFalse(played.canRetry)
     }
 
+    @Test fun aSaveThatDidNotFinishCanRetryThoughTheSongIsAlsoCached() {
+        val cached = SavedEntry(requireNotNull(SavedRef.played("${PLAYED_PREFIX}x")), song, endpoint.origin, null, SavedCoverage.Full, 1, false)
+        val interrupted = entry(state = Download.STATE_STOPPED, stopped = true)
+        val saving = entry(state = Download.STATE_DOWNLOADING, id = "saved/two")
+        val finished = entry(state = Download.STATE_COMPLETED, coverage = SavedCoverage.Full, id = "saved/three")
+
+        val listed = deduplicateSavedEntries(listOf(cached, interrupted)).single()
+        assertEquals("The cached copy still plays", cached.ref, listed.ref)
+        assertTrue(listed.complete && listed.canRetry)
+        assertEquals("Save didn't finish", listed.statusText(null))
+        assertFalse("Being saved again", deduplicateSavedEntries(listOf(cached, interrupted, saving)).single().canRetry)
+        assertFalse("Saved since", deduplicateSavedEntries(listOf(cached, interrupted, finished)).single().canRetry)
+    }
+
     @Test fun blockersNameWhatRetryWaitsFor() {
-        assertEquals("Retry needs Tauon", savedRetryBlocker(endpoint.origin, null, true))
-        assertEquals("Saved from another Tauon server", savedRetryBlocker("http://192.168.1.11:7814", endpoint, true))
-        assertEquals("Retry when your library finishes loading", savedRetryBlocker(endpoint.origin, endpoint, false))
-        assertNull(savedRetryBlocker(endpoint.origin, endpoint, true))
-        assertNull(savedRetryBlocker(null, endpoint, true))
+        assertEquals("Retry needs Tauon", savedRetryBlocker(connected = false, libraryReady = true))
+        assertEquals("Retry when your library finishes loading", savedRetryBlocker(connected = true, libraryReady = false))
+        assertNull(savedRetryBlocker(connected = true, libraryReady = true))
     }
 
     @Test fun statusLinesStayShort() {
@@ -97,10 +115,10 @@ class SavedRetryAndProgressTest {
         assertFalse(entry(state = Download.STATE_FAILED).mightBeSaving)
     }
 
-    @Test fun bannerNeedsTwoRetryableCopiesAndSaysWhy() {
+    @Test fun bannerNeedsTwoRetryableCopies() {
         val stopped = entry(state = Download.STATE_STOPPED, stopped = true)
         assertNull(retryBannerText(listOf(stopped, entry(state = Download.STATE_COMPLETED, coverage = SavedCoverage.Full))))
-        assertEquals("Muon stopped 2 unfinished saves when it restarted.", retryBannerText(listOf(stopped, stopped)))
+        assertEquals("2 saves didn't finish.", retryBannerText(listOf(stopped, stopped)))
         assertEquals("3 saves didn't finish.", retryBannerText(listOf(stopped, stopped, entry())))
     }
 
@@ -110,14 +128,13 @@ class SavedRetryAndProgressTest {
         assertEquals(" 2 songs changed in Tauon and weren't retried.", retrySkippedText(2))
         assertEquals("This song changed in Tauon, so it wasn't retried. Save it again from your library.", retryChangedMessage(1))
         assertEquals("Queued one saved copy. It's in On this device. 1 song changed in Tauon and wasn't retried.",
-            saveDeliveryMessage(SaveDeliveryResult(1, 1, 0, 0)) + retrySkippedText(1))
+            saveQueuedMessage(1) + retrySkippedText(1))
     }
 
-    @Test fun batchCountsOnlyAcceptedRequestsUntilEachSettles() {
+    @Test fun batchCountsAcceptedRequestsUntilEachSettles() {
         val published = ArrayList<ActiveSaveBatch?>()
         val tracker = SaveBatchTracker { published += it }
-        tracker.accepted("album:a", "saved/1")
-        tracker.accepted("album:a", "saved/2")
+        tracker.accepted("album:a", listOf("saved/1", "saved/2"))
         tracker.settled("saved/1")
         tracker.settled("saved/other")
         val running = requireNotNull(tracker.batch)
@@ -126,8 +143,6 @@ class SavedRetryAndProgressTest {
         assertEquals(0.5f, running.progress, 0f)
         assertTrue(running.active)
         tracker.settled("saved/2")
-        assertTrue("Still confirming requests: not finished yet", requireNotNull(tracker.batch).active)
-        tracker.delivered("album:a")
         val done = requireNotNull(tracker.batch)
         assertTrue(done.justFinished)
         assertFalse(done.active)
@@ -138,24 +153,22 @@ class SavedRetryAndProgressTest {
 
     @Test fun settlingTwiceCountsOnceAndAnotherPageReplacesTheBatch() {
         val tracker = SaveBatchTracker()
-        tracker.accepted("album:a", "saved/1")
+        tracker.accepted("album:a", listOf("saved/1"))
         tracker.settled("saved/1")
         tracker.settled("saved/1")
         assertEquals(1, requireNotNull(tracker.batch).doneCount)
-        tracker.accepted("artist:b", "saved/2")
+        tracker.accepted("artist:b", listOf("saved/2"))
         assertEquals("artist:b", requireNotNull(tracker.batch).sourceKey)
         assertEquals(setOf("saved/2"), requireNotNull(tracker.batch).requestIds)
-        tracker.delivered("album:a")
-        assertTrue("Another page's delivery doesn't end it", requireNotNull(tracker.batch).delivering)
+        assertTrue(requireNotNull(tracker.batch).active)
     }
 
     @Test fun aBatchClearedOnlyWhenItIsStillTheOneThatFinished() {
         val tracker = SaveBatchTracker()
-        tracker.accepted("album:a", "saved/1")
-        tracker.delivered("album:a")
+        tracker.accepted("album:a", listOf("saved/1"))
         tracker.settled("saved/1")
         val finished = requireNotNull(tracker.batch)
-        tracker.accepted("album:a", "saved/2")
+        tracker.accepted("album:a", listOf("saved/2"))
         assertEquals("A finished batch isn't joined", setOf("saved/2"), requireNotNull(tracker.batch).requestIds)
         tracker.clear(finished)
         assertNotNull(tracker.batch)
@@ -176,23 +189,65 @@ class SavedRetryAndProgressTest {
         assertFalse(showGlobalPill(batchActive = false, contextualVisible = false, onSavedScreen = false))
     }
 
-    @Test fun plannedTotalShowsFullSelectionAcrossWavesAndClearsIfAbortedEmpty() {
+    @Test fun samePageBatchJoinsActiveIds() {
         val tracker = SaveBatchTracker()
-        tracker.started("playlist:all", 959)
-        assertEquals(959, requireNotNull(tracker.batch).totalCount)
-        assertTrue(requireNotNull(tracker.batch).active)
-        tracker.accepted("playlist:all", "saved/1")
+        tracker.accepted("playlist:all", listOf("saved/1", "saved/2"))
         tracker.settled("saved/1")
-        assertEquals(1, requireNotNull(tracker.batch).doneCount)
-        assertEquals(959, requireNotNull(tracker.batch).totalCount)
-        tracker.delivered("playlist:all")
-        val done = requireNotNull(tracker.batch)
-        assertEquals(1, done.totalCount)
-        assertTrue(done.justFinished)
+        tracker.accepted("playlist:all", listOf("saved/3"))
+        val active = requireNotNull(tracker.batch)
+        assertEquals(3, active.totalCount)
+        assertEquals(1, active.doneCount)
+        assertTrue(active.active)
+        tracker.settled("saved/2")
+        tracker.settled("saved/3")
+        assertTrue(requireNotNull(tracker.batch).justFinished)
+    }
 
-        val aborted = SaveBatchTracker()
-        aborted.started("playlist:all", 959)
-        aborted.delivered("playlist:all")
-        assertNull(aborted.batch)
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun savedProgressPollingStopsWhenLifecycleStopsAndResumesWhenStarted() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        try {
+            lateinit var registry: LifecycleRegistry
+            val owner = object : LifecycleOwner {
+                override val lifecycle: Lifecycle get() = registry
+            }
+            registry = LifecycleRegistry.createUnsafe(owner)
+            registry.currentState = Lifecycle.State.STARTED
+
+            var polls = 0
+            val seen = ArrayList<Map<String, ActiveDownloadProgress>>()
+            val job = launch {
+                pollSavedProgressWhileStarted(
+                    lifecycle = registry,
+                    sample = {
+                        polls++
+                        mapOf("saved/1" to ActiveDownloadProgress(polls * 10f, polls * 100L))
+                    },
+                    onProgress = { seen += it },
+                )
+            }
+            runCurrent()
+            assertEquals(1, polls)
+            advanceTimeBy(1_000L)
+            runCurrent()
+            assertEquals(2, polls)
+
+            // Screen off / backgrounded: polling must stop completely.
+            registry.currentState = Lifecycle.State.CREATED
+            runCurrent()
+            advanceTimeBy(10_000L)
+            runCurrent()
+            assertEquals(2, polls)
+
+            // Back on screen: polling resumes immediately.
+            registry.currentState = Lifecycle.State.STARTED
+            runCurrent()
+            assertEquals(3, polls)
+            assertEquals(3, seen.size)
+            job.cancel()
+        } finally {
+            Dispatchers.resetMain()
+        }
     }
 }

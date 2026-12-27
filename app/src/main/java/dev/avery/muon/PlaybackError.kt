@@ -28,6 +28,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.ParserException
+import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.upstream.Loader
 import androidx.media3.session.MediaController
@@ -114,9 +115,6 @@ internal fun playbackErrorInfo(error: PlaybackException): PlaybackErrorInfo {
         else -> PlaybackErrorInfo(PlaybackErrorKind.Other, "Couldn't play this song", null, rawDetail)
     }
 }
-
-/** Short title suitable for banners and tests; raw exception text stays behind Details. */
-internal fun playbackErrorMessage(error: PlaybackException): String = playbackErrorInfo(error).title
 
 internal sealed interface PlaybackBannerState {
     data object Hidden : PlaybackBannerState
@@ -274,25 +272,15 @@ internal fun lanNetworkChanges(context: Context): Flow<Unit> = callbackFlow {
     awaitClose { runCatching { connectivity.unregisterNetworkCallback(callback) } }
 }
 
-/** Complete saved copies by the media ID their song has in a live queue, best first: downloads, then the newest. */
-internal fun completeSavedByLiveId(entries: List<SavedEntry>): Map<String, List<SavedEntry>> {
-    val found = HashMap<String, MutableList<SavedEntry>>()
-    for (entry in entries) {
-        val song = entry.displaySong
-        if (!entry.complete || song == null || entry.from == null) continue
-        found.getOrPut(downloadId(entry.from, song.id)) { ArrayList(1) } += entry
-    }
-    val best = compareBy<SavedEntry> { it.ref.source != SavedSource.Download }.thenByDescending { it.addedMs }
-    for (copies in found.values) copies.sortWith(best)
-    return found
+/** The complete saved copy to play for each song: a download, then the newest. */
+internal fun completeSavedBySong(entries: List<SavedEntry>): Map<SavedSongKey, SavedEntry> {
+    val best = compareBy<SavedEntry> { it.ref.source == SavedSource.Download }.thenBy { it.addedMs }
+    return entries.filter { it.complete && it.songKey() != null }.sortedWith(best).associateBy { requireNotNull(it.songKey()) }
 }
 
-/** The best copy of the live song [item] plays, or null. Tauon reuses track numbers, so the details must agree too. */
-internal fun Map<String, List<SavedEntry>>.copyOf(item: MediaItem): SavedEntry? {
-    val copies = this[item.mediaId] ?: return null
-    val live = item.mediaMetadata.extras?.getByteArray(SONG_EXTRA)?.let(::decodeSong) ?: return null
-    return copies.firstOrNull { entry -> entry.displaySong?.let { sameSong(live, it) } == true }
-}
+/** The saved copy of the live song [item] plays, or null. */
+internal fun Map<SavedSongKey, SavedEntry>.copyOf(item: MediaItem): SavedEntry? =
+    item.mediaMetadata.extras?.getByteArray(SONG_EXTRA)?.let(::decodeSong)?.let { this[SavedSongKey.of(it)] }
 
 internal data class QueueSavedSwitchPlan(
     val replacements: Map<Int, MediaItem>,
@@ -302,7 +290,7 @@ internal data class QueueSavedSwitchPlan(
 /** Plans switching every live queue item that has a complete saved copy to its local handle. */
 internal fun planQueueSwitchToSaved(
     items: List<MediaItem>,
-    copies: Map<String, List<SavedEntry>>,
+    copies: Map<SavedSongKey, SavedEntry>,
 ): QueueSavedSwitchPlan {
     val replacements = LinkedHashMap<Int, MediaItem>()
     val originals = LinkedHashMap<String, MediaItem>()
@@ -342,6 +330,65 @@ internal fun planQueueRestoreToStreams(
     return QueueRestorePlan(replacements, remaining)
 }
 
+internal data class QueueReplacementBatch(
+    val fromIndex: Int,
+    val toIndex: Int,
+    val items: List<MediaItem>,
+)
+
+/** Groups contiguous replacement indices into Media3 [Player.replaceMediaItems] ranges. */
+internal fun batchQueueReplacements(
+    replacements: Map<Int, MediaItem>,
+    excludeIndex: Int = -1,
+): List<QueueReplacementBatch> {
+    val indices = replacements.keys.filter { it != excludeIndex }.sorted()
+    if (indices.isEmpty()) return emptyList()
+    val batches = ArrayList<QueueReplacementBatch>()
+    var start = indices[0]
+    var prev = start
+    var items = ArrayList<MediaItem>().apply { add(replacements.getValue(start)) }
+    for (i in 1 until indices.size) {
+        val idx = indices[i]
+        if (idx == prev + 1) {
+            items.add(replacements.getValue(idx))
+            prev = idx
+        } else {
+            batches.add(QueueReplacementBatch(start, prev + 1, items))
+            start = idx
+            prev = idx
+            items = ArrayList<MediaItem>().apply { add(replacements.getValue(idx)) }
+        }
+    }
+    batches.add(QueueReplacementBatch(start, prev + 1, items))
+    return batches
+}
+
+internal fun applyQueueReplacementBatches(player: Player, batches: List<QueueReplacementBatch>) {
+    for (batch in batches) {
+        if (batch.items.size == 1) player.replaceMediaItem(batch.fromIndex, batch.items[0])
+        else player.replaceMediaItems(batch.fromIndex, batch.toIndex, batch.items)
+    }
+}
+
+internal fun applyQueueSwitchToSaved(
+    player: Player,
+    currentIdx: Int,
+    positionMs: Long,
+    plan: QueueSavedSwitchPlan,
+    onCurrentSwitched: () -> Unit = {},
+) {
+    // Switch and restart the playing item first so audio returns without waiting for the rest of the queue.
+    plan.replacements[currentIdx]?.let { currentSaved ->
+        onCurrentSwitched()
+        player.replaceMediaItem(currentIdx, currentSaved)
+        // Even to 0: with shuffle on, replacing the queue's last song makes Media3 move on to another one.
+        player.seekTo(currentIdx, positionMs)
+        player.prepare()
+        player.play()
+    }
+    applyQueueReplacementBatches(player, batchQueueReplacements(plan.replacements, excludeIndex = currentIdx))
+}
+
 @Stable
 internal class PlaybackRecoveryState(
     val errorBanner: PlaybackBannerState,
@@ -365,7 +412,7 @@ internal fun rememberPlaybackRecoveryState(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val completeSaved = remember(savedLibrary) {
-        (savedLibrary as? SavedLibraryState.Ready)?.let { completeSavedByLiveId(it.items) } ?: emptyMap()
+        (savedLibrary as? SavedLibraryState.Ready)?.let { completeSavedBySong(it.items) } ?: emptyMap()
     }
     val currentPlayer by rememberUpdatedState(player)
     val currentCompleteSaved by rememberUpdatedState(completeSaved)
@@ -388,16 +435,9 @@ internal fun rememberPlaybackRecoveryState(
         swappedOriginals = swappedOriginals + plan.originalsByOccurrence
         tauonBackForSwap = false
         val pos = p.currentPosition.coerceAtLeast(0L)
-        for ((idx, savedItem) in plan.replacements) {
-            if (idx != currentIdx) p.replaceMediaItem(idx, savedItem)
-        }
-        plan.replacements[currentIdx]?.let { currentSaved ->
+        applyQueueSwitchToSaved(p, currentIdx, pos, plan) {
             errorBanner = errorTracker.clear()
             homeErrorNotified = false
-            p.replaceMediaItem(currentIdx, currentSaved)
-            if (pos > 0L) p.seekTo(currentIdx, pos)
-            p.prepare()
-            p.play()
         }
     }
 
@@ -407,7 +447,7 @@ internal fun rememberPlaybackRecoveryState(
         if (swappedOriginals.isEmpty()) return
         val items = List(p.mediaItemCount) { p.getMediaItemAt(it) }
         val plan = planQueueRestoreToStreams(items, p.currentMediaItemIndex, swappedOriginals)
-        for ((idx, original) in plan.replacements) p.replaceMediaItem(idx, original)
+        applyQueueReplacementBatches(p, batchQueueReplacements(plan.replacements))
         swappedOriginals = plan.remainingOriginals
         if (swappedOriginals.isEmpty()) { swappedEndpoint = null; tauonBackForSwap = false }
     }

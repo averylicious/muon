@@ -182,7 +182,7 @@ internal fun ConnectScreen(model: LibraryModel, art: GroundArt, sideways: Boolea
             when (storage) {
                 StorageAvailability.Ready -> Unit
                 StorageAvailability.Failed -> Note("Couldn't open saved copies. Files are safe; restart Muon to retry.")
-                else -> Note("Opening saved copies…")
+                StorageAvailability.Opening -> Note("Opening saved copies…")
             }
             if (!shown.waiting) model.error?.let { ErrorCard(it, modifier = Modifier) }
             when (shown) {

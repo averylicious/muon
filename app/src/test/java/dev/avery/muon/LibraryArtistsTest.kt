@@ -247,4 +247,27 @@ class LibraryArtistsTest {
         val songs = listOf(song(7, "B"), song(2, "A"), song(9, "B"), song(4, "C"))
         assertEquals(listOf(7L, 2L, 4L), playlistCoverTracks(songs, 4).map { it.id })
     }
+
+    @Test fun playlistCoversStopScanningOnceEnoughDistinctAlbumsArePicked() {
+        var reads = 0
+        val large = object : AbstractList<TauonTrack>() {
+            override val size: Int = 10_000
+            override fun get(index: Int): TauonTrack {
+                reads++
+                val album = when (index) {
+                    0, 1, 3 -> "Album 0"
+                    2 -> "Album 1"
+                    else -> "Album $index"
+                }
+                return TauonTrack(index.toLong(), "Song $index", "Various", album, 1000, true, false)
+            }
+        }
+        val picked = playlistCoverTracks(large, 3)
+        assertEquals(listOf(0L, 2L, 4L), picked.map { it.id })
+        assertEquals(5, reads)
+
+        reads = 0
+        assertTrue(playlistCoverTracks(large, 0).isEmpty())
+        assertEquals(0, reads)
+    }
 }
