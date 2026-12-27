@@ -14,7 +14,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -31,20 +30,15 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.*
-import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.layout.onPlaced
-import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -63,7 +57,6 @@ import androidx.compose.ui.unit.dp
 import java.time.Duration
 import java.time.LocalTime
 import java.time.temporal.ChronoUnit
-import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
 /** Below this much room for the list, a greeting is taking space the music needs. */
@@ -90,10 +83,10 @@ private fun LibraryHeader(subtitle: String?, expandedHeight: Float?, titled: Boo
             colors = colors, windowInsets = insets)
     } else {
         LargeTopAppBar(
-            title = { Greeting(subtitle, offline) },
+            title = { Greeting(subtitle, offline, saved) },
             actions = {
                 val folded by remember(scrollBehavior) { derivedStateOf { scrollBehavior.state.collapsedFraction > SWITCH_HANDOVER } }
-                AnimatedVisibility(saved != null && (folded || !titled), enter = fadeIn(motionShort()) + scaleIn(motionSpatial(), 0.6f), exit = fadeOut(motionShort())) {
+                AnimatedVisibility(saved != null && folded, enter = fadeIn(motionShort()) + scaleIn(motionSpatial(), 0.6f), exit = fadeOut(motionShort())) {
                     if (saved != null) SavedToggle(saved)
                 }
             },
@@ -108,7 +101,7 @@ private fun LibraryHeader(subtitle: String?, expandedHeight: Float?, titled: Boo
 /** Whether the Library shows saved songs only, and the way to the other. */
 internal class SavedSwitch(val on: Boolean, val flip: () -> Unit)
 
-// How far the greeting folds before the big shape hands the switch to the bar.
+// How far the greeting folds before its line hands the switch to the bar.
 private const val SWITCH_HANDOVER = 0.5f
 private const val SAVED_SWITCH_LABEL = "Saved songs"
 
@@ -125,38 +118,29 @@ private fun SavedToggle(saved: SavedSwitch) {
     }
 }
 
-// Only takes the touch: [GroundArtLayer] draws the shape.
+// Under the greeting: where the music comes from, and a tap for the other.
 @Composable
-private fun BigSwitch(saved: SavedSwitch, art: GroundArt, bar: TopAppBarState) {
-    var from by remember { mutableStateOf(Offset.Zero) }
-    val root = LocalWindowInfo.current.containerSize.width.toFloat()
+private fun SavedLine(saved: SavedSwitch, subtitle: String?) {
     val haptics = LocalHapticFeedback.current
-    val press = remember { MutableInteractionSource() }
-    val pressed by press.collectIsPressedAsState()
-    SideEffect { art.pressed = pressed }
-    DisposableEffect(art) { onDispose { art.pressed = false } }
-    val folded by remember(bar) { derivedStateOf { bar.collapsedFraction > SWITCH_HANDOVER } }
-    Box(Modifier.fillMaxSize().onPlaced { from = it.positionInRoot() }) {
-        if (!folded) with(LocalDensity.current) {
-            val place = headerPlace(root)
-            Box(Modifier.align(AbsoluteAlignment.TopLeft).absoluteOffset { IntOffset((place.x - place.radius - from.x).roundToInt(), (place.y - place.radius - from.y).roundToInt()) }
-                .size((place.radius * 2f).toDp()).clip(CircleShape)
-                .toggleable(saved.on, press, indication = null, role = Role.Switch) {
-                    haptics.performHapticFeedback(if (it) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff)
-                    saved.flip()
-                }.semantics { contentDescription = SAVED_SWITCH_LABEL })
-        }
+    Row(Modifier.clip(RoundedCornerShape(8.dp)).toggleable(saved.on, role = Role.Switch) {
+        haptics.performHapticFeedback(if (it) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff)
+        saved.flip()
+    }.semantics { contentDescription = SAVED_SWITCH_LABEL }, verticalAlignment = Alignment.CenterVertically) {
+        MuonIcon(if (saved.on) "download" else "desktop", Modifier.size(18.dp))
+        Text(if (saved.on) subtitle.orEmpty() else "From Tauon", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 7.dp, end = 5.dp).weight(1f, fill = false))
+        MuonIcon("swap", Modifier.size(16.dp))
     }
 }
 
 /** Bold, because regular weight reads wrong on a two-line greeting. */
 @Composable
-private fun Greeting(subtitle: String?, offline: Boolean) {
+private fun Greeting(subtitle: String?, offline: Boolean, saved: SavedSwitch?) {
     val collapsed = inCollapsedBarSlot()
     if (collapsed) {
         Text("Library", style = MaterialTheme.typography.barTitle,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
-    } else Column(Modifier.padding(bottom = if (subtitle == null) 10.dp else 0.dp)) {
+    } else Column(Modifier.padding(bottom = if (subtitle == null && saved == null) 10.dp else 0.dp)) {
         val hour by rememberHourOfDay()
         AnimatedContent(greetingFor(hour, offline), transitionSpec = {
             (fadeIn(motionMedium()) + slideInVertically(motionSpatial()) { it / 3 })
@@ -166,7 +150,8 @@ private fun Greeting(subtitle: String?, offline: Boolean) {
                 fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         // The count is left to each view's own bar.
-        if (subtitle != null) Text(subtitle,
+        if (saved != null) SavedLine(saved, subtitle)
+        else if (subtitle != null) Text(subtitle,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -216,8 +201,8 @@ internal fun LibraryTop(tracks: Int, view: LibraryView, choose: (LibraryView) ->
         val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(bar)
         val arrival = rememberArrival(view, order)
         Column(Modifier.fillMaxSize()) {
-            LibraryHeader(subtitle.takeIf { tracks > 0 }, expanded, titled, offline, scrollBehavior, saved)
-            // Beside a rail there is no bar to hold the switch, nor a shape.
+            LibraryHeader(subtitle.takeIf { tracks > 0 || saved != null }, expanded, titled, offline, scrollBehavior, saved)
+            // Beside a rail a short window has neither greeting nor bar to hold the switch.
             LibraryViews(view, choose, views, saved.takeIf { expanded == null && !titled })
             LibraryPane(refreshing, refresh) {
                 Box(Modifier.fillMaxSize().then(
@@ -227,7 +212,6 @@ internal fun LibraryTop(tracks: Int, view: LibraryView, choose: (LibraryView) ->
                 }
             }
         }
-        if (saved != null && art != null && expanded != null && titled) BigSwitch(saved, art, bar)
     }
 }
 

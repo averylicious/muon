@@ -60,7 +60,7 @@ internal fun findSaved(catalog: SavedCatalog, query: String, checkpoint: () -> U
 @Composable
 internal fun OfflineSearch(library: SavedLibraryState, query: String, onQuery: (String) -> Unit, expanded: Boolean, onExpanded: (Boolean) -> Unit,
     recent: RecentSearches, inBar: Boolean, header: TopAppBarState, art: GroundArt, current: String?, playing: () -> Boolean, ready: Boolean,
-    cardUnavailable: Boolean, actions: SavedActions, note: OfflineNote?, open: (String) -> Unit) {
+    cardUnavailable: Boolean, actions: SavedActions, note: OfflineNote?, rise: MenuRise, open: (String) -> Unit) {
     val items = (library as? SavedLibraryState.Ready)?.items.orEmpty()
     val catalog by produceState<SavedCatalog?>(null, items) {
         value = withContext(Dispatchers.Default) { val job = currentCoroutineContext(); savedCatalog(items) { job.ensureActive() } }
@@ -102,7 +102,7 @@ internal fun OfflineSearch(library: SavedLibraryState, query: String, onQuery: (
     }
     // Held here, as the sheet lets go of it before its Play runs.
     val opened = details
-    SavedCopySheets(opened?.first, ready, library !is SavedLibraryState.Failed, progress, actions.retryBlocker,
+    SavedCopySheets(opened?.first, rise, ready, library !is SavedLibraryState.Failed, progress, actions.retryBlocker,
         places = { entry -> catalog?.placesOf(entry, toAlbum, toArtist).orEmpty() }, dismiss = { details = null },
         play = { entry -> actions.play(opened?.second ?: listOf(entry), entry) }, remove = actions.remove, retry = { actions.retry(listOf(it)) })
 }

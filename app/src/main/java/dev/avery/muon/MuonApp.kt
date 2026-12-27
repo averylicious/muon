@@ -471,7 +471,6 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                 art.bounce = appearance.barLook.bounce
                 art.away = model.offline && !asking
                 art.saved = savedChosen
-                art.offers = onLibraryTop && connected && !model.offline
                 art.covered = overlayOpen
             }
             // Connect's panel runs on under the gesture area, and stays put as the bars come in over it.
@@ -815,7 +814,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                     OfflineLibrary(savedLibrary, library, savedPlaces, art, titled = !rail,
                                         offlineNote.takeIf { model.offline }, savedSwitch.takeIf { !model.offline }, song.item?.mediaId, listPlaying, player != null, savedCardUnavailable,
                                         savedActions, model::refreshSaved, if (model.offline) askTauon else model::refreshSaved, offlineGroup, { if (it == null) closePage() else offlineGroup = it },
-                                        backEnabled = target == BackTarget.Playlist && !sheet.previewing, fromSearch = openedFromSearch)
+                                        backEnabled = target == BackTarget.Playlist && !sheet.previewing, rise = menuRise, fromSearch = openedFromSearch)
                                 } else {
                                     val page = libraryPage(openList?.id, artistPage, artistKey, albumPage, albumKey, passed.size)
                                     val shift = with(LocalDensity.current) { LIBRARY_PAGE_SHIFT.roundToPx() }
@@ -1057,7 +1056,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                     }
                                 } }
                                 Tab.Search -> if (savedOnly) OfflineSearch(savedLibrary, query, { query = it }, searchOpen, { searchOpen = it }, recentSearches,
-                                    searchInBar, searchBar, art, song.item?.mediaId, listPlaying, player != null, savedCardUnavailable, savedActions, offlineNote.takeIf { model.offline }) { openFromOtherTab { offlineGroup = it } }
+                                    searchInBar, searchBar, art, song.item?.mediaId, listPlaying, player != null, savedCardUnavailable, savedActions, offlineNote.takeIf { model.offline }, menuRise) { openFromOtherTab { offlineGroup = it } }
                                 else {
                                     // A search whose result is opened is one worth offering again.
                                     val openArtistPage = { a: LibraryArtist -> recentSearches.remember(query); openFromOtherTab { artistOrigin = origin; artistKey = a.key; artistName = a.name } }

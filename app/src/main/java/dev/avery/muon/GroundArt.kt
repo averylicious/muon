@@ -33,7 +33,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -46,7 +45,6 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import androidx.graphics.shapes.Morph
@@ -64,19 +62,14 @@ import kotlinx.coroutines.withContext
 private const val SHAPE_TURN_DEG_PER_SEC = 6f
 private const val LINES_TURN_DEG_PER_SEC = 4f
 private const val SHAPE_CYCLE_SEC = 26f
-private const val DIP_CYCLE_SEC = 6f
-private const val SAVED_TURN_DEG = 40f
-// How strong the shape gets over saved songs. The status bar's icons stand on it, so not a button's full color.
-private const val SAVED_INK = 0.34f
-private const val ARROW_INK = 0.72f
 private const val LINE_STEP_SEC = 2.4f
 private const val WAVE_CROSS_SEC = 19f
 private const val SHAPE_INK = 0.65f
+// How much stronger the shape gets over saved songs. The status bar's icons stand on it, so not a button's full color.
+private const val SAVED_INK = 0.34f
 // How quickly the shape and the wave close in on a new place: most of the way in half a second.
 private const val ART_GLIDE_PER_SEC = 5f
 private const val ART_FADE_SPEED = 2.5f
-private const val SWITCH_SPEED = 1.8f
-private const val PRESS_SPEED = 5f
 private const val REST_AFTER_MS = 30_000L
 private const val REST_TAPER_SEC = 2.5f
 private const val REST_WAKE_SEC = 0.5f
@@ -149,14 +142,11 @@ internal fun artGlide(from: Float, to: Float, dt: Float, near: Float = 0.3f): Fl
     return if (abs(at - to) < near) to else at
 }
 
-private const val HEADER_RADIUS_SHARE = 0.262f
+private const val HEADER_RADIUS_SHARE = 0.34f
 internal const val MAX_ART_MASK_SIDE = 2048
 
-/**
- * In Library's top right corner, with its middle clear of the status bar for the arrow that stands there. [unit] is the
- * width it is drawn for, which stops growing on wide windows.
- */
-internal fun headerPlace(width: Float, unit: Float): ArtPlace = ArtPlace(width - 0.164f * unit, 0.22f * unit, HEADER_RADIUS_SHARE * unit)
+/** In Library's top right corner. [unit] is the width it is drawn for, which stops growing on wide windows. */
+internal fun headerPlace(width: Float, unit: Float): ArtPlace = ArtPlace(width - 0.067f * unit, 0.103f * unit, HEADER_RADIUS_SHARE * unit)
 
 /** Square ALPHA_8 bitmap side for an art mask reaching [outerRadius] with [padPx] clearance. */
 internal fun artMaskSide(outerRadius: Float, padPx: Float): Int =
@@ -174,26 +164,7 @@ internal fun artMaskBakeRadius(targetRadius: Float, actualRadius: Float, exact: 
 
 /** [folded], 0 to 1, takes the art up and away with Library's bar. */
 internal fun foldedPlace(place: ArtPlace, folded: Float, unit: Float): ArtPlace =
-    ArtPlace(place.x + 0.10f * unit * folded, place.y - 0.30f * unit * folded, place.radius * (1f - 0.35f * folded))
-
-/** [headerPlace] in a window of [width], and how wide it draws for. */
-internal fun Density.headerPlace(width: Float): ArtPlace = headerPlace(width, minOf(width, HEADER_ART_WIDTH.toPx()))
-
-/** How far the arrow is down its shaft, -1 to 1, on its way into the line below it every [DIP_CYCLE_SEC]. */
-internal fun arrowDip(seconds: Float): Float {
-    val at = (seconds / DIP_CYCLE_SEC).mod(1f)
-    fun between(from: Float, to: Float, a: Float, b: Float): Float {
-        val t = (at - from) / (to - from)
-        return lerp(a, b, t * t * (3f - 2f * t))
-    }
-    return when {
-        at < 0.62f -> 0f
-        at < 0.72f -> between(0.62f, 0.72f, 0f, -1f)
-        at < 0.82f -> between(0.72f, 0.82f, -1f, 1f)
-        at < 0.92f -> between(0.82f, 0.92f, 1f, 0f)
-        else -> 0f
-    }
-}
+    ArtPlace(place.x + 0.10f * unit * folded, place.y - 0.28f * unit * folded, place.radius * (1f - 0.35f * folded))
 
 internal enum class ArtAt { Connect, Library, Nowhere }
 
@@ -223,9 +194,6 @@ internal class GroundArt {
     var away by mutableStateOf(false)
     /** The Library shows only saved songs. */
     var saved by mutableStateOf(false)
-    /** The shape is the switch between Tauon and saved songs, and shows its arrow. */
-    var offers by mutableStateOf(false)
-    var pressed by mutableStateOf(false)
     /** [BarLook.bounce], for the way from Connect into the header, which moves as the tabs' droplet does. */
     var bounce by mutableFloatStateOf(BarLook().bounce)
     /** Someone is there to see it. [doze] ends this once the screen has not been touched for a while. */
@@ -252,9 +220,6 @@ private class ArtMotion {
     var hollow = 0f
     /** 0 is Tauon and 1 saved songs. */
     var saved = 0f
-    /** How much of the arrow or check shows. */
-    var mark = 0f
-    var squeeze = 0f
     /** How fast it turns, 1 at full speed. */
     var energy = 1f
     private var at = ArtAt.Connect
@@ -274,8 +239,6 @@ private class ArtMotion {
     private fun hollowTarget(art: GroundArt) = if (art.away && art.at != ArtAt.Connect) 1f else 0f
 
     private fun savedTarget(art: GroundArt) = if (art.saved && !art.away) 1f else 0f
-    private fun markTarget(art: GroundArt) = if (art.offers && art.at == ArtAt.Library) 1f else 0f
-    private fun squeezeTarget(art: GroundArt) = if (art.pressed) 1f else 0f
 
     // Off Connect, down past the bottom edge.
     private fun waveTarget(art: GroundArt) = if (art.at == ArtAt.Connect) art.titleTop else size.height * 1.1f
@@ -285,9 +248,7 @@ private class ArtMotion {
         seconds += dt * energy
         lines = stepLines(lines, art.at == ArtAt.Connect && art.step.waiting && art.loaded == null, dt)
         hollow = artGlide(hollow, hollowTarget(art), dt * ART_FADE_SPEED, near = 0.004f)
-        saved = artGlide(saved, savedTarget(art), dt * SWITCH_SPEED, near = 0.004f)
-        mark = artGlide(mark, markTarget(art), dt * ART_FADE_SPEED, near = 0.004f)
-        squeeze = artGlide(squeeze, squeezeTarget(art), dt * PRESS_SPEED, near = 0.01f)
+        saved = artGlide(saved, savedTarget(art), dt * ART_FADE_SPEED, near = 0.004f)
         val to = target(art) ?: return
         if (at == ArtAt.Connect && art.at == ArtAt.Library && shown > 0f && header < 1f) { arriving = 0f; leftPlace = place; leftWave = wave }
         at = art.at
@@ -318,13 +279,10 @@ private class ArtMotion {
         shown = if (art.at == ArtAt.Nowhere) 0f else 1f
         hollow = hollowTarget(art)
         saved = savedTarget(art)
-        mark = markTarget(art)
-        squeeze = squeezeTarget(art)
         wave = waveTarget(art)
     }
 
-    fun settled(art: GroundArt): Boolean = size == Size.Zero || place == target(art) && lines == 0f && hollow == hollowTarget(art) &&
-        saved == savedTarget(art) && mark == markTarget(art) && squeeze == squeezeTarget(art) &&
+    fun settled(art: GroundArt): Boolean = size == Size.Zero || place == target(art) && lines == 0f && hollow == hollowTarget(art) && saved == savedTarget(art) &&
         header == (if (art.at == ArtAt.Library) 1f else if (art.at == ArtAt.Connect) 0f else header) && shown == (if (art.at == ArtAt.Nowhere) 0f else 1f) && (wave.isNaN() || wave == waveTarget(art))
 }
 
@@ -343,7 +301,6 @@ internal fun GroundArtLayer(art: GroundArt, modifier: Modifier = Modifier) {
     // A wallpaper's container colour can be as strong as a button's, too much for a shape this big.
     val live = lerp(ground, colors.primaryContainer, SHAPE_INK)
     val kept = lerp(live, colors.primary, SAVED_INK)
-    val arrow = lerp(live, colors.primary, ARROW_INK)
     val fade = remember(ground) { Brush.verticalGradient(listOf(ground.copy(alpha = 0f), ground)) }
     LifecycleStartEffect(art) {
         art.touched(SystemClock.uptimeMillis())
@@ -356,9 +313,7 @@ internal fun GroundArtLayer(art: GroundArt, modifier: Modifier = Modifier) {
         // Library is where Muon is left open, so there it turns only while it can be seen, and not on battery saver.
         fun resting() = art.at != ArtAt.Connect && motion.settled(art) &&
             (art.at == ArtAt.Nowhere || art.covered || art.fold() >= 1f || power?.isPowerSaveMode == true ||
-                (!art.awake || art.away) && motion.energy == 0f) &&
-            // Never halfway into its line.
-            (motion.mark == 0f || motion.energy == 0f || arrowDip(motion.seconds) == 0f)
+                (!art.awake || art.away) && motion.energy == 0f)
         while (true) {
             snapshotFlow { resting() }.first { !it }
             var last = withFrameNanos { it }
@@ -381,14 +336,14 @@ internal fun GroundArtLayer(art: GroundArt, modifier: Modifier = Modifier) {
             motion.size = size
             motion.unit = minOf(size.width, HEADER_ART_WIDTH.toPx())
             if (!animate || motion.place == null) motion.settle(art)
+            val fill = lerp(live, kept, motion.saved)
             val folded = motion.header * art.fold().coerceIn(0f, 1f)
             val ink = motion.shown * (1f - folded)
-            val fill = lerp(live, kept, motion.saved)
-            val place = foldedPlace(motion.place ?: return@drawBehind, folded, motion.unit).let { it.copy(radius = it.radius * (1f - 0.05f * motion.squeeze)) }
+            val place = foldedPlace(motion.place ?: return@drawBehind, folded, motion.unit)
             if (ink > 0f && place.radius > 0f) {
                 val linesOpacity = ink * (1f - 0.55f * motion.hollow)
                 val targetRadius = if (motion.header > 0f) HEADER_RADIUS_SHARE * motion.unit else place.radius
-                val exact = motion.header >= 1f && folded == 0f && motion.squeeze == 0f
+                val exact = motion.header >= 1f && folded == 0f
                 val strokePx = 1.5.dp.toPx()
                 if (linesOpacity > 0f) {
                     val drawLines: DrawScope.() -> Unit = {
@@ -427,7 +382,7 @@ internal fun GroundArtLayer(art: GroundArt, modifier: Modifier = Modifier) {
                     drawRect(ground, Offset(0f, top + band), Size(size.width, size.height - top - band), alpha = motion.header)
                 }
                 val lobes = artLobes(motion.seconds)
-                val shapeAngle = motion.seconds * SHAPE_TURN_DEG_PER_SEC + 50f * folded + SAVED_TURN_DEG * motion.saved
+                val shapeAngle = motion.seconds * SHAPE_TURN_DEG_PER_SEC + 50f * folded
                 if (motion.hollow < 1f) {
                     val shapeAlpha = ink * (1f - motion.hollow)
                     if (lobes == 1f || lobes == -1f) {
@@ -454,9 +409,6 @@ internal fun GroundArtLayer(art: GroundArt, modifier: Modifier = Modifier) {
                     }
                 }
             }
-            val mark = ink * motion.mark * motion.header
-            if (mark > 0f) drawMark(drawn, place, motion.unit * (1f - 0.05f * motion.squeeze), mark, motion.saved,
-                dip = arrowDip(motion.seconds) * motion.energy, lerp(arrow, colors.onBackground, motion.saved))
             if (!motion.wave.isNaN())
                 drawWave(drawn.wave, motion.wave - WAVE_ABOVE_TITLE.toPx(), motion.seconds, colors.surfaceContainerLow)
         })
@@ -473,28 +425,6 @@ private inline fun DrawScope.placed(at: ArtPlace, across: Float, degrees: Float,
         rotate(degrees, Offset(across / 2f, across / 2f))
         scale(across, across, Offset.Zero)
     }) { draw() }
-
-// The arrow falls away into its line as the check grows in its place.
-private fun DrawScope.drawMark(drawn: ArtShapes, at: ArtPlace, unit: Float, alpha: Float, saved: Float, dip: Float, color: Color) {
-    val going = (1f - saved * 2f).coerceIn(0f, 1f)
-    val coming = (saved * 2f - 1f).coerceIn(0f, 1f)
-    val stroke = Stroke(MARK_STROKE, cap = StrokeCap.Round, join = StrokeJoin.Round)
-    fun mark(path: Path, down: Float, size: Float, share: Float) {
-        if (share <= 0f) return
-        withTransform({
-            translate(at.x, at.y)
-            scale(unit * size, unit * size, Offset.Zero)
-            translate(0f, down)
-        }) { drawPath(path, color, alpha = alpha * share, style = stroke) }
-    }
-    mark(drawn.arrow, MARK_DIP * dip + 3f * MARK_DIP * (1f - going), 1f, going)
-    mark(drawn.arrowLine, MARK_DIP * 0.5f * dip.coerceAtLeast(0f), 1f, going)
-    mark(drawn.check, 0f, 0.4f + 0.6f * coming, coming)
-}
-
-// Shares of the width the header is drawn for, as the shape's own size is.
-private const val MARK_STROKE = 0.023f
-private const val MARK_DIP = 0.013f
 
 private val WAVE_ABOVE_TITLE = 34.dp
 private val WAVE_RISE = 16.dp
@@ -528,14 +458,6 @@ private class ArtShapes {
         lineTo(0f, 1f)
         close()
     }
-
-    // About the shape's middle, in [MARK_STROKE]'s unit.
-    val arrow = Path().apply {
-        moveTo(0f, -0.094f); lineTo(0f, 0.029f)
-        moveTo(-0.056f, -0.026f); lineTo(0f, 0.03f); lineTo(0.056f, -0.026f)
-    }
-    val arrowLine = Path().apply { moveTo(-0.087f, 0.095f); lineTo(0.087f, 0.095f) }
-    val check = Path().apply { moveTo(-0.067f, 0.003f); lineTo(-0.021f, 0.049f); lineTo(0.067f, -0.049f) }
 
     fun shape(lobes: Float): Path {
         if (lobes != filledLobes) {

@@ -70,7 +70,7 @@ internal class SavedActions(val play: (shown: List<SavedEntry>, SavedEntry) -> U
 @Composable
 internal fun OfflineLibrary(library: SavedLibraryState, settings: LibrarySettings, places: OfflinePlaces, art: GroundArt,
     titled: Boolean, note: OfflineNote?, saved: SavedSwitch?, current: String?, playing: () -> Boolean, ready: Boolean, cardUnavailable: Boolean,
-    actions: SavedActions, refresh: () -> Unit, reconnect: () -> Unit, open: String?, choose: (String?) -> Unit, backEnabled: Boolean, fromSearch: Boolean = false) {
+    actions: SavedActions, refresh: () -> Unit, reconnect: () -> Unit, open: String?, choose: (String?) -> Unit, backEnabled: Boolean, rise: MenuRise, fromSearch: Boolean = false) {
     val items = (library as? SavedLibraryState.Ready)?.items.orEmpty()
     val readable = library !is SavedLibraryState.Failed
     var groups by remember { mutableStateOf<SavedGroups?>(null) }
@@ -149,7 +149,7 @@ internal fun OfflineLibrary(library: SavedLibraryState, settings: LibrarySetting
     }
     // Held here, as the sheet lets go of it before its Play runs.
     val opened = details
-    SavedCopySheets(opened?.first, ready, readable, progress, actions.retryBlocker,
+    SavedCopySheets(opened?.first, rise, ready, readable, progress, actions.retryBlocker,
         places = { entry -> groups?.placesOf(entry, except = open, choose).orEmpty() }, dismiss = { details = null },
         play = { entry -> actions.play(opened?.second ?: listOf(entry), entry) }, remove = actions.remove, retry = { actions.retry(listOf(it)) })
 }
@@ -211,6 +211,8 @@ private fun SavedFilters(chosen: SavedFilter?, modifier: Modifier, choose: (Save
     Row(modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         SavedFilter.entries.forEach { one ->
             ToggleButton(checked = chosen == one, onCheckedChange = { choose(one.takeIf { on -> on != chosen }) },
+                colors = ToggleButtonDefaults.colors(containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer),
                 contentPadding = PaddingValues(horizontal = 14.dp)) { Text(one.label, maxLines = 1, softWrap = false) }
         }
     }

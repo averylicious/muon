@@ -38,7 +38,6 @@ internal fun SavedEntry.statusText(playing: Boolean?, progress: ActiveDownloadPr
     !complete -> "Incomplete · can't play"
     playing != null -> if (playing) "Playing" else "Paused"
     unfinishedSave -> "Save didn't finish"
-    ref.shelf == SavedShelf.Card -> "SD card"
     else -> null
 }
 

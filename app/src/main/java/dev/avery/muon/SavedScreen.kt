@@ -74,7 +74,7 @@ internal fun LazyListScope.savedNotices(library: SavedLibraryState, cardUnavaila
 
 /** A copy's details, and the question its Delete asks. [readable] is false when the list could not be read, so nothing is deleted. */
 @Composable
-internal fun SavedCopySheets(details: SavedEntry?, ready: Boolean, readable: Boolean,
+internal fun SavedCopySheets(details: SavedEntry?, rise: MenuRise, ready: Boolean, readable: Boolean,
     progress: Map<String, ActiveDownloadProgress>, retryBlocker: () -> String?, places: (SavedEntry) -> List<SongPlace>, dismiss: () -> Unit,
     play: (SavedEntry) -> Unit, remove: (SavedEntry) -> Unit, retry: (SavedEntry) -> Unit) {
     var confirm by remember { mutableStateOf<SavedEntry?>(null) }
@@ -85,16 +85,16 @@ internal fun SavedCopySheets(details: SavedEntry?, ready: Boolean, readable: Boo
             if (entry.canRetry && blocked == null) MenuAction("refresh", "Retry save", "From Tauon") { retry(entry) } else null,
             if (readable) MenuAction("delete", "Delete copy", "Frees ${songSize(entry.bytes)}") { confirm = entry } else null)
         SongSheet(entry.title(), entry.artistLine(), entry.coverUrl(), entry.displaySong?.coverSeed() ?: entry.ref.handle.hashCode(),
-            remember { MenuRise() }, dismiss, actions, remember(entry) { places(entry) }, about = { Kept(entry) },
+            rise, dismiss, actions, remember(entry) { places(entry) }, about = { Kept(entry) },
             alert = entry.saveTrouble(progress[entry.ref.requestId])?.let { what ->
                 { Notice("info", what, if (!entry.canRetry) null else blocked ?: if (entry.complete) "The cached copy still plays" else "Retry starts over from Tauon") }
             })
     }
     confirm?.let { entry ->
         val played = entry.ref.source == SavedSource.Played
-        val where = if (entry.ref.shelf == SavedShelf.Card) "SD card" else "phone"
+        val where = if (entry.ref.shelf == SavedShelf.Card) "the SD card" else "this phone"
         MuonDialog("delete", if (played) "Delete cached copy?" else "Delete download?",
-            "Deletes “${entry.title()}” from this $where. Your Tauon library isn't changed.", close = { confirm = null },
+            "Deletes “${entry.title()}” from $where. Your Tauon library isn't changed.", close = { confirm = null },
             confirm = "Delete", onConfirm = { confirm = null; remove(entry) }, other = "Cancel")
     }
 }
@@ -185,7 +185,6 @@ internal fun SavedRow(entry: SavedEntry, current: Boolean, playing: Boolean, rea
 private fun statusIcon(entry: SavedEntry, playing: Boolean?): String = when {
     !entry.complete || entry.stoppedAfterRestart -> if (entry.state != null && entry.complete) "info" else "download"
     playing != null -> if (playing) "pause" else "play"
-    entry.ref.shelf == SavedShelf.Card -> "sd-card"
     else -> "info"
 }
 
