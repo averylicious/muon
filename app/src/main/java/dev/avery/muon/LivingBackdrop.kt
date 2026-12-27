@@ -976,9 +976,9 @@ internal fun welcomeMorphs(): Array<Morph> = arrayOf(
 private const val SHAPE_BUMP_SQUEEZE = 0.02f
 private const val SHAPE_CIRCLE_BODY = 1
 private const val SHAPE_AA_FEATHER_PX = 0.55f
-private const val SHAPE_MESH_POINTS = 240
-private const val BIG_SHAPE_MESH_POINTS = 320
-private const val SHAPE_MAX_POINTS = 512
+private const val SHAPE_CURVE_TOLERANCE_PX = 0.1f
+// Stroke builds 4 vertices per contour point and drawVertices indices are signed 16-bit shorts.
+private const val SHAPE_MAX_POINTS = Short.MAX_VALUE / 4
 
 private val ShapeStrokeThin = 1.5.dp
 private val ShapeStrokeBold = 2.2.dp
@@ -1014,14 +1014,33 @@ internal class ShapeContourMesh {
     private var indexCountFor = -1
     private var indexForFill = false
 
-    fun sample(cubics: List<Cubic>, targetPoints: Int = SHAPE_MESH_POINTS) {
+    private fun cubicSegments(c: Cubic, invTol: Float): Int {
+        // Wang's bound: uniform t-steps stay within 3 / (4 * k^2) * max(|P0 - 2P1 + P2|, |P1 - 2P2 + P3|).
+        val ax = c.anchor0X - 2f * c.control0X + c.control1X
+        val ay = c.anchor0Y - 2f * c.control0Y + c.control1Y
+        val bx = c.control0X - 2f * c.control1X + c.anchor1X
+        val by = c.control0Y - 2f * c.control1Y + c.anchor1Y
+        val bound = max(hypot(ax, ay), hypot(bx, by))
+        return ceil(sqrt(0.75f * bound * invTol)).toInt().coerceAtLeast(1)
+    }
+
+    fun sample(cubics: List<Cubic>, sidePx: Float, maxErrorPx: Float = SHAPE_CURVE_TOLERANCE_PX) {
         if (cubics.isEmpty()) {
             count = 0
             starShaped = false
             return
         }
-        val segs = (targetPoints / cubics.size).coerceIn(3, 12)
-        val cap = minOf(cubics.size * segs, SHAPE_MAX_POINTS)
+        var invTol = sidePx.coerceAtLeast(1f) / maxErrorPx.coerceAtLeast(1e-3f)
+        var total = 0
+        for (i in cubics.indices) total += cubicSegments(cubics[i], invTol)
+        if (total > SHAPE_MAX_POINTS) {
+            // Raise tolerance uniformly so the whole closed loop stays inside 16-bit stroke indices.
+            val shrink = SHAPE_MAX_POINTS.toFloat() / total
+            invTol *= shrink * shrink * 0.9f
+            total = 0
+            for (i in cubics.indices) total += cubicSegments(cubics[i], invTol)
+        }
+        val cap = minOf(total, SHAPE_MAX_POINTS)
         if (px.size < cap) {
             px = FloatArray(cap)
             py = FloatArray(cap)
@@ -1029,9 +1048,12 @@ internal class ShapeContourMesh {
             ny = FloatArray(cap)
         }
         var n = 0
-        for (c in cubics) {
+        for (i in cubics.indices) {
+            val c = cubics[i]
+            val segs = cubicSegments(c, invTol)
+            val invSegs = 1f / segs
             for (s in 0 until segs) {
-                val t = s.toFloat() / segs
+                val t = s * invSegs
                 val u = 1f - t
                 val a = u * u * u
                 val b = 3f * u * u * t
@@ -1039,7 +1061,7 @@ internal class ShapeContourMesh {
                 val e = t * t * t
                 val x = a * c.anchor0X + b * c.control0X + d * c.control1X + e * c.anchor1X - 0.5f
                 val y = a * c.anchor0Y + b * c.control0Y + d * c.control1Y + e * c.anchor1Y - 0.5f
-                if (n > 0 && abs(x - px[n - 1]) < 1e-4f && abs(y - py[n - 1]) < 1e-4f) continue
+                if (n > 0 && abs(x - px[n - 1]) < 1e-5f && abs(y - py[n - 1]) < 1e-5f) continue
                 if (n < cap) {
                     px[n] = x
                     py[n] = y
@@ -1047,7 +1069,7 @@ internal class ShapeContourMesh {
                 }
             }
         }
-        while (n > 2 && abs(px[n - 1] - px[0]) < 1e-4f && abs(py[n - 1] - py[0]) < 1e-4f) n--
+        while (n > 2 && abs(px[n - 1] - px[0]) < 1e-5f && abs(py[n - 1] - py[0]) < 1e-5f) n--
         count = n
         if (n < 3) {
             starShaped = false
@@ -1284,6 +1306,7 @@ private fun LivingShapes(clock: BackdropClock, colors: ColorScheme, opacity: Flo
     val (morphs, field) = ready ?: return
     val meshes = remember { Array(morphs.size) { ShapeContourMesh() } }
     val built = remember { FloatArray(morphs.size) { -1f } }
+    val builtUnit = remember { FloatArray(1) { -1f } }
     val fallbackOutline = remember { Path() }
     val fallbackPlaced = remember { Path() }
     val fallbackMatrix = remember { Matrix() }
@@ -1304,6 +1327,10 @@ private fun LivingShapes(clock: BackdropClock, colors: ColorScheme, opacity: Flo
         val baseStrokePx = lerp(ShapeStrokeThin, ShapeStrokeBold, weight).toPx()
         val punchStrokePx = 0.5.dp.toPx()
         val unit = min(size.width, size.height)
+        if (unit != builtUnit[0]) {
+            builtUnit[0] = unit
+            built.fill(-1f)
+        }
         val focusCircleBrush = if (focusZone) {
             val c = tints[SHAPE_CIRCLE_BODY]
             val muted = c.copy(alpha = 0.34f)
@@ -1350,7 +1377,7 @@ private fun LivingShapes(clock: BackdropClock, colors: ColorScheme, opacity: Flo
                 val progress = (body.progress + flexDir * 0.08f * punch).coerceIn(0f, 1f)
                 val mesh = meshes[i]
                 if (progress != built[i]) {
-                    mesh.sample(morphs[i].asCubics(progress), SHAPE_MESH_POINTS)
+                    mesh.sample(morphs[i].asCubics(progress), 2f * body.radius * unit)
                     built[i] = progress
                 }
                 // With a shader on Paint, Skia modulates shader color by vertex color, so white RGB preserves exact gradient stops.
@@ -1395,7 +1422,8 @@ internal enum class Swell(val rest: Float, val height: Float, val driftSec: Floa
 
 private const val TIDE_KICK_LIFT = 0.010f
 private const val TIDE_ALPHA = 0.32f
-private const val TIDE_STEPS = 48
+// Keeps crest chord deviation <= 0.1 px on screens up to 3120 px tall.
+private const val TIDE_STEPS = 72
 
 /**
  * Where [swell]'s edge is at [x], 0..1 across, as a share of the screen's height from the top. Loud parts
@@ -1421,7 +1449,7 @@ internal fun BigShape(clock: BackdropClock, colors: ColorScheme, opacity: Float,
     val fallbackOutline = remember { Path() }
     val fallbackPlaced = remember { Path() }
     val fallbackMatrix = remember { Matrix() }
-    val built = remember { FloatArray(1) { -1f } }
+    val built = remember { FloatArray(2) { -1f } }
     val fill = colors.primaryContainer
     val fillRgb = remember(fill) { fill.toArgb() and 0x00FFFFFF }
     Spacer(Modifier.fillMaxSize().drawBehind {
@@ -1429,9 +1457,11 @@ internal fun BigShape(clock: BackdropClock, colors: ColorScheme, opacity: Float,
         val punch = clock.beat
         val drift = 0.5f - 0.5f * cos(2f * PI.toFloat() * phase / BIG_SHAPE_MORPH_CYCLE_SEC)
         val progress = (drift + BIG_SHAPE_KICK_MORPH * punch * (if (drift < 0.5f) 1f else -1f)).coerceIn(0f, 1f)
-        if (progress != built[0]) {
-            mesh.sample(shape.asCubics(progress), BIG_SHAPE_MESH_POINTS)
+        val maxSide = size.width * 1.3f * (1f + BIG_SHAPE_KICK_SWELL)
+        if (progress != built[0] || maxSide != built[1]) {
+            mesh.sample(shape.asCubics(progress), maxSide)
             built[0] = progress
+            built[1] = maxSide
         }
         val side = size.width * 1.3f * (1f + BIG_SHAPE_KICK_SWELL * punch)
         val cx = size.width * 0.92f
