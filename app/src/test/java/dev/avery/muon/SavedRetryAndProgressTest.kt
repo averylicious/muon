@@ -127,8 +127,11 @@ class SavedRetryAndProgressTest {
         assertEquals(" 1 song changed in Tauon and wasn't retried.", retrySkippedText(1))
         assertEquals(" 2 songs changed in Tauon and weren't retried.", retrySkippedText(2))
         assertEquals("This song changed in Tauon, so it wasn't retried. Save it again from your library.", retryChangedMessage(1))
-        assertEquals("Queued one saved copy. It's in On this device. 1 song changed in Tauon and wasn't retried.",
-            saveQueuedMessage(1) + retrySkippedText(1))
+        assertEquals("Saving “Two Suns”. 1 song changed in Tauon and wasn't retried.", saveResultMessage(1, 0, "Two Suns", retrySkippedText(1)))
+        assertEquals("Saving 3 songs. 2 were already saved. 1 song changed in Tauon and wasn't retried.",
+            saveResultMessage(3, 2, "Two Suns", retrySkippedText(1)))
+        assertEquals("Saving “Two Suns”", saveResultMessage(1, 0, "Two Suns"))
+        assertEquals("That song is already saved.", saveResultMessage(0, 1, ""))
     }
 
     @Test fun batchCountsAcceptedRequestsUntilEachSettles() {

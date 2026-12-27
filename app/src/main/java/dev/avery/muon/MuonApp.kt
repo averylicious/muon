@@ -366,6 +366,20 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
             if (now && !was && model.address.isNotBlank()) model.connect()
             onPauseOrDispose { }
         }
+        LaunchedEffect(lifecycle) {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                OfflineStore.notices.collect { said ->
+                    scope.launch {
+                        // Only a save replaces the line before it; the others wait their turn, as each says something else.
+                        val result = if (said.undo != null) queueNotices.show(said.text, "Undo")
+                            else snackbar.showSnackbar(said.text, "Settings".takeIf { said.toSettings }, duration = SnackbarDuration.Long)
+                        if (result != SnackbarResult.ActionPerformed) return@launch
+                        said.undo?.invoke()
+                        if (said.toSettings) { playerOpen = false; tab = Tab.Settings }
+                    }
+                }
+            }
+        }
         // Said once per limit: nothing is lost, since the oldest songs make room, but a bigger limit keeps more.
         val cacheIsFull = cacheFull(PlayedCacheState.used, PlayedCacheState.limit)
         LaunchedEffect(cacheIsFull) {
@@ -1195,7 +1209,9 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                     lyricsBody = { LyricsScreen(song.item, embedded = true, position = position, playing = playback.ui.moving, seek = { player?.seekTo(it) },
                         look = if (appearance.playerLab.new) appearance.playerLab.opened else openLyrics(LyricsLook.Blur)) { playerView = PlayerView.Cover } },
                     queueBody = { QueueScreen(player, revision, playback.ui.moving, embedded = true,
-                        swipePlaysNext = appearance.playerLab.new && appearance.playerLab.swipePlaysNext) { playerView = PlayerView.Cover } })
+                        swipePlaysNext = appearance.playerLab.new && appearance.playerLab.swipePlaysNext,
+                        places = { track -> SongPlaces(model.endpoint, songAlbum(track, albums), songArtists(track, artists),
+                            goToAlbum = { playerOpen = false; goToAlbum(it) }, goToArtist = { playerOpen = false; goToArtist(it) }) }) { playerView = PlayerView.Cover } })
             }
             if (backdropLab && playerShown) NowPlayingLabSheet(appearance, playback.ui.playing,
                 togglePlay = { if (playback.ui.playing) player?.pause() else player?.play() }, dismiss = { backdropLab = false })

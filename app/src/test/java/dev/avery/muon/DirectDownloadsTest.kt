@@ -20,6 +20,9 @@ import androidx.media3.exoplayer.offline.Downloader
 import androidx.media3.exoplayer.offline.DownloaderFactory
 import androidx.media3.exoplayer.offline.WritableDownloadIndex
 import androidx.media3.exoplayer.scheduler.Requirements
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -142,7 +145,7 @@ class DirectDownloadsTest {
     @Test fun savingOneSongAndAnAlbumListsSeparateCopiesWithOwnIdsCoversAndLyrics() {
         OfflineStore.add(app, endpoint, listOf(track(1)))
         awaitAll()
-        assertEquals("Queued one saved copy. It's in On this device.", ShadowToast.getTextOfLatestToast())
+        assertEquals("Saving “${track(1).title}”", ShadowToast.getTextOfLatestToast())
         val started = drainStartedServices()
         assertTrue(started.isNotEmpty())
         assertTrue(started.all { it.action == DownloadService.ACTION_INIT })
@@ -166,6 +169,25 @@ class DirectDownloadsTest {
         assertTrue(SaveBatches.batch?.justFinished == true)
     }
 
+    @Test fun undoTakesBackOnlyTheSaveItCameWithAndMuonSaysItWhileOnScreen() {
+        OfflineStore.add(app, endpoint, listOf(track(1)))
+        awaitAll()
+        val before = OfflineStore.savedEntries(app).map { it.ref }
+        val toasts = ShadowToast.shownToastCount()
+        val heard = ArrayList<StoreNotice>()
+        val screen = CoroutineScope(Dispatchers.Unconfined).launch { OfflineStore.notices.collect { heard += it } }
+        try {
+            OfflineStore.add(app, endpoint, listOf(track(1), track(2), track(3)))
+            awaitAll()
+            assertEquals("Saving 2 songs. 1 was already saved.", heard.single().text)
+            assertEquals(toasts, ShadowToast.shownToastCount())
+            assertEquals(3, OfflineStore.savedEntries(app).size)
+            requireNotNull(heard.single().undo)()
+            awaitAll()
+            assertEquals(before, OfflineStore.savedEntries(app).map { it.ref })
+        } finally { screen.cancel() }
+    }
+
     @Test fun coversAndLyricsAreAskedForOnceTheSongIsHere() {
         val hold = CountDownLatch(1)
         holdDownload = hold
@@ -186,7 +208,7 @@ class DirectDownloadsTest {
         OfflineStore.add(app, endpoint, library, batchKey = "playlist:all")
         awaitSaver()
         shadowOf(Looper.getMainLooper()).idle()
-        assertEquals("Queued $total saved copies. They're in On this device.", ShadowToast.getTextOfLatestToast())
+        assertEquals("Saving $total songs", ShadowToast.getTextOfLatestToast())
         assertEquals(total, SaveBatches.batch?.totalCount)
 
         awaitSettledLong(phone.manager, 60)

@@ -78,7 +78,7 @@ private fun queueSnapshot(player: Player, revision: Int): QueueSnapshot {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun QueueScreen(player: MediaController?, revision: () -> Int, sounding: Boolean, embedded: Boolean = false,
-    swipePlaysNext: Boolean = false, back: () -> Unit) {
+    swipePlaysNext: Boolean = false, places: (TauonTrack) -> SongPlaces? = { null }, back: () -> Unit) {
     val rev = revision()
     val snapshot = remember(player, rev) { player?.let { queueSnapshot(it, rev) } ?: QueueSnapshot(null, emptyList()) }
     val snackbar = remember { SnackbarHostState() }
@@ -88,6 +88,7 @@ internal fun QueueScreen(player: MediaController?, revision: () -> Int, sounding
     val more = LocalMenuIcon.current ?: painterResource(iconRes("more"))
     val icons = remember(dragHandle, more) { QueueRowIcons(dragHandle, more) }
     val currentPlayer by rememberUpdatedState(player)
+    var opened by remember { mutableStateOf<QueueEntry?>(null) }
     val colors = MaterialTheme.colorScheme
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
     val editable = player?.isCommandAvailable(Player.COMMAND_CHANGE_MEDIA_ITEMS) == true
@@ -205,6 +206,11 @@ internal fun QueueScreen(player: MediaController?, revision: () -> Int, sounding
         }
     }
 
+    fun play(entry: QueueEntry) {
+        val p = player ?: return
+        if (queueEntryCurrent(p, snapshot.stamp, revision(), entry.index, entry.item)) { p.seekToDefaultPosition(entry.index); p.play() }
+    }
+
     /** Moves the song to just after the one playing. Only in the list's own order, where that place is one index. */
     fun playNext(entry: QueueEntry) {
         val p = player ?: return
@@ -314,15 +320,10 @@ internal fun QueueScreen(player: MediaController?, revision: () -> Int, sounding
                     val dragBy by rememberUpdatedState { dy: Float -> dragOffset += dy; settleSwaps() }
                     val endDrag by rememberUpdatedState { drop() }
                     UpNextQueueRow(entry.item, icons, shape = shape, held = held,
-                        play = {
-                            val p = player
-                            if (p != null && queueEntryCurrent(p, snapshot.stamp, revision(), entry.index, entry.item)) {
-                                p.seekToDefaultPosition(entry.index); p.play()
-                            }
-                        },
+                        play = { play(entry) }, more = { opened = entry },
                         // Swiping and dragging mean nothing to a screen reader; both stay one action away.
                         remove = if (editable) ({ remove(entry) }) else null,
-                        playNext = if (swipePlaysNext && reorderable && position > 0) ({ playNext(entry) }) else null,
+                        playNext = if (reorderable && position > 0) ({ playNext(entry) }) else null,
                         moveUp = if (reorderable && position > 0) ({ step(entry, -1) }) else null,
                         moveDown = if (reorderable && position < snapshot.upNext.size - 1) ({ step(entry, 1) }) else null,
                         handle = if (!reorderable) null else Modifier.pointerInput(entry.key) {
@@ -350,6 +351,17 @@ internal fun QueueScreen(player: MediaController?, revision: () -> Int, sounding
                     modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp))
             }
         }
+    }
+    opened?.let { entry ->
+        val meta = entry.item.mediaMetadata
+        val at = snapshot.upNext.indexOfFirst { it.key == entry.key }
+        val actions = listOfNotNull(
+            MenuAction("play", "Play", meta.durationMs?.takeIf { it > 0 }?.let(::formatTime), leads = true) { play(entry) },
+            if (reorderable && at > 0) MenuAction("play-next", "Play next") { playNext(entry) } else null,
+            MenuAction("delete", "Remove from queue") { remove(entry) })
+        val track = remember(entry) { meta.extras?.getByteArray(SONG_EXTRA)?.let(::decodeSong) }
+        SongSheet(meta.title?.toString().orEmpty(), meta.artist?.toString().orEmpty(), meta.artworkUri?.toString(), entry.item.coverSeed(),
+            remember { MenuRise() }, dismiss = { opened = null }, actions, places = track?.let(places))
     }
 }
 
@@ -395,7 +407,7 @@ private fun NowPlayingQueueRow(item: MediaItem, sounding: Boolean) {
  * They follow [held], not the handle's gesture, so a drag the queue ends for any reason drops the row too.
  */
 @Composable
-private fun UpNextQueueRow(item: MediaItem, icons: QueueRowIcons, shape: Shape, held: Boolean, play: () -> Unit,
+private fun UpNextQueueRow(item: MediaItem, icons: QueueRowIcons, shape: Shape, held: Boolean, play: () -> Unit, more: () -> Unit,
     remove: (() -> Unit)?, playNext: (() -> Unit)?, moveUp: (() -> Unit)?, moveDown: (() -> Unit)?, handle: Modifier?) {
     val colors = MaterialTheme.colorScheme
     val meta = item.mediaMetadata
@@ -448,20 +460,9 @@ private fun UpNextQueueRow(item: MediaItem, icons: QueueRowIcons, shape: Shape, 
         trailingContent = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 QueueDuration(meta.durationMs, LocalContentColor.current)
-                if (remove != null) {
-                    var menu by remember { mutableStateOf(false) }
-                    Box {
-                        IconButton(onClick = { menu = true }, modifier = Modifier.size(48.dp).semantics {
-                            contentDescription = "More options for $title"
-                        }) { Icon(icons.more, contentDescription = null, Modifier.size(24.dp)) }
-                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                            if (playNext != null) DropdownMenuItem(text = { Text("Play next") }, leadingIcon = { MuonIcon("play-next") },
-                                onClick = { menu = false; playNext() })
-                            DropdownMenuItem(text = { Text("Remove from queue") }, leadingIcon = { MuonIcon("delete") },
-                                onClick = { menu = false; remove() })
-                        }
-                    }
-                }
+                if (remove != null) IconButton(onClick = more, modifier = Modifier.size(48.dp).semantics {
+                    contentDescription = "More options for $title"
+                }) { Icon(icons.more, contentDescription = null, Modifier.size(24.dp)) }
             }
         },
     ) {
