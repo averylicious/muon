@@ -41,4 +41,4 @@ Each feature file has an H1, one paragraph on what the user sees (ending with th
 
 ## Not mapped yet
 
-- **Dialogs that need a fault:** `Loudness tags missing` (`MuonApp.kt`) and `Playback error details` (`NowPlayingScreen.kt`).
+- **Dialogs that need a fault:** `Loudness tags missing` (`MuonApp.kt`), and the one `Details` opens from the note in Now Playing when a song can't play (`NowPlayingScreen.kt`): the raw error, `Copy` and `Retry`.

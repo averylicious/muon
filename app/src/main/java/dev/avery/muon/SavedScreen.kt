@@ -223,13 +223,9 @@ internal fun SavedCopySheets(details: SavedEntry?, current: String?, playing: ()
     confirm?.let { entry ->
         val played = entry.ref.source == SavedSource.Played
         val where = if (entry.ref.shelf == SavedShelf.Card) "SD card" else "phone"
-        AlertDialog(onDismissRequest = { confirm = null },
-            title = { Text(if (played) "Delete cached copy?" else "Delete download?") },
-            text = {
-                Text("Deletes “${entry.title()}” from this $where. Your Tauon library isn't changed.")
-            },
-            confirmButton = { TextButton(onClick = { confirm = null; remove(entry) }) { Text("Delete") } },
-            dismissButton = { TextButton(onClick = { confirm = null }) { Text("Cancel") } })
+        MuonDialog("delete", if (played) "Delete cached copy?" else "Delete download?",
+            "Deletes “${entry.title()}” from this $where. Your Tauon library isn't changed.", close = { confirm = null },
+            confirm = "Delete", onConfirm = { confirm = null; remove(entry) }, other = "Cancel")
     }
 }
 

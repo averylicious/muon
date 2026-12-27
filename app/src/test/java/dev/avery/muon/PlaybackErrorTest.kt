@@ -41,7 +41,7 @@ class PlaybackErrorTest {
         )
         val net = playbackErrorInfo(timeout)
         assertEquals(PlaybackErrorKind.Network, net.kind)
-        assertEquals("Can't reach Tauon", net.title)
+        assertEquals(TAUON_AWAY, net.title)
         assertTrue(net.supporting.orEmpty().isNotBlank())
         assertTrue(net.details.contains("ERROR_CODE_IO_NETWORK_CONNECTION_FAILED"))
         assertFalse(net.title.contains("SocketTimeoutException"))
@@ -68,7 +68,7 @@ class PlaybackErrorTest {
     @Test fun bannerHoldsVisibleErrorForFourSecondsThenShowsRecoveredAndAutoDismisses() {
         var now = 10_000L
         val tracker = PlaybackBannerTracker { now }
-        val info = PlaybackErrorInfo(PlaybackErrorKind.Network, "Can't reach Tauon", "Your computer may be asleep.", "raw")
+        val info = PlaybackErrorInfo(PlaybackErrorKind.Network, TAUON_AWAY, "Your computer may be asleep.", "raw")
 
         assertEquals(PlaybackBannerState.Error(info, 10_000L), tracker.onPlayerError(info, nowPlayingVisible = true))
         now = 11_200L
@@ -94,7 +94,7 @@ class PlaybackErrorTest {
     @Test fun recoveryBeforeErrorWasShownOnNowPlayingNeverFlashesABanner() {
         var now = 5_000L
         val tracker = PlaybackBannerTracker { now }
-        val info = PlaybackErrorInfo(PlaybackErrorKind.Network, "Can't reach Tauon", null, "raw")
+        val info = PlaybackErrorInfo(PlaybackErrorKind.Network, TAUON_AWAY, null, "raw")
 
         assertEquals(PlaybackBannerState.Hidden, tracker.onPlayerError(info, nowPlayingVisible = false))
         now = 6_000L

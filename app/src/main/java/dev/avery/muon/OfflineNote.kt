@@ -21,6 +21,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -34,7 +35,7 @@ internal enum class OfflineStep { Away, Asking, NoAccess }
 internal class OfflineNote(val step: OfflineStep, val text: String = "", val act: () -> Unit)
 
 /** [error] in the note's few words. Any other message says something the note can't, and stays whole. */
-internal fun offlineReason(error: String?): String = if (error == null || error == OFFLINE_NOTE) "Tauon isn't answering" else error
+internal fun offlineReason(error: String?): String = if (error == null || error == OFFLINE_NOTE) TAUON_AWAY else error
 
 /** A quiet line while Tauon is away, a short pill while it is asked, and a card once only the user can help. */
 @Composable
@@ -47,10 +48,7 @@ internal fun OfflineNoteRow(note: OfflineNote, modifier: Modifier = Modifier) {
         AnimatedContent(note, Modifier.drawBehind {
             val corner = CornerRadius(26.dp.toPx())
             drawRoundRect(fill, cornerRadius = corner)
-            val line = 1.5.dp.toPx()
-            // Dashed as the big shape is while Tauon is away.
-            if (dashes > 0f) drawRoundRect(rim, Offset(line / 2f, line / 2f), Size(size.width - line, size.height - line), corner, alpha = dashes,
-                style = Stroke(line, pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 5.dp.toPx()))))
+            if (dashes > 0f) dashedRim(rim, corner, dashes)
         }, contentKey = { it.step }, transitionSpec = {
             fadeIn(motionMedium()) togetherWith fadeOut(motionShort()) using SizeTransform(clip = false) { _, _ -> motionSpatialFull() }
         }, label = "offline note") { shown ->
@@ -82,7 +80,14 @@ internal fun OfflineNoteRow(note: OfflineNote, modifier: Modifier = Modifier) {
     }
 }
 
-private fun Modifier.announced(): Modifier = semantics { liveRegion = LiveRegionMode.Polite }
+/** Dashed as the big shape is while Tauon is away. */
+internal fun DrawScope.dashedRim(color: Color, corner: CornerRadius, alpha: Float = 1f) {
+    val line = 1.5.dp.toPx()
+    drawRoundRect(color, Offset(line / 2f, line / 2f), Size(size.width - line, size.height - line), corner, alpha = alpha,
+        style = Stroke(line, pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 5.dp.toPx()))))
+}
+
+internal fun Modifier.announced(): Modifier = semantics { liveRegion = LiveRegionMode.Polite }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable

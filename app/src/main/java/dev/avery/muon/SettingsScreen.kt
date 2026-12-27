@@ -81,21 +81,17 @@ internal fun SettingsScreen(model: LibraryModel, appearance: AppearanceSettings,
             PrivacyNote()
         }
     }
-    if (confirmClear) AlertDialog(onDismissRequest = { confirmClear = false },
-        title = { Text("Clear all downloads?") },
-        text = { Text("Deletes every download on this device. Your Tauon library isn't changed.") },
-        confirmButton = { TextButton(onClick = { confirmClear = false; OfflineStore.removeAll(context) }) { Text("Clear") } },
-        dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } })
-    if (confirmClearPlayed) AlertDialog(onDismissRequest = { confirmClearPlayed = false },
-        title = { Text("Clear played-song cache?") },
-        text = { Text("Deletes ${formatBytes(PlayedCacheState.used)} of songs cached while listening. Your Tauon library isn't changed.") },
-        confirmButton = { TextButton(onClick = { confirmClearPlayed = false; OfflineStore.clearPlayed(context) }) { Text("Clear") } },
-        dismissButton = { TextButton(onClick = { confirmClearPlayed = false }) { Text("Cancel") } })
+    if (confirmClear) MuonDialog("delete", "Clear all downloads?",
+        "Deletes every download on this device. Your Tauon library isn't changed.", close = { confirmClear = false },
+        confirm = "Clear", onConfirm = { confirmClear = false; OfflineStore.removeAll(context) }, other = "Cancel")
+    if (confirmClearPlayed) MuonDialog("delete", "Clear played-song cache?",
+        "Deletes ${formatBytes(PlayedCacheState.used)} of songs cached while listening. Your Tauon library isn't changed.",
+        close = { confirmClearPlayed = false },
+        confirm = "Clear", onConfirm = { confirmClearPlayed = false; OfflineStore.clearPlayed(context) }, other = "Cancel")
     if (showLicenses) LicensesSheet { showLicenses = false }
-    if (confirmDisconnect) DisconnectDialog(model.address, dismiss = { confirmDisconnect = false }) {
-        confirmDisconnect = false
-        disconnect()
-    }
+    if (confirmDisconnect) MuonDialog("desktop-off", "Disconnect from Tauon?",
+        "Stops playback and forgets ${model.address.removePrefix("http://")}.", close = { confirmDisconnect = false },
+        confirm = "Disconnect", onConfirm = { confirmDisconnect = false; disconnect() }, other = "Cancel")
 }
 
 private val FoldSpacing = 3.dp
@@ -202,11 +198,9 @@ private fun SmootherBackdropRow(appearance: AppearanceSettings) {
             trailing = { Switch(checked = on, onCheckedChange = null, enabled = usable) },
             toggled = on, onToggle = { if (it) asking = true else appearance.chooseSmootherBackdrop(false) })
     }
-    if (asking) AlertDialog(onDismissRequest = { asking = false },
-        title = { Text("Use smoother backdrop?") },
-        text = { Text("The backdrop moves more smoothly, but drains the battery faster while Now Playing is open.") },
-        confirmButton = { TextButton(onClick = { asking = false; appearance.chooseSmootherBackdrop(true) }) { Text("Turn on") } },
-        dismissButton = { TextButton(onClick = { asking = false }) { Text("Keep off") } })
+    if (asking) MuonDialog("motion", "Use smoother backdrop?",
+        "The backdrop moves more smoothly, but drains the battery faster while Now Playing is open.", close = { asking = false },
+        confirm = "Turn on", onConfirm = { asking = false; appearance.chooseSmootherBackdrop(true) }, other = "Keep off")
 }
 
 @Composable
@@ -500,19 +494,6 @@ private fun ConnectedBadge(offline: Boolean = false) {
             Text(if (offline) "Offline" else "Connected", style = MaterialTheme.typography.labelLarge)
         }
     }
-}
-
-@Composable
-private fun DisconnectDialog(address: String, dismiss: () -> Unit, confirm: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = dismiss,
-        title = { Text("Disconnect from Tauon?") },
-        text = { Text("Stops playback and forgets ${address.removePrefix("http://")}.") },
-        confirmButton = {
-            TextButton(onClick = confirm) { Text("Disconnect", color = MaterialTheme.colorScheme.error) }
-        },
-        dismissButton = { TextButton(onClick = dismiss) { Text("Cancel") } },
-    )
 }
 
 @Composable
