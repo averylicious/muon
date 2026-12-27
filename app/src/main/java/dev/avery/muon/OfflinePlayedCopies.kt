@@ -107,7 +107,6 @@ internal fun admitSavedRef(context: Context, ref: SavedRef): Boolean = runCatchi
         SavedSource.Played -> store.phone.audio.contains(ref.key)
         SavedSource.Download -> {
             val shelf = (if (ref.shelf == SavedShelf.Card) store.card else store.phone) ?: return@runCatching false
-            if (!shelf.available()) return@runCatching false
             val download = shelf.manager.downloadIndex.getDownload(ref.requestId) ?: return@runCatching false
             download.state != Download.STATE_REMOVING &&
                 (download.request.customCacheKey ?: download.request.uri.toString()) == ref.key
