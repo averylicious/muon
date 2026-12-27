@@ -22,7 +22,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -50,6 +49,8 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -118,18 +119,25 @@ private fun SavedToggle(saved: SavedSwitch) {
     }
 }
 
-// Under the greeting: where the music comes from, and a tap for the other.
+// Under the greeting: where the music comes from, and a tap for the other. The words below it leave no room for Material's
+// 48 dp around a button, which a touch still gets.
 @Composable
 private fun SavedLine(saved: SavedSwitch, subtitle: String?) {
     val haptics = LocalHapticFeedback.current
-    Row(Modifier.clip(RoundedCornerShape(8.dp)).toggleable(saved.on, role = Role.Switch) {
-        haptics.performHapticFeedback(if (it) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff)
-        saved.flip()
-    }.semantics { contentDescription = SAVED_SWITCH_LABEL }, verticalAlignment = Alignment.CenterVertically) {
-        MuonIcon(if (saved.on) "download" else "desktop", Modifier.size(18.dp))
-        Text(if (saved.on) subtitle.orEmpty() else "From Tauon", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium,
-            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 7.dp, end = 5.dp).weight(1f, fill = false))
-        MuonIcon("swap", Modifier.size(16.dp))
+    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
+        FilledTonalButton(onClick = {
+            haptics.performHapticFeedback(if (saved.on) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn)
+            saved.flip()
+        }, contentPadding = PaddingValues(start = 12.dp, end = 10.dp), modifier = Modifier.padding(top = 4.dp).heightIn(min = 34.dp).semantics {
+            contentDescription = SAVED_SWITCH_LABEL
+            role = Role.Switch
+            toggleableState = ToggleableState(saved.on)
+        }) {
+            MuonIcon(if (saved.on) "download" else "desktop", Modifier.size(18.dp))
+            Text(if (saved.on) subtitle.orEmpty() else "From Tauon", maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(start = 7.dp, end = 5.dp).weight(1f, fill = false))
+            MuonIcon("swap", Modifier.size(16.dp))
+        }
     }
 }
 

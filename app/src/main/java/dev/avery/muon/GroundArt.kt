@@ -65,8 +65,6 @@ private const val SHAPE_CYCLE_SEC = 26f
 private const val LINE_STEP_SEC = 2.4f
 private const val WAVE_CROSS_SEC = 19f
 private const val SHAPE_INK = 0.65f
-// How much stronger the shape gets over saved songs. The status bar's icons stand on it, so not a button's full color.
-private const val SAVED_INK = 0.34f
 // How quickly the shape and the wave close in on a new place: most of the way in half a second.
 private const val ART_GLIDE_PER_SEC = 5f
 private const val ART_FADE_SPEED = 2.5f
@@ -192,8 +190,6 @@ internal class GroundArt {
     var covered by mutableStateOf(false)
     /** Tauon can't be reached: the shape is only a dashed outline, and still. */
     var away by mutableStateOf(false)
-    /** The Library shows only saved songs. */
-    var saved by mutableStateOf(false)
     /** [BarLook.bounce], for the way from Connect into the header, which moves as the tabs' droplet does. */
     var bounce by mutableFloatStateOf(BarLook().bounce)
     /** Someone is there to see it. [doze] ends this once the screen has not been touched for a while. */
@@ -218,8 +214,6 @@ private class ArtMotion {
     var shown = 0f
     /** 0 is the filled shape and 1 its dashed outline. */
     var hollow = 0f
-    /** 0 is Tauon and 1 saved songs. */
-    var saved = 0f
     /** How fast it turns, 1 at full speed. */
     var energy = 1f
     private var at = ArtAt.Connect
@@ -238,8 +232,6 @@ private class ArtMotion {
 
     private fun hollowTarget(art: GroundArt) = if (art.away && art.at != ArtAt.Connect) 1f else 0f
 
-    private fun savedTarget(art: GroundArt) = if (art.saved && !art.away) 1f else 0f
-
     // Off Connect, down past the bottom edge.
     private fun waveTarget(art: GroundArt) = if (art.at == ArtAt.Connect) art.titleTop else size.height * 1.1f
 
@@ -248,7 +240,6 @@ private class ArtMotion {
         seconds += dt * energy
         lines = stepLines(lines, art.at == ArtAt.Connect && art.step.waiting && art.loaded == null, dt)
         hollow = artGlide(hollow, hollowTarget(art), dt * ART_FADE_SPEED, near = 0.004f)
-        saved = artGlide(saved, savedTarget(art), dt * ART_FADE_SPEED, near = 0.004f)
         val to = target(art) ?: return
         if (at == ArtAt.Connect && art.at == ArtAt.Library && shown > 0f && header < 1f) { arriving = 0f; leftPlace = place; leftWave = wave }
         at = art.at
@@ -278,11 +269,10 @@ private class ArtMotion {
         if (art.at != ArtAt.Nowhere) header = if (art.at == ArtAt.Library) 1f else 0f
         shown = if (art.at == ArtAt.Nowhere) 0f else 1f
         hollow = hollowTarget(art)
-        saved = savedTarget(art)
         wave = waveTarget(art)
     }
 
-    fun settled(art: GroundArt): Boolean = size == Size.Zero || place == target(art) && lines == 0f && hollow == hollowTarget(art) && saved == savedTarget(art) &&
+    fun settled(art: GroundArt): Boolean = size == Size.Zero || place == target(art) && lines == 0f && hollow == hollowTarget(art) &&
         header == (if (art.at == ArtAt.Library) 1f else if (art.at == ArtAt.Connect) 0f else header) && shown == (if (art.at == ArtAt.Nowhere) 0f else 1f) && (wave.isNaN() || wave == waveTarget(art))
 }
 
@@ -299,8 +289,7 @@ internal fun GroundArtLayer(art: GroundArt, modifier: Modifier = Modifier) {
     val motion = remember { ArtMotion() }
     val ground = colors.background
     // A wallpaper's container colour can be as strong as a button's, too much for a shape this big.
-    val live = lerp(ground, colors.primaryContainer, SHAPE_INK)
-    val kept = lerp(live, colors.primary, SAVED_INK)
+    val fill = lerp(ground, colors.primaryContainer, SHAPE_INK)
     val fade = remember(ground) { Brush.verticalGradient(listOf(ground.copy(alpha = 0f), ground)) }
     LifecycleStartEffect(art) {
         art.touched(SystemClock.uptimeMillis())
@@ -336,7 +325,6 @@ internal fun GroundArtLayer(art: GroundArt, modifier: Modifier = Modifier) {
             motion.size = size
             motion.unit = minOf(size.width, HEADER_ART_WIDTH.toPx())
             if (!animate || motion.place == null) motion.settle(art)
-            val fill = lerp(live, kept, motion.saved)
             val folded = motion.header * art.fold().coerceIn(0f, 1f)
             val ink = motion.shown * (1f - folded)
             val place = foldedPlace(motion.place ?: return@drawBehind, folded, motion.unit)

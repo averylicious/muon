@@ -21,7 +21,7 @@ Mini player, on every tab ── Now Playing ── Lyrics, Up next
 Any song ── song menu ── album page, artist page
 ```
 
-The line under the greeting switches the Library, and Search with it, to saved songs. While Tauon can't be reached, they show nothing else.
+The button under the greeting switches the Library, and Search with it, to saved songs. While Tauon can't be reached, they show nothing else.
 
 ## On every tab
 

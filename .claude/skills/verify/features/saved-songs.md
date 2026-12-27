@@ -1,10 +1,10 @@
 # Saved songs
 
-The Library can show only the songs kept on the phone: downloads and played songs still in the cache, each listed once (a finished download before a cached copy). The line under the greeting is the switch, and Search follows it. With Tauon unreachable the Library shows nothing else (`library-offline` in [library](library.md)), in the same view. It is drawn by `OfflineLibrary.kt` (views, filters, pages), `SavedScreen.kt` (rows, notices, a song's menu) and `OfflineSearch.kt`, with `LibraryScreen.kt` (the switch), `GroundArt.kt` (the shape, stronger over saved songs), `SavedLibrary.kt` (deduplication, filter, order), `SavedPresentation.kt`, `SavedRetry.kt` and `OfflineUi.kt` (saving progress).
+The Library can show only the songs kept on the phone: downloads and played songs still in the cache, each listed once (a finished download before a cached copy). The button under the greeting is the switch, and Search follows it. With Tauon unreachable the Library shows nothing else (`library-offline` in [library](library.md)), in the same view. It is drawn by `OfflineLibrary.kt` (views, filters, pages), `SavedScreen.kt` (rows, notices, a song's menu) and `OfflineSearch.kt`, with `LibraryScreen.kt` (the switch), `SavedLibrary.kt` (deduplication, filter, order), `SavedPresentation.kt`, `SavedRetry.kt` and `OfflineUi.kt` (saving progress).
 
 ## Sub-features
 
-- `saved-switch`: `desc=Saved songs`, `checked` over saved songs. It is the line under the greeting, `From Tauon` or `<n> songs saved`. Once the greeting has folded away it is a round button in the bar, outlined or filled. In a short window without a greeting it stands in the bar, or at the end of the views. It is gone while Tauon is away.
+- `saved-switch`: `desc=Saved songs`, `checked` over saved songs. It is the button under the greeting, `From Tauon` or `<n> songs saved`. Once the greeting has folded away it is a round button in the bar, outlined or filled. In a short window without a greeting it stands in the bar, or at the end of the views. It is gone while Tauon is away.
 - `saved-top`: `Your music,` `with you.`, and `Songs`, `Albums` and `Artists` only.
 - `saved-filter`: in Songs, `Downloads` and `Cached`. A tap keeps that kind only, and a second tap shows every song again.
 - `saved-order`: the order button and `desc=Shuffle all`, as in the live Songs, with the order they share.
@@ -15,7 +15,7 @@ The Library can show only the songs kept on the phone: downloads and played song
 
 ## How to get to it (user POV)
 
-- Library → tap `From Tauon` under the greeting. Tap the line again for Tauon's library.
+- Library → tap `From Tauon` under the greeting. Tap it again for Tauon's library.
 - Settings → Storage → `Saved songs`, or `Saved songs` among Search's shortcuts. Back returns there, to Tauon's library.
 - Tap **View** on the floating `Saving 3 of 12 · View` pill while a save runs.
 

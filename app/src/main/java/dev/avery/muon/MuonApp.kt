@@ -470,7 +470,6 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                 art.fold = if (onSearchTop) searchFold else libraryFold
                 art.bounce = appearance.barLook.bounce
                 art.away = model.offline && !asking
-                art.saved = savedChosen
                 art.covered = overlayOpen
             }
             // Connect's panel runs on under the gesture area, and stays put as the bars come in over it.
