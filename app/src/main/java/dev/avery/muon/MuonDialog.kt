@@ -13,12 +13,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 
 private val DIALOG_SHAPE = RoundedCornerShape(34.dp)
 private val BUTTON_PRESSED = RoundedCornerShape(14.dp)
 private val BUTTON_HEIGHT = 54.dp
+private val BUTTON_INSET = 12.dp
 
 /**
  * Material's alert dialog, with an icon and full buttons. Without [other] it only informs. [raw] is text to select, such as
@@ -64,26 +66,28 @@ private fun DialogButtons(confirm: String, onConfirm: () -> Unit, other: String?
         containerColor = if (dark) colors.secondaryContainer else colors.surfaceContainerLow,
         contentColor = if (dark) colors.onSecondaryContainer else colors.onSurface)
     val yes = @Composable { modifier: Modifier, shape: Shape ->
-        Button(onClick = onConfirm, shapes = ButtonDefaults.shapes(shape, BUTTON_PRESSED), contentPadding = PaddingValues(horizontal = 12.dp),
+        Button(onClick = onConfirm, shapes = ButtonDefaults.shapes(shape, BUTTON_PRESSED), contentPadding = PaddingValues(horizontal = BUTTON_INSET),
             modifier = modifier.heightIn(min = BUTTON_HEIGHT)) { Text(confirm, textAlign = TextAlign.Center) }
     }
     val no = @Composable { modifier: Modifier, shape: Shape ->
         FilledTonalButton(onClick = onOther, shapes = ButtonDefaults.shapes(shape, BUTTON_PRESSED), colors = otherColors,
-            contentPadding = PaddingValues(horizontal = 12.dp), modifier = modifier.heightIn(min = BUTTON_HEIGHT)) {
+            contentPadding = PaddingValues(horizontal = BUTTON_INSET), modifier = modifier.heightIn(min = BUTTON_HEIGHT)) {
             Text(other.orEmpty(), textAlign = TextAlign.Center)
         }
     }
     val whole = RoundedCornerShape(27.dp)
-    when {
-        other == null -> yes(Modifier.fillMaxWidth(), whole)
-        // Two words side by side would break in the middle.
-        LocalDensity.current.fontScale > 1.3f -> Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(GROUP_GAP)) {
-            yes(Modifier.fillMaxWidth(), whole)
-            no(Modifier.fillMaxWidth(), whole)
-        }
-        else -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(GROUP_GAP)) {
+    if (other == null) { yes(Modifier.fillMaxWidth(), whole); return }
+    val style = MaterialTheme.typography.labelLarge
+    val measurer = rememberTextMeasurer()
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val room = with(LocalDensity.current) { ((maxWidth - GROUP_GAP) / 2 - BUTTON_INSET * 2).roundToPx() }
+        // Half a dialog is too narrow for some words with large text or on a small screen, and they would break in the middle.
+        if (listOf(confirm, other).all { measurer.measure(it, style, maxLines = 1).size.width <= room }) Row(horizontalArrangement = Arrangement.spacedBy(GROUP_GAP)) {
             no(Modifier.weight(1f), RoundedCornerShape(topStart = 27.dp, bottomStart = 27.dp, topEnd = 9.dp, bottomEnd = 9.dp))
             yes(Modifier.weight(1f), RoundedCornerShape(topStart = 9.dp, bottomStart = 9.dp, topEnd = 27.dp, bottomEnd = 27.dp))
+        } else Column(verticalArrangement = Arrangement.spacedBy(GROUP_GAP)) {
+            yes(Modifier.fillMaxWidth(), whole)
+            no(Modifier.fillMaxWidth(), whole)
         }
     }
 }
