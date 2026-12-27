@@ -165,19 +165,19 @@ class AudioOnlyPlaybackTest {
         val parsingError = PlaybackException(
             "Source error", malformed, PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED
         )
-        assertEquals(UNREADABLE_AUDIO_FILE, playbackErrorMessage(parsingError))
+        assertEquals(UNREADABLE_AUDIO_FILE, playbackErrorInfo(parsingError).title)
         // Binder serialization turns ParserException into RemoteException; errorCode still maps cleanly.
         val roundTrippedParsing = PlaybackException.fromBundle(parsingError.toBundle())
-        assertEquals(UNREADABLE_AUDIO_FILE, playbackErrorMessage(roundTrippedParsing))
+        assertEquals(UNREADABLE_AUDIO_FILE, playbackErrorInfo(roundTrippedParsing).title)
 
         val loaderError = PlaybackException("Source error", oom, PlaybackException.ERROR_CODE_IO_UNSPECIFIED)
-        assertEquals(UNREADABLE_AUDIO_FILE, playbackErrorMessage(loaderError))
+        assertEquals(UNREADABLE_AUDIO_FILE, playbackErrorInfo(loaderError).title)
         val roundTrippedLoader = PlaybackException.fromBundle(loaderError.toBundle())
-        assertEquals(UNREADABLE_AUDIO_FILE, playbackErrorMessage(roundTrippedLoader))
+        assertEquals(UNREADABLE_AUDIO_FILE, playbackErrorInfo(roundTrippedLoader).title)
 
         val networkError = PlaybackException(
             "Source error", ConnectException("ECONNREFUSED"), PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED
         )
-        assertEquals("Can't reach Tauon", playbackErrorMessage(networkError))
+        assertEquals("Can't reach Tauon", playbackErrorInfo(networkError).title)
     }
 }

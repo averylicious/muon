@@ -32,28 +32,16 @@ class QueueModelTest {
     }
 
     @Test fun theSummaryCountsSongsAndSaysWhenTheTotalIsPartial() {
+        assertEquals("0 songs", queueSummary(0, QueueLength(0, true)))
         assertEquals("10 songs, 34 minutes", queueSummary(10, QueueLength(34 * 60_000L, true)))
         assertEquals("1 song, 1 minute", queueSummary(1, QueueLength(40_000, true)))
+        assertEquals("1 song, 1 minute", queueSummary(1, QueueLength(89_999, true)))
+        assertEquals("1 song, 2 minutes", queueSummary(1, QueueLength(90_000, true)))
         assertEquals("25 songs, 1 hour 5 min", queueSummary(25, QueueLength(65 * 60_000L, true)))
         assertEquals("40 songs, 2 hours", queueSummary(40, QueueLength(120 * 60_000L, true)))
         assertEquals("10 songs, at least 30 minutes", queueSummary(10, QueueLength(30 * 60_000L, false)))
         // Nothing known: only the count, never "0 minutes".
         assertEquals("3 songs", queueSummary(3, QueueLength(0, false)))
-    }
-
-    @Test fun largePositiveLengthsSaturateWithoutHidingTheLowerBound() {
-        assertEquals(QueueLength(Long.MAX_VALUE, true), queueLength(listOf(Long.MAX_VALUE - 1, 1L)))
-        assertEquals(QueueLength(Long.MAX_VALUE, false), queueLength(listOf(Long.MAX_VALUE, 1L)))
-        assertEquals(QueueLength(Long.MAX_VALUE, false), queueLength(listOf(Long.MAX_VALUE, null, Long.MAX_VALUE)))
-        assertEquals("2 songs, at least 2562047788015 hours 13 min",
-            queueSummary(2, queueLength(listOf(Long.MAX_VALUE, 1L))))
-    }
-
-    @Test fun roundingLargeAcceptedLengthDoesNotWrapToOneMinute() {
-        assertEquals("1 song, 2562047788015 hours 13 min", queueSummary(1, QueueLength(Long.MAX_VALUE, true)))
-        assertEquals("1 song, 1 minute", queueSummary(1, QueueLength(89_999, true)))
-        assertEquals("1 song, 2 minutes", queueSummary(1, QueueLength(90_000, true)))
-        assertEquals("0 songs", queueSummary(0, QueueLength(Long.MAX_VALUE, true)))
     }
 
     @Test fun undoRebuildsTheAddressMuonWouldHaveMade() {

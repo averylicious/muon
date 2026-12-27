@@ -189,8 +189,7 @@ internal val PAGE_ACTIONS_PADDING = PaddingValues(horizontal = 20.dp, vertical =
 
 /**
  * [saveKey] names the page for [SaveBatches]: its Save copies shows that batch's progress, and says
- * whether it is on screen so the floating pill can stand in for it when it isn't. Each press saves new copies: whether one kept earlier
- * under the same track numbers is still these songs is not known, so it never says they are already saved.
+ * whether it is on screen so the floating pill can stand in for it when it isn't.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable

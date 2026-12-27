@@ -34,7 +34,7 @@ class CardCacheOpeningTest {
         write(phone,"saved/before",byteArrayOf(1,2,3))
         // A file where the card's cache folder belongs: Media3 cannot list it, so initialization fails.
         val card=folders.newFile("card-downloads")
-        assertNull(OfflineStore.openCardCache(card,database))
+        assertNull(openCardCacheShelf(card,database))
         assertFalse("The failed cache's folder lock was released",SimpleCache.isCacheFolderLocked(card))
 
         write(phone,"saved/after",byteArrayOf(4,5,6))
@@ -42,7 +42,7 @@ class CardCacheOpeningTest {
 
         // Once the card is usable, its folder opens in the same process.
         assertTrue(card.delete()); assertTrue(card.mkdir())
-        val reopened=requireNotNull(OfflineStore.openCardCache(card,database)).also(caches::add)
+        val reopened=requireNotNull(openCardCacheShelf(card,database)).also(caches::add)
         write(reopened,"saved/card",byteArrayOf(7))
         assertTrue(reopened.isCached("saved/card",0,1))
     }
@@ -50,7 +50,7 @@ class CardCacheOpeningTest {
     @Test fun aFolderAlreadyOwnedByAnotherCacheIsRefusedWithoutReleasingThatOwner() {
         val folder=folders.newFolder("owned")
         val owner=SimpleCache(folder,NoOpCacheEvictor(),database).also { caches+=it; it.checkInitialization() }
-        assertNull(OfflineStore.openCardCache(folder,database))
+        assertNull(openCardCacheShelf(folder,database))
         assertTrue(SimpleCache.isCacheFolderLocked(folder))
         write(owner,"saved/kept",byteArrayOf(1))
         assertTrue(owner.isCached("saved/kept",0,1))

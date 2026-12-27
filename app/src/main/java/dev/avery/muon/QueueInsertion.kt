@@ -60,13 +60,14 @@ internal class QueueInsertionRequest private constructor(
         if (anchorIndex == -1 || (next && anchorIndex != player.currentMediaItemIndex)) return false
         val index = if (next) anchorIndex + 1 else count
         // A native append goes to the end of shuffle, so when the current item is last in playlist order
-        // Play next needs a different shuffle position from Add at the same native index.
-        val shuffle = if (next && index == count && player.shuffleModeEnabled) {
+        // Play next needs a different shuffle position from Add at the same native index. Add sets its own
+        // too, or removing the song before it would look like a replacement and move it ([QueueShuffleOrder]).
+        val shuffle = if (index == count && player.shuffleModeEnabled) {
             if (exo == null) return false
             val order = queueShuffledOrder(player).toMutableList()
             val afterAnchor = order.indexOf(anchorIndex)
             if (afterAnchor == -1) return false
-            order.add(afterAnchor + 1, index)
+            order.add(if (next) afterAnchor + 1 else order.size, index)
             QueueShuffleOrder.restored(order)
         } else null
         player.addMediaItem(index, admitted)

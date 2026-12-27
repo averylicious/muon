@@ -7,10 +7,6 @@ import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.cache.Cache
 import androidx.media3.datasource.cache.ContentMetadata
 
-/** Suppresses THIS key only: inventory may omit it. Generic storage/read failures must still abort
- * an atomic refresh. */
-internal class SavedCopyRetired(val key: String) : java.io.IOException("Saved copy has a removal disposition")
-
 /** Read boundary for one shelf. Callers receive one resource's state, never its native Cache/owner. */
 internal interface SavedAudio {
     val source: DataSource.Factory
@@ -21,7 +17,7 @@ internal interface SavedAudio {
 
 /** [touchedMs] is the latest last-touch time of the key's spans, 0 when unknown. */
 internal data class SavedAudioState(val coverage: SavedCoverage, val bytes: Long,
-    val metadata: ContentMetadata, val displayMetadataLimited: Boolean = false, val touchedMs: Long = 0L)
+    val metadata: ContentMetadata, val touchedMs: Long = 0L)
 
 /** Reads an already-open native cache, whose index and keys remain unbounded.
  * CacheDataSource is read-only: missing bytes cannot reach Tauon or create replacement cache files.
@@ -51,7 +47,7 @@ internal fun savedAudioState(cache: Cache, key: String): SavedAudioState {
 /** Pure coverage calculation from an already observed extent/metadata snapshot. The owner still
  * validates before publishing/using it. */
 internal fun savedAudioState(bytes: Long, metadata: ContentMetadata,
-    displayMetadataLimited: Boolean = false, full: (Long) -> Boolean): SavedAudioState {
+    full: (Long) -> Boolean): SavedAudioState {
     check(bytes >= 0) { "Invalid cached byte total" }
     val length = ContentMetadata.getContentLength(metadata)
     val coverage = when {
@@ -60,5 +56,5 @@ internal fun savedAudioState(bytes: Long, metadata: ContentMetadata,
         full(length) -> SavedCoverage.Full
         else -> SavedCoverage.Partial
     }
-    return SavedAudioState(coverage, bytes, metadata, displayMetadataLimited)
+    return SavedAudioState(coverage, bytes, metadata)
 }

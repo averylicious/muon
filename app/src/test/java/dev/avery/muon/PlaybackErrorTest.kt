@@ -1,7 +1,11 @@
 package dev.avery.muon
 
+import androidx.annotation.OptIn
+import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.offline.Download
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -20,6 +24,7 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import java.io.IOException
 
@@ -108,12 +113,12 @@ class PlaybackErrorTest {
         val partialEntry = savedEntry("saved/p-2", origin, track(2), SavedSource.Download, complete = false, addedMs = 300L)
         val playedEntry3 = savedEntry("played:3", origin, track(3), SavedSource.Played, complete = true, addedMs = 400L)
 
-        val byOrigin = completeSavedByLiveId(listOf(playedDuplicate, dlEntry, partialEntry, playedEntry3))
-        assertEquals(setOf(live0.mediaId, live2.mediaId), byOrigin.keys)
-        assertEquals(dlEntry, byOrigin.copyOf(live0))
-        assertNull(byOrigin.copyOf(live1))
+        val bySong = completeSavedBySong(listOf(playedDuplicate, dlEntry, partialEntry, playedEntry3))
+        assertEquals(setOf(track(1), track(3)).map(SavedSongKey::of).toSet(), bySong.keys)
+        assertEquals(dlEntry, bySong.copyOf(live0))
+        assertNull(bySong.copyOf(live1))
 
-        val switchPlan = planQueueSwitchToSaved(listOf(live0, live1, live2), byOrigin)
+        val switchPlan = planQueueSwitchToSaved(listOf(live0, live1, live2), bySong)
         assertEquals(setOf(0, 2), switchPlan.replacements.keys)
         assertTrue(isSavedHandle(switchPlan.replacements[0]!!.mediaId))
         assertTrue(isSavedHandle(switchPlan.replacements[2]!!.mediaId))
@@ -131,14 +136,42 @@ class PlaybackErrorTest {
         assertTrue(restoreAfterBoundary.remainingOriginals.isEmpty())
     }
 
+    @Test fun savedCopiesAndStreamsTakeTheSamePlacesInTheShuffle() {
+        val origin = "http://192.168.100.69:7814"
+        val tracks = List(8) { track(it + 1L) }
+        // The playing song is the last in the list, and two songs have no copy.
+        val copies = completeSavedBySong(tracks.filter { it.id !in setOf(3L, 6L) }
+            .map { savedEntry("saved/${it.id}", origin, it, SavedSource.Download, complete = true, addedMs = 1L) })
+        val order = listOf(3, 6, 1, 7, 0, 5, 2, 4)
+        val player = androidx.media3.exoplayer.ExoPlayer.Builder(org.robolectric.RuntimeEnvironment.getApplication()).build()
+        try {
+            player.setMediaItems(tracks.map { it.mediaItem(ServerEndpoint.parse(origin)) }, 7, 0L)
+            player.shuffleModeEnabled = true
+            player.setShuffleOrder(QueueShuffleOrder.restored(order))
+            fun items() = List(player.mediaItemCount) { player.getMediaItemAt(it) }
+
+            val plan = planQueueSwitchToSaved(items(), copies)
+            applyQueueSwitchToSaved(player, player.currentMediaItemIndex, 0L, plan)
+            assertEquals("The same song plays on", 7, player.currentMediaItemIndex)
+            assertEquals(6, items().count { isSavedHandle(it.mediaId) })
+            assertEquals(order, queueShuffledOrder(player))
+
+            val back = planQueueRestoreToStreams(items(), player.currentMediaItemIndex, plan.originalsByOccurrence)
+            applyQueueReplacementBatches(player, batchQueueReplacements(back.replacements))
+            assertEquals(1, items().count { isSavedHandle(it.mediaId) })
+            assertEquals(order, queueShuffledOrder(player))
+        } finally { player.release() }
+    }
+
     @Test fun aSavedCopyNeverStandsInForAnotherSongUnderItsReusedNumber() {
         val origin = "http://192.168.100.69:7814"
         val live = track(1).copy(title = "Another song").mediaItem(ServerEndpoint.parse(origin))
         val old = savedEntry("saved/old", origin, track(1), SavedSource.Download, complete = true, addedMs = 900L)
-        assertNull(completeSavedByLiveId(listOf(old)).copyOf(live))
+        assertNull(completeSavedBySong(listOf(old)).copyOf(live))
         val right = savedEntry("played:new", origin, track(1).copy(title = "Another song"), SavedSource.Played, complete = true, addedMs = 1L)
-        assertEquals(right, completeSavedByLiveId(listOf(old, right)).copyOf(live))
-        assertNull("another server", completeSavedByLiveId(listOf(right.copy(from = "http://192.168.100.70:7814"))).copyOf(live))
+        assertEquals(right, completeSavedBySong(listOf(old, right)).copyOf(live))
+        val savedElsewhere = right.copy(from = "http://100.64.0.2:7814")
+        assertEquals("the same Tauon over another network", savedElsewhere, completeSavedBySong(listOf(savedElsewhere)).copyOf(live))
     }
 
     @Test fun reachabilityProbeVerifiesVersion1AndBackoffIsBounded() {
@@ -170,6 +203,90 @@ class PlaybackErrorTest {
         assertEquals(listOf(3_000L, 9_000L, 9_001L), askedAt)
         assertTrue(retrying.isCompleted)
         assertEquals(0, changes.subscriptionCount.value)
+    }
+
+    @Test fun batchQueueReplacementsGroupsContiguousRunsAndExcludesCurrent() {
+        val endpoint = ServerEndpoint.parse("http://192.168.100.69:7814")
+        val items = (0..6).associateWith { track(it.toLong() + 1L).mediaItem(endpoint) }
+        val batches = batchQueueReplacements(
+            mapOf(
+                5 to items.getValue(5),
+                1 to items.getValue(1),
+                0 to items.getValue(0),
+                2 to items.getValue(2),
+                4 to items.getValue(4),
+                6 to items.getValue(6),
+            ),
+            excludeIndex = 2,
+        )
+        assertEquals(2, batches.size)
+        assertEquals(0, batches[0].fromIndex)
+        assertEquals(2, batches[0].toIndex)
+        assertEquals(listOf(items.getValue(0), items.getValue(1)), batches[0].items)
+        assertEquals(4, batches[1].fromIndex)
+        assertEquals(7, batches[1].toIndex)
+        assertEquals(listOf(items.getValue(4), items.getValue(5), items.getValue(6)), batches[1].items)
+    }
+
+    @OptIn(UnstableApi::class)
+    @Test fun switchQueueToSavedReplacesPlayingSongFirstThenBatchesNeighbours() {
+        val origin = "http://192.168.100.69:7814"
+        val endpoint = ServerEndpoint.parse(origin)
+        val live = List(5) { track(it + 1L).mediaItem(endpoint) }
+        val entries = List(5) { savedEntry("saved/dl-${it + 1}", origin, track(it + 1L), SavedSource.Download, complete = true, addedMs = 100L) }
+        val plan = planQueueSwitchToSaved(live, completeSavedBySong(entries))
+
+        val backing = ExoPlayer.Builder(RuntimeEnvironment.getApplication()).build()
+        try {
+            backing.setMediaItems(live, 2, 0L)
+            val calls = ArrayList<String>()
+            val recording = object : ForwardingPlayer(backing) {
+                override fun replaceMediaItem(index: Int, mediaItem: MediaItem) {
+                    calls += "one:$index"
+                    super.replaceMediaItem(index, mediaItem)
+                }
+                override fun replaceMediaItems(fromIndex: Int, toIndex: Int, mediaItems: List<MediaItem>) {
+                    calls += "range:$fromIndex..$toIndex:${mediaItems.size}"
+                    super.replaceMediaItems(fromIndex, toIndex, mediaItems)
+                }
+                override fun seekTo(mediaItemIndex: Int, positionMs: Long) {
+                    calls += "seek:$mediaItemIndex:$positionMs"
+                    super.seekTo(mediaItemIndex, positionMs)
+                }
+                override fun prepare() {
+                    calls += "prepare"
+                    super.prepare()
+                }
+                override fun play() {
+                    calls += "play"
+                    super.play()
+                }
+            }
+            applyQueueSwitchToSaved(recording, currentIdx = 2, positionMs = 15_000L, plan = plan) {
+                calls += "clearBanner"
+            }
+            assertEquals(
+                listOf("clearBanner", "one:2", "seek:2:15000", "prepare", "play", "range:0..2:2", "range:3..5:2"),
+                calls,
+            )
+            assertEquals(
+                (0 until 5).map { plan.replacements.getValue(it).mediaId },
+                (0 until backing.mediaItemCount).map { backing.getMediaItemAt(it).mediaId },
+            )
+
+            // Restore skips current index 2 and batches [0, 2) and [3, 5).
+            calls.clear()
+            val switched = (0 until backing.mediaItemCount).map(backing::getMediaItemAt)
+            val restore = planQueueRestoreToStreams(switched, currentIndex = 2, plan.originalsByOccurrence)
+            applyQueueReplacementBatches(recording, batchQueueReplacements(restore.replacements))
+            assertEquals(listOf("range:0..2:2", "range:3..5:2"), calls)
+            assertEquals(
+                listOf(live[0].mediaId, live[1].mediaId, plan.replacements.getValue(2).mediaId, live[3].mediaId, live[4].mediaId),
+                (0 until backing.mediaItemCount).map { backing.getMediaItemAt(it).mediaId },
+            )
+        } finally {
+            backing.release()
+        }
     }
 
     private fun fakeClient(code: Int, body: String): OkHttpClient = OkHttpClient.Builder().addInterceptor { chain ->

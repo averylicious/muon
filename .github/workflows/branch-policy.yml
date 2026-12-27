@@ -58,10 +58,19 @@ jobs:
           ref: ${{ github.event.pull_request.base.sha }}
           fetch-depth: 1
           persist-credentials: false
-      - name: Check who wrote and reviewed it
+      - name: Check out candidate history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: candidate
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check who wrote and reviewed it, and why it adds guards
         env:
           PR_BODY: ${{ github.event.pull_request.body }}
           PR_SOURCE: ${{ github.event.pull_request.head.ref }}
+          PR_BASE: ${{ github.event.pull_request.base.ref }}
         run: |
           if [ ! -f tools/check_pr_body.py ]; then echo "The destination branch does not have this check yet."; exit 0; fi
-          python3 -I tools/check_pr_body.py
+          git -C candidate diff "origin/$PR_BASE...HEAD" -- app/src/main > "$RUNNER_TEMP/pr.diff"
+          python3 -I tools/check_pr_body.py "$RUNNER_TEMP/pr.diff"

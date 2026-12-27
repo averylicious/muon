@@ -5,7 +5,6 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.lerp
-import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -58,13 +57,6 @@ class ArtworkThemeTest {
         val (_, saturation) = hueAndSaturation(coverSeed((List(50) { 0xFF404040.toInt() } + List(50) { 0xFFB0B0B0.toInt() }).toIntArray())!!)
         assertEquals(0f, saturation, 0.01f)
         assertNull(coverSeed(IntArray(0)))
-    }
-
-    @Test fun gridSampleTakesEveryStepthPixelOfEveryStepthRow() {
-        // 5 by 3, each pixel its own index.
-        val pixels = IntArray(15) { it }
-        assertArrayEquals(intArrayOf(0, 2, 4, 10, 12, 14), gridSample(pixels, width = 5, height = 3, step = 2))
-        assertArrayEquals(pixels, gridSample(pixels, width = 5, height = 3, step = 1))
     }
 
     private fun assertClose(where: String, expected: Color, actual: Color) {

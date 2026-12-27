@@ -21,7 +21,7 @@ import java.util.concurrent.RejectedExecutionException
 
 /**
  * Only Muon's UI may supply queue items; trusted system controllers operate the existing queue.
- * [admitSaved] reads an index, so it runs on [background].
+ * [admitSaved] and [keepRestored] read an index, so they run on [background].
  */
 @androidx.annotation.OptIn(UnstableApi::class)
 internal class PlaybackSessionCallback(
@@ -29,6 +29,7 @@ internal class PlaybackSessionCallback(
     private val background: Executor = Executor { it.run() },
     private val shufflePlayer: ExoPlayer? = null,
     private val restoreQueue: () -> PersistedQueue? = { null },
+    private val keepRestored: (SavedRef) -> Boolean = admitSaved,
 ) : MediaSession.Callback {
     override fun onConnectAsync(
         session: MediaSession,
@@ -120,7 +121,7 @@ internal class PlaybackSessionCallback(
                 }
                 val endpoint = ServerEndpoint.parse("${uri.scheme}://${uri.encodedAuthority}")
                 require(uri.toString().startsWith(endpoint.origin + "/api1/file/"))
-                require(uri.path.orEmpty().matches(Regex("/api1/file/[0-9]+")))
+                require(LIVE_FILE_PATH.matches(uri.path.orEmpty()))
                 require(uri.query == null && uri.fragment == null)
             }
             if (saved.isEmpty()) return Futures.immediateFuture(items)
@@ -158,7 +159,7 @@ internal class PlaybackSessionCallback(
             background.execute {
                 try {
                     val saved = restoreQueue()
-                    val filtered = saved?.let { filterAdmittedQueue(it, admitSaved) }
+                    val filtered = saved?.let { filterAdmittedQueue(it, keepRestored) }
                     if (filtered == null) {
                         future.setException(UnsupportedOperationException("No persisted queue to resume"))
                     } else {

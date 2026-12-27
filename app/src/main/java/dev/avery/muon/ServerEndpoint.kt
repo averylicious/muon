@@ -17,6 +17,8 @@ class ServerEndpoint private constructor(val origin: String) : CoverSource {
         return origin + path
     }
     companion object {
+        private val IPV4_OCTET = Regex("0|[1-9][0-9]{0,2}")
+
         fun parse(input: String): ServerEndpoint {
             val text = input.trim().let { if ("://" in it) it else "http://$it" }
             val uri = URI(text)
@@ -31,7 +33,7 @@ class ServerEndpoint private constructor(val origin: String) : CoverSource {
                     (bytes.take(15).all { it == 0.toByte() } && bytes[15] == 1.toByte()))
             } else {
                 val parts = host.split('.')
-                require(parts.size == 4 && parts.all { it.matches(Regex("0|[1-9][0-9]{0,2}")) }) {
+                require(parts.size == 4 && parts.all(IPV4_OCTET::matches)) {
                     "Enter a numeric private LAN address (for example 192.168.1.10)"
                 }
                 val b = parts.map { it.toInt() }

@@ -11,10 +11,15 @@ import java.util.Random
  * - a new queue starts with the chosen song, so a tap never leaves only a few songs after it;
  * - an inserted song follows the song just before it, so *Play next* holds with shuffle on too;
  * - an appended song goes to the end, as *Add to queue* promises;
- * - a move carries each song's place with it, and a removal leaves the rest in order.
+ * - a move carries each song's place with it, and a removal leaves the rest in order;
+ * - replaced songs keep their places. Media3 replaces a range by inserting the new songs after it, then
+ *   removing it, so removing as many songs as were just inserted after them brings back the order before.
  */
 @androidx.annotation.OptIn(UnstableApi::class)
-internal class QueueShuffleOrder private constructor(private val shuffled: IntArray, private val random: Random) : ShuffleOrder {
+internal class QueueShuffleOrder private constructor(private val shuffled: IntArray, private val random: Random,
+    private val inserted: Insertion? = null) : ShuffleOrder {
+    private class Insertion(val before: IntArray, val at: Int, val count: Int)
+
     private val placeInShuffle = IntArray(shuffled.size).also { place -> shuffled.forEachIndexed { at, index -> place[index] = at } }
 
     constructor(random: Random = Random()) : this(IntArray(0), random)
@@ -40,11 +45,14 @@ internal class QueueShuffleOrder private constructor(private val shuffled: IntAr
             else -> placeInShuffle[insertionIndex - 1] + 1
         }
         val kept = IntArray(shuffled.size) { shuffled[it].let { index -> if (index >= insertionIndex) index + insertionCount else index } }
-        return QueueShuffleOrder(kept.copyOfRange(0, at) + added + kept.copyOfRange(at, kept.size), next())
+        return QueueShuffleOrder(kept.copyOfRange(0, at) + added + kept.copyOfRange(at, kept.size), next(),
+            Insertion(shuffled, insertionIndex, insertionCount))
     }
 
     override fun cloneAndRemove(indexFrom: Int, indexToExclusive: Int): ShuffleOrder {
         val removed = indexToExclusive - indexFrom
+        if (inserted != null && inserted.at == indexToExclusive && inserted.count == removed)
+            return QueueShuffleOrder(inserted.before, next())
         val kept = shuffled.filter { it < indexFrom || it >= indexToExclusive }
             .map { if (it >= indexToExclusive) it - removed else it }
         return QueueShuffleOrder(kept.toIntArray(), next())

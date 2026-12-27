@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -28,28 +29,52 @@ internal const val SAVED_READ_FAILED = "Saved copies couldn't be read. Refresh t
 internal sealed interface SavedLibraryState {
     data object Loading : SavedLibraryState
 
-    /** Every copy on the device in load order, one entry per [SavedRef.handle]; counts cover them all. */
+    /** One entry per song ([deduplicateSavedEntries]); bytes cover every copy on the device. */
     data class Ready(val items: List<SavedEntry>, val downloadCount: Int, val playedCount: Int, val completeCount: Int,
-        val downloadBytes: Long, val playedBytes: Long) : SavedLibraryState
+        val downloadBytes: Long, val playedBytes: Long, val cardBytes: Long) : SavedLibraryState
 
     data class Failed(val message: String) : SavedLibraryState
 }
 
 /**
- * Keyed by handle, which names the shelf, so a legacy row with the same request ID on the phone and the
- * card stays two copies; a handle seen twice keeps its first entry.
+ * Keeps one listed entry per song: finished download, then cached copy, then running download,
+ * then unfinished; newest within the same kind. Other copies travel in [SavedEntry.otherRefs]
+ * so Delete removes them too. Copies without readable details stay apart.
+ */
+internal fun deduplicateSavedEntries(entries: Collection<SavedEntry>): List<SavedEntry> =
+    entries.groupBy { it.songKey() ?: it.ref }.values.map { copies ->
+        val best = copies.minWith(compareBy<SavedEntry> { it.copyPriority() }.thenByDescending { it.addedMs })
+        if (copies.size == 1) best else best.copy(otherRefs = copies.filter { it !== best }.map { it.ref },
+            unfinishedSave = best.ref.source == SavedSource.Played && copies.any { it.canRetry } && copies.none { it.mightBeSaving })
+    }
+
+private fun SavedEntry.copyPriority(): Int = when {
+    ref.source == SavedSource.Download && complete -> 0
+    ref.source == SavedSource.Played -> 1
+    mightBeSaving -> 2
+    else -> 3
+}
+
+/**
+ * Keyed by handle first (first seen wins), then collapsed to one listed entry per song via
+ * [deduplicateSavedEntries]. Counts reflect the listed songs; bytes stay the total of every copy.
  */
 internal fun savedLibraryReady(entries: Iterable<SavedEntry>): SavedLibraryState.Ready {
     val byHandle = LinkedHashMap<String, SavedEntry>()
     for (entry in entries) if (entry.ref.handle !in byHandle) byHandle[entry.ref.handle] = entry
-    var downloads = 0; var played = 0; var complete = 0
-    var downloadBytes = 0L; var playedBytes = 0L
+    var downloadBytes = 0L; var playedBytes = 0L; var cardBytes = 0L
     for (entry in byHandle.values) {
-        if (entry.ref.source == SavedSource.Played) { played++; playedBytes += entry.bytes }
-        else { downloads++; downloadBytes += entry.bytes }
+        if (entry.ref.source == SavedSource.Played) playedBytes += entry.bytes
+        else downloadBytes += entry.bytes
+        if (entry.ref.shelf == SavedShelf.Card) cardBytes += entry.bytes
+    }
+    val items = deduplicateSavedEntries(byHandle.values)
+    var downloads = 0; var played = 0; var complete = 0
+    for (entry in items) {
+        if (entry.ref.source == SavedSource.Played) played++ else downloads++
         if (entry.complete) complete++
     }
-    return SavedLibraryState.Ready(ArrayList(byHandle.values), downloads, played, complete, downloadBytes, playedBytes)
+    return SavedLibraryState.Ready(items, downloads, played, complete, downloadBytes, playedBytes, cardBytes)
 }
 
 /**
@@ -107,6 +132,14 @@ internal class SavedLibrary(private val scope: CoroutineScope, private val worke
     fun refresh(quiet: Boolean = false): Long {
         start()
         return requests.updateAndGet { Request(it.revision + 1, quiet) }.revision
+    }
+
+    /** Takes a copy being deleted off the list now. The read that follows brings it back if it couldn't be deleted. */
+    fun deleting(entry: SavedEntry) {
+        published.update { state ->
+            if (state is SavedLibraryState.Ready) state.copy(items = state.items.filter { it.ref != entry.ref }) else state
+        }
+        refresh(quiet = true)
     }
 
     /** Reads now and returns the state once that read, or a newer one, has finished. */

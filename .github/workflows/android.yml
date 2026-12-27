@@ -48,6 +48,9 @@ jobs:
       - name: Check comments on added lines
         run: python3 tools/check_comments.py --github
 
+      - name: Check for unused code and storage or arithmetic the app doesn't need
+        run: python3 tools/check_overbuilding.py
+
       - name: Check Stable tag ancestry
         run: python3 tools/check_release_policy.py
 
