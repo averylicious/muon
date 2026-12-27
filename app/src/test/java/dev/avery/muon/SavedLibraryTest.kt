@@ -115,7 +115,7 @@ class SavedLibraryTest {
 
     @Test fun readyKeepsSameIdPhoneAndCardCopiesApartAndCountsTheWholeLibrary() {
         val phone = download("legacy", "Same", bytes = 100)
-        val card = download("legacy", "Same", shelf = SavedShelf.Card, bytes = 200)
+        val card = download("legacy", "Same (Live)", shelf = SavedShelf.Card, bytes = 200)
         val partial = download("partial", "Partial", complete = false, bytes = 1)
         val cached = played("p", "Cached", bytes = 50)
         val ready = savedLibraryReady(listOf(phone, card, partial, cached, phone))
@@ -173,6 +173,17 @@ class SavedLibraryTest {
         assertEquals(3, calls())
         advanceUntilIdle()
         assertEquals(3, calls())
+    }
+
+    @Test fun aCopyBeingDeletedLeavesTheListAtOnceAndComesBackIfItIsStillThere() = runTest {
+        val alpha = download("a", "Alpha"); val beta = download("b", "Beta")
+        val library = SavedLibrary(backgroundScope, StandardTestDispatcher(testScheduler)) { listOf(alpha, beta) }
+        fun shown() = titles((library.state.value as SavedLibraryState.Ready).items)
+        library.refresh(); runCurrent()
+        library.deleting(alpha)
+        assertEquals(listOf("Beta"), shown())
+        advanceTimeBy(SAVED_CHANGES_SETTLE_MS + 1); runCurrent()
+        assertEquals(listOf("Alpha", "Beta"), shown())
     }
 
     @Test fun aChangeDuringAReadIsReadAgainAfterIt() = runTest {

@@ -159,19 +159,6 @@ class HillBackdropTest {
         for (g in 0 until RIPPLE_SLOTS / 4) assertTrue("uKicks$g" in HILL_SHADER)
     }
 
-    @Test fun floatHalfUnitRoundTripAndDekkerSplitAreAccurate() {
-        assertEquals(0x3400.toShort(), floatToHalfUnit(0.25f))
-        assertEquals(0x3800.toShort(), floatToHalfUnit(0.5f))
-        assertEquals(0x3A00.toShort(), floatToHalfUnit(0.75f))
-        for (v in listOf(0.10f, 0.15f, 0.25f, 0.33333334f, 0.5f, 0.61803399f, 0.75f, 0.85f, 0.90f)) {
-            val h = floatToHalfUnit(v)
-            val back = halfToFloatUnit(h)
-            assertEquals(v, back, 5e-4f)
-            val lo = halfToFloatUnit(floatToHalfUnit(0.5f + (v - back) * 1024f))
-            assertEquals(v, back + (lo - 0.5f) / 1024f, 1e-6f)
-        }
-    }
-
     @Test fun landBasisMatchesDirectTrigLinearity() {
         val basis = FloatArray(6)
         for ((px, py) in listOf(0.37f to -1.12f, 2.81f to 4.19f, -5.4f to 3.05f)) {
@@ -272,3 +259,6 @@ class HillBackdropTest {
         assertEquals(0, s)
     }
 }
+
+/** Reads back a half float the backdrop stored; good for positive normal values in [0.0625, 1.0). */
+internal fun halfToFloatUnit(half: Short): Float = Float.fromBits(((half.toInt() and 0xFFFF) shl 13) + 0x38000000)

@@ -6,6 +6,7 @@ import android.content.Context
 import android.net.Uri
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.datasource.cache.CacheWriter
 import androidx.media3.datasource.cache.ContentMetadataMutations
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.offline.Download
@@ -23,16 +24,17 @@ internal fun copyPlayedCopy(id: String, song: ByteArray?, lyrics: Boolean = fals
             val origin = id.substringBeforeLast('/')
             val number = id.substringAfterLast('/')
             val endpoint = ServerEndpoint.parse(origin)
+            val details = readableSavedSong(song)
+            val songKey = details?.let(SavedSongKey::of)
+            if (songKey in activeOrCompleteDownloadKeys(store.shelves)) return@runCatching
             fun extras(key: String) =
                 store.playedExtras?.queue(key, endpoint.url("/api1/pic/medium/$number"), id.takeIf { lyrics })
-            playedCopyFrom(store, id, song)?.let { kept -> extras(kept); return@runCatching }
+            playedCopyFrom(store, songKey)?.let { kept -> extras(kept); return@runCatching }
             val call = AtomicReference<Call?>()
-            val writer = AtomicReference<PlayedCopyWriter?>()
+            val writer = AtomicReference<CacheWriter?>()
             owner.onCancel { writer.get()?.cancel(); call.get()?.cancel() }
             val url = endpoint.url("/api1/fileopus/$number")
-            val key = playedKey(newSaveId { candidate ->
-                store.phone.audio.contains(playedKey(candidate)) || !store.playedClaims.removable(playedKey(candidate))
-            })
+            val key = playedKey(newSaveId())
             val upstream = OkHttpDataSource.Factory(object : Call.Factory {
                 override fun newCall(request: Request): Call {
                     val made = Transport.client.newCall(request)
@@ -46,38 +48,36 @@ internal fun copyPlayedCopy(id: String, song: ByteArray?, lyrics: Boolean = fals
                 ContentMetadataMutations().set(SONG_METADATA, song).set(SAVED_FROM_METADATA, id),
             )
             val source = CacheDataSource.Factory().setCache(store.phoneCache)
-                .setUpstreamDataSourceFactory(upstream).createDataSourceForDownloading()
-            try {
-                copyPlayedWithinLimit(
-                    source,
-                    DataSpec.Builder().setUri(Uri.parse(url)).setKey(key).build(),
-                    onWriterCreated = { copy ->
-                        writer.set(copy)
-                        if (owner.isCancelled) copy.cancel()
-                    },
-                ) { store.prefs.getLong("cacheLimit", DEFAULT_CACHE_LIMIT) }
-            } catch (failure: Throwable) {
-                if (failure is PlayedCopyCloseUncertain) throw failure // The writer may still hold the key.
-                // The key was made for this copy alone, on this worker, in no cache and named by no row,
-                // and no Muon writer gives a row a played-copy key, so nothing else owns it.
-                if (store.playedClaims.removable(key)) runCatching { store.phoneCache.removeResource(key) }
-                throw failure
-            }
+                .setUpstreamDataSourceFactory { WholeSongSource(upstream.createDataSource(), details?.durationMs ?: 0L) }
+                .createDataSourceForDownloading()
+            // The key was made for this copy alone, so nothing else owns what a failure removes.
+            copyPlayedWithinLimit(
+                source,
+                DataSpec.Builder().setUri(Uri.parse(url)).setKey(key).build(),
+                onWriterCreated = { copy ->
+                    writer.set(copy)
+                    if (owner.isCancelled) copy.cancel()
+                },
+            ) { store.prefs.getLong("cacheLimit", DEFAULT_CACHE_LIMIT) }
             if (!owner.isCancelled) extras(key)
         }
     }
 }
 
-private fun playedCopyFrom(store: OfflineStore.Store, id: String, song: ByteArray): String? = runCatching {
-    fun matches(key: String): Boolean {
-        if (!key.startsWith(playedKey(NEW_SAVE_PREFIX))) return false
-        val state = store.phone.audio.inspect(key)
-        return state.metadata.get(SAVED_FROM_METADATA, null as String?) == id &&
-            state.metadata.get(SONG_METADATA, null as ByteArray?)?.contentEquals(song) == true &&
-            state.coverage == SavedCoverage.Full
-    }
-    store.phoneCache.keys.firstOrNull(::matches)
-}.getOrNull()
+private fun playedCopyFrom(store: OfflineStore.Store, target: SavedSongKey?): String? {
+    if (target == null) return null
+    return runCatching {
+        fun matches(key: String): Boolean {
+            // An older copy was filed by track number, so its audio may be another song's.
+            if (!key.startsWith(playedKey(NEW_SAVE_PREFIX))) return false
+            val state = store.phone.audio.inspect(key)
+            if (state.coverage != SavedCoverage.Full) return false
+            val songData = state.metadata.get(SONG_METADATA, null as ByteArray?) ?: return false
+            return readableSavedSong(songData)?.let(SavedSongKey::of) == target
+        }
+        store.phoneCache.keys.firstOrNull(::matches)
+    }.getOrNull()
+}
 
 internal fun listSavedEntries(context: Context, checkpoint: () -> Unit = {}): List<SavedEntry> {
     val store = OfflineStore.get(context)
@@ -107,7 +107,6 @@ internal fun admitSavedRef(context: Context, ref: SavedRef): Boolean = runCatchi
         SavedSource.Played -> store.phone.audio.contains(ref.key)
         SavedSource.Download -> {
             val shelf = (if (ref.shelf == SavedShelf.Card) store.card else store.phone) ?: return@runCatching false
-            if (!shelf.available()) return@runCatching false
             val download = shelf.manager.downloadIndex.getDownload(ref.requestId) ?: return@runCatching false
             download.state != Download.STATE_REMOVING &&
                 (download.request.customCacheKey ?: download.request.uri.toString()) == ref.key

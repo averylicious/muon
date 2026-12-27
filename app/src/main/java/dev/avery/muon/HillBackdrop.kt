@@ -360,12 +360,6 @@ internal fun nextLandSlot(slot: Int): Int = (slot + 1) % LAND_RING_SIZE
 private val GRAD_COS = FloatArray(289) { cos(it * (2.0 * PI / 289.0)).toFloat() }
 private val GRAD_SIN = FloatArray(289) { sin(it * (2.0 * PI / 289.0)).toFloat() }
 
-/** Fast IEEE-754 float32 to binary16 for positive normal values in [0.0625, 1.0). */
-internal fun floatToHalfUnit(value: Float): Short = ((value.toRawBits() - 0x37FFF000) ushr 13).toShort()
-
-/** Fast IEEE-754 binary16 to float32 for positive normal values in [0.0625, 1.0). */
-internal fun halfToFloatUnit(half: Short): Float = Float.fromBits(((half.toInt() and 0xFFFF) shl 13) + 0x38000000)
-
 private fun mod289(x: Float): Float = x - floor(x * (1f / 289f)) * 289f
 private fun permute(x: Float): Float = mod289(((x * 34f) + 10f) * x)
 

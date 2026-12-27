@@ -521,7 +521,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
             val listMoving = remember(backgroundMoving) { { backgroundMoving.value } }
             val listPlaying = remember(backgroundPlaying) { { backgroundPlaying.value } }
             val savedActions = SavedActions(playbackActions.playSaved, playbackActions.playAllSaved, playbackActions.removeSaved,
-                playbackActions.retryBlockerFor, playbackActions.retrySaved)
+                playbackActions.retryBlocker, playbackActions.retrySaved)
             Box(Modifier.fillMaxSize().pointerInput(art) {
                 // Seen on the way down and left alone: any touch keeps the header's art turning.
                 awaitPointerEventScope { while (true) { awaitPointerEvent(PointerEventPass.Initial); art.touched(SystemClock.uptimeMillis()) } }
@@ -757,7 +757,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                             when (open) {
                                                 SettingsPage.Saved -> SavedCopies(savedLibrary, song.item?.mediaId, listPlaying, player != null, model.offline, savedCardUnavailable,
                                                     playbackActions.playSaved, playbackActions.playAllSaved, playbackActions.removeSaved, model::refreshSaved, back = { settingsPage = null },
-                                                    retryBlocker = playbackActions.retryBlockerFor, retry = playbackActions.retrySaved)
+                                                    retryBlocker = playbackActions.retryBlocker, retry = playbackActions.retrySaved)
                                                 SettingsPage.Bars -> {
                                                     val face: EditedMini = { tint, floats, dress ->
                                                         ArtworkTheme(song.item) {

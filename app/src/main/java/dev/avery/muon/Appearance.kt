@@ -62,12 +62,10 @@ internal fun navBarStyleFrom(stored: String?): NavBarStyle =
 
 /** A share of the width inside [FLOAT_MARGIN]. */
 internal const val FLOAT_WIDTH_MIN = 0.6f
-internal const val FLOAT_WIDTH_STEP = 0.05f
 internal const val FLOAT_WIDTH_DEFAULT = 0.9f
 
 internal const val FLOAT_TAB_HEIGHT_MIN_DP = 44
 internal const val FLOAT_TAB_HEIGHT_MAX_DP = 68
-internal const val FLOAT_TAB_HEIGHT_STEP_DP = 4
 internal const val FLOAT_TAB_HEIGHT_DEFAULT_DP = 60
 
 /** A stored width outside the range, or unreadable, must not draw a sliver. */

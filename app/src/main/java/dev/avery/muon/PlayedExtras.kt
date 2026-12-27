@@ -3,7 +3,6 @@ package dev.avery.muon
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.cache.Cache
 import java.util.concurrent.Executor
-import java.util.concurrent.RejectedExecutionException
 
 /**
  * A played copy's own cover ([art]) and Tauon's plain lyrics ([lyrics]), named by its played-copy key.
@@ -28,10 +27,8 @@ internal class PlayedExtras(val art: DownloadArt, val lyrics: SavedLyrics, priva
     private val sizes = HashMap<String, Long>()
     private var sum = 0L
 
-    private val covers = DownloadArtworkWork(worker, ::fetchCover, { key -> art.removeEntry(key); measure(key) },
-        knownRejectionBeforeSubmission = true)
-    private val words = DownloadArtworkWork(worker, ::fetchLyrics, { key -> lyrics.remove(key); measure(key) },
-        knownRejectionBeforeSubmission = true)
+    private val covers = DownloadArtworkWork(worker, ::fetchCover, { key -> art.removeEntry(key); measure(key) })
+    private val words = DownloadArtworkWork(worker, ::fetchLyrics, { key -> lyrics.remove(key); measure(key) })
 
     /** After [key]'s audio is kept: its cover from [cover], and its lyrics from [lyricsFrom] ("origin/track") when Tauon has some. */
     fun queue(key: String, cover: String, lyricsFrom: String?) {
@@ -43,8 +40,8 @@ internal class PlayedExtras(val art: DownloadArt, val lyrics: SavedLyrics, priva
 
     override fun forget(key: String) {
         drop(key)
-        try { worker.execute { covers.remove(key); words.remove(key) } }
-        catch (_: RejectedExecutionException) { /* Swept at the next start. */ }
+        covers.remove(key)
+        words.remove(key)
     }
 
     /**

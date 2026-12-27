@@ -100,23 +100,50 @@ internal fun isSavedHandle(text: String?): Boolean = text?.startsWith("$SAVED_SC
 internal enum class SavedCoverage { Full, Partial, Missing, UnknownLength }
 
 /**
- * One saved copy as listed. [song] is its stored tags, for display only, null when they are missing or
- * unreadable; [from] is the address it was saved from, also only for display. [state] is the download
- * row's state, null for a played copy.
+ * One saved copy as listed. [song] is its stored tags, null when missing or unreadable; [from] is its
+ * server origin; [state] is the download state, null for a played copy; [otherRefs] are hidden copies.
  */
 internal data class SavedEntry(val ref: SavedRef, val song: TauonTrack?, val from: String?, val state: Int?,
     val coverage: SavedCoverage, val bytes: Long, val ownCover: Boolean, val stoppedAfterRestart: Boolean = false,
     /** The retained encoded record exceeded the display budget, so it was never decoded. */
     val storedMetadataTooLarge: Boolean = false,
     /** Orders Recently added: a download's start time, or a played copy's last play; 0 when unknown. */
-    val addedMs: Long = 0L) {
+    val addedMs: Long = 0L,
+    val otherRefs: List<SavedRef> = emptyList(),
+    /** One of [otherRefs] is a save that didn't finish, and nothing is saving the song now. */
+    val unfinishedSave: Boolean = false) {
     /** Whether every byte is held and its download, if any, finished: what can be played. */
     val complete: Boolean get() = coverage == SavedCoverage.Full && (state == null || state == Download.STATE_COMPLETED || stoppedAfterRestart)
     // Old index/cache metadata predates incoming tag limits. Keep its record, but never put unsafe
     // text into Compose/Media3 IPC. Evaluated once while inventory is projected off the main thread.
     val displaySong: TauonTrack? = song?.takeIf { runCatching { requireTrackMetadataBudget(it) }.isSuccess }
     val metadataTooLarge: Boolean get() = storedMetadataTooLarge || (song != null && displaySong == null)
+    val allRefs: List<SavedRef> get() = listOf(ref) + otherRefs
 }
+
+/**
+ * What makes two copies, or a copy and a live song, the same song: the track number and every stored
+ * detail. Not the server's address, which changes with the network the same Tauon is reached over.
+ * A copy without readable details has no key, so it stays apart and never blocks a save.
+ */
+internal data class SavedSongKey(
+    val id: Long,
+    val title: String,
+    val artist: String,
+    val album: String,
+    val albumArtist: String,
+    val trackNumber: String,
+    val durationMs: Long,
+) {
+    companion object {
+        fun of(song: TauonTrack) = SavedSongKey(song.id, song.title, song.artist, song.album,
+            song.albumArtist, song.trackNumber, song.durationMs)
+    }
+}
+
+internal fun SavedEntry.songKey(): SavedSongKey? = displaySong?.let(SavedSongKey::of)
+
+internal fun Download.songKey(): SavedSongKey? = readableSavedSong(request.data)?.let(SavedSongKey::of)
 
 internal fun keyOf(download: Download): String = download.request.customCacheKey ?: download.request.uri.toString()
 
@@ -128,8 +155,8 @@ internal fun keyOf(download: Download): String = download.request.customCacheKey
  * row's ID or a played-copy key, fail this and are kept.
  *
  * A census is a snapshot. It stays true until the removal runs because Muon's only writer of index rows
- * cannot add another row naming this key: a new save uses a fresh `saved/<uuid>` request ID and key found
- * in no row of either index and no cache ([newSaveId] in [OfflineStore.add]).
+ * cannot add another row naming this key: a new save uses a fresh random `saved/<uuid>` request ID and key
+ * ([newSaveId] in [OfflineStore.add]).
  */
 internal fun soleOwner(rows: List<Download>, requestId: String): Boolean = IndexCensus.of(rows).soleOwner(requestId)
 
@@ -265,13 +292,7 @@ internal class PlayedClaims private constructor(@Volatile private var claimed: S
     }
 }
 
-@androidx.annotation.OptIn(UnstableApi::class)
-internal fun savedCoverage(cache: Cache, key: String): Pair<SavedCoverage, Long> {
-    val state = savedAudioState(cache, key)
-    return state.coverage to state.bytes
-}
-
-/** "http://host:port" from a download's request address or a "origin/track" provenance; display only. */
+/** "http://host:port" from a download's request address or a "origin/track" provenance. */
 internal fun savedOrigin(address: String?): String? = address?.let {
     runCatching { ServerEndpoint.parse(Uri.parse(it).let { uri -> "${uri.scheme}://${uri.encodedAuthority}" }).origin }.getOrNull()
 }
@@ -327,14 +348,6 @@ private fun savedInventory(shelf: SavedShelf, downloads: () -> Sequence<Download
     projectSavedInventory(shelf, downloads, audio, played, ownsCover) { entries += it }
 }
 
-/** A removal disposition is not a failed scan or missing audio. Only omit the exact key the storage
- * identified; never turn an unrelated I/O error into a successful partial catalog. */
-private fun inventoryAudioState(audio: SavedAudio, key: String): SavedAudioState? =
-    try { audio.inspect(key) } catch (retired: SavedCopyRetired) {
-        if (retired.key != key) throw retired
-        null
-    }
-
 private fun projectSavedInventory(shelf: SavedShelf, downloads: () -> Sequence<Download>, audio: SavedAudio, played: PlayedClaims?,
     ownsCover: (String) -> Boolean, include: (SavedRef) -> Boolean = { true },
     checkpoint: () -> Unit = {}, emit: (SavedEntry) -> Unit) {
@@ -344,7 +357,7 @@ private fun projectSavedInventory(shelf: SavedShelf, downloads: () -> Sequence<D
         val key = keyOf(download)
         val ref = SavedRef.download(shelf, request.id, key) ?: continue
         if (!include(ref)) continue
-        val state = inventoryAudioState(audio, key) ?: continue
+        val state = audio.inspect(key)
         val (coverage, bytes) = state
         // Only a new save's own cover is shown, and only for the row it was fetched for (see DownloadArt).
         val newSave = request.id.startsWith(NEW_SAVE_PREFIX) && request.customCacheKey == request.id
@@ -360,7 +373,7 @@ private fun projectSavedInventory(shelf: SavedShelf, downloads: () -> Sequence<D
             checkpoint()
             val ref = SavedRef.played(key) ?: return true
             if (!include(ref)) return true
-            val state = inventoryAudioState(audio, key) ?: return true
+            val state = audio.inspect(key)
             val (coverage, bytes) = state
             if (coverage != SavedCoverage.Full) return true
             val metadata = state.metadata
@@ -368,7 +381,7 @@ private fun projectSavedInventory(shelf: SavedShelf, downloads: () -> Sequence<D
             val songData = metadata.get(SONG_METADATA, null as ByteArray?)
             emit(SavedEntry(ref, songData?.let(::decodeSavedSong),
                 savedOrigin(from), null, coverage, bytes, ownCover = ownsCover(key),
-                storedMetadataTooLarge = state.displayMetadataLimited || (songData != null && songData.size > TRACK_METADATA_MAX_BYTES),
+                storedMetadataTooLarge = songData != null && songData.size > TRACK_METADATA_MAX_BYTES,
                 addedMs = state.touchedMs))
             return true
         }
@@ -376,18 +389,16 @@ private fun projectSavedInventory(shelf: SavedShelf, downloads: () -> Sequence<D
     }
 }
 
-/** Refuse oversized retained tags before String/split/Base64 expansion; never change stored data. */
+// Refuse oversized retained tags before String/split/Base64 expansion; never change stored data.
 private fun decodeSavedSong(data: ByteArray): TauonTrack? =
     if (data.size > TRACK_METADATA_MAX_BYTES) null else decodeSong(data)
 
-/** A fresh request ID and key for a new save that no row and no cached resource already uses. */
-internal fun newSaveId(taken: (String) -> Boolean): String {
-    repeat(8) {
-        val id = NEW_SAVE_PREFIX + UUID.randomUUID()
-        if (!taken(id)) return id
-    }
-    error("No unused saved-copy name found")
-}
+/** Decoded tags that fit the display budget; null when missing, malformed or oversized. */
+internal fun readableSavedSong(data: ByteArray): TauonTrack? =
+    decodeSavedSong(data)?.takeIf { runCatching { requireTrackMetadataBudget(it) }.isSuccess }
+
+/** A fresh random request ID and cache key for a new save. */
+internal fun newSaveId(): String = NEW_SAVE_PREFIX + UUID.randomUUID()
 
 /** The address an entry-owned cover is drawn from; resolved only from that entry's own file. */
 internal const val SAVED_ART_SCHEME = "muon-saved-art"
