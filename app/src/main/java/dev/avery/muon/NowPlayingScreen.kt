@@ -800,9 +800,11 @@ private fun NoteRow(icon: String, title: String, dashed: Boolean, details: (() -
                 .then(if (details != null) Modifier.clickable(onClickLabel = "Show details", onClick = details) else Modifier)
                 .heightIn(min = 48.dp).padding(horizontal = 8.dp, vertical = 4.dp), verticalArrangement = Arrangement.Center) {
                 Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.announced())
-                if (details != null) Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Details", style = MaterialTheme.typography.bodySmall)
-                    MuonIcon("forward", Modifier.size(14.dp))
+                if (details != null) CompositionLocalProvider(LocalContentColor provides colors.primary) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Details", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                        MuonIcon("forward", Modifier.size(14.dp))
+                    }
                 }
             }
             action()
