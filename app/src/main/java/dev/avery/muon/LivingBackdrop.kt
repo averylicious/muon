@@ -977,8 +977,6 @@ private const val SHAPE_BUMP_SQUEEZE = 0.02f
 private const val SHAPE_CIRCLE_BODY = 1
 private const val SHAPE_AA_FEATHER_PX = 0.55f
 private const val SHAPE_CURVE_TOLERANCE_PX = 0.1f
-// Stroke builds 4 vertices per contour point and drawVertices indices are signed 16-bit shorts.
-private const val SHAPE_MAX_POINTS = Short.MAX_VALUE / 4
 
 private val ShapeStrokeThin = 1.5.dp
 private val ShapeStrokeBold = 2.2.dp
@@ -1024,23 +1022,15 @@ internal class ShapeContourMesh {
         return ceil(sqrt(0.75f * bound * invTol)).toInt().coerceAtLeast(1)
     }
 
-    fun sample(cubics: List<Cubic>, sidePx: Float, maxErrorPx: Float = SHAPE_CURVE_TOLERANCE_PX) {
+    fun sample(cubics: List<Cubic>, sidePx: Float) {
         if (cubics.isEmpty()) {
             count = 0
             starShaped = false
             return
         }
-        var invTol = sidePx.coerceAtLeast(1f) / maxErrorPx.coerceAtLeast(1e-3f)
-        var total = 0
-        for (i in cubics.indices) total += cubicSegments(cubics[i], invTol)
-        if (total > SHAPE_MAX_POINTS) {
-            // Raise tolerance uniformly so the whole closed loop stays inside 16-bit stroke indices.
-            val shrink = SHAPE_MAX_POINTS.toFloat() / total
-            invTol *= shrink * shrink * 0.9f
-            total = 0
-            for (i in cubics.indices) total += cubicSegments(cubics[i], invTol)
-        }
-        val cap = minOf(total, SHAPE_MAX_POINTS)
+        val invTol = sidePx / SHAPE_CURVE_TOLERANCE_PX
+        var cap = 0
+        for (i in cubics.indices) cap += cubicSegments(cubics[i], invTol)
         if (px.size < cap) {
             px = FloatArray(cap)
             py = FloatArray(cap)
@@ -1062,11 +1052,9 @@ internal class ShapeContourMesh {
                 val x = a * c.anchor0X + b * c.control0X + d * c.control1X + e * c.anchor1X - 0.5f
                 val y = a * c.anchor0Y + b * c.control0Y + d * c.control1Y + e * c.anchor1Y - 0.5f
                 if (n > 0 && abs(x - px[n - 1]) < 1e-5f && abs(y - py[n - 1]) < 1e-5f) continue
-                if (n < cap) {
-                    px[n] = x
-                    py[n] = y
-                    n++
-                }
+                px[n] = x
+                py[n] = y
+                n++
             }
         }
         while (n > 2 && abs(px[n - 1] - px[0]) < 1e-5f && abs(py[n - 1] - py[0]) < 1e-5f) n--

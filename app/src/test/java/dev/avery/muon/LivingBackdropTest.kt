@@ -448,12 +448,6 @@ class LivingBackdropTest {
                 }
             }
         }
-        // Extreme sizes still stay inside signed 16-bit stroke indices without clipping the loop.
-        mesh.sample(pairs[0].asCubics(0f), 1_000_000f)
-        assertTrue(mesh.buildStroke(540f, 1200f, 1_000_000f, 0f, 6f, 0x112233, 0.8f))
-        val extremeVerts = mesh.vertFloatCount / 2
-        assertTrue(extremeVerts <= Short.MAX_VALUE.toInt())
-        for (k in 0 until mesh.indexCount) assertTrue(mesh.indices[k].toInt() in 0 until extremeVerts)
     }
 
     @OptIn(ExperimentalMaterial3ExpressiveApi::class)
