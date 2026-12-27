@@ -11,18 +11,17 @@ Delete this folder when Gen 5 ships.
 ## How the screens connect
 
 ```
-Library ── Songs, Albums, Artists, Playlists
+Library ── Songs, Albums, Artists, Playlists, over Tauon or saved songs
   ├─ artist page ── album page
   ├─ album page
   └─ playlist page
 Search ── artist page, album page
-Settings ── On this device
 Mini player, on every tab ── Now Playing ── Lyrics, Up next
                                └─ Now Playing lab
 Any song ── song menu ── album page, artist page
 ```
 
-While Tauon can't be reached, the Library tab shows On this device instead.
+The big shape switches the Library, and Search with it, to saved songs. While Tauon can't be reached, they show nothing else.
 
 ## On every tab
 
@@ -81,18 +80,6 @@ A sheet over the blurred screen: cover, title, artists and album, then a `Play`,
 
 **Now Playing lab** has 20 controls with drifting shapes: 5 choices, 4 sliders, 9 switches, `Play` and `Reset`. The picture shows the older `Style` row, which is now Static, Topo and Shapes. Whether it stays is still open ([#923](https://github.com/averylicious/muon/issues/923)).
 
-## On this device
-
-<img src="screens/on-this-device.webp" alt="On this device" width="200">
-
-1. Back, title, and a line with the song count and size.
-2. Storage card: `Downloads`, `Played-song cache` with a meter, and `Offline only · Why?`.
-3. `Search saved songs`.
-4. Filter: `All`, `Downloads`, `Cached`.
-5. `Play` and `Shuffle`.
-6. Count and order button.
-7. The songs.
-
 ## Settings
 
 <img src="screens/settings-appearance.webp" alt="End of Settings" width="200">
@@ -106,7 +93,7 @@ A sheet over the blurred screen: cover, title, artists and album, then a `Play`,
 | `Now Playing` | `Backdrop` and `Lyrics on the player`, both as pictures |
 | `Even volume` | `Loudness` |
 | `Synced lyrics` | What it sends to LRCLIB |
-| `Storage` | `On this device`, `Played-song cache`, `Cache limit`, `Download quality`, plus `Store on SD card` with a card |
+| `Storage` | `Saved songs`, `Played-song cache`, `Cache limit`, `Download quality`, plus `Store on SD card` with a card |
 
 The page ends with a note about trusted networks.
 
@@ -124,14 +111,11 @@ These are measured from the screenshots, on a 2400 px tall screen.
 
 | Screen | Bands above the first song | First song starts at |
 | --- | --- | --- |
-| On this device | 6 | 71% |
 | Artist page | 4, one of them the album shelf | 70% |
 | Album page | 3 | 59% |
 | Library, Songs, at the top | 3 | 36% |
 | Library, Songs, scrolled | 3 | 23% |
 | Playlist page | 3 | 25% |
-
-On this device shows the least music: with the bars in place, about two songs fit.
 
 **The same thing in more than one place:**
 
@@ -147,7 +131,6 @@ These are suggestions from an agent, not decisions. Write **keep**, **change** o
 
 | # | Idea | Why | User's call |
 | --- | --- | --- | --- |
-| 1 | On this device: move the storage card into Settings, and put search behind an icon | Brings the first song from 71% to roughly the middle of the screen | |
 | 2 | Settings: give `Appearance` its own page, or split it into Colours, Bars and Now Playing | It holds 12 of the 22 rows | |
 | 3 | Fold `Blur`, `Bars` and `Android 17 backdrop blur` into one choice | All three decide how the bars look | |
 | 4 | Keep the backdrop style in one place | It is in Settings and the lab | |

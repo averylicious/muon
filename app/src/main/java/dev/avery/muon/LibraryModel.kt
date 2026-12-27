@@ -124,8 +124,8 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
                 if (server != null && kept != null && kept.completeCount > 0) {
                     showOffline(server, kept, awaited = !answered || e is InterruptedIOException ||
                         e is SocketException || e is UnknownHostException)
-                    if (e is LocalNetworkDenied) error = "Muon needs your permission to reach Tauon. Your saved copies still play."
-                    else if (e is LibraryResourceLimit) error = friendlyError(e) + " Your saved copies still play."
+                    if (e is LocalNetworkDenied) error = "Muon needs your permission to reach Tauon. Your saved songs still play."
+                    else if (e is LibraryResourceLimit) error = friendlyError(e) + " Your saved songs still play."
                 }
                 else {
                     error = friendlyError(e)
@@ -167,8 +167,7 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
         librarySnapshot = LibrarySnapshot(emptyList()); offline = true
         OfflineStore.phoneOnlyView = true
         error = OFFLINE_NOTE
-        val count = saved.items.size
-        progress = "Offline · $count saved ${if (count == 1) "copy" else "copies"}"
+        progress = savedSubtitle(saved.items.size, away = true, cardOut = false)
     }
 
     /**
@@ -181,7 +180,7 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
         cancelLoad()
         reconnecting = instead
         loads.start {
-            progress = "Opening saved copies…"
+            progress = "Opening saved songs…"
             try {
                 val entries = when (val saved = savedLibrary.load()) {
                     is SavedLibraryState.Ready -> saved
@@ -225,7 +224,7 @@ internal suspend fun LibraryModel.returnToTauon(server: ServerEndpoint, networkC
     retryOnNetworkChanges(networkChanges) { allowed() && probeTauonReachable(server) && resumeFromOffline() }
 
 internal const val TAUON_AWAY = "Tauon isn't answering"
-internal const val OFFLINE_NOTE = "$TAUON_AWAY. Saved copies still play."
+internal const val OFFLINE_NOTE = "$TAUON_AWAY. Saved songs still play."
 internal const val NOT_ANSWERING = "Not answering yet"
 
 internal class LocalNetworkDenied : Exception("Muon needs your permission to reach Tauon on your local network.")

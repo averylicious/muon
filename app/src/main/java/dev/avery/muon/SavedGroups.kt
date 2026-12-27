@@ -37,12 +37,11 @@ internal fun groupSaved(items: List<SavedEntry>, albumOrder: AlbumOrder, artistO
         sortArtists(catalog.artists, artistOrder, collator, checkpoint).map { SavedGroup(it.key, it.name, "", catalog.copiesOf(it.tracks)) })
 }
 
-/** Offline has no playlists, and choosing another view there would lose the one used with Tauon. */
+/** Saved songs have no playlists, and choosing another view there would lose the one used with Tauon. */
 internal val OFFLINE_VIEWS = listOf(LibraryView.Songs, LibraryView.Albums, LibraryView.Artists)
 
 internal fun offlineView(chosen: LibraryView): LibraryView = if (chosen in OFFLINE_VIEWS) chosen else LibraryView.Songs
 
-internal fun offlineSubtitle(count: Int, onCard: Boolean): String {
-    val songs = artistSongCount(count)
-    return if (onCard) "Offline · $songs saved" else "Offline · $songs on this phone"
-}
+/** [away] while Tauon can't be reached. Without the card, whose songs aren't counted, it says where these are. */
+internal fun savedSubtitle(count: Int, away: Boolean, cardOut: Boolean): String =
+    (if (away) "Offline · " else "") + artistSongCount(count) + if (cardOut) " on this phone" else " saved"

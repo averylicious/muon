@@ -53,14 +53,14 @@ internal fun findSaved(catalog: SavedCatalog, query: String, checkpoint: () -> U
     val artists = searchArtists(catalog.artists, needle, checkpoint = checkpoint)
     val albums = searchAlbums(catalog.albums, needle, checkpoint = checkpoint)
     return SavedFound(catalog, needle, bestMatch(needle, artists, albums, tracks), artists, albums,
-        sortSavedEntries(catalog.copiesOf(tracks), SavedSort.Title, checkpoint = checkpoint))
+        sortSavedEntries(catalog.copiesOf(tracks), SongOrder.Title, checkpoint = checkpoint))
 }
 
-/** Search while Tauon can't be reached, over the copies on this device. [open] takes the key of a [SavedGroup]. */
+/** Search over saved songs, as the Library then shows; [note] says so while Tauon can't be reached. [open] takes the key of a [SavedGroup]. */
 @Composable
 internal fun OfflineSearch(library: SavedLibraryState, query: String, onQuery: (String) -> Unit, expanded: Boolean, onExpanded: (Boolean) -> Unit,
     recent: RecentSearches, inBar: Boolean, header: TopAppBarState, art: GroundArt, current: String?, playing: () -> Boolean, ready: Boolean,
-    actions: SavedActions, note: OfflineNote, open: (String) -> Unit) {
+    cardUnavailable: Boolean, actions: SavedActions, note: OfflineNote?, open: (String) -> Unit) {
     val items = (library as? SavedLibraryState.Ready)?.items.orEmpty()
     val catalog by produceState<SavedCatalog?>(null, items) {
         value = withContext(Dispatchers.Default) { val job = currentCoroutineContext(); savedCatalog(items) { job.ensureActive() } }
@@ -81,8 +81,8 @@ internal fun OfflineSearch(library: SavedLibraryState, query: String, onQuery: (
     val toAlbum = { album: LibraryAlbum -> chosen(); open(album.key) }
     SearchScreen(query, onQuery, expanded, onExpanded, searching = false, artists, albums, catalog, toArtist, toAlbum,
         recent = recent.items, submit = recent::remember, clearRecent = recent::clear, inBar = inBar, hint = SAVED_SEARCH_HINT,
-        counts = offlineSubtitle(items.size, onCard = OfflineStore.current()?.card != null), header = header, art = art,
-        note = { OfflineNoteRow(note, Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) }) {
+        counts = savedSubtitle(items.size, away = note != null, cardOut = cardUnavailable), header = header, art = art,
+        note = note?.let { { OfflineNoteRow(it, Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) } }) {
         val shown = found
         if (shown == null || shown.songs.isEmpty() && shown.artists.isEmpty() && shown.albums.isEmpty())
             EmptyMessageList(searchEmptyText(query, searching = shown == null, shown?.completed.orEmpty()))
@@ -100,8 +100,16 @@ internal fun OfflineSearch(library: SavedLibraryState, query: String, onQuery: (
             }
         }
     }
-    SavedCopySheets(details?.first, current, playing, ready, library !is SavedLibraryState.Failed, progress, actions.retryBlocker, dismiss = { details = null },
-        play = { entry -> actions.play(details?.second ?: listOf(entry), entry) }, remove = actions.remove, retry = { actions.retry(listOf(it)) })
+    // Held here, as the sheet lets go of it before its Play runs.
+    val opened = details
+    SavedCopySheets(opened?.first, ready, library !is SavedLibraryState.Failed, progress, actions.retryBlocker,
+        places = { entry -> catalog?.placesOf(entry, toAlbum, toArtist).orEmpty() }, dismiss = { details = null },
+        play = { entry -> actions.play(opened?.second ?: listOf(entry), entry) }, remove = actions.remove, retry = { actions.retry(listOf(it)) })
+}
+
+private fun SavedCatalog.placesOf(entry: SavedEntry, openAlbum: (LibraryAlbum) -> Unit, openArtist: (LibraryArtist) -> Unit): List<SongPlace> {
+    val track = tracks.getOrNull(copies.indexOfFirst { it.ref == entry.ref }) ?: return emptyList()
+    return songPlaces(this, songAlbum(track, albums), songArtists(track, artists), openAlbum, openArtist)
 }
 
 internal const val SAVED_SEARCH_HINT = "Search saved songs"

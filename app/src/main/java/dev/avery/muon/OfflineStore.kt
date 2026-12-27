@@ -35,9 +35,9 @@ import kotlinx.coroutines.withContext
 
 private const val CARD_SAVE_UNAVAILABLE = "SD card unavailable. Nothing was saved."
 private const val CARD_UNREADABLE = "SD card unavailable or unreadable. Check the card and try again."
-private const val PHONE_UNREADABLE = "Saved copies couldn't be read. Try again or restart Muon."
+private const val PHONE_UNREADABLE = "Saved songs couldn't be read. Try again or restart Muon."
 private const val NOT_SOLE_OWNER = "Muon can't tell that copy's bytes belong to it alone, so it was kept."
-private const val BULK_REMOVAL_UNREADABLE = "Couldn't check all saved copies. Check storage and retry."
+private const val BULK_REMOVAL_UNREADABLE = "Couldn't check all saved songs. Check storage and retry."
 
 /** [title] is the first song's. */
 internal fun saveQueuedMessage(count: Int, title: String): String =
@@ -403,7 +403,7 @@ internal object OfflineStore {
                         SavedRemoval.Sent -> store.playedExtras?.forget(ref.key)
                         SavedRemoval.Unavailable -> report(PHONE_UNREADABLE)
                         SavedRemoval.NotOwned -> report(NOT_SOLE_OWNER)
-                        SavedRemoval.Failed -> report("Muon couldn't remove that saved copy. Restart Muon before retrying.")
+                        SavedRemoval.Failed -> report("Muon couldn't remove that saved song. Restart Muon before retrying.")
                     }
                     continue
                 }
@@ -455,15 +455,15 @@ internal object OfflineStore {
                     sent += ids.size
                 }
                 if (sent > 0) {
-                    val removing = if (sent == 1) "Removing 1 saved copy." else "Removing $sent saved copies."
+                    val removing = if (sent == 1) "Removing 1 saved song." else "Removing $sent saved songs."
                     notice(app, removing + if (unreadable > 0) " $BULK_REMOVAL_UNREADABLE" else "")
                 } else if (unreadable > 0) {
                     notice(app, BULK_REMOVAL_UNREADABLE)
                 }
                 if (!store.phone.available()) notice(app, PHONE_UNREADABLE)
                 else if (store.card?.available() == false)
-                    notice(app, "The SD card isn't available, so its saved copies weren't removed.")
-                if (kept > 0) notice(app, "$kept saved ${if (kept == 1) "copy was" else "copies were"} kept: " +
+                    notice(app, "The SD card isn't available, so its saved songs weren't removed.")
+                if (kept > 0) notice(app, "$kept saved ${if (kept == 1) "song was" else "songs were"} kept: " +
                     "Muon can't safely remove them in their current state.")
             }
         }
@@ -488,7 +488,7 @@ internal object OfflineStore {
                     runCatching { DownloadService.start(app, shelf.service) }
                     for (id in ids) shelf.manager.removeDownload(id)
                 }
-                if (kept > 0) notice(app, "Some unfinished copies stayed in On this device.")
+                if (kept > 0) notice(app, "Some unfinished saves were kept.")
             }
         }
     }

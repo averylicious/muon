@@ -75,7 +75,8 @@ class SavedGroupsTest {
     }
 
     @Test fun theHeaderCountsWhatIsHere() {
-        assertEquals("Offline · 1 song on this phone", offlineSubtitle(1, onCard = false))
-        assertEquals("Offline · 94 songs saved", offlineSubtitle(94, onCard = true))
+        assertEquals("126 songs saved", savedSubtitle(126, away = false, cardOut = false))
+        assertEquals("Offline · 1 song saved", savedSubtitle(1, away = true, cardOut = false))
+        assertEquals("Offline · 94 songs on this phone", savedSubtitle(94, away = true, cardOut = true))
     }
 }

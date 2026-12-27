@@ -80,6 +80,8 @@ class GroundArtTest {
         val place = headerPlace(1080f, 1080f)
         assertTrue(place.x - place.radius > 0.55f * 1080f)
         assertTrue(place.y + place.radius < 0.5f * 1080f)
+        // Its middle holds the arrow, which must stand clear of the status bar.
+        assertTrue(place.y > 0.2f * 1080f)
     }
 
     @Test fun foldingTakesTheShapeOffTheTop() {
@@ -132,5 +134,14 @@ class GroundArtTest {
         assertTrue(!artMaskFits(0f, rest, exact = false))
         assertEquals(rest, artMaskBakeRadius(rest, folded, exact = false), 0f)
         assertEquals(rest * 1.4f, artMaskBakeRadius(rest, rest * 1.4f, exact = false), 0f)
+    }
+
+    @Test fun theArrowRestsBetweenDipsAndNeverLeavesItsShaft() {
+        assertEquals(0f, arrowDip(0f), 0f)
+        assertEquals(0f, arrowDip(3f), 0f)
+        val way = (0..600).map { arrowDip(it / 100f) }
+        assertEquals(-1f, way.min(), 0.02f)
+        assertEquals(1f, way.max(), 0.02f)
+        assertTrue(way.zipWithNext().all { (a, b) -> kotlin.math.abs(a - b) < 0.1f })
     }
 }

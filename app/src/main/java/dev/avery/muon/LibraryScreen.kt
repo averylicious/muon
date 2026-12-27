@@ -1,16 +1,20 @@
 package dev.avery.muon
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -19,6 +23,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -26,13 +31,20 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.*
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -51,6 +63,7 @@ import androidx.compose.ui.unit.dp
 import java.time.Duration
 import java.time.LocalTime
 import java.time.temporal.ChronoUnit
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
 /** Below this much room for the list, a greeting is taking space the music needs. */
@@ -63,7 +76,7 @@ internal fun libraryHeaderHeight(windowHeight: Float, fontScale: Float): Float? 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun LibraryHeader(subtitle: String?, expandedHeight: Float?, titled: Boolean, offline: Boolean,
-    scrollBehavior: TopAppBarScrollBehavior) {
+    scrollBehavior: TopAppBarScrollBehavior, saved: SavedSwitch?) {
     // Clear, for the art behind the page ([GroundArt]).
     val colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent, scrolledContainerColor = Color.Transparent)
     // The scaffold already applies the status bar inset to this content.
@@ -73,15 +86,66 @@ private fun LibraryHeader(subtitle: String?, expandedHeight: Float?, titled: Boo
         // would spend a short window's height on nothing: the chips start at the top instead.
         if (!titled) return
         TopAppBar(title = { Text("Library", style = MaterialTheme.typography.barTitle) },
+            actions = { if (saved != null) SavedToggle(saved) },
             colors = colors, windowInsets = insets)
     } else {
         LargeTopAppBar(
             title = { Greeting(subtitle, offline) },
+            actions = {
+                val folded by remember(scrollBehavior) { derivedStateOf { scrollBehavior.state.collapsedFraction > SWITCH_HANDOVER } }
+                AnimatedVisibility(saved != null && (folded || !titled), enter = fadeIn(motionShort()) + scaleIn(motionSpatial(), 0.6f), exit = fadeOut(motionShort())) {
+                    if (saved != null) SavedToggle(saved)
+                }
+            },
             colors = colors,
             expandedHeight = expandedHeight.dp,
             windowInsets = insets,
             scrollBehavior = scrollBehavior,
         )
+    }
+}
+
+/** Whether the Library shows saved songs only, and the way to the other. */
+internal class SavedSwitch(val on: Boolean, val flip: () -> Unit)
+
+// How far the greeting folds before the big shape hands the switch to the bar.
+private const val SWITCH_HANDOVER = 0.5f
+private const val SAVED_SWITCH_LABEL = "Saved songs"
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun SavedToggle(saved: SavedSwitch) {
+    val colors = MaterialTheme.colorScheme
+    OutlinedIconToggleButton(checked = saved.on, onCheckedChange = { saved.flip() }, shapes = IconButtonDefaults.toggleableShapes(),
+        colors = IconButtonDefaults.outlinedIconToggleButtonColors(contentColor = colors.onSurface,
+            checkedContainerColor = colors.primary, checkedContentColor = colors.onPrimary),
+        border = if (saved.on) null else BorderStroke(2.dp, colors.onSurface),
+        modifier = Modifier.semantics { contentDescription = SAVED_SWITCH_LABEL }) {
+        MuonIcon(if (saved.on) "check" else "download", Modifier.size(20.dp))
+    }
+}
+
+// Only takes the touch: [GroundArtLayer] draws the shape.
+@Composable
+private fun BigSwitch(saved: SavedSwitch, art: GroundArt, bar: TopAppBarState) {
+    var from by remember { mutableStateOf(Offset.Zero) }
+    val root = LocalWindowInfo.current.containerSize.width.toFloat()
+    val haptics = LocalHapticFeedback.current
+    val press = remember { MutableInteractionSource() }
+    val pressed by press.collectIsPressedAsState()
+    SideEffect { art.pressed = pressed }
+    DisposableEffect(art) { onDispose { art.pressed = false } }
+    val folded by remember(bar) { derivedStateOf { bar.collapsedFraction > SWITCH_HANDOVER } }
+    Box(Modifier.fillMaxSize().onPlaced { from = it.positionInRoot() }) {
+        if (!folded) with(LocalDensity.current) {
+            val place = headerPlace(root)
+            Box(Modifier.align(AbsoluteAlignment.TopLeft).absoluteOffset { IntOffset((place.x - place.radius - from.x).roundToInt(), (place.y - place.radius - from.y).roundToInt()) }
+                .size((place.radius * 2f).toDp()).clip(CircleShape)
+                .toggleable(saved.on, press, indication = null, role = Role.Switch) {
+                    haptics.performHapticFeedback(if (it) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff)
+                    saved.flip()
+                }.semantics { contentDescription = SAVED_SWITCH_LABEL })
+        }
     }
 }
 
@@ -135,7 +199,7 @@ private fun rememberHourOfDay(): State<Int> = produceState(LocalTime.now().hour)
  *
  * [titled] false, beside a navigation rail, leaves a window too short for the greeting with no bar.
  *
- * [beside] stands at the end of the views' row. The rows come in again when [order] changes, as for another view.
+ * [saved] is null while there is nothing to switch to. The rows come in again when [order] changes, as for another view.
  *
  * The collapsing bar's nested scroll sits *inside* the pull container, so a drag down at the top
  * unfolds the greeting, and only a further pull refreshes.
@@ -145,15 +209,16 @@ private fun rememberHourOfDay(): State<Int> = produceState(LocalTime.now().hour)
 internal fun LibraryTop(tracks: Int, view: LibraryView, choose: (LibraryView) -> Unit,
     refreshing: Boolean, refresh: () -> Unit, bar: TopAppBarState = rememberTopAppBarState(),
     titled: Boolean = true, subtitle: String? = null, offline: Boolean = false, art: GroundArt? = null, order: Any? = null,
-    views: List<LibraryView> = LibraryView.entries, beside: (@Composable () -> Unit)? = null, content: @Composable BoxScope.() -> Unit) {
+    views: List<LibraryView> = LibraryView.entries, saved: SavedSwitch? = null, content: @Composable BoxScope.() -> Unit) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val expanded = libraryHeaderHeight(maxHeight.value, LocalDensity.current.fontScale)
         SideEffect { art?.headerFits = expanded != null }
         val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(bar)
         val arrival = rememberArrival(view, order)
         Column(Modifier.fillMaxSize()) {
-            LibraryHeader(subtitle.takeIf { tracks > 0 }, expanded, titled, offline, scrollBehavior)
-            LibraryViews(view, choose, views, beside)
+            LibraryHeader(subtitle.takeIf { tracks > 0 }, expanded, titled, offline, scrollBehavior, saved)
+            // Beside a rail there is no bar to hold the switch, nor a shape.
+            LibraryViews(view, choose, views, saved.takeIf { expanded == null && !titled })
             LibraryPane(refreshing, refresh) {
                 Box(Modifier.fillMaxSize().then(
                     if (expanded != null) Modifier.nestedScroll(scrollBehavior.nestedScrollConnection)
@@ -162,6 +227,7 @@ internal fun LibraryTop(tracks: Int, view: LibraryView, choose: (LibraryView) ->
                 }
             }
         }
+        if (saved != null && art != null && expanded != null && titled) BigSwitch(saved, art, bar)
     }
 }
 
@@ -188,11 +254,11 @@ internal fun LibraryPane(refreshing: Boolean, refresh: () -> Unit, content: @Com
 }
 
 @Composable
-private fun LibraryViews(view: LibraryView, choose: (LibraryView) -> Unit, views: List<LibraryView>, beside: (@Composable () -> Unit)?) {
+private fun LibraryViews(view: LibraryView, choose: (LibraryView) -> Unit, views: List<LibraryView>, saved: SavedSwitch?) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         LibraryWords(view, views, choose, Modifier.weight(1f))
-        if (beside != null) {
-            beside()
+        if (saved != null) {
+            SavedToggle(saved)
             Spacer(Modifier.width(16.dp))
         }
     }
@@ -218,6 +284,11 @@ internal fun <T> SortBar(count: String?, options: List<T>, current: T, label: (T
         if (beside != null) { Spacer(Modifier.width(8.dp)); beside() }
     }
 }
+
+@Composable
+internal fun ShuffleAllButton(enabled: Boolean, shuffle: () -> Unit) =
+    FilledIconButton(onClick = shuffle, enabled = enabled, modifier = Modifier.size(width = 44.dp, height = 40.dp)
+        .semantics { contentDescription = "Shuffle all" }) { MuonIcon("shuffle", Modifier.size(20.dp)) }
 
 @Composable
 private fun <T> OrderToggle(options: List<T>, current: T, label: (T) -> String, short: (T) -> String, choose: (T) -> Unit) {

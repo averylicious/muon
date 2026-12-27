@@ -2,8 +2,6 @@ package dev.avery.muon
 
 import java.text.CollationKey
 import java.text.Collator
-import java.util.Collections
-import java.util.IdentityHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -24,7 +22,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 /** How long kept copies must stop changing before a quiet refresh reads them again. */
 internal const val SAVED_CHANGES_SETTLE_MS = 1_500L
 
-internal const val SAVED_READ_FAILED = "Saved copies couldn't be read. Refresh to try again."
+internal const val SAVED_READ_FAILED = "Saved songs couldn't be read. Refresh to try again."
 
 internal sealed interface SavedLibraryState {
     data object Loading : SavedLibraryState
@@ -150,44 +148,30 @@ internal class SavedLibrary(private val scope: CoroutineScope, private val worke
     }
 }
 
-internal enum class SavedFilter(val label: String) { All("All"), Downloads("Downloads"), Played("Cached") }
-
-internal enum class SavedSort(val label: String) { Title("A–Z"), Artist("Artist"), Recent("Recently added") }
+/** What the saved songs are narrowed to; null in its place is all of them. */
+internal enum class SavedFilter(val label: String) { Downloads("Downloads"), Played("Cached") }
 
 internal fun SavedFilter.includes(entry: SavedEntry): Boolean = when (this) {
-    SavedFilter.All -> true
     SavedFilter.Downloads -> entry.ref.source == SavedSource.Download
     SavedFilter.Played -> entry.ref.source == SavedSource.Played
 }
 
-/** What On this device lists, in the order it lists them, which is also the order they queue in. Off main. */
-internal fun filterAndSortSaved(items: List<SavedEntry>, query: String, filter: SavedFilter, sort: SavedSort,
-    collator: Collator = libraryCollator(), checkpoint: () -> Unit = {}): List<SavedEntry> {
-    val kept = items.filter { checkpoint(); filter.includes(it) }
-    val matched = if (query.isBlank()) kept else searchSaved(kept, query, checkpoint)
-    return sortSavedEntries(matched, sort, collator, checkpoint)
-}
-
-/** [searchTracks] over each copy's tags; a copy without readable tags matches on the title it shows. */
-internal fun searchSaved(entries: List<SavedEntry>, query: String, checkpoint: () -> Unit = {}): List<SavedEntry> {
-    val songs = entries.map { it.displaySong ?: TauonTrack(0, it.title(), "", "", 0, playable = false, hasLyrics = false) }
-    val hits = Collections.newSetFromMap(IdentityHashMap<TauonTrack, Boolean>())
-    hits.addAll(searchTracks(songs, query, checkpoint))
-    return entries.filterIndexed { i, _ -> songs[i] in hits }
-}
+/** In the order they are listed, which is also the order they queue in. Off main. */
+internal fun filterAndSortSaved(items: List<SavedEntry>, filter: SavedFilter?, sort: SongOrder,
+    collator: Collator = libraryCollator(), checkpoint: () -> Unit = {}): List<SavedEntry> =
+    sortSavedEntries(if (filter == null) items else items.filter { checkpoint(); filter.includes(it) }, sort, collator, checkpoint)
 
 /**
  * Blank titles and artists go last, as in the live library. Recently added puts unknown times (0) last.
  * Ties end on the handle, so the order is the same every time.
  */
-internal fun sortSavedEntries(entries: List<SavedEntry>, sort: SavedSort, collator: Collator = libraryCollator(),
+internal fun sortSavedEntries(entries: List<SavedEntry>, sort: SongOrder, collator: Collator = libraryCollator(),
     checkpoint: () -> Unit = {}): List<SavedEntry> {
     val keyed = entries.map { checkpoint(); SavedSortKey(it, collator) }
     val byTitle = compareBy<SavedSortKey> { it.titleBlank }.thenBy { it.title }.thenBy { it.artistBlank }.thenBy { it.artist }
     val comparator = when (sort) {
-        SavedSort.Title -> byTitle
-        SavedSort.Artist -> compareBy<SavedSortKey> { it.artistBlank }.thenBy { it.artist }.then(byTitle)
-        SavedSort.Recent -> compareByDescending<SavedSortKey> { it.entry.addedMs }.then(byTitle)
+        SongOrder.Title -> byTitle
+        SongOrder.Added -> compareByDescending<SavedSortKey> { it.entry.addedMs }.then(byTitle)
     }
     return keyed.sortedWith(comparator.thenBy { it.entry.ref.handle }.checked(checkpoint)).map { it.entry }
 }
@@ -205,9 +189,5 @@ internal fun preferredSavedOrigin(items: List<SavedEntry>): String? {
     val counts = HashMap<String, Int>()
     for (entry in items) entry.from?.let { counts[it] = (counts[it] ?: 0) + 1 }
     val most = counts.values.maxOrNull() ?: return null
-    return sortSavedEntries(items, SavedSort.Title).firstNotNullOf { entry -> entry.from?.takeIf { counts[it] == most } }
+    return sortSavedEntries(items, SongOrder.Title).firstNotNullOf { entry -> entry.from?.takeIf { counts[it] == most } }
 }
-
-/** The count above the list: everything, or how many of everything the search and filter leave. */
-internal fun savedCountLine(shown: Int, total: Int): String =
-    if (shown == total) "$total ${if (total == 1) "song" else "songs"}" else "$shown of $total songs"

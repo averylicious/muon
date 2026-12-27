@@ -78,7 +78,7 @@ private fun queueSnapshot(player: Player, revision: Int): QueueSnapshot {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun QueueScreen(player: MediaController?, revision: () -> Int, sounding: Boolean, embedded: Boolean = false,
-    swipePlaysNext: Boolean = false, places: (TauonTrack) -> SongPlaces? = { null }, back: () -> Unit) {
+    swipePlaysNext: Boolean = false, places: (TauonTrack) -> List<SongPlace> = { emptyList() }, back: () -> Unit) {
     val rev = revision()
     val snapshot = remember(player, rev) { player?.let { queueSnapshot(it, rev) } ?: QueueSnapshot(null, emptyList()) }
     val snackbar = remember { SnackbarHostState() }
@@ -361,7 +361,7 @@ internal fun QueueScreen(player: MediaController?, revision: () -> Int, sounding
             MenuAction("delete", "Remove from queue") { remove(entry) })
         val track = remember(entry) { meta.extras?.getByteArray(SONG_EXTRA)?.let(::decodeSong) }
         SongSheet(meta.title?.toString().orEmpty(), meta.artist?.toString().orEmpty(), meta.artworkUri?.toString(), entry.item.coverSeed(),
-            remember { MenuRise() }, dismiss = { opened = null }, actions, places = track?.let(places))
+            remember { MenuRise() }, dismiss = { opened = null }, actions, places = track?.let(places).orEmpty())
     }
 }
 
