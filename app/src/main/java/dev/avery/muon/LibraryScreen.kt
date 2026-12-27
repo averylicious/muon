@@ -354,11 +354,18 @@ internal val ARTIST_TILE_INSET = 5.dp
 private fun artistShapes(): List<Shape> = listOf(MaterialShapes.Cookie9Sided.toShape(), MaterialShapes.Cookie4Sided.toShape(),
     MaterialShapes.Cookie12Sided.toShape(), MaterialShapes.Cookie6Sided.toShape())
 
-private fun <T> List<T>.ofArtist(key: String): T = this[Math.floorMod(key.hashCode(), size)]
+internal fun <T> List<T>.ofArtist(key: String): T = this[Math.floorMod(key.hashCode(), size)]
 
 /** An artist's own, on their tile and their page alike. */
 @Composable
 internal fun artistShape(key: String): Shape = artistShapes().ofArtist(key)
+
+@Composable
+internal fun rememberArtistMasks(side: Dp): List<ShapeMask> {
+    val shapes = artistShapes()
+    val px = with(LocalDensity.current) { side.roundToPx() }
+    return remember(shapes, px) { shapes.map { ShapeMask(it, px) } }
+}
 
 /**
  * Artists in cookie shapes, each its own everywhere it is listed. With [podium] the first ones stand largest
