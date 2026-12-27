@@ -108,16 +108,16 @@ private fun TauonFold(place: SettingsPlace, model: LibraryModel, disconnect: () 
         Text(model.address.removePrefix("http://"), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 4.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FoldButton("Refresh library", Modifier.weight(1f), enabled = !model.busy) { model.connect() }
-            FoldButton("Disconnect", Modifier.weight(1f), color = MaterialTheme.colorScheme.error, onClick = disconnect)
+            FoldButton("Disconnect", Modifier.weight(1f), color = MaterialTheme.colorScheme.onError, ground = MaterialTheme.colorScheme.error, onClick = disconnect)
         }
     }
 }
 
 @Composable
 internal fun FoldButton(label: String, modifier: Modifier = Modifier, enabled: Boolean = true,
-    color: Color = MaterialTheme.colorScheme.onSurface, onClick: () -> Unit) =
+    color: Color = MaterialTheme.colorScheme.onSurface, ground: Color = MaterialTheme.colorScheme.surface, onClick: () -> Unit) =
     Button(onClick, modifier.heightIn(min = 48.dp), enabled = enabled, contentPadding = PaddingValues(horizontal = 12.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.surface, contentColor = color)) {
+        colors = ButtonDefaults.buttonColors(containerColor = ground, contentColor = color)) {
         Text(label, maxLines = 1, softWrap = false)
     }
 
