@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.layout.width
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
@@ -128,6 +129,7 @@ import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
 import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
@@ -359,7 +361,7 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
                                 Box(Modifier.weight(1f).fillMaxWidth().softEdges()) { Box(ride.fillMaxSize()) { body() } }
                                 Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                     if (open == OpenLayout.Full) FullControls(p, position, player, view, setView, playing, moving,
-                                        (if (lab.opensFull) sharedText("controls", shared, Alignment.BottomCenter) else Modifier).fillMaxWidth())
+                                        (if (lab.opensFull) sharedText("controls", shared, Alignment.BottomCenter) else Modifier).fillMaxWidth(), shared.takeIf { lab.opensFull })
                                     else PlayerControls(p, position, player, narrow, volume = open == OpenLayout.Volume, shared = shared,
                                         playing = playing, moving = moving,
                                         errorBanner = errorBanner, canPlaySavedCopy = canPlaySavedCopy,
@@ -641,36 +643,73 @@ private fun NextSong(item: MediaItem?, repeats: Boolean) {
     }
 }
 
-// What is left under a full-screen view: a slim seek bar and one row, where the speaker swaps the row for the volume.
+// What is left under a full-screen view: a slim seek bar and one row of buttons that give way to the one pressed. The
+// volume bar is folded into the first of them, and unfolds over the others.
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun FullControls(p: PlaybackUi, position: () -> Long, player: MediaController?, view: PlayerView, setView: (PlayerView) -> Unit,
-    playing: () -> Boolean, moving: () -> Boolean, modifier: Modifier) {
+    playing: () -> Boolean, moving: () -> Boolean, modifier: Modifier, shared: PlayerShared? = null) {
     val item = p.item ?: return
-    var volumeShown by rememberSaveable { mutableStateOf(false) }
+    var volumeOpen by rememberSaveable { mutableStateOf(false) }
     val other = if (view == PlayerView.Lyrics) PlayerView.Queue else PlayerView.Lyrics
+    val volume = rememberMediaVolumeController().state
+    val unfolded = animateFloatAsState(if (volumeOpen) 1f else 0f, motionSpatialFull(), label = "volume")
+    val buttons by remember { derivedStateOf { unfolded.value < 0.5f } }
+    val bar by remember { derivedStateOf { unfolded.value > 0f } }
+    var folded by remember { mutableIntStateOf(0) }
+    val folds = sharedFold("volume", shared)
     Column(modifier) {
         SeekControls(item.mediaId, position, p.duration, p.seekable, p.buffering, player, moving, look = SeekLook.Slim)
-        AnimatedContent(volumeShown, Modifier.fillMaxWidth().height(PlaySide), label = "volume",
-            transitionSpec = { fadeIn(motionMedium()) togetherWith fadeOut(motionShort()) using null }) { shown ->
-            Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (shown) {
-                    VolumeRow(Modifier.weight(1f))
-                    FilledTonalIconButton(onClick = { volumeShown = false },
-                        modifier = Modifier.size(48.dp).semantics { contentDescription = "Hide volume" }) { MuonIcon("close", Modifier.size(20.dp)) }
-                } else {
-                    val volume = rememberMediaVolumeController().state
-                    FilledTonalIconButton(onClick = { volumeShown = true },
-                        modifier = Modifier.size(48.dp).semantics { contentDescription = "Media volume"; stateDescription = "${volume.percent} percent" }) {
-                        MuonIcon(volumeIcon(volume), Modifier.size(20.dp))
+        // No wider than upright, or the buttons would stretch and play lose its shape.
+        Box(Modifier.align(Alignment.CenterHorizontally).widthIn(max = 380.dp).fillMaxWidth().height(PlaySide), contentAlignment = Alignment.Center) {
+            if (buttons) ButtonGroup(overflowIndicator = {}, modifier = Modifier.fillMaxWidth().graphicsLayer {
+                alpha = 1f - 2f * unfolded.value
+                translationX = VolumeSlide.toPx() * unfolded.value
+            }, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                fullSideItem("Media volume", "${volume.percent} percent", (if (volumeOpen) Modifier else folds).onSizeChanged { folded = it.width }
+                    .graphicsLayer { alpha = if (bar) 0f else 1f }, { volumeOpen = true }) { MuonIcon(volumeIcon(volume), Modifier.size(20.dp)) }
+                transportItems(p, player, playing, Modifier.weight(64f).height(TransportHeight), Modifier.weight(78f).height(PlaySide))
+                fullSideItem(if (other == PlayerView.Queue) "Up next" else "Lyrics", null, Modifier, { setView(other) }) {
+                    AnimatedContent(other, transitionSpec = { (slideInVertically(motionSpatialFull()) { it } + fadeIn(motionMedium())) togetherWith
+                        (slideOutVertically(motionSpatialFull()) { -it } + fadeOut(motionMedium())) }, label = "other view") { shown ->
+                        MuonIcon(if (shown == PlayerView.Queue) "queue" else "lyrics", Modifier.size(20.dp))
                     }
-                    Box(Modifier.weight(1f)) { ExpressiveTransport(p, player, toggles = false, playing = playing) }
-                    FilledTonalIconButton(onClick = { setView(other) }, modifier = Modifier.size(48.dp).semantics {
-                        contentDescription = if (other == PlayerView.Queue) "Up next" else "Lyrics"
-                    }) { MuonIcon(if (other == PlayerView.Queue) "queue" else "lyrics", Modifier.size(20.dp)) }
                 }
             }
+            if (bar) Row((if (volumeOpen) folds else Modifier).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                VolumeRow(Modifier.weight(1f).unfolding({ unfolded.value }, { folded }))
+                FilledTonalIconButton(onClick = { volumeOpen = false }, shapes = IconButtonDefaults.shapes(), modifier = Modifier.size(48.dp).graphicsLayer {
+                    alpha = unfolded.value
+                    translationX = VolumeSlide.toPx() * (1f - unfolded.value)
+                }.semantics { contentDescription = "Hide volume" }) { MuonIcon("close", Modifier.size(20.dp)) }
+            }
         }
+    }
+}
+
+private val VolumeSlide = 40.dp
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+private fun ButtonGroupScope.fullSideItem(label: String, state: String?, modifier: Modifier, act: () -> Unit, icon: @Composable () -> Unit) = customItem({
+    val press = remember { MutableInteractionSource() }
+    FilledTonalIconButton(onClick = act, shapes = IconButtonDefaults.shapes(), interactionSource = press,
+        modifier = Modifier.weight(52f).animateWidth(press).height(56.dp).then(modifier).semantics { contentDescription = label; if (state != null) stateDescription = state },
+        content = icon)
+}, { menu -> DropdownMenuItem(text = { Text(label) }, onClick = { menu.dismiss(); act() }) })
+
+// Shows the volume bar from its speaker outwards, out of a button [folded] px wide. Only drawn: the bar keeps its size.
+@Composable
+private fun Modifier.unfolding(share: () -> Float, folded: () -> Int): Modifier {
+    val ground = MaterialTheme.colorScheme.secondaryContainer
+    val speaker = volumeOverhang() + VolumeIconSize / 2
+    return drawWithContent {
+        val at = share()
+        if (at >= 1f) return@drawWithContent drawContent()
+        val edge = lerp(folded().toFloat(), size.width, at)
+        val tall = 56.dp.toPx()
+        drawRoundRect(ground, Offset(0f, (size.height - tall) / 2f), Size(edge, tall), CornerRadius(tall / 2f), alpha = 1f - at)
+        // The bar itself ends at the speaker, or its thumb would still show in the button.
+        clipRect(right = lerp(folded() / 2f + VolumeIconSize.toPx() / 2f, size.width, at)) { translate(left = (folded() / 2f - speaker.toPx()) * (1f - at)) { this@drawWithContent.drawContent() } }
     }
 }
 
@@ -708,6 +747,19 @@ private fun sharedText(key: String, shared: PlayerShared?, alignment: Alignment 
             enter = fadeIn(playerViewTween(PLAYER_VIEW_MILLIS / 2, PLAYER_VIEW_MILLIS / 4)),
             exit = fadeOut(playerViewTween(PLAYER_VIEW_MILLIS / 2)), boundsTransform = PlayerBounds,
             resizeMode = SharedTransitionScope.ResizeMode.scaleToBounds(ContentScale.FillWidth, alignment))
+    }
+}
+
+// Between the closed player's volume bar and its button in full screen: neither is scaled, the bar is cut off towards its speaker.
+@Composable
+private fun sharedFold(key: String, shared: PlayerShared?): Modifier {
+    if (shared == null) return Modifier
+    return with(shared.scope) {
+        Modifier.sharedBounds(rememberSharedContentState(key), shared.visibility,
+            enter = fadeIn(playerViewTween(PLAYER_VIEW_MILLIS / 2, PLAYER_VIEW_MILLIS / 4)),
+            exit = fadeOut(playerViewTween(PLAYER_VIEW_MILLIS / 2)), boundsTransform = PlayerBounds,
+            resizeMode = SharedTransitionScope.ResizeMode.scaleToBounds(ContentScale.None, Alignment.CenterStart),
+            clipInOverlayDuringTransition = OverlayClip(RoundedCornerShape(28.dp)))
     }
 }
 
@@ -809,7 +861,7 @@ private fun ColumnScope.PlayerControls(p: PlaybackUi, position: () -> Long, play
             RepeatControl(p, player, filled = new)
         }
     }
-    if (volume) VolumeRow(if (new) sharedPart("volume", shared) else Modifier)
+    if (volume) VolumeRow(if (!new) Modifier else if (dissolve) sharedFold("volume", shared) else sharedPart("volume", shared))
     bottom()
 }
 
@@ -1107,10 +1159,7 @@ private class SoftEdgesNode(private var top: Boolean, private var blur: Boolean)
 private fun VolumeRow(modifier: Modifier = Modifier) {
     val volume = rememberMediaVolumeController()
     val state = volume.state
-    // The bubble needs room past each end of the track. It is spent outside the row, because between the
-    // speakers and the track it would push the speakers out to the screen edges; the bubble floats over
-    // them instead. Only the part the speakers do not already provide is added.
-    val overhang = (volumeBubbleMargin() - (VolumeIconSize + VolumeIconGap)).coerceAtLeast(0.dp)
+    val overhang = volumeOverhang()
     Column(modifier.fillMaxWidth()) {
         // Aligned to the track line the slider publishes, wherever it puts its track.
         Row(Modifier.fillMaxWidth().padding(horizontal = overhang)) {
@@ -1126,6 +1175,12 @@ private fun VolumeRow(modifier: Modifier = Modifier) {
         }
     }
 }
+
+// The bubble needs room past each end of the track. It is spent outside the row, because between the
+// speakers and the track it would push the speakers out to the screen edges; the bubble floats over
+// them instead. Only the part the speakers do not already provide is added.
+@Composable
+private fun volumeOverhang(): Dp = (volumeBubbleMargin() - (VolumeIconSize + VolumeIconGap)).coerceAtLeast(0.dp)
 
 private fun volumeIcon(state: MediaVolumeState) = if (state.current <= state.minimum) "volume-off" else "volume-low"
 
@@ -1368,7 +1423,7 @@ private fun ExpressiveTransport(p: PlaybackUi, player: MediaController?, toggles
         containerColor = colors.secondaryContainer.copy(alpha = if (dark) 0.50f else 0.55f),
         contentColor = colors.onSecondaryContainer,
         disabledContainerColor = colors.secondaryContainer.copy(alpha = 0.25f),
-    ) else IconButtonDefaults.filledTonalIconButtonColors()
+    ) else null
     val rim = if (glass) glassRimBrush(colors) else null
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (toggles) Arrangement.SpaceBetween else Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically) {
@@ -1380,50 +1435,57 @@ private fun ExpressiveTransport(p: PlaybackUi, player: MediaController?, toggles
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            customItem({
-                val press = remember { MutableInteractionSource() }
-                val mod = Modifier.animateWidth(press).size(TransportSideWidth, TransportHeight)
-                    .backdropMember(glassGroup, CircleShape)
-                    .then(if (rim != null) Modifier.border(0.75.dp, rim, CircleShape) else Modifier)
-                    .semantics { contentDescription = "Previous" }
-                // Fixed CircleShape under glass keeps pressed corners aligned with the backdrop clip.
-                if (glass) FilledTonalIconButton(onClick = { player?.seekToPrevious() }, shape = CircleShape,
-                    colors = sideColors, enabled = p.previousOrRestart && player != null, interactionSource = press,
-                    modifier = mod) { MuonIcon("previous") }
-                else FilledTonalIconButton(onClick = { player?.seekToPrevious() }, shapes = IconButtonDefaults.shapes(),
-                    enabled = p.previousOrRestart && player != null, interactionSource = press,
-                    modifier = mod) { MuonIcon("previous") }
-            }, { menu ->
-                DropdownMenuItem(text = { Text("Previous") }, enabled = p.previousOrRestart && player != null,
-                    onClick = { menu.dismiss(); player?.seekToPrevious() })
-            })
-            customItem({
-                val press = remember { MutableInteractionSource() }
-                PlayPauseButton(playing, player, press, Modifier.animateWidth(press).size(PlaySide), glassGroup, rim)
-            }, { menu ->
-                val isPlaying = playing()
-                DropdownMenuItem(text = { Text(if (isPlaying) "Pause" else "Play") }, enabled = player != null,
-                    onClick = { menu.dismiss(); if (isPlaying) player?.pause() else player?.play() })
-            })
-            customItem({
-                val press = remember { MutableInteractionSource() }
-                val mod = Modifier.animateWidth(press).size(TransportSideWidth, TransportHeight)
-                    .backdropMember(glassGroup, CircleShape)
-                    .then(if (rim != null) Modifier.border(0.75.dp, rim, CircleShape) else Modifier)
-                    .semantics { contentDescription = "Next track" }
-                if (glass) FilledTonalIconButton(onClick = { player?.seekToNextMediaItem() }, shape = CircleShape,
-                    colors = sideColors, enabled = p.next && player != null, interactionSource = press,
-                    modifier = mod) { MuonIcon("next") }
-                else FilledTonalIconButton(onClick = { player?.seekToNextMediaItem() }, shapes = IconButtonDefaults.shapes(),
-                    enabled = p.next && player != null, interactionSource = press,
-                    modifier = mod) { MuonIcon("next") }
-            }, { menu ->
-                DropdownMenuItem(text = { Text("Next track") }, enabled = p.next && player != null,
-                    onClick = { menu.dismiss(); player?.seekToNextMediaItem() })
-            })
+            transportItems(p, player, playing, Modifier.size(TransportSideWidth, TransportHeight), Modifier.size(PlaySide), glassGroup, rim, sideColors)
         }
         if (toggles) RepeatControl(p, player, side, filled = new)
     }
+}
+
+// Previous, play and next. [sideColors] is null without glass.
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+private fun ButtonGroupScope.transportItems(p: PlaybackUi, player: MediaController?, playing: () -> Boolean, sides: Modifier, middle: Modifier,
+    glassGroup: BackdropGroup? = null, rim: Brush? = null, sideColors: IconButtonColors? = null) {
+    customItem({
+        val press = remember { MutableInteractionSource() }
+        val mod = Modifier.animateWidth(press).then(sides)
+            .backdropMember(glassGroup, CircleShape)
+            .then(if (rim != null) Modifier.border(0.75.dp, rim, CircleShape) else Modifier)
+            .semantics { contentDescription = "Previous" }
+        // Fixed CircleShape under glass keeps pressed corners aligned with the backdrop clip.
+        if (sideColors != null) FilledTonalIconButton(onClick = { player?.seekToPrevious() }, shape = CircleShape,
+            colors = sideColors, enabled = p.previousOrRestart && player != null, interactionSource = press,
+            modifier = mod) { MuonIcon("previous") }
+        else FilledTonalIconButton(onClick = { player?.seekToPrevious() }, shapes = IconButtonDefaults.shapes(),
+            enabled = p.previousOrRestart && player != null, interactionSource = press,
+            modifier = mod) { MuonIcon("previous") }
+    }, { menu ->
+        DropdownMenuItem(text = { Text("Previous") }, enabled = p.previousOrRestart && player != null,
+            onClick = { menu.dismiss(); player?.seekToPrevious() })
+    })
+    customItem({
+        val press = remember { MutableInteractionSource() }
+        PlayPauseButton(playing, player, press, Modifier.animateWidth(press).then(middle), glassGroup, rim)
+    }, { menu ->
+        val isPlaying = playing()
+        DropdownMenuItem(text = { Text(if (isPlaying) "Pause" else "Play") }, enabled = player != null,
+            onClick = { menu.dismiss(); if (isPlaying) player?.pause() else player?.play() })
+    })
+    customItem({
+        val press = remember { MutableInteractionSource() }
+        val mod = Modifier.animateWidth(press).then(sides)
+            .backdropMember(glassGroup, CircleShape)
+            .then(if (rim != null) Modifier.border(0.75.dp, rim, CircleShape) else Modifier)
+            .semantics { contentDescription = "Next track" }
+        if (sideColors != null) FilledTonalIconButton(onClick = { player?.seekToNextMediaItem() }, shape = CircleShape,
+            colors = sideColors, enabled = p.next && player != null, interactionSource = press,
+            modifier = mod) { MuonIcon("next") }
+        else FilledTonalIconButton(onClick = { player?.seekToNextMediaItem() }, shapes = IconButtonDefaults.shapes(),
+            enabled = p.next && player != null, interactionSource = press,
+            modifier = mod) { MuonIcon("next") }
+    }, { menu ->
+        DropdownMenuItem(text = { Text("Next track") }, enabled = p.next && player != null,
+            onClick = { menu.dismiss(); player?.seekToNextMediaItem() })
+    })
 }
 
 @Composable
