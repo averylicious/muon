@@ -131,6 +131,7 @@ class CardAvailabilityRouteTest {
         try {
             assertThrows(java.io.IOException::class.java) { source.open(saved(onTheCard)) }
         } finally { source.close() }
+        assertThrows(java.io.FileNotFoundException::class.java) { routeOfflineRequest(saved(onTheCard), phone, null) }
         val phoneEntry = listed.single()
         assertSame(phone, routeOfflineRequest(saved(phoneEntry), phone, card).first)
         // These decisions read neither the card's cache nor its index into changing: the record is still

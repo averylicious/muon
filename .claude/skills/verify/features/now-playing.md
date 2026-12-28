@@ -14,6 +14,7 @@ The mini player sits above the tabs with the current song, a play button and Nex
 - `np-menu`: upright on the cover, `desc=More options for this song` moves the cover into its corner and shows the album, each artist, `Play again next`, `Add to queue` and `Save a copy`. The cover, the button or Back closes it. Sideways, with large text and over Lyrics or Up next, it is the Library's song menu without `Play`.
 - `np-up-next`: `Up next` view: `Next up`, `<n> songs, <h> hours <m> min`, rows with `More options for <title>`. A tap on a row plays it. Its ⋮ opens the song menu with `Play`, `Play next` (not with shuffle on, nor for the first song), `Remove from queue`, and the album and artists.
 - `np-close`: `Collapse the player`, or dragging the top bar down, returns to the mini player. Back does too: held, the player shrinks to a card of its cover, song and artist, which turns into the mini player when let go (sideways it slides down instead). But from Lyrics or Up next it returns to the cover first.
+- `np-card-out`: a song saved on an SD card that is out. With Tauon there, `Streaming from Tauon` with `SD card isn't connected` under it for five seconds, and the song plays from Tauon. Without Tauon, a dashed `SD card isn't connected` with `Details`, which opens a dialog with `Got it`; the mini player says `SD card isn't connected` in place of the artist. Needs the card ejected and Muon reopened: ask first.
 
 ## How to get to it (user POV)
 

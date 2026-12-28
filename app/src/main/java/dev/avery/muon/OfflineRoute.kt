@@ -2,6 +2,7 @@ package dev.avery.muon
 
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSpec
+import java.io.FileNotFoundException
 import java.io.IOException
 
 /**
@@ -17,7 +18,8 @@ internal fun routeOfflineRequest(spec: DataSpec, phone: Shelf, card: Shelf?): Pa
     val ref = SavedRef.parse(spec.uri.toString()) ?: throw IOException("Not a saved copy Muon made")
     val shelf = when (ref.shelf) {
         SavedShelf.Phone -> phone
-        SavedShelf.Card -> card ?: throw IOException("The SD card this copy is on isn't here")
+        // Media3 retries any other IOException for three seconds before it reports it.
+        SavedShelf.Card -> card ?: throw FileNotFoundException("The SD card this copy is on isn't here")
     }
     return shelf to spec.buildUpon().setKey(ref.key).build()
 }

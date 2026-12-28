@@ -91,7 +91,7 @@ internal fun rememberPlayback(player: MediaController?): PlaybackState {
                 playbackActive(player.playWhenReady, player.playbackState, player.playbackSuppressionReason),
                 shownDuration(player.duration, item?.mediaMetadata?.durationMs),
                 player.isCurrentMediaItemSeekable, buffering,
-                player.playerError?.let(::playbackErrorInfo),
+                player.playerError?.let { cardOutError(player.currentMediaItem, it) ?: playbackErrorInfo(it) },
                 player.hasPreviousMediaItem(), player.hasNextMediaItem(), player.shuffleModeEnabled,
                 player.repeatMode, player.isCommandAvailable(Player.COMMAND_SEEK_TO_PREVIOUS),
                 item?.let(::queueOccurrenceKey), keepStalled)

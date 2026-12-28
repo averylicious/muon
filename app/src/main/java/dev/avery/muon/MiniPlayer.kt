@@ -76,7 +76,8 @@ internal fun MiniPlayer(p: PlaybackUi, position: () -> Long, ready: Boolean, act
                 contentDescription = listOfNotNull("Mini-player",
                     p.item?.mediaMetadata?.title?.toString()?.takeIf { it.isNotBlank() },
                     p.item?.mediaMetadata?.artist?.toString()?.takeIf { it.isNotBlank() },
-                    if (p.error != null) "Playback interrupted; open player to retry"
+                    if (p.error?.kind == PlaybackErrorKind.CardOut) CARD_OUT
+                    else if (p.error != null) "Playback interrupted; open player to retry"
                     else if (!frozen() && stalled()) "Buffering" else null).joinToString(", ")
                 if (active && ready && p.previous) customActions = listOf(
                     CustomAccessibilityAction("Previous track") { previous(); true })
@@ -237,7 +238,9 @@ internal fun MiniPlayerFace(p: PlaybackUi, position: () -> Long, ready: Boolean,
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                 Text(p.item?.mediaMetadata?.title?.toString().orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.titleSmall.overGlass())
-                MiniSubtitle(p.error != null, p.item?.mediaMetadata?.artist?.toString().orEmpty(), stalled, frozen)
+                MiniSubtitle(
+                    p.error?.let { if (it.kind == PlaybackErrorKind.CardOut) CARD_OUT else "Playback interrupted · open player to retry" },
+                    p.item?.mediaMetadata?.artist?.toString().orEmpty(), stalled, frozen)
             }
             }
             MiniPlayButton(playing, frozen, ready, toggle)
@@ -247,7 +250,7 @@ internal fun MiniPlayerFace(p: PlaybackUi, position: () -> Long, ready: Boolean,
 }
 
 @Composable
-private fun MiniSubtitle(hasError: Boolean, artist: String, stalled: () -> Boolean, frozen: () -> Boolean) {
+private fun MiniSubtitle(problem: String?, artist: String, stalled: () -> Boolean, frozen: () -> Boolean) {
     // Plain holder so derivedStateOf never writes snapshot state while caching the last visible value.
     val lastStalled = remember { BooleanArray(1) }
     val shownStalled by remember(stalled, frozen) {
@@ -256,7 +259,7 @@ private fun MiniSubtitle(hasError: Boolean, artist: String, stalled: () -> Boole
         }
     }
     Text(
-        if (hasError) "Playback interrupted · open player to retry" else if (shownStalled) "Buffering…" else artist,
+        problem ?: if (shownStalled) "Buffering…" else artist,
         maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall.overGlass(),
         color = if (LocalLiquidGlass.current != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
     )

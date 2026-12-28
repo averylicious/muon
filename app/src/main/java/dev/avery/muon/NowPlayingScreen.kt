@@ -756,28 +756,31 @@ private fun ColumnScope.PlayerControls(p: PlaybackUi, position: () -> Long, play
     bottom()
 }
 
-// Dashed while Tauon is away, as in the Library, and filled for anything else.
+// Dashed while Tauon or the card is away, as in the Library, and filled for anything else.
 @Composable
 private fun PlaybackNote(banner: PlaybackBannerState, canPlaySaved: Boolean, retry: () -> Unit, playSaved: () -> Unit, playRecovered: () -> Unit) {
     var details by remember { mutableStateOf<PlaybackErrorInfo?>(null) }
     when (banner) {
         is PlaybackBannerState.Error -> {
             val info = banner.info
-            val away = info.kind == PlaybackErrorKind.Network
-            NoteRow(if (away) "desktop-off" else "info", info.title.removeSuffix("."), dashed = away, details = { details = info }) {
+            val away = info.kind == PlaybackErrorKind.Network || info.kind == PlaybackErrorKind.CardOut
+            NoteRow(errorIcon(info), info.title.removeSuffix("."), dashed = away, details = { details = info }) {
                 if (canPlaySaved) Button(onClick = playSaved) { Text("Play saved", maxLines = 1, softWrap = false) }
                 // An unreadable file fails again the same way.
-                else if (info.kind != PlaybackErrorKind.Unreadable) TextButton(onClick = retry) { Text("Retry", maxLines = 1, softWrap = false) }
+                else if (info.kind != PlaybackErrorKind.Unreadable && info.kind != PlaybackErrorKind.CardOut) TextButton(onClick = retry) { Text("Retry", maxLines = 1, softWrap = false) }
             }
         }
         is PlaybackBannerState.Recovered -> NoteRow("check", BACK_ON_TAUON, dashed = false, details = null) {
             Button(onClick = playRecovered) { Text("Play", maxLines = 1, softWrap = false) }
         }
+        is PlaybackBannerState.Streaming -> NoteRow("sd-card", STREAMING_INSTEAD, dashed = false, details = null, line = CARD_OUT) {}
         PlaybackBannerState.Hidden -> Unit
     }
     val context = LocalContext.current
     details?.let { info ->
-        MuonDialog(if (info.kind == PlaybackErrorKind.Network) "desktop-off" else "info", info.title.removeSuffix("."),
+        if (info.kind == PlaybackErrorKind.CardOut) MuonDialog("sd-card", info.title, info.supporting.orEmpty(), close = { details = null },
+            confirm = "Got it", onConfirm = { details = null })
+        else MuonDialog(errorIcon(info), info.title.removeSuffix("."),
             info.supporting ?: "Try again, or play another song.", close = { details = null },
             confirm = "Retry", onConfirm = { details = null; retry() },
             other = "Copy", onOther = {
@@ -787,8 +790,14 @@ private fun PlaybackNote(banner: PlaybackBannerState, canPlaySaved: Boolean, ret
     }
 }
 
+private fun errorIcon(info: PlaybackErrorInfo): String = when (info.kind) {
+    PlaybackErrorKind.Network -> "desktop-off"
+    PlaybackErrorKind.CardOut -> "sd-card"
+    else -> "info"
+}
+
 @Composable
-private fun NoteRow(icon: String, title: String, dashed: Boolean, details: (() -> Unit)?, action: @Composable () -> Unit) {
+private fun NoteRow(icon: String, title: String, dashed: Boolean, details: (() -> Unit)?, line: String? = null, action: @Composable () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val rim = colors.outline
     val ground = if (dashed) Modifier.drawBehind { dashedRim(rim, CornerRadius(29.dp.toPx())) }
@@ -800,6 +809,7 @@ private fun NoteRow(icon: String, title: String, dashed: Boolean, details: (() -
                 .then(if (details != null) Modifier.clickable(onClickLabel = "Show details", onClick = details) else Modifier)
                 .heightIn(min = 48.dp).padding(horizontal = 8.dp, vertical = 4.dp), verticalArrangement = Arrangement.Center) {
                 Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.announced())
+                if (line != null) Text(line, style = MaterialTheme.typography.bodySmall)
                 if (details != null) CompositionLocalProvider(LocalContentColor provides colors.primary) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Details", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
