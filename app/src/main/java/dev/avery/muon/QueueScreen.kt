@@ -97,6 +97,11 @@ internal fun QueueScreen(player: MediaController?, revision: () -> Int, sounding
     // Reordering follows the list, which is the playing order only with shuffle off.
     val reorderable = editable && !snapshot.shuffle
     val listState = rememberLazyListState()
+    val trayHeader = LocalTrayHeader.current
+    DisposableEffect(trayHeader, listState) {
+        trayHeader?.list = listState
+        onDispose { trayHeader?.run { if (list === listState) list = null } }
+    }
     val density = LocalDensity.current
     // A drag in progress: which row, how far it is from its slot, and the order it has made so far.
     // The player is told once, on release; until then only this local order moves.
