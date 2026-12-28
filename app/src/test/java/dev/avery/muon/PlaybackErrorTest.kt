@@ -91,6 +91,43 @@ class PlaybackErrorTest {
         assertEquals(PlaybackBannerState.Hidden, tracker.advance())
     }
 
+    @Test fun streamingInsteadOfTheCardIsSaidForAWhileAndThenLeaves() {
+        var now = 1_000L
+        val tracker = PlaybackBannerTracker { now }
+        tracker.onPlayerError(PlaybackErrorInfo(PlaybackErrorKind.CardOut, CARD_OUT, null, "raw"), nowPlayingVisible = true)
+        assertEquals(PlaybackBannerState.Streaming(1_000L), tracker.onStreamedInstead())
+        now += RECOVERY_BANNER_DISMISS_MS - 1
+        assertEquals(PlaybackBannerState.Streaming(1_000L), tracker.advance())
+        now += 1
+        assertEquals(PlaybackBannerState.Hidden, tracker.advance())
+        assertEquals("The error doesn't come back with Now Playing", PlaybackBannerState.Hidden, tracker.onNowPlayingVisible())
+    }
+
+    @Test fun onlyACopyOnAMissingCardIsCalledThat() {
+        val error = PlaybackException("gone", IOException("Storage became unavailable before opening"), PlaybackException.ERROR_CODE_IO_UNSPECIFIED)
+        fun item(shelf: SavedShelf) = requireNotNull(SavedRef.download(shelf, "saved/a", "saved/a")).handle
+            .let { MediaItem.Builder().setMediaId(it).setUri(it).build() }
+        assertEquals(PlaybackErrorKind.CardOut, cardOutError(item(SavedShelf.Card), error)?.kind)
+        assertNull(cardOutError(item(SavedShelf.Phone), error))
+        assertNull(cardOutError(track(1).mediaItem(ServerEndpoint.parse("http://192.168.100.69:7814")), error))
+        assertNull(cardOutError(null, error))
+    }
+
+    @Test fun songsOnAMissingCardPlayFromTauonOnlyWhenItHasTheSameSong() {
+        val endpoint = ServerEndpoint.parse("http://192.168.100.69:7814")
+        fun saved(shelf: SavedShelf, id: String) = requireNotNull(SavedRef.download(shelf, id, id)).handle
+            .let { MediaItem.Builder().setMediaId(it).setUri(it).build() }
+        val items = listOf(saved(SavedShelf.Card, "saved/1"), saved(SavedShelf.Phone, "saved/2"), track(3).mediaItem(endpoint),
+            saved(SavedShelf.Card, "saved/4"), saved(SavedShelf.Card, "saved/unlisted"))
+        val onCard = mapOf("saved/1" to SavedSongKey.of(track(1)), "saved/2" to SavedSongKey.of(track(2)), "saved/4" to SavedSongKey.of(track(4)))
+        // Number 4 is another song on Tauon by now.
+        val live = listOf(track(1), track(2), track(4).copy(title = "Another song")).associateBy(SavedSongKey::of)
+
+        val plan = planCardToStreams(items, onCard, live, endpoint)
+        assertEquals(setOf(0), plan.replacements.keys)
+        assertEquals(track(1).mediaItem(endpoint).mediaId, plan.replacements.getValue(0).mediaId)
+    }
+
     @Test fun recoveryBeforeErrorWasShownOnNowPlayingNeverFlashesABanner() {
         var now = 5_000L
         val tracker = PlaybackBannerTracker { now }

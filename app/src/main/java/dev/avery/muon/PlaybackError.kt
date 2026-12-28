@@ -53,7 +53,7 @@ import java.net.ConnectException
 import java.net.NoRouteToHostException
 import java.net.UnknownHostException
 
-internal enum class PlaybackErrorKind { Network, NotFound, Unreadable, Other }
+internal enum class PlaybackErrorKind { Network, NotFound, Unreadable, CardOut, Other }
 
 @Immutable
 internal data class PlaybackErrorInfo(
@@ -118,10 +118,24 @@ internal fun playbackErrorInfo(error: PlaybackException): PlaybackErrorInfo {
     }
 }
 
+internal const val CARD_OUT = "SD card isn't connected"
+internal const val STREAMING_INSTEAD = "Streaming from Tauon"
+
+/** For a copy on the card while the card is out; null for anything else. Main thread, and only after an error: it asks for the card. */
+@OptIn(UnstableApi::class)
+internal fun cardOutError(item: MediaItem?, error: PlaybackException): PlaybackErrorInfo? =
+    if (SavedRef.parse(item?.mediaId)?.shelf != SavedShelf.Card || OfflineStore.cardAvailable()) null
+    // Reopen, because a card put in while Muon runs is not seen.
+    else PlaybackErrorInfo(PlaybackErrorKind.CardOut, CARD_OUT, "This song is saved on it. Put the card back, then reopen Muon.", error.errorCodeName)
+
 internal sealed interface PlaybackBannerState {
     data object Hidden : PlaybackBannerState
     data class Error(val info: PlaybackErrorInfo, val shownAtMs: Long) : PlaybackBannerState
-    data class Recovered(val shownAtMs: Long) : PlaybackBannerState
+    /** Good news, which leaves by itself. */
+    sealed interface Passing : PlaybackBannerState { val shownAtMs: Long }
+    data class Recovered(override val shownAtMs: Long) : Passing
+    /** Tauon plays what the missing card can't. */
+    data class Streaming(override val shownAtMs: Long) : Passing
 }
 
 /**
@@ -189,10 +203,16 @@ internal class PlaybackBannerTracker(private val clock: () -> Long) {
             errorShownAtMs = null
             recoveredPending = false
             state = PlaybackBannerState.Recovered(clock())
-        } else if (current is PlaybackBannerState.Recovered &&
+        } else if (current is PlaybackBannerState.Passing &&
             clock() >= current.shownAtMs + RECOVERY_BANNER_DISMISS_MS) {
             state = PlaybackBannerState.Hidden
         }
+        return state
+    }
+
+    fun onStreamedInstead(): PlaybackBannerState {
+        clear()
+        state = PlaybackBannerState.Streaming(clock())
         return state
     }
 
@@ -305,6 +325,20 @@ internal fun planQueueSwitchToSaved(
     return QueueSavedSwitchPlan(replacements, originals)
 }
 
+/**
+ * Plans playing from Tauon every item whose copy is on the card. [onCard] names each copy's song by request ID,
+ * as a saved queue item carries no song record; a song Tauon no longer has the same way keeps its copy.
+ */
+internal fun planCardToStreams(items: List<MediaItem>, onCard: Map<String, SavedSongKey>, live: Map<SavedSongKey, TauonTrack>,
+    endpoint: ServerEndpoint): QueueSavedSwitchPlan {
+    val replacements = LinkedHashMap<Int, MediaItem>()
+    items.forEachIndexed { index, item ->
+        val ref = SavedRef.parse(item.mediaId)?.takeIf { it.shelf == SavedShelf.Card } ?: return@forEachIndexed
+        onCard[ref.requestId]?.let(live::get)?.let { replacements[index] = it.mediaItem(endpoint) }
+    }
+    return QueueSavedSwitchPlan(replacements, emptyMap())
+}
+
 internal data class QueueRestorePlan(
     val replacements: Map<Int, MediaItem>,
     val remainingOriginals: Map<String, MediaItem>,
@@ -412,6 +446,7 @@ internal fun rememberPlaybackRecoveryState(
     player: MediaController?,
     playerShown: Boolean,
     savedLibrary: SavedLibraryState,
+    live: List<TauonTrack>,
     snackbar: SnackbarHostState,
 ): PlaybackRecoveryState {
     val context = LocalContext.current
@@ -421,6 +456,7 @@ internal fun rememberPlaybackRecoveryState(
     }
     val currentPlayer by rememberUpdatedState(player)
     val currentCompleteSaved by rememberUpdatedState(completeSaved)
+    val currentLive by rememberUpdatedState(live)
     val currentHasSavedCopy = remember(completeSaved, song.item, song.occurrenceKey) { song.item?.let(completeSaved::copyOf) != null }
     val errorTracker = remember { PlaybackBannerTracker(SystemClock::uptimeMillis) }
     var errorBanner by remember { mutableStateOf<PlaybackBannerState>(PlaybackBannerState.Hidden) }
@@ -454,6 +490,21 @@ internal fun rememberPlaybackRecoveryState(
             swappedOriginals = swappedOriginals + swapped
             tauonBackForSwap = false
         }, applicationExecutor(p))
+    }
+
+    /** False when Tauon can't play the current song either. */
+    suspend fun streamInsteadOfCard(): Boolean {
+        val tracks = currentLive
+        val endpoint = model.endpoint?.takeIf { !model.offline && tracks.isNotEmpty() } ?: return false
+        val (onCard, bySong) = withContext(Dispatchers.IO) {
+            OfflineStore.cardSongs() to tracks.filter { it.playable }.associateBy(SavedSongKey::of)
+        }
+        val p = currentPlayer?.takeIf { it.playWhenReady } ?: return false
+        val current = p.currentMediaItemIndex
+        val plan = planCardToStreams(List(p.mediaItemCount) { p.getMediaItemAt(it) }, onCard, bySong, endpoint)
+        if (current !in plan.replacements) return false
+        applyQueueSwitchToSaved(p, current, p.currentPosition.coerceAtLeast(0L), plan)
+        return true
     }
 
     fun restoreSwappedQueueItems() {
@@ -505,9 +556,16 @@ internal fun rememberPlaybackRecoveryState(
     LaunchedEffect(song.error, song.occurrenceKey, playerShown) {
         val err = song.error
         when {
+            // Already swapped, and only the player's answer is still on its way.
+            err?.kind == PlaybackErrorKind.CardOut && !isSavedHandle(currentPlayer?.currentMediaItem?.mediaId) -> Unit
+            err?.kind == PlaybackErrorKind.CardOut && streamInsteadOfCard() -> {
+                errorBanner = errorTracker.onStreamedInstead()
+                if (!playerShown) scope.launch { snackbar.showSnackbar("$CARD_OUT. $STREAMING_INSTEAD.") }
+            }
             err != null -> {
                 if (savedLibrary !is SavedLibraryState.Ready) model.refreshSaved()
                 errorBanner = errorTracker.onPlayerError(err, playerShown)
+                if (err.kind == PlaybackErrorKind.CardOut && !playerShown) scope.launch { snackbar.showSnackbar("$CARD_OUT.") }
             }
             !errorTracker.awaitingRecoveryTransition && errorBanner is PlaybackBannerState.Error -> {
                 errorBanner = errorTracker.clear()
@@ -522,7 +580,7 @@ internal fun rememberPlaybackRecoveryState(
     LaunchedEffect(playback) {
         snapshotFlow { playback.ui.playing }.collect { playing ->
             if (playing) {
-                if (errorBanner !is PlaybackBannerState.Hidden) errorBanner = errorTracker.clear()
+                if (errorBanner !is PlaybackBannerState.Hidden && errorBanner !is PlaybackBannerState.Streaming) errorBanner = errorTracker.clear()
                 homeErrorNotified = false
             }
         }
@@ -535,7 +593,7 @@ internal fun rememberPlaybackRecoveryState(
                 if (wait > 0L) delay(wait)
                 errorBanner = errorTracker.advance()
             }
-            is PlaybackBannerState.Recovered -> {
+            is PlaybackBannerState.Passing -> {
                 val wait = (b.shownAtMs + RECOVERY_BANNER_DISMISS_MS - SystemClock.uptimeMillis()).coerceAtLeast(0L)
                 if (wait > 0L) delay(wait)
                 errorBanner = errorTracker.advance()
@@ -545,7 +603,8 @@ internal fun rememberPlaybackRecoveryState(
     }
     LaunchedEffect(song.error, song.occurrenceKey, playerShown) {
         val err = song.error ?: return@LaunchedEffect
-        if (playerShown) return@LaunchedEffect
+        // Retry can't bring a card back, and the effect above has its own words for one.
+        if (playerShown || err.kind == PlaybackErrorKind.CardOut) return@LaunchedEffect
         homeErrorNotified = true
         val result = snackbar.showSnackbar(err.title, actionLabel = "Retry", duration = SnackbarDuration.Long)
         if (result == SnackbarResult.ActionPerformed) {
