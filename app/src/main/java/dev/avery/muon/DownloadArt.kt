@@ -14,7 +14,7 @@ internal const val SAVED_COVER_BYTES = 4L * 1024 * 1024
 /** One flat file name for any ID, whatever its characters; [salt] keeps one store's names apart from another's. */
 internal fun savedEntryName(salt: String, id: String): String {
     val digest = MessageDigest.getInstance("SHA-256").digest("$salt\u0000$id".toByteArray(Charsets.UTF_8))
-    return "entry-" + digest.joinToString("") { "%02x".format(it) }
+    return "entry-" + digest.toHexString()
 }
 
 /**

@@ -207,7 +207,7 @@ class QueueRemovalUndoTest {
         val ref = requireNotNull(SavedRef.download(SavedShelf.Phone, "saved/undo", "saved/undo"))
         val saved = queueOccurrence(MediaItem.Builder().setMediaId(ref.handle).setUri(ref.handle).build())
         player.setMediaItems(listOf(a, saved, c), 0, 0L)
-        val p = connectController(PlaybackSessionCallback({ true }, executor))
+        val p = connectController(PlaybackSessionCallback({ it }, executor))
         val removal = remove(p, 1)
         sessionRoundTrip(p)
         val future = removal.undo()
@@ -265,7 +265,7 @@ class QueueRemovalUndoTest {
         val beforeOrder = queueShuffledOrder(player)
         val ref = requireNotNull(SavedRef.download(SavedShelf.Phone, "saved/pending-undo", "saved/pending-undo"))
         val saved = queueOccurrence(MediaItem.Builder().setMediaId(ref.handle).setUri(ref.handle).build())
-        val p = connectController(PlaybackSessionCallback({ true }, java.util.concurrent.Executor { work.add(it) }))
+        val p = connectController(PlaybackSessionCallback({ it }, java.util.concurrent.Executor { work.add(it) }))
         p.addMediaItem(saved)
         pumpUntil { work.size == 1 }
         assertEquals(7, p.mediaItemCount) // Controller masks the not-yet-admitted append.

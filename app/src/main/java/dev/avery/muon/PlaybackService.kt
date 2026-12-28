@@ -186,13 +186,16 @@ open class PlaybackService : MediaSessionService() {
     private var awaitingRestore = false
     protected open suspend fun awaitStorage() { OfflineStore.await(this) }
     // Worker thread only. A start by Bluetooth or the system has no screen to open saved storage first.
-    private fun admitsSaved(ref: SavedRef): Boolean {
+    private fun admitsSaved(refs: Set<SavedRef>): Set<SavedRef> {
         runBlocking { awaitStorage() }
-        return OfflineStore.admitsSaved(this, ref)
+        return OfflineStore.admitsSaved(this, refs)
     }
     // A card that is out says nothing about its songs, so they stay queued until it is back.
-    private fun keepsQueued(ref: SavedRef): Boolean =
-        admitsSaved(ref) || (ref.shelf == SavedShelf.Card && !OfflineStore.cardAvailable())
+    private fun keepsQueued(refs: Set<SavedRef>): Set<SavedRef> {
+        val admitted = admitsSaved(refs)
+        val missing = refs.filter { it.shelf == SavedShelf.Card && it !in admitted }
+        return if (missing.isEmpty() || OfflineStore.cardAvailable()) admitted else admitted + missing
+    }
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session
     override fun onDestroy() {
         loudnessListener?.let { getSharedPreferences(ReplayGainSettings.FILE, MODE_PRIVATE)

@@ -16,7 +16,6 @@ import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -276,10 +275,9 @@ internal fun QueueScreen(player: MediaController?, revision: () -> Int, sounding
                     else "End of queue", color = colors.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 24.dp, vertical = 16.dp))
             }
-            items(rows, key = { "next:${it.key}" }, contentType = { "next" }) { entry ->
+            itemsIndexed(rows, key = { _, it -> "next:${it.key}" }, contentType = { _, _ -> "next" }) { position, entry ->
                 val state = rememberSwipeToDismissBoxState()
                 val held = entry.key == dragKey
-                val position = rows.indexOf(entry)
                 val place = groupPlace(position, rows.size)
                 val shape = groupShape(place, current = false)
                 val gap = if (place.startsGroup) Modifier else Modifier.padding(top = GROUP_GAP)

@@ -81,6 +81,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -321,9 +322,13 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
         SaveBatchCleanup()
         // Opening the list picks up a card put back in; background download/played changes coalesce and reload quietly.
         LaunchedEffect(savedShown) { if (savedShown) model.refreshSaved() }
+        val showingSaved by rememberUpdatedState(!connected || (!overlayOpen && (savedOnly || tab == Tab.Search || tab == Tab.Settings)))
         LaunchedEffect(Unit) {
-            snapshotFlow { Triple(DownloadMarks.revision, DownloadMarks.bytes, PlayedCacheState.used) }
-                .drop(1).collect { model.savedLibrary.refresh(quiet = true) }
+            // Every song of a running save changes these. Unless its copies are on screen, one read at the end will do.
+            snapshotFlow {
+                if (SaveBatches.batch?.active == true && !showingSaved) null
+                else Triple(DownloadMarks.revision, DownloadMarks.bytes, PlayedCacheState.used)
+            }.drop(1).filterNotNull().collect { model.savedLibrary.refresh(quiet = true) }
         }
         val savedLibrary by model.savedLibrary.state.collectAsState()
         val savedCardUnavailable = remember(savedShown, savedLibrary) { OfflineStore.current()?.card?.available() == false }

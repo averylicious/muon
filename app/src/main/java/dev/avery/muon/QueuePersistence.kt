@@ -81,14 +81,15 @@ internal fun isValidPersistedUri(mediaId: String, uri: Uri): Boolean {
 }
 
 /** Drops saved copies that no longer exist on disk, adjusting [PersistedQueue.index] cleanly. */
-internal fun filterAdmittedQueue(queue: PersistedQueue, admitSaved: (SavedRef) -> Boolean): PersistedQueue? {
+internal fun filterAdmittedQueue(queue: PersistedQueue, admitSaved: (Set<SavedRef>) -> Set<SavedRef>): PersistedQueue? {
+    val refs = queue.items.map { if (isSavedHandle(it.mediaId)) SavedRef.parse(it.mediaId) else null }
+    val distinct = refs.filterNotNullTo(LinkedHashSet())
+    val admitted = if (distinct.isEmpty()) emptySet() else admitSaved(distinct)
     val kept = ArrayList<MediaItem>(queue.items.size)
     var nextIndex = queue.index
     var droppedCurrent = false
     queue.items.forEachIndexed { i, item ->
-        val keep = if (isSavedHandle(item.mediaId)) {
-            SavedRef.parse(item.mediaId)?.let(admitSaved) == true
-        } else true
+        val keep = if (isSavedHandle(item.mediaId)) refs[i]?.let { it in admitted } == true else true
         if (keep) {
             kept += item
         } else {

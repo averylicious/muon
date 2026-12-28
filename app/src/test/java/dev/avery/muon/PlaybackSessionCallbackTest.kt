@@ -262,9 +262,11 @@ class PlaybackSessionCallbackTest {
         return MediaItem.Builder().setMediaId(handle).setUri(handle).build()
     }
 
+    private fun perRef(check: (SavedRef) -> Boolean): (Set<SavedRef>) -> Set<SavedRef> = { refs -> refs.filterTo(HashSet()) { check(it) } }
+
     @Test fun aRejectedItemFailsTheWholeQueueBeforeSavedReadsAndKeepsCurrentPlayback() {
         player.setMediaItems(listOf(item(1), item(2)), 1, 1234)
-        val bounded = PlaybackSessionCallback({ fail("No saved IO after refusal"); false },
+        val bounded = PlaybackSessionCallback(perRef { fail("No saved IO after refusal"); false },
             java.util.concurrent.Executor { fail("No task after refusal") })
         val foreign = MediaItem.Builder().setMediaId("x").setUri("http://192.168.1.2:7814/api1/other/1").build()
         assertFailure(bounded.onSetMediaItems(session, controller(uid = Process.myUid()),
@@ -276,7 +278,7 @@ class PlaybackSessionCallbackTest {
 
     @Test fun repeatedSavedChecksRetainOnlyOneWorkerAndRetryAfterItCompletes() {
         val worker = HeldAdmission(); var reads = 0
-        val bounded = PlaybackSessionCallback({ reads++; true }, worker)
+        val bounded = PlaybackSessionCallback(perRef { reads++; true }, worker)
         val own = controller(uid = Process.myUid())
         val first = bounded.onAddMediaItems(session, own, mutableListOf(saved()))
         repeat(100) {
@@ -290,7 +292,7 @@ class PlaybackSessionCallbackTest {
 
     @Test fun theNextSavedChangeIsAcceptedTheMomentTheOneBeforeItIsAnswered() {
         val worker = HeldAdmission()
-        val bounded = PlaybackSessionCallback({ true }, worker)
+        val bounded = PlaybackSessionCallback(perRef { true }, worker)
         val own = controller(uid = Process.myUid())
         val first = bounded.onAddMediaItems(session, own, mutableListOf(saved("one")))
         lateinit var second: ListenableFuture<MutableList<MediaItem>>
@@ -303,7 +305,7 @@ class PlaybackSessionCallbackTest {
 
     @Test fun cancellationDoesNotFreeAStillQueuedWorkerSlot() {
         val worker = HeldAdmission(); var reads = 0
-        val bounded = PlaybackSessionCallback({ reads++; true }, worker)
+        val bounded = PlaybackSessionCallback(perRef { reads++; true }, worker)
         val own = controller(uid = Process.myUid())
         val first = bounded.onAddMediaItems(session, own, mutableListOf(saved()))
         assertTrue(first.cancel(false))
@@ -320,10 +322,10 @@ class PlaybackSessionCallbackTest {
         val own = controller(uid = Process.myUid())
         val futures = mutableListOf<ListenableFuture<MutableList<MediaItem>>>()
         var oldReads = 0; var newReads = 0
-        val old = PlaybackSessionCallback({ oldReads++; true }, oldWorker)
+        val old = PlaybackSessionCallback(perRef { oldReads++; true }, oldWorker)
         fun savedRequest(callback: PlaybackSessionCallback, name: String) =
             callback.onAddMediaItems(session, own, mutableListOf(saved(name))).also(futures::add)
-        val replacement = PlaybackSessionCallback({
+        val replacement = PlaybackSessionCallback(perRef {
             newReads++
             // A different callback may not steal the shared slot even while this one is active.
             assertFailure(savedRequest(old, "during-active-read"), IllegalStateException::class.java)
@@ -361,7 +363,7 @@ class PlaybackSessionCallbackTest {
 
     @Test fun callerMutationCannotChangeTheHeldQueueOrderOrDropItsCheckedCopies() {
         val worker = HeldAdmission(); val checked = ArrayList<String>()
-        val bounded = PlaybackSessionCallback({ checked += it.requestId; true }, worker)
+        val bounded = PlaybackSessionCallback(perRef { checked += it.requestId; true }, worker)
         val incoming = mutableListOf(saved("first"), saved("second"))
         val expected = incoming.toList()
         val future = bounded.onAddMediaItems(session, controller(uid = Process.myUid()), incoming)
@@ -372,7 +374,7 @@ class PlaybackSessionCallbackTest {
 
     @Test fun savedReadFailureReleasesAdmissionForAnExplicitRetry() {
         val worker = HeldAdmission(); var allow = false
-        val bounded = PlaybackSessionCallback({ allow }, worker)
+        val bounded = PlaybackSessionCallback(perRef { allow }, worker)
         val own = controller(uid = Process.myUid())
         val bad = bounded.onAddMediaItems(session, own, mutableListOf(saved()))
         worker.next(); assertFailure(bad, IllegalArgumentException::class.java)
@@ -383,7 +385,7 @@ class PlaybackSessionCallbackTest {
 
     @Test fun executorRejectionDoesNotLeaveTheAdmissionPermanentlyBusy() {
         val worker = HeldAdmission(); var reject = true
-        val bounded = PlaybackSessionCallback({ true }, java.util.concurrent.Executor {
+        val bounded = PlaybackSessionCallback(perRef { true }, java.util.concurrent.Executor {
             if (reject) throw java.util.concurrent.RejectedExecutionException() else worker.execute(it)
         })
         val own = controller(uid = Process.myUid())
@@ -394,14 +396,14 @@ class PlaybackSessionCallbackTest {
         worker.next(); assertEquals(1, retry.get().size)
     }
 
-    @Test fun activeCancellationStopsFurtherSavedReadsAndKeepsItsSlotUntilTheTaskReturns() {
+    @Test fun activeCancellationKeepsItsSlotUntilTheReadReturns() {
         val worker = HeldAdmission(); val own = controller(uid = Process.myUid()); var reads = 0
         lateinit var bounded: PlaybackSessionCallback
         lateinit var future: ListenableFuture<MutableList<MediaItem>>
-        bounded = PlaybackSessionCallback({
+        bounded = PlaybackSessionCallback({ refs ->
             reads++; assertTrue(future.cancel(false))
             assertFailure(bounded.onAddMediaItems(session, own, mutableListOf(saved("nested"))), IllegalStateException::class.java)
-            true
+            refs
         }, worker)
         future = bounded.onAddMediaItems(session, own, mutableListOf(saved("first"), saved("second")))
         worker.next(); assertEquals(1, reads); assertTrue(future.isCancelled); assertTrue(worker.tasks.isEmpty())
@@ -409,10 +411,31 @@ class PlaybackSessionCallbackTest {
 
     @Test fun largeSavedQueuePreservesAllDuplicatesAndChecksTheirSourceOnlyOnce() {
         val worker = HeldAdmission(); var reads = 0
-        val bounded = PlaybackSessionCallback({ reads++; true }, worker)
+        val bounded = PlaybackSessionCallback(perRef { reads++; true }, worker)
         val input = MutableList(5_000) { saved() }
         val future = bounded.onAddMediaItems(session, controller(uid = Process.myUid()), input)
         worker.next(); assertEquals(input, future.get()); assertEquals(5_000, future.get().size); assertEquals(1, reads)
+    }
+
+    @Test fun multiSongSavedQueueChecksInOneBatchAndRefusesWhenAnySongFails() {
+        val worker = HeldAdmission(); val own = controller(uid = Process.myUid())
+        val calls = ArrayList<Set<String>>()
+        val missing = requireNotNull(SavedRef.download(SavedShelf.Phone, "saved/missing", "saved/missing"))
+        val bounded = PlaybackSessionCallback({ refs ->
+            calls += refs.map { it.requestId }.toSet()
+            refs.filterTo(HashSet()) { it != missing }
+        }, worker)
+
+        val ok = bounded.onAddMediaItems(session, own, mutableListOf(saved("a"), saved("b"), saved("a")))
+        worker.next()
+        assertEquals(3, ok.get().size)
+        assertEquals(listOf(setOf("saved/a", "saved/b")), calls)
+
+        val partial = bounded.onAddMediaItems(session, own, mutableListOf(saved("a"), saved("missing"), saved("b")))
+        worker.next()
+        assertFailure(partial, IllegalArgumentException::class.java)
+        assertEquals(2, calls.size)
+        assertEquals(setOf("saved/a", "saved/missing", "saved/b"), calls[1])
     }
 
     @Test fun playbackResumptionReturnsAdmittedPersistedQueueOrFailsWhenNone() {
@@ -424,7 +447,7 @@ class PlaybackSessionCallbackTest {
         val live = item(7)
         val persisted = PersistedQueue(listOf(missing, live, kept), index = 2, positionMs = 15_000L)
         val resumable = PlaybackSessionCallback(
-            admitSaved = { it.requestId == "saved/kept" },
+            admitSaved = perRef { it.requestId == "saved/kept" },
             restoreQueue = { persisted },
         )
         val result = resumable.onPlaybackResumption(session, sys, true).get(1, TimeUnit.SECONDS)

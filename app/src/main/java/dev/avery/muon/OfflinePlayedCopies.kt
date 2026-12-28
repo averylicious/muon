@@ -108,11 +108,27 @@ internal fun admitSavedRef(context: Context, ref: SavedRef): Boolean = runCatchi
         SavedSource.Download -> {
             val shelf = (if (ref.shelf == SavedShelf.Card) store.card else store.phone) ?: return@runCatching false
             val download = shelf.manager.downloadIndex.getDownload(ref.requestId) ?: return@runCatching false
-            download.state != Download.STATE_REMOVING &&
-                (download.request.customCacheKey ?: download.request.uri.toString()) == ref.key
+            download.state != Download.STATE_REMOVING && keyOf(download) == ref.key
         }
     }
 }.getOrDefault(false)
+
+/** Those of [refs] that [admitSavedRef] would admit, with one read of each index for a list instead of one per song. */
+internal fun admitSavedRefs(context: Context, refs: Set<SavedRef>): Set<SavedRef> {
+    if (refs.size == 1) return refs.filterTo(HashSet()) { admitSavedRef(context, it) }
+    return refs.groupBy { it.source to it.shelf }.flatMapTo(HashSet()) { (kind, group) ->
+        runCatching {
+            val store = OfflineStore.get(context)
+            // Request ID to key; a played copy has only its key.
+            val present = HashMap<String, String>()
+            if (kind.first == SavedSource.Played) store.phone.audio.forEachKey { present[it] = it; true }
+            else (if (kind.second == SavedShelf.Card) store.card else store.phone)?.let { shelf ->
+                forEachIndexRow(shelf.manager.downloadIndex) { if (it.state != Download.STATE_REMOVING) present[it.id] = it.key }
+            }
+            group.filter { present[if (kind.first == SavedSource.Played) it.key else it.requestId] == it.key }
+        }.getOrDefault(emptyList())
+    }
+}
 
 internal fun readSavedCover(url: String): ByteArray? {
     val store = OfflineStore.current() ?: return null
@@ -141,7 +157,8 @@ internal fun hasSavedLyricsFile(handle: String): Boolean {
 internal fun listActiveDownloadProgress(): Map<String, ActiveDownloadProgress> {
     val store = OfflineStore.current() ?: return emptyMap()
     val progress = HashMap<String, ActiveDownloadProgress>()
-    for (shelf in availableShelves(store.shelves)) runCatching {
+    // Polled on the main thread, so without asking for the card, which takes milliseconds.
+    for (shelf in store.shelves) runCatching {
         for (download in shelf.manager.currentDownloads) if (download.state == Download.STATE_DOWNLOADING)
             progress[download.request.id] = ActiveDownloadProgress(download.percentDownloaded, download.bytesDownloaded)
     }

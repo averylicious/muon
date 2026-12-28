@@ -24,6 +24,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -73,12 +74,43 @@ internal fun OfflineLibrary(library: SavedLibraryState, settings: LibrarySetting
     actions: SavedActions, refresh: () -> Unit, reconnect: () -> Unit, open: String?, choose: (String?) -> Unit, backEnabled: Boolean, rise: MenuRise, fromSearch: Boolean = false) {
     val items = (library as? SavedLibraryState.Ready)?.items.orEmpty()
     val readable = library !is SavedLibraryState.Failed
-    var groups by remember { mutableStateOf<SavedGroups?>(null) }
-    LaunchedEffect(items, settings.albumOrder, settings.artistOrder) {
-        groups = withContext(Dispatchers.Default) {
+    val locale = LocalLocale.current.platformLocale
+    // Hoisted above the view switch so Songs, Albums and Artists survive switching without an empty frame.
+    var only by rememberSaveable { mutableStateOf<SavedFilter?>(null) }
+    var listed by remember { mutableStateOf<SavedShown?>(null) }
+    LaunchedEffect(items, only, settings.songOrder, locale) {
+        listed = withContext(Dispatchers.Default) {
             val job = currentCoroutineContext()
-            groupSaved(items, settings.albumOrder, settings.artistOrder) { job.ensureActive() }
+            SavedShown(items, only, filterAndSortSaved(items, only, settings.songOrder, libraryCollator(locale)) { job.ensureActive() })
         }
+    }
+    var catalog by remember { mutableStateOf<SavedCatalog?>(null) }
+    LaunchedEffect(items) {
+        catalog = withContext(Dispatchers.Default) {
+            val job = currentCoroutineContext()
+            savedCatalog(items) { job.ensureActive() }
+        }
+    }
+    var albums by remember { mutableStateOf<List<SavedGroup>?>(null) }
+    LaunchedEffect(catalog, settings.albumOrder, locale) {
+        val source = catalog ?: return@LaunchedEffect
+        albums = withContext(Dispatchers.Default) {
+            val job = currentCoroutineContext()
+            sortSavedAlbums(source, settings.albumOrder, libraryCollator(locale)) { job.ensureActive() }
+        }
+    }
+    var artists by remember { mutableStateOf<List<SavedGroup>?>(null) }
+    LaunchedEffect(catalog, settings.artistOrder, locale) {
+        val source = catalog ?: return@LaunchedEffect
+        artists = withContext(Dispatchers.Default) {
+            val job = currentCoroutineContext()
+            sortSavedArtists(source, settings.artistOrder, libraryCollator(locale)) { job.ensureActive() }
+        }
+    }
+    val groups = remember(albums, artists) {
+        val albumList = albums
+        val artistList = artists
+        if (albumList != null && artistList != null) SavedGroups(albumList, artistList) else null
     }
     val progress = rememberSavedProgress(items)
     var details by remember { mutableStateOf<Pair<SavedEntry, List<SavedEntry>>?>(null) }
@@ -137,9 +169,10 @@ internal fun OfflineLibrary(library: SavedLibraryState, settings: LibrarySetting
                     order = when (view) { LibraryView.Albums -> settings.albumOrder; LibraryView.Artists -> settings.artistOrder; else -> settings.songOrder },
                     saved = saved) {
                     when (view) {
-                        LibraryView.Albums -> SavedAlbums(groups?.albums, places.albums, settings, note, choose)
-                        LibraryView.Artists -> SavedArtists(groups?.artists, places.artists, settings, note, choose)
-                        else -> SavedSongs(items, library, places.songs, settings, note, ready, cardUnavailable, actions, refresh) { entry, shown, index -> row(entry, shown, index) }
+                        LibraryView.Albums -> SavedAlbums(albums, places.albums, settings, note, choose)
+                        LibraryView.Artists -> SavedArtists(artists, places.artists, settings, note, choose)
+                        else -> SavedSongs(items, listed?.entries.orEmpty(), listed?.source === items && listed?.filter == only,
+                            only, { only = it }, library, places.songs, settings, note, ready, cardUnavailable, actions, refresh) { entry, shown, index -> row(entry, shown, index) }
                     }
                 }
             }
@@ -171,27 +204,19 @@ private fun LazyListScope.noteItem(note: OfflineNote?, inset: Dp = 0.dp) {
     if (note != null) item(key = "note", contentType = "note") { OfflineNoteRow(note, Modifier.padding(horizontal = 12.dp - inset, vertical = 6.dp)) }
 }
 
-private class SavedShown(val source: List<SavedEntry>, val entries: List<SavedEntry>)
+private class SavedShown(val source: List<SavedEntry>, val filter: SavedFilter?, val entries: List<SavedEntry>)
 
 @Composable
-private fun SavedSongs(items: List<SavedEntry>, library: SavedLibraryState, state: LazyListState, settings: LibrarySettings, note: OfflineNote?, ready: Boolean,
+private fun SavedSongs(items: List<SavedEntry>, shown: List<SavedEntry>, settled: Boolean, only: SavedFilter?, chooseOnly: (SavedFilter?) -> Unit,
+    library: SavedLibraryState, state: LazyListState, settings: LibrarySettings, note: OfflineNote?, ready: Boolean,
     cardUnavailable: Boolean, actions: SavedActions, refresh: () -> Unit,
     row: @Composable LazyItemScope.(SavedEntry, List<SavedEntry>, Int) -> Unit) {
-    var only by rememberSaveable { mutableStateOf<SavedFilter?>(null) }
     val order = settings.songOrder
-    var listed by remember { mutableStateOf<SavedShown?>(null) }
-    LaunchedEffect(items, only, order) {
-        listed = withContext(Dispatchers.Default) {
-            val job = currentCoroutineContext()
-            SavedShown(items, filterAndSortSaved(items, only, order) { job.ensureActive() })
-        }
-    }
-    val shown = listed?.entries.orEmpty()
     LazyColumn(Modifier.fillMaxSize(), state = state, contentPadding = PaddingValues(bottom = 24.dp + LocalUnderBars.current)) {
         if (items.isNotEmpty()) item(key = "sort", contentType = "sort") {
             SortBar(null, SongOrder.entries, order, { it.label }, beside = {
                 ShuffleAllButton(ready && shown.any { it.complete }) { actions.playAll(shown, true) }
-            }, short = { it.short }, filter = { room -> SavedFilters(only, room) { only = it } }) { settings.chooseSongOrder(it) }
+            }, short = { it.short }, filter = { room -> SavedFilters(only, room, chooseOnly) }) { settings.chooseSongOrder(it) }
         }
         noteItem(note)
         savedNotices(library, cardUnavailable, items, actions, refresh)
@@ -200,7 +225,7 @@ private fun SavedSongs(items: List<SavedEntry>, library: SavedLibraryState, stat
             return@LazyColumn
         }
         // Not while the list is still being worked out for newly loaded copies.
-        if (listed?.source === items && shown.isEmpty()) item(key = "no-match") { SavedNoMatch { only = null } }
+        if (settled && shown.isEmpty()) item(key = "no-match") { SavedNoMatch { chooseOnly(null) } }
         else itemsIndexed(shown, key = { _, it -> it.ref.handle }, contentType = { _, _ -> "saved" }) { i, it -> row(it, shown, i) }
     }
 }
