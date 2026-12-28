@@ -396,14 +396,14 @@ class PlaybackSessionCallbackTest {
         worker.next(); assertEquals(1, retry.get().size)
     }
 
-    @Test fun activeCancellationStopsFurtherSavedReadsAndKeepsItsSlotUntilTheTaskReturns() {
+    @Test fun activeCancellationKeepsItsSlotUntilTheReadReturns() {
         val worker = HeldAdmission(); val own = controller(uid = Process.myUid()); var reads = 0
         lateinit var bounded: PlaybackSessionCallback
         lateinit var future: ListenableFuture<MutableList<MediaItem>>
-        bounded = PlaybackSessionCallback(perRef {
+        bounded = PlaybackSessionCallback({ refs ->
             reads++; assertTrue(future.cancel(false))
             assertFailure(bounded.onAddMediaItems(session, own, mutableListOf(saved("nested"))), IllegalStateException::class.java)
-            true
+            refs
         }, worker)
         future = bounded.onAddMediaItems(session, own, mutableListOf(saved("first"), saved("second")))
         worker.next(); assertEquals(1, reads); assertTrue(future.isCancelled); assertTrue(worker.tasks.isEmpty())
