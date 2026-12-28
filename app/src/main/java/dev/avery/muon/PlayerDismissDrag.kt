@@ -4,6 +4,7 @@ import android.os.SystemClock
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationEndReason
 import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.offset
@@ -31,6 +32,9 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.util.lerp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -212,7 +216,9 @@ internal class PlayerSheet(private val scope: CoroutineScope, openAtStart: Boole
     /** Null where the player rises from below the screen rather than growing out of the mini player. */
     var morphTravel: () -> Float? = { null }
     /** The edge's pixels between open and closed, which turn finger travel into [position]. */
-    val travel: Float get() = morphTravel() ?: height
+    /** The same for a player that grows out of the panel sideways; null upright. */
+    var sideTravel: () -> Float? = { null }
+    val travel: Float get() = morphTravel() ?: sideTravel() ?: height
     var settle: Job? = null
         private set
     var turn by mutableStateOf(SheetTurn())
@@ -326,7 +332,7 @@ internal fun playerSheetEdgeDrop(dropped: Float, topInset: Float): Float =
 internal fun Modifier.reclaimTopInset(state: PlayerSheet?, insets: WindowInsets): Modifier =
     if (state == null) this else offset {
         // In hand, the panel is not under the status bar's reach in the first place.
-        val dropped = if (state.held.value > 0f) 0f else state.position.value * state.travel
+        val dropped = if (state.held.value > 0f || state.sideTravel() != null) 0f else state.position.value * state.travel
         IntOffset(0, -playerInsetReclaimed(dropped, insets.getTop(this).toFloat()).roundToInt())
     }
 
@@ -346,6 +352,14 @@ internal fun Modifier.playerSheet(state: PlayerSheet, insets: WindowInsets, edge
                 shape = RoundRectClip { held.outline() }
                 clip = true
                 shadowElevation = PLAYER_HELD_ELEVATION.toPx() * (1f - state.position.value)
+                return@graphicsLayer
+            }
+            val side = morph?.side()
+            if (side != null) {
+                val open = 1f - state.position.value
+                if (open >= 1f) return@graphicsLayer
+                shape = RoundRectClip { sideGrowRect(it, side, open, PLAYER_SHEET_CORNER.toPx()) }
+                clip = true
                 return@graphicsLayer
             }
             val dropped = playerSheetEdgeDrop(state.position.value * state.travel, insets.getTop(this).toFloat())
@@ -374,6 +388,12 @@ internal fun Modifier.playerSheet(state: PlayerSheet, insets: WindowInsets, edge
             if (held != null) {
                 if (edge != null) drawRoundRect(edge.copy(alpha = edge.alpha * (1f - state.position.value)), Offset(held.panel.left, 0f), held.panel.size,
                     CornerRadius(held.topCorner), Stroke(2 * PLAYER_SHEET_EDGE.toPx()))
+                return@drawWithContent
+            }
+            val side = morph?.side()
+            if (side != null) {
+                val open = 1f - state.position.value
+                if (edge != null && open < 1f) drawOutline(Outline.Rounded(sideGrowRect(size, side, open, PLAYER_SHEET_CORNER.toPx())), edge, style = Stroke(2 * PLAYER_SHEET_EDGE.toPx()))
                 return@drawWithContent
             }
             val dropped = playerSheetEdgeDrop(state.position.value * state.travel, insets.getTop(this).toFloat())
@@ -408,10 +428,12 @@ private fun DrawScope.drawTopEdge(path: Path, color: Color, corner: Float, width
  * [collapse] must read the app's current state when it is called rather than close over it: a drag
  * can end long after it began, and by then Lyrics may have opened over the player, or the player
  * may have gone.
+ *
+ * With a [side] the player goes back to the panel there, 1 on the right and -1 on the left, so it is dragged that way instead.
  */
-internal fun Modifier.dismissDrag(state: PlayerSheet?, height: Float, collapse: () -> Unit): Modifier =
+internal fun Modifier.dismissDrag(state: PlayerSheet?, height: Float, side: Int = 0, collapse: () -> Unit): Modifier =
     // The detector is torn down with the player, so a drag cannot carry on moving the next one.
-    if (state == null) this else pointerInput(state, height) {
+    if (state == null) this else pointerInput(state, height, side) {
         var drag = 0f
         var baseline = 0f
         var startedAt = state.generation
@@ -424,37 +446,37 @@ internal fun Modifier.dismissDrag(state: PlayerSheet?, height: Float, collapse: 
         // Only an open player rests at the top; a closing one belongs to the presentation.
         fun restore(velocity: Float = 0f) { if (state.open) mine = state.settleBack(velocity) }
         try {
-            detectVerticalDragGestures(
-                onDragStart = {
-                    // Holding the sheet is itself motion this detector owns, so a detector torn down
-                    // before the finger has moved still puts back the sheet it stopped.
-                    baseline = state.position.value
-                    drag = 0f
-                    startedAt = state.generation
-                    tracker.resetTracking()
-                    mine = state.moveTo(baseline)
-                },
-                onVerticalDrag = { change, amount ->
-                    drag += amount
-                    lastMove = change.uptimeMillis
-                    tracker.addPosition(change.uptimeMillis, Offset(0f, drag))
-                    mine = state.moveTo(playerSheetDragged(baseline, drag, state.travel))
-                },
-                onDragCancel = { restore() },
-                onDragEnd = {
-                    // Pointer times are MotionEvent event times, on the same clock as uptimeMillis.
-                    val velocity = sheetReleaseVelocity(tracker.calculateVelocity().y, lastMove,
-                        SystemClock.uptimeMillis())
-                    val speed = sheetFractionVelocity(velocity, state.travel)
-                    if (playerDismissCommits(startedAt, state.generation, drag,
-                            sheetReleaseDistance(state.travel, PLAYER_DISMISS_DROP.toPx()), velocity,
-                            SheetFlick(SHEET_FLICK_DP_PER_SECOND.toPx(), SHEET_FLICK_TRAVEL.toPx()))) {
-                        // The presentation keeps this settle, so this detector must not tidy it back up.
-                        state.settleTo(1f, speed)
-                        mine = null
-                        collapse()
-                    } else restore(speed)
-                })
+            val start: (Offset) -> Unit = {
+                // Holding the sheet is itself motion this detector owns, so a detector torn down
+                // before the finger has moved still puts back the sheet it stopped.
+                baseline = state.position.value
+                drag = 0f
+                startedAt = state.generation
+                tracker.resetTracking()
+                mine = state.moveTo(baseline)
+            }
+            val follow = { change: PointerInputChange, amount: Float ->
+                drag += if (side == 0) amount else amount * side
+                lastMove = change.uptimeMillis
+                tracker.addPosition(change.uptimeMillis, Offset(0f, drag))
+                mine = state.moveTo(playerSheetDragged(baseline, drag, state.travel))
+            }
+            val end = {
+                // Pointer times are MotionEvent event times, on the same clock as uptimeMillis.
+                val velocity = sheetReleaseVelocity(tracker.calculateVelocity().y, lastMove,
+                    SystemClock.uptimeMillis())
+                val speed = sheetFractionVelocity(velocity, state.travel)
+                if (playerDismissCommits(startedAt, state.generation, drag,
+                        sheetReleaseDistance(state.travel, PLAYER_DISMISS_DROP.toPx()), velocity,
+                        SheetFlick(SHEET_FLICK_DP_PER_SECOND.toPx(), SHEET_FLICK_TRAVEL.toPx()))) {
+                    // The presentation keeps this settle, so this detector must not tidy it back up.
+                    state.settleTo(1f, speed)
+                    mine = null
+                    collapse()
+                } else restore(speed)
+            }
+            if (side != 0) detectHorizontalDragGestures(start, end, { restore() }, follow)
+            else detectVerticalDragGestures(start, end, { restore() }, follow)
         } finally {
             // Resizing the window restarts this detector, and the player leaving tears it down. If the
             // player has been closed or reopened since, the running animation belongs to the

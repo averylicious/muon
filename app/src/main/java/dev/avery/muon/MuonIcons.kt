@@ -39,6 +39,7 @@ internal val ICONS = mapOf(
     "desktop" to R.drawable.ic_desktop,
     "desktop-off" to R.drawable.ic_desktop_off,
     "wifi" to R.drawable.ic_wifi,
+    "expand" to R.drawable.ic_expand,
     "globe" to R.drawable.ic_globe,
     "globe-off" to R.drawable.ic_globe_off,
     "lyrics-off" to R.drawable.ic_lyrics_off,
