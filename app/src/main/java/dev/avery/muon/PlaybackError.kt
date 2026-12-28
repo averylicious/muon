@@ -334,7 +334,9 @@ internal fun planCardToStreams(items: List<MediaItem>, onCard: Map<String, Saved
     val replacements = LinkedHashMap<Int, MediaItem>()
     items.forEachIndexed { index, item ->
         val ref = SavedRef.parse(item.mediaId)?.takeIf { it.shelf == SavedShelf.Card } ?: return@forEachIndexed
-        onCard[ref.requestId]?.let(live::get)?.let { replacements[index] = it.mediaItem(endpoint) }
+        onCard[ref.requestId]?.let(live::get)?.let {
+            replacements[index] = preserveQueueIdentity(from = item, to = it.mediaItem(endpoint))
+        }
     }
     return QueueSavedSwitchPlan(replacements, emptyMap())
 }
@@ -412,15 +414,11 @@ internal fun applyQueueSwitchToSaved(
     currentIdx: Int,
     positionMs: Long,
     plan: QueueSavedSwitchPlan,
+    onlyIfPlaying: Boolean = false,
     onCurrentSwitched: () -> Unit = {},
 ): ListenableFuture<QueueSwapOutcome?> {
-    val request = QueueSwapRequest.capture(
-        player = player,
-        replacements = plan.replacements,
-        restartCurrent = true,
-        anchorIndex = currentIdx,
-        anchorPositionMs = positionMs.coerceAtLeast(0L),
-    ) ?: return Futures.immediateFuture(null)
+    val request = QueueSwapRequest.capture(player, plan.replacements, restartCurrent = true, currentIdx, positionMs, onlyIfPlaying)
+        ?: return Futures.immediateFuture(null)
     val future = request.sendOrApply(player)
     future.addListener({
         if (runCatching { future.get() }.getOrNull()?.currentSwitched == true) onCurrentSwitched()
@@ -465,7 +463,6 @@ internal fun rememberPlaybackRecoveryState(
     var swappedOriginals by remember { mutableStateOf<Map<String, MediaItem>>(emptyMap()) }
     var swappedEndpoint by remember { mutableStateOf<ServerEndpoint?>(null) }
     var tauonBackForSwap by remember { mutableStateOf(false) }
-    var restoreInFlight by remember { mutableStateOf(false) }
 
     fun switchQueueToSavedCopies() {
         val p = currentPlayer ?: return
@@ -503,50 +500,30 @@ internal fun rememberPlaybackRecoveryState(
         val current = p.currentMediaItemIndex
         val plan = planCardToStreams(List(p.mediaItemCount) { p.getMediaItemAt(it) }, onCard, bySong, endpoint)
         if (current !in plan.replacements) return false
-        applyQueueSwitchToSaved(p, current, p.currentPosition.coerceAtLeast(0L), plan)
-        return true
+        val outcome = applyQueueSwitchToSaved(p, current, p.currentPosition.coerceAtLeast(0L), plan, onlyIfPlaying = true).awaitOutcome()
+        return outcome?.currentSwitched == true
     }
 
     fun restoreSwappedQueueItems() {
         // A released controller reads as an empty queue, which would forget every original.
         val p = currentPlayer?.takeIf { it.isConnected } ?: return
-        if (restoreInFlight || swappedOriginals.isEmpty()) return
+        if (swappedOriginals.isEmpty()) return
         val items = List(p.mediaItemCount) { p.getMediaItemAt(it) }
         val currentIdx = p.currentMediaItemIndex
-        val plannedCurrentKey = items.getOrNull(currentIdx)?.let(::queueOccurrenceKey)
         val plan = planQueueRestoreToStreams(items, currentIdx, swappedOriginals)
         if (plan.replacements.isEmpty()) {
             swappedOriginals = plan.remainingOriginals
             if (swappedOriginals.isEmpty()) { swappedEndpoint = null; tauonBackForSwap = false }
             return
         }
-        val request = QueueSwapRequest.capture(
-            player = p,
-            replacements = plan.replacements,
-            restartCurrent = false,
-            anchorIndex = currentIdx,
-            anchorPositionMs = 0L,
-        ) ?: return
-        restoreInFlight = true
+        val request = QueueSwapRequest.capture(p, plan.replacements, restartCurrent = false, currentIdx, anchorPositionMs = 0L)
+            ?: return
         val future = request.sendOrApply(p)
         future.addListener({
-            restoreInFlight = false
             if (currentPlayer !== p) return@addListener
             val outcome = runCatching { future.get() }.getOrNull() ?: return@addListener
-            val sentKeys = request.targetKeys()
-            val kept = LinkedHashMap<String, MediaItem>()
-            for ((key, original) in swappedOriginals) {
-                if (key !in sentKeys || key == outcome.skippedCurrentKey) kept[key] = original
-            }
-            swappedOriginals = kept
-            if (swappedOriginals.isEmpty()) {
-                swappedEndpoint = null
-                tauonBackForSwap = false
-            } else if (tauonBackForSwap && p.isConnected &&
-                p.currentMediaItem?.let(::queueOccurrenceKey) != plannedCurrentKey) {
-                // Playback moved on while this restore was in flight, so the old current song can restore now.
-                restoreSwappedQueueItems()
-            }
+            swappedOriginals = swappedOriginals - outcome.appliedKeys
+            if (swappedOriginals.isEmpty()) { swappedEndpoint = null; tauonBackForSwap = false }
         }, applicationExecutor(p))
     }
 
@@ -668,7 +645,6 @@ internal fun rememberPlaybackRecoveryState(
             swappedOriginals = emptyMap()
             swappedEndpoint = null
             tauonBackForSwap = false
-            restoreInFlight = false
             errorBanner = errorTracker.clear()
             homeErrorNotified = false
         },
