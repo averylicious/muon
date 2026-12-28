@@ -184,6 +184,17 @@ class DownloadArtTest {
         } finally { dir.deleteRecursively() }
     }
 
+    @Test fun savedEntryNameMatchesPinnedHexFormat() {
+        assertEquals(
+            "entry-ee9f20cbce36f482ec39913196a798e055884efb5145feca09130d2a75d45383",
+            savedEntryName(SAVED_ENTRY_SALT, "saved/2f1c3a8e-0f4e-4b8e-9b0e-6c1d2e3f4a5b"),
+        )
+        assertEquals(
+            "entry-5f2e67271baa120cf420cf7dfd8d348c2377c7f03eec8f0aaba4203dffb8faf7",
+            savedEntryName(PLAYED_ENTRY_SALT, "played:saved/2f1c3a8e-0f4e-4b8e-9b0e-6c1d2e3f4a5b"),
+        )
+    }
+
     @Test fun aSavedCoverAddressNamesOnlyItsEntry() {
         val entry = "saved/2f1c3a8e-0f4e-4b8e-9b0e-6c1d2e3f4a5b"
         assertEquals(entry, savedArtRequest(savedArtUrl(entry)))

@@ -11,10 +11,19 @@ internal const val SAVED_ENTRY_SALT = "muon-saved-entry"
 internal const val PLAYED_ENTRY_SALT = "muon-played-copy"
 internal const val SAVED_COVER_BYTES = 4L * 1024 * 1024
 
+private val HEX = "0123456789abcdef".toCharArray()
+
 /** One flat file name for any ID, whatever its characters; [salt] keeps one store's names apart from another's. */
 internal fun savedEntryName(salt: String, id: String): String {
     val digest = MessageDigest.getInstance("SHA-256").digest("$salt\u0000$id".toByteArray(Charsets.UTF_8))
-    return "entry-" + digest.joinToString("") { "%02x".format(it) }
+    val chars = CharArray(6 + digest.size * 2)
+    "entry-".toCharArray(chars)
+    for (i in digest.indices) {
+        val b = digest[i].toInt()
+        chars[6 + i * 2] = HEX[(b ushr 4) and 0x0f]
+        chars[7 + i * 2] = HEX[b and 0x0f]
+    }
+    return String(chars)
 }
 
 /**
