@@ -18,11 +18,11 @@ import androidx.core.content.ContextCompat
 /** Android's Battery Saver wins while it is on. [smoother], the user's own choice, is left as it is for after. */
 internal fun smoothsBackdrop(smoother: Boolean, powerSave: Boolean): Boolean = smoother && !powerSave
 
-internal fun smootherBackdropNote(style: BackdropStyle, smoother: Boolean, powerSave: Boolean): String? = when {
-    style == BackdropStyle.Static -> "Album blur doesn't move"
-    powerSave -> "Android's Battery Saver is on"
+internal fun smootherBackdropCaption(style: BackdropStyle, smoother: Boolean, powerSave: Boolean): Caption? = when {
+    style == BackdropStyle.Static -> Caption.blocked("Album blur doesn't move")
+    powerSave -> Caption.blocked("Android's Battery Saver is on")
     // Off says nothing: a line there would be read as what turning it on does.
-    else -> if (smoother) "Uses more battery" else null
+    else -> if (smoother) Caption.cost("Uses more battery") else null
 }
 
 /** Whether Android's Battery Saver is on, as it changes. */

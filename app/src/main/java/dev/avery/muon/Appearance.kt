@@ -49,11 +49,6 @@ internal fun paletteLabel(choice: PaletteChoice): String = when (choice) {
     PaletteChoice.Muon -> "Muon"
 }
 
-internal fun paletteDescription(choice: PaletteChoice): String = when (choice) {
-    PaletteChoice.MaterialYou -> "Matches your wallpaper"
-    PaletteChoice.Muon -> "Muon green palette"
-}
-
 /** Floating puts the mini player and the tabs in capsules over the list. */
 enum class NavBarStyle { EdgeToEdge, Floating }
 
@@ -99,12 +94,8 @@ internal fun effectiveBarSurface(choice: BarSurface, blur: Boolean, sdkInt: Int,
 /** The lens needs the system's backdrop, and bends round the ends of floating bars only. */
 internal fun liquidAvailable(style: NavBarStyle, backdrop: Boolean): Boolean = backdrop && style == NavBarStyle.Floating
 
-internal fun barSurfaceNote(choice: BarSurface): String = when (choice) {
-    BarSurface.Liquid -> "Bends what's behind, uses more battery"
-    BarSurface.Frosted -> "Blurs what's behind, uses more battery"
-    BarSurface.Tinted -> "Lets a little show through"
-    BarSurface.Solid -> "Lets nothing show through"
-}
+internal fun barSurfaceCaption(choice: BarSurface): Caption? =
+    if (choice == BarSurface.Liquid || choice == BarSurface.Frosted) Caption.cost("Uses more battery") else null
 
 internal fun barSurfaceLabel(choice: BarSurface): String = when (choice) {
     BarSurface.Liquid -> "Liquid"
@@ -118,13 +109,6 @@ enum class BackdropStyle { Static, Topographic, Shapes, Hills }
 
 internal fun backdropStyleFrom(stored: String?): BackdropStyle =
     BackdropStyle.entries.firstOrNull { it.name == stored } ?: BackdropStyle.Hills
-
-internal fun backdropStyleNote(style: BackdropStyle): String = when (style) {
-    BackdropStyle.Static -> "The cover, softly blurred"
-    BackdropStyle.Topographic -> "Contour lines that drift"
-    BackdropStyle.Shapes -> "Shapes that float and bump"
-    BackdropStyle.Hills -> "Ripples out with the beat"
-}
 
 internal fun backdropStyleLabel(style: BackdropStyle): String = when (style) {
     BackdropStyle.Static -> "Album blur"

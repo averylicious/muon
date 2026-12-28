@@ -14,9 +14,9 @@ class SmootherBackdropTest {
     }
 
     @Test fun theLineUnderTheSwitchSaysWhatItCostsOrWhyItCannotBeUsed() {
-        assertEquals("Album blur doesn't move", smootherBackdropNote(BackdropStyle.Static, smoother = true, powerSave = true))
-        assertEquals("Android's Battery Saver is on", smootherBackdropNote(BackdropStyle.Hills, smoother = true, powerSave = true))
-        assertEquals("Uses more battery", smootherBackdropNote(BackdropStyle.Hills, smoother = true, powerSave = false))
-        assertNull(smootherBackdropNote(BackdropStyle.Hills, smoother = false, powerSave = false))
+        assertEquals("Album blur doesn't move", smootherBackdropCaption(BackdropStyle.Static, smoother = true, powerSave = true)?.text)
+        assertEquals("Android's Battery Saver is on", smootherBackdropCaption(BackdropStyle.Hills, smoother = true, powerSave = true)?.text)
+        assertEquals("Uses more battery", smootherBackdropCaption(BackdropStyle.Hills, smoother = true, powerSave = false)?.text)
+        assertNull(smootherBackdropCaption(BackdropStyle.Hills, smoother = false, powerSave = false))
     }
 }

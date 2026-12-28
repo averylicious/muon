@@ -32,7 +32,7 @@ It fails on issue or PR numbers in code comments and on KDoc `[Symbol]` links th
 
 ### Overbuilding check
 
-`tools/check_overbuilding.py` runs next, over the whole app. It fails on code nothing in the app uses (tests don't count as use), on any file but `OfflineShelves.kt` opening a database or media cache, and on arithmetic guarding against overflow. There are no exceptions to mark: if Muon needs one, ask the user and change the check in the same PR. It finds unused code by name, so a leftover that shares its name with something in use slips through.
+`tools/check_overbuilding.py` runs next, over the whole app. It fails on code nothing in the app uses (tests don't count as use), on any file but `OfflineShelves.kt` opening a database or media cache, on arithmetic guarding against overflow, and on a sentence for each option of a choice that already has labels. There are no exceptions to mark: if Muon needs one, ask the user and change the check in the same PR. It finds unused code by name, so a leftover that shares its name with something in use slips through.
 
 The **PR description** job also counts the guards a PR adds to the app (`catch`, `throw`, `require`, `check`, limits). From three up, the description needs a `- New guards:` line saying what went wrong without them and where that was seen. Whether the case is real stays a review question.
 

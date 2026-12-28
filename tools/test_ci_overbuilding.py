@@ -44,6 +44,23 @@ class MuonDownloadService { override fun onCreate() = start() }
     def test_the_largest_number_as_a_plain_argument_passes(self):
         self.assertEqual(self.found(SavedAudio='class MuonDownloadService { init { cached(key, 0, Long.MAX_VALUE) } }'), [])
 
+    def test_a_sentence_for_each_option_fails(self):
+        app = '''class MuonDownloadService { init { label(Backdrop.Hills); note(Backdrop.Hills) } }
+enum class Backdrop { Topo, Hills }
+fun label(it: Backdrop) = backdropLabel(it)
+internal fun backdropLabel(style: Backdrop): String = when (style) {
+    Backdrop.Topo -> "Topo"
+    Backdrop.Hills -> "Hills"
+}
+internal fun note(style: Backdrop): %s = when (style) {
+    Backdrop.Topo -> %s
+    Backdrop.Hills -> %s
+}
+'''
+        captions = app % ('String', '"Contour lines that drift"', '"Ripples out with the beat"')
+        self.assertIn('Backdrop has labels', ' '.join(self.found(Appearance=captions)))
+        self.assertEqual(self.found(Appearance=app % ('String?', 'null', '"Uses more battery"')), [])
+
 
 if __name__ == '__main__':
     unittest.main()

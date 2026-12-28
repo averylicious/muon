@@ -10,8 +10,8 @@ Rules for user-facing text in Muon: settings rows, options, dialogs, bottom shee
 
 ## Supporting text
 
-- **Optional by default.** Omit supporting text when the label and its control already explain the setting (for example `Cache limit` with `1 GB / 2 GB / 5 GB / 10 GB`, or `Navigation bar` with `Edge to edge / Floating`).
-- **One line when needed.** Add supporting text only when the label leaves a real question (trade-off, destination, privacy, or live status). Aim for one short line — never a multi-sentence paragraph inside a list row.
+- **None by default.** Never explain what a name, a picture or an animation already shows. Under a moving picture of the backdrop, `Ripples out with the beat` says nothing new.
+- **One line, for one of four reasons:** what the choice costs (`Uses more battery`), what it sends and where, why it can't be used, or how things stand now (`2 GB of 5 GB`). In Settings, `Caption` has one function for each. If a line fits none of them, leave it out.
 - **No filler openers.** Never start with *"This setting…"*, *"Allows you to…"*, *"Choose whether…"*, or *"Enable this to…"*.
 - **Values show the value.** Display `90%` and `60 dp`, not *"90% of the screen's width"*.
 - **Disabled and unavailable states.** Name the blocker in a few words (`Frosted needs Blur`, `Frosted needs Android 12+`, `No ReplayGain tags`) instead of repeating what other options do.

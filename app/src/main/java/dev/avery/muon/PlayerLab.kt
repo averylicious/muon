@@ -72,13 +72,6 @@ internal fun playerLayoutLabel(choice: PlayerLayout) = when (choice) {
     PlayerLayout.New -> "New"
 }
 
-internal fun closedLyricsNote(choice: ClosedLyrics) = when (choice) {
-    ClosedLyrics.Tray -> "The current line, under the buttons"
-    ClosedLyrics.Tap -> "Tap the cover to move lyrics"
-    ClosedLyrics.Cover -> "Always over the cover"
-    ClosedLyrics.Off -> "The next song shows instead"
-}
-
 internal fun closedLyricsLabel(choice: ClosedLyrics) = when (choice) {
     ClosedLyrics.Tap -> "Both"
     ClosedLyrics.Tray -> "Tray"

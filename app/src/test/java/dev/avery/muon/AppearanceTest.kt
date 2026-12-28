@@ -38,10 +38,9 @@ class AppearanceTest {
         assertEquals(false, useBlackSurfaces(amoled = false, darkTheme = false))
     }
 
-    @Test fun everyChoiceHasLabelAndDescription() {
+    @Test fun everyChoiceHasALabel() {
         for (choice in PaletteChoice.entries) {
             assertEquals(true, paletteLabel(choice).isNotBlank())
-            assertEquals(true, paletteDescription(choice).isNotBlank())
         }
     }
 

@@ -30,6 +30,7 @@ When the user corrects a repeated mistake, fix it here: enforce it with a tool, 
 | --- | --- |
 | Load-bearing comments only (no SHAs, issue numbers or dates) | `tools/check_comments.py`: Claude Code hooks, opt-in pre-push hook, CI |
 | No code the app doesn't use, no second place that opens saved-song storage, no overflow arithmetic | `tools/check_overbuilding.py`: CI, opt-in pre-push hook |
+| No line in the app that explains what a name, picture or animation already shows ([why a line may stay](docs/microcopy.md#supporting-text)) | A settings row takes a `Caption`, which has only four reasons to exist; `tools/check_overbuilding.py` fails on a sentence for each option of a choice |
 | A PR that adds three or more guards names the real case for them | `tools/check_pr_body.py` in the branch-policy workflow |
 | PRs target the right track | `tools/check_branch_policy.py` preflight and the branch-policy workflow |
 | A PR names its author, and the review that happened | `tools/check_pr_body.py` in the branch-policy workflow |
