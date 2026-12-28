@@ -179,7 +179,6 @@ internal fun bindPreparedStorage(
             DefaultDownloaderFactory(downloads, java.util.concurrent.Executor { it.run() }).createDownloader(request)
         }
         val manager = DownloadManager(context, RetainedDownloadIndex(DefaultDownloadIndex(database, index)), downloaders)
-        manager.maxParallelDownloads = 2
         return Shelf(cache, manager, prepared.service, prepared.present)
     }
     val phone = shelf(ready.phone)
