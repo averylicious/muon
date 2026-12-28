@@ -29,6 +29,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -41,7 +42,14 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.util.lerp
 import androidx.graphics.shapes.Morph
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.sin
+import kotlin.math.sqrt
 
 /** How the songs of a list are drawn, tried out in the lab. */
 enum class SongLook { Today, Room, Ribbon, Blend }
@@ -84,6 +92,44 @@ private data class CoverMorph(private val share: Float) : Shape {
 
 private val SquareToCookie by lazy { Morph(MaterialShapes.Square, MaterialShapes.Cookie9Sided) }
 
+private const val COOKIE_LOBES = 9
+private const val COOKIE_POINTS = 180
+
+/**
+ * How far a cover's edge is from its center in the direction [turn] (radians, clockwise from the top), where half
+ * its side is 1. It goes from a square whose corner there has the radius [corner] to a cookie as [share] goes from 0 to 1.
+ */
+internal fun coverEdge(turn: Float, corner: Float, share: Float): Float {
+    val across = abs(sin(turn))
+    val down = abs(cos(turn))
+    val straight = 1f / max(across, down)
+    val from = 1f - corner
+    val square = if (straight * across <= from || straight * down <= from) straight else {
+        val along = from * (across + down)
+        along + sqrt(max(0f, along * along - 2f * from * from + corner * corner))
+    }
+    return lerp(square, 0.948f + 0.058f * cos(COOKIE_LOBES * turn), share)
+}
+
+// Every point goes straight from the row's own corners to the cookie. Material's Morph matches corners to lobes, which turns the cover on its way.
+private data class CookieCover(private val top: Dp, private val bottom: Dp, private val inner: Dp, private val share: Float) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val half = size.minDimension / 2f
+        val start = if (layoutDirection == LayoutDirection.Rtl) 1f else -1f
+        val path = Path()
+        for (i in 0 until COOKIE_POINTS) {
+            val turn = 2f * PI.toFloat() * i / COOKIE_POINTS
+            val x = sin(turn)
+            val y = -cos(turn)
+            val corner = with(density) { (if (x * start <= 0f) inner else if (y < 0f) top else bottom).toPx() }
+            val edge = half * coverEdge(turn, corner / half, share)
+            if (i == 0) path.moveTo(size.width / 2f + x * edge, size.height / 2f + y * edge) else path.lineTo(size.width / 2f + x * edge, size.height / 2f + y * edge)
+        }
+        path.close()
+        return Outline.Generic(path)
+    }
+}
+
 /** A song of a joined list in one of the lab's looks. [modifier] carries what a screen reader hears. */
 @Composable
 internal fun LabTrackRow(t: TauonTrack, endpoint: ServerEndpoint?, look: SongLook, current: Boolean, playing: Boolean, ready: Boolean,
@@ -111,6 +157,8 @@ internal fun LabTrackRow(t: TauonTrack, endpoint: ServerEndpoint?, look: SongLoo
         verticalAlignment = Alignment.CenterVertically) {
         val coverShape = when (look) {
             SongLook.Room -> CoverMorph(share)
+            // At rest it keeps a plain rounded shape, which costs less to clip for every row of the list.
+            SongLook.Blend if at != 0f -> CookieCover(lerp(frame.join, frame.end, top), lerp(frame.join, frame.end, bottom), frame.join, at)
             else -> {
                 val round = frame.cover / 2
                 // The ribbon's covers are joined to each other, the others only to their row's edge.
