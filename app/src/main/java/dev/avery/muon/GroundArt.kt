@@ -54,10 +54,13 @@ import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.exp
+import kotlin.math.hypot
+import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 private const val SHAPE_TURN_DEG_PER_SEC = 6f
 private const val LINES_TURN_DEG_PER_SEC = 4f
@@ -74,6 +77,8 @@ private const val REST_WAKE_SEC = 0.5f
 internal const val HEADER_FRAME_NANOS = 15_000_000L
 // A frame after a long stall moves things as far as this, rather than by the whole stall.
 private const val ART_MAX_FRAME_SEC = 0.05f
+// Less than that on the way from Connect: the Library is being built then, and the first frames, which are the late ones, would take the flight with them.
+private const val ARRIVAL_MAX_STEP_SEC = 1f / 60f
 internal const val ART_LINES = 9
 /** Long enough to see the shape reach the middle and its full size. */
 internal const val CONNECT_ARRIVAL_MS = 1_100L
@@ -85,6 +90,8 @@ internal data class ArtPlace(val x: Float, val y: Float, val radius: Float)
 
 /** [loaded] is the share of the library loaded, 0 to 1, or null before the server has answered. */
 internal fun artPlace(step: ConnectStep, loaded: Float?, width: Float, height: Float, sideways: Boolean): ArtPlace {
+    // Coming back to a server, the shape waits where it is and closes over the screen from there ([Curtain]).
+    val loaded = loaded.takeUnless { step == ConnectStep.Reconnecting }
     // Sideways, the art keeps to the half the panel leaves free.
     if (sideways) return when {
         loaded != null -> ArtPlace(0.22f * width, 0.40f * height, (0.20f + 0.14f * loaded) * height)
@@ -140,6 +147,51 @@ internal fun artGlide(from: Float, to: Float, dt: Float, near: Float = 0.3f): Fl
     return if (abs(at - to) < near) to else at
 }
 
+/** On the way from Reconnecting to the Library the shape closes over the whole screen, and opens on the Library once that is built. */
+internal enum class Curtain { Open, Closing, Shut, Opening }
+
+private const val CURTAIN_CLOSE_SEC = 0.24f
+private const val CURTAIN_TURN_DEG = 40f
+/** Where the shape in the page takes over from the one above it, which is gone at the second. */
+private const val CURTAIN_LIFTS = 0.8f
+private const val CURTAIN_LIFTED = 0.95f
+
+/** Big enough to cover the window from its middle: a cookie's hollows reach in to about 0.9 of its radius. */
+internal fun curtainPlace(width: Float, height: Float): ArtPlace = ArtPlace(width / 2f, height / 2f, hypot(width, height) / 2f * 1.17f)
+
+/** Quick off the mark, and at rest when it has closed. [share] is of the time it takes. */
+internal fun curtainCloses(share: Float): Float {
+    val n = share.coerceIn(0f, 1f)
+    val left = 1f - n
+    return 0.55f * (1f - left * left * left) + 0.45f * n * n * (3f - 2f * n)
+}
+
+// From rest, soon at its fastest, and then slower and slower without ever passing its place.
+private fun settling(seconds: Float, span: Float): Float {
+    val x = 5.8f / span * seconds
+    return 1f - (1f + x) * exp(-x)
+}
+
+/** Most of the way goes quickly, and the rest takes its time. */
+internal fun curtainOpens(seconds: Float): Float =
+    if (seconds <= 0f) 0f else 0.62f * settling(seconds, 0.455f) + 0.38f * settling(seconds, 1.47f)
+
+/** The Library's first frames are the slow ones. The curtain opens on the first quick frame after them, and doesn't wait for ever. */
+internal fun curtainMayOpen(frames: Int, dt: Float): Boolean = frames >= 2 && dt < 0.02f || frames >= 12
+
+/**
+ * One even zoom from [from] to [to], about the one point that stays where it is: the size changes by the same share
+ * at every moment, where equal steps would seem to rush once it is small.
+ */
+internal fun artZoom(from: ArtPlace, to: ArtPlace, way: Float): ArtPlace {
+    val whole = to.radius / from.radius
+    if (abs(whole - 1f) < 0.001f) return ArtPlace(lerp(from.x, to.x, way), lerp(from.y, to.y, way), to.radius)
+    val k = whole.pow(way)
+    val x = (to.x - from.x * whole) / (1f - whole)
+    val y = (to.y - from.y * whole) / (1f - whole)
+    return ArtPlace(x + (from.x - x) * k, y + (from.y - y) * k, from.radius * k)
+}
+
 private const val HEADER_RADIUS_SHARE = 0.34f
 internal const val MAX_ART_MASK_SIDE = 2048
 
@@ -192,6 +244,17 @@ internal class GroundArt {
     var away by mutableStateOf(false)
     /** [BarLook.bounce], for the way from Connect into the header, which moves as the tabs' droplet does. */
     var bounce by mutableFloatStateOf(BarLook().bounce)
+    var curtain by mutableStateOf(Curtain.Open)
+    /** The page the curtain would open on has the shape in its corner. */
+    var lands by mutableStateOf(false)
+    internal val motion = ArtMotion()
+
+    /** Closes the curtain, and returns once it has. It opens by itself when [at] is the Library. */
+    suspend fun close() {
+        curtain = Curtain.Closing
+        withTimeoutOrNull(1_000L) { snapshotFlow { curtain }.first { it != Curtain.Closing } }
+    }
+
     /** Someone is there to see it. [doze] ends this once the screen has not been touched for a while. */
     var awake by mutableStateOf(true)
         private set
@@ -203,7 +266,7 @@ internal class GroundArt {
 }
 
 // Plain fields, all read while drawing; [frame] alone is state, and one write a frame redraws once.
-private class ArtMotion {
+internal class ArtMotion {
     var frame by mutableLongStateOf(0L)
     var seconds = 0f
     var lines = 0f
@@ -219,6 +282,18 @@ private class ArtMotion {
     private var at = ArtAt.Connect
     // Seconds since the art left Connect for the header; null once it is there.
     private var arriving: Float? = null
+    val inFlight: Boolean get() = arriving != null
+    private var curtainSeconds = 0f
+    private var closesFrom: ArtPlace? = null
+    private var shutFrames = 0
+    /** How far the curtain has closed, and then how far it has opened. */
+    var closed = 0f
+        private set
+    var opened by mutableFloatStateOf(1f)
+        private set
+    /** In degrees, on top of its usual turning. */
+    var turned = 0f
+        private set
     private var leftPlace: ArtPlace? = null
     private var leftWave = 0f
     var size = Size.Zero
@@ -235,16 +310,58 @@ private class ArtMotion {
     // Off Connect, down past the bottom edge.
     private fun waveTarget(art: GroundArt) = if (art.at == ArtAt.Connect) art.titleTop else size.height * 1.1f
 
+    /** Of the shape above the page. */
+    fun curtainAlpha(art: GroundArt): Float = when (art.curtain) {
+        Curtain.Open -> 0f
+        Curtain.Closing, Curtain.Shut -> 1f
+        Curtain.Opening -> 1f - ((opened - CURTAIN_LIFTS) / (CURTAIN_LIFTED - CURTAIN_LIFTS)).coerceIn(0f, 1f)
+    }
+
+    private fun stepCurtain(dt: Float, art: GroundArt) {
+        val full = curtainPlace(size.width, size.height)
+        val home = headerPlace(size.width, unit)
+        when (art.curtain) {
+            Curtain.Closing -> {
+                val from = closesFrom ?: (place ?: return).also { closesFrom = it; curtainSeconds = 0f; closed = 0f; opened = 0f }
+                curtainSeconds += dt.coerceAtMost(ARRIVAL_MAX_STEP_SEC)
+                closed = curtainCloses(curtainSeconds / CURTAIN_CLOSE_SEC)
+                place = artZoom(from, full, closed)
+                if (curtainSeconds >= CURTAIN_CLOSE_SEC) { art.curtain = Curtain.Shut; shutFrames = 0 }
+            }
+            Curtain.Shut -> {
+                place = full
+                if (art.at == ArtAt.Connect) return
+                at = art.at
+                lines = 0f; header = 1f; shown = 1f; wave = waveTarget(art)
+                if (curtainMayOpen(shutFrames++, dt)) { art.curtain = Curtain.Opening; curtainSeconds = 0f }
+            }
+            Curtain.Opening -> {
+                curtainSeconds += dt.coerceAtMost(ARRIVAL_MAX_STEP_SEC)
+                val e = curtainOpens(curtainSeconds)
+                val there = e > 0.9995f || art.at != ArtAt.Library
+                opened = if (there) 1f else e
+                place = if (there) home else artZoom(full, home, e)
+                if (there) art.curtain = Curtain.Open
+            }
+            Curtain.Open -> Unit
+        }
+        turned = CURTAIN_TURN_DEG * (0.35f * closed + 0.65f * opened)
+    }
+
     fun step(dt: Float, art: GroundArt) {
         energy = stepBackdropEnergy(energy, art.at != ArtAt.Library || art.awake && !art.away, dt, REST_TAPER_SEC, REST_WAKE_SEC)
         seconds += dt * energy
         lines = stepLines(lines, art.at == ArtAt.Connect && art.step.waiting && art.loaded == null, dt)
         hollow = artGlide(hollow, hollowTarget(art), dt * ART_FADE_SPEED, near = 0.004f)
+        if (art.curtain != Curtain.Open) return stepCurtain(dt, art)
+        closesFrom = null
         val to = target(art) ?: return
-        if (at == ArtAt.Connect && art.at == ArtAt.Library && shown > 0f && header < 1f) { arriving = 0f; leftPlace = place; leftWave = wave }
+        val leaves = at == ArtAt.Connect && art.at == ArtAt.Library && shown > 0f && header < 1f
+        if (leaves) { leftPlace = place; leftWave = wave }
         at = art.at
         val left = leftPlace
-        val along = arriving?.plus(dt)
+        // The frame it leaves in still shows it where it was.
+        val along = if (leaves) 0f else arriving?.plus(dt.coerceAtMost(ARRIVAL_MAX_STEP_SEC))
         if (along != null && at == ArtAt.Library && left != null) {
             val there = along >= bounceSeconds(art.bounce)
             val e = if (there) 1f else bounceTravel(along, art.bounce)
@@ -272,8 +389,8 @@ private class ArtMotion {
         wave = waveTarget(art)
     }
 
-    fun settled(art: GroundArt): Boolean = size == Size.Zero || place == target(art) && lines == 0f && hollow == hollowTarget(art) &&
-        header == (if (art.at == ArtAt.Library) 1f else if (art.at == ArtAt.Connect) 0f else header) && shown == (if (art.at == ArtAt.Nowhere) 0f else 1f) && (wave.isNaN() || wave == waveTarget(art))
+    fun settled(art: GroundArt): Boolean = art.curtain == Curtain.Open && (size == Size.Zero || place == target(art) && lines == 0f && hollow == hollowTarget(art) &&
+        header == (if (art.at == ArtAt.Library) 1f else if (art.at == ArtAt.Connect) 0f else header) && shown == (if (art.at == ArtAt.Nowhere) 0f else 1f) && (wave.isNaN() || wave == waveTarget(art)))
 }
 
 /** The big shape, the contour lines around it and, on Connect, the wave the title stands on. */
@@ -286,7 +403,7 @@ internal fun GroundArtLayer(art: GroundArt, modifier: Modifier = Modifier) {
     val power = remember(context) { context.getSystemService(PowerManager::class.java) }
     val shapes by produceState<ArtShapes?>(null) { value = withContext(Dispatchers.Default) { ArtShapes() } }
     val masks = remember { ArtMasks() }
-    val motion = remember { ArtMotion() }
+    val motion = art.motion
     val ground = colors.background
     // A wallpaper's container colour can be as strong as a button's, too much for a shape this big.
     val fill = lerp(ground, colors.primaryContainer, SHAPE_INK)
@@ -329,14 +446,22 @@ internal fun GroundArtLayer(art: GroundArt, modifier: Modifier = Modifier) {
             val ink = motion.shown * (1f - folded)
             val place = foldedPlace(motion.place ?: return@drawBehind, folded, motion.unit)
             if (ink > 0f && place.radius > 0f) {
-                val linesOpacity = ink * (1f - 0.55f * motion.hollow)
+                val curtain = art.curtain
+                val linesOpacity = ink * (1f - 0.55f * motion.hollow) * (if (curtain == Curtain.Closing) (1f - 2f * motion.closed).coerceAtLeast(0f) else if (curtain == Curtain.Shut) 0f else 1f)
                 val targetRadius = if (motion.header > 0f) HEADER_RADIUS_SHARE * motion.unit else place.radius
-                val exact = motion.header >= 1f && folded == 0f
+                // Not while it swings past its place, or its picture would be drawn anew in every size on the way.
+                val exact = motion.header >= 1f && folded == 0f && !motion.inFlight
                 val strokePx = 1.5.dp.toPx()
+                // Behind the curtain at the size they end up in, so the way there draws nothing anew.
+                val masked = if (curtain == Curtain.Opening) targetRadius else place.radius
+                if (curtain == Curtain.Shut && motion.header >= 1f) {
+                    masks.lines(drawn, targetRadius, targetRadius, strokePx, exact)
+                    masks.shape(drawn, 1f, targetRadius, targetRadius, exact)
+                }
                 if (linesOpacity > 0f) {
                     val drawLines: DrawScope.() -> Unit = {
                         if (motion.lines == 0f) {
-                            val mask = masks.lines(drawn, targetRadius, place.radius, strokePx, exact)
+                            val mask = masks.lines(drawn, targetRadius, masked, strokePx, exact)
                             val half = (mask.worldDiameter * 0.5f) * (place.radius / mask.radius)
                             masks.dst.set(place.x - half, place.y - half, place.x + half, place.y + half)
                             masks.paint.color = colors.primary.copy(alpha = colors.primary.alpha * linesOpacity).toArgb()
@@ -370,11 +495,12 @@ internal fun GroundArtLayer(art: GroundArt, modifier: Modifier = Modifier) {
                     drawRect(ground, Offset(0f, top + band), Size(size.width, size.height - top - band), alpha = motion.header)
                 }
                 val lobes = artLobes(motion.seconds)
-                val shapeAngle = motion.seconds * SHAPE_TURN_DEG_PER_SEC + 50f * folded
-                if (motion.hollow < 1f) {
+                val shapeAngle = motion.seconds * SHAPE_TURN_DEG_PER_SEC + 50f * folded + motion.turned
+                // The curtain above the page has it until it lifts.
+                if (motion.hollow < 1f && (curtain == Curtain.Open || motion.opened > CURTAIN_LIFTS)) {
                     val shapeAlpha = ink * (1f - motion.hollow)
                     if (lobes == 1f || lobes == -1f) {
-                        val mask = masks.shape(drawn, lobes, targetRadius, place.radius, exact)
+                        val mask = masks.shape(drawn, lobes, targetRadius, masked, exact)
                         val half = (mask.worldDiameter * 0.5f) * (place.radius / mask.radius)
                         masks.dst.set(place.x - half, place.y - half, place.x + half, place.y + half)
                         masks.paint.color = fill.copy(alpha = fill.alpha * shapeAlpha).toArgb()
@@ -401,6 +527,40 @@ internal fun GroundArtLayer(art: GroundArt, modifier: Modifier = Modifier) {
                 drawWave(drawn.wave, motion.wave - WAVE_ABOVE_TITLE.toPx(), motion.seconds, colors.surfaceContainerLow)
         })
     }
+}
+
+/** The shape above the page, while it covers it. Its picture is drawn once, off the main thread, and only scaled from then on. */
+@Composable
+internal fun GroundCurtain(art: GroundArt, modifier: Modifier = Modifier) {
+    val wanted = art.curtain != Curtain.Open || art.at == ArtAt.Connect && art.step == ConnectStep.Reconnecting
+    if (!wanted) return
+    val colors = MaterialTheme.colorScheme
+    val fill = lerp(colors.background, colors.primaryContainer, SHAPE_INK)
+    val masks = remember { ArtMasks() }
+    val shapes = remember { ArtShapes() }
+    val mask by produceState<ArtMask?>(null) { value = withContext(Dispatchers.Default) { curtainMask() } }
+    Spacer(modifier.graphicsLayer {}.drawBehind {
+        art.motion.frame
+        val place = art.motion.place ?: return@drawBehind
+        val alpha = art.motion.curtainAlpha(art)
+        if (alpha <= 0f) return@drawBehind
+        val angle = art.motion.seconds * SHAPE_TURN_DEG_PER_SEC + art.motion.turned
+        val drawn = mask ?: return@drawBehind placed(place, 2f * place.radius, angle) { drawPath(shapes.shape(1f), fill, alpha = alpha) }
+        val half = drawn.worldDiameter * 0.5f * (place.radius / drawn.radius)
+        masks.dst.set(place.x - half, place.y - half, place.x + half, place.y + half)
+        masks.paint.color = fill.copy(alpha = alpha).toArgb()
+        withTransform({ rotate(angle, Offset(place.x, place.y)) }) {
+            drawIntoCanvas { it.nativeCanvas.drawBitmap(drawn.bitmap, null, masks.dst, masks.paint) }
+        }
+    })
+}
+
+/** What the curtain opens on moves with it, by the last bit of the way. What it closes over stays put. */
+internal fun Modifier.behindCurtain(art: GroundArt): Modifier = if (art.curtain == Curtain.Open || art.curtain == Curtain.Closing) this else graphicsLayer {
+    val left = 1f - art.motion.opened
+    translationY = 30.dp.toPx() * left
+    scaleX = 1f + 0.035f * left
+    scaleY = scaleX
 }
 
 // The widest window the header's art still grows with.
@@ -465,6 +625,11 @@ private class ArtShapes {
         const val LINE_LEVELS = 160
     }
 }
+
+private const val CURTAIN_MASK_RADIUS = 1_000f
+
+// Shown from larger than it is down to a third of it, for which it needs the smaller copies of itself.
+private fun curtainMask(): ArtMask = ArtMasks().shape(ArtShapes(), 1f, CURTAIN_MASK_RADIUS, CURTAIN_MASK_RADIUS, exact = true).also { it.bitmap.setHasMipMap(true) }
 
 private class ArtMask(val bitmap: Bitmap, val radius: Float, val worldDiameter: Float, val strokePx: Float)
 

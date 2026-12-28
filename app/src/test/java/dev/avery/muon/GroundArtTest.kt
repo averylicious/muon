@@ -112,6 +112,41 @@ class GroundArtTest {
         assertTrue(after(60) > 99f)
     }
 
+    @Test fun theShutCurtainCoversEveryCornerOfTheWindow() {
+        for ((width, height) in listOf(1080f to 2400f, 720f to 1280f, 1840f to 2208f)) {
+            val shut = curtainPlace(width, height)
+            assertTrue("$width x $height", shut.radius * reaches(nine.asCubics(1f)).min() > hypot(width, height) / 2f)
+        }
+    }
+
+    @Test fun theCurtainShrinksByTheSameShareAtEveryStep() {
+        val from = curtainPlace(1080f, 2400f)
+        val to = headerPlace(1080f, 1080f)
+        val sizes = (0..10).map { artZoom(from, to, it / 10f).radius }
+        for (i in 2..10) assertEquals(sizes[1] / sizes[0], sizes[i] / sizes[i - 1], 1e-3f)
+        val there = artZoom(from, to, 1f)
+        assertEquals(to.x, there.x, 0.5f)
+        assertEquals(to.y, there.y, 0.5f)
+        assertEquals(to.radius, there.radius, 0.5f)
+    }
+
+    @Test fun theCurtainClosesAndOpensWithoutTurningBack() {
+        val closing = (0..60).map { curtainCloses(it / 60f) }
+        assertEquals(closing.sorted(), closing)
+        assertEquals(1f, closing.last(), 0f)
+        val opening = (0..600).map { curtainOpens(it / 120f) }
+        assertEquals(opening.sorted(), opening)
+        assertTrue(opening.last() > 0.9995f && opening.last() <= 1f)
+        assertTrue("half the way within a quarter of a second: ${curtainOpens(0.25f)}", curtainOpens(0.25f) > 0.5f)
+    }
+
+    @Test fun theCurtainWaitsForAQuickFrameButNotForEver() {
+        assertTrue(!curtainMayOpen(1, 0.008f))
+        assertTrue(!curtainMayOpen(5, 0.05f))
+        assertTrue(curtainMayOpen(5, 0.008f))
+        assertTrue(curtainMayOpen(12, 0.05f))
+    }
+
     @Test fun artMaskSideCoversTheOuterRingAndStaysBounded() {
         val header = headerPlace(1080f, 1080f)
         val outer = header.radius * lineRadius((ART_LINES - 1).toFloat())
