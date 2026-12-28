@@ -19,7 +19,7 @@ The mini player sits above the tabs with the current song, a play button and Nex
 ## How to get to it (user POV)
 
 - Tap the mini player, or swipe it up. A sideways swipe on the mini player or the cover changes the track.
-- Lyrics and Up next: tap or pull up the tray under the volume slider, or tap its round button. From one, the round button beside the playback buttons or the capsule leads to the other.
+- Lyrics and Up next: tap or pull up the tray under the volume slider, or tap its round button. From one, the round button beside the playback buttons or the capsule leads to the other. To close either, pull down from its handle or just under it; in Up next, the whole `Next up` line pulls too while the list is at its top.
 - Close: Back, the collapse button, or drag the player down.
 
 ## Driving it with phone.py

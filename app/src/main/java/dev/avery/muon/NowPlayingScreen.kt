@@ -9,6 +9,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.PointerInputScope
+import androidx.compose.ui.input.pointer.positionChange
+import kotlin.math.abs
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -218,7 +226,8 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
             trayRide = { places.trayRide(layouts.openness()) }, openRide = { places.openRide(layouts.openness()) }) }
         SideEffect { flight.lines = synced }
         if (lab.new && !sideways) TrayGround(places, layouts)
-        CompositionLocalProvider(LocalLyricFlight provides flight.takeIf { lab.new && !sideways }) {
+        val header = remember { TrayHeader() }
+        CompositionLocalProvider(LocalLyricFlight provides flight.takeIf { lab.new && !sideways }, LocalTrayHeader provides header) {
         SharedTransitionLayout(Modifier.fillMaxSize().onGloballyPositioned { ground.at = it }) {
             val shareScope = this
             rememberTransition(layouts, label = "player view").AnimatedContent(Modifier.fillMaxSize(),
@@ -339,12 +348,13 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
                             PlayerBar(dismiss, dragHeight, collapse, actions = menu, glass = glass, modifier = sharedPart("bar", shared)) { away() }
                         }
                         SongRow(p, Modifier.padding(horizontal = 16.dp), shared, morph)
-                        Box(Modifier.weight(1f).fillMaxWidth().onGloballyPositioned { places.open = ground.topOf(it) }) {
+                        // The pull is outside the ride: measured inside, it would move along with the finger.
+                        Box(Modifier.weight(1f).fillMaxWidth().onGloballyPositioned { places.open = ground.topOf(it) }
+                            .viewPull(scrub, shown, PlayerView.Cover, places, dragHeight, setView) { TrayHandleHeight.toPx() + (header.bottom() ?: PLAYER_VIEW_EDGE.toPx()) }) {
                             // The view rides up inside the tray, so nothing of it shows above the tray's edge.
                             val ride = Modifier.graphicsLayer { translationY = places.openRide(layouts.openness()) }
                             Column(Modifier.fillMaxSize()) {
-                                // The pull is outside the ride: measured inside, it would move along with the finger.
-                                Box(Modifier.fillMaxWidth().height(24.dp).viewPull(scrub, shown, PlayerView.Cover, places, dragHeight, setView).then(ride),
+                                Box(Modifier.fillMaxWidth().height(TrayHandleHeight).then(ride),
                                     contentAlignment = Alignment.Center) { TrayHandle() }
                                 Box(Modifier.weight(1f).fillMaxWidth().softEdges()) { Box(ride.fillMaxSize()) { body() } }
                                 Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -437,30 +447,74 @@ private const val TRAY_TRAVEL = 0.6f
 private const val TRAY_COMMIT = 0.25f
 private val TrayFlick = 600.dp
 
-// Pulls the player from view [from] to [to]: up towards Lyrics or Up next, down towards the cover.
-private fun Modifier.viewPull(scrub: ViewScrub, from: PlayerView, to: PlayerView, places: TrayPlaces, height: Float, setView: (PlayerView) -> Unit): Modifier =
+// Pulls the player from view [from] to [to]: up towards Lyrics or Up next, down towards the cover. With [reach], in px,
+// only a pull down that starts above it counts.
+private fun Modifier.viewPull(scrub: ViewScrub, from: PlayerView, to: PlayerView, places: TrayPlaces, height: Float, setView: (PlayerView) -> Unit,
+    reach: (Density.() -> Float)? = null): Modifier =
     pointerInput(from, to, places, height) {
         // Until an open view has been laid out, the way there is a guess.
         fun travel() = places.travel() ?: (height * TRAY_TRAVEL)
         val towards = if (to == PlayerView.Cover) 1f else -1f
         val speed = VelocityTracker()
         var pulled = 0f
-        detectVerticalDragGestures(
-            onDragStart = { pulled = 0f; speed.resetTracking(); scrub.begin(to) },
-            onDragCancel = { scrub.finish(0f, from) },
-            onDragEnd = {
-                val flick = speed.calculateVelocity().y * towards > TrayFlick.toPx()
-                val commits = flick || pulled / travel() > TRAY_COMMIT
-                scrub.finish(if (commits) 1f else 0f, if (commits) to else from)
-                if (commits) setView(to)
-            },
-        ) { change, dy ->
+        val start = { pulled = 0f; speed.resetTracking(); scrub.begin(to) }
+        val cancel = { scrub.finish(0f, from) }
+        val end = {
+            val flick = speed.calculateVelocity().y * towards > TrayFlick.toPx()
+            val commits = flick || pulled / travel() > TRAY_COMMIT
+            scrub.finish(if (commits) 1f else 0f, if (commits) to else from)
+            if (commits) setView(to)
+        }
+        val drag = { change: PointerInputChange, dy: Float ->
             change.consume()
             speed.addPosition(change.uptimeMillis, change.position)
             pulled += dy * towards
             scrub.toward((pulled / travel()).coerceIn(0f, 1f))
+            Unit
+        }
+        if (reach == null) detectVerticalDragGestures(onDragStart = { start() }, onDragEnd = end, onDragCancel = cancel, onVerticalDrag = drag)
+        else detectPullDown(reach, start, end, cancel, drag)
+    }
+
+// Seen before the list below sees it, which would otherwise take the pull even at its top, where it can't scroll any further.
+private suspend fun PointerInputScope.detectPullDown(reach: Density.() -> Float, start: () -> Unit, end: () -> Unit, cancel: () -> Unit,
+    drag: (PointerInputChange, Float) -> Unit) = awaitEachGesture {
+    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+    if (down.position.y > reach()) return@awaitEachGesture
+    var pulling = false
+    while (true) {
+        val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id }
+        if (change == null || !change.pressed) {
+            if (pulling) { if (change == null) cancel() else end() }
+            return@awaitEachGesture
+        }
+        if (pulling) { drag(change, change.positionChange().y); continue }
+        val moved = change.position - down.position
+        if (moved.y < -viewConfiguration.touchSlop || abs(moved.x) > viewConfiguration.touchSlop) return@awaitEachGesture
+        if (moved.y > viewConfiguration.touchSlop) {
+            pulling = true
+            start()
+            drag(change, moved.y - viewConfiguration.touchSlop)
         }
     }
+}
+
+private val TrayHandleHeight = 24.dp
+
+/** The list in the open tray, whose first item is its header. */
+internal class TrayHeader {
+    var list: LazyListState? = null
+
+    /** In px from the list's top; null without a list. 0 once the list is scrolled, when a pull down there scrolls it back. */
+    fun bottom(): Float? {
+        val list = list ?: return null
+        if (list.canScrollBackward) return 0f
+        val header = list.layoutInfo.visibleItemsInfo.firstOrNull() ?: return 0f
+        return (header.offset + header.size - list.layoutInfo.viewportStartOffset).toFloat()
+    }
+}
+
+internal val LocalTrayHeader = staticCompositionLocalOf<TrayHeader?> { null }
 
 @Composable
 private fun TrayHandle() = Box(Modifier.size(width = 32.dp, height = 4.dp)
