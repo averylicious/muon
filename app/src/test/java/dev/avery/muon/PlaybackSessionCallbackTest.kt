@@ -85,7 +85,7 @@ class PlaybackSessionCallbackTest {
         val grant = callback.onConnectAsync(session, internal).get()
         assertEquals(SessionCommands.EMPTY, grant.availableSessionCommands)
         assertFailure(callback.onAddMediaItems(session, internal, mutableListOf(item(1))), UnsupportedOperationException::class.java)
-        for (command in listOf(REMOVE_QUEUE_ITEM, RESTORE_QUEUE_REMOVAL))
+        for (command in listOf(REMOVE_QUEUE_ITEM, RESTORE_QUEUE_REMOVAL, SWAP_QUEUE_ITEMS))
             assertEquals(androidx.media3.session.SessionError.ERROR_PERMISSION_DENIED,
                 callback.onCustomCommand(session, internal, command, Bundle.EMPTY).get().resultCode)
         // Exercises the pinned framework path after its real notification connection. Synthetic
@@ -118,7 +118,7 @@ class PlaybackSessionCallbackTest {
         val second = player.getMediaItemAt(1)
         // A valid removal request; both commands must check the caller before parsing their payload.
         val valid = QueueRemovalRequest.capture(player, 1, second).toBundle()
-        for (command in listOf(INSERT_QUEUE_ITEM, UNDO_QUEUE_INSERTION, REMOVE_QUEUE_ITEM, RESTORE_QUEUE_REMOVAL)) {
+        for (command in listOf(INSERT_QUEUE_ITEM, UNDO_QUEUE_INSERTION, REMOVE_QUEUE_ITEM, RESTORE_QUEUE_REMOVAL, SWAP_QUEUE_ITEMS)) {
             assertTrue(callback.onConnectAsync(session, own).get().availableSessionCommands.contains(command))
             assertFalse(callback.onConnectAsync(session, controller()).get().availableSessionCommands.contains(command))
             assertEquals(androidx.media3.session.SessionError.ERROR_PERMISSION_DENIED,

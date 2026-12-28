@@ -266,7 +266,7 @@ class PlaybackErrorTest {
                 calls += "clearBanner"
             }
             assertEquals(
-                listOf("clearBanner", "one:2", "seek:2:15000", "prepare", "play", "range:0..2:2", "range:3..5:2"),
+                listOf("one:2", "seek:2:15000", "prepare", "play", "range:0..2:2", "range:3..5:2", "clearBanner"),
                 calls,
             )
             assertEquals(
