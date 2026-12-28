@@ -3,7 +3,7 @@ package dev.avery.muon
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-class AlphabetScrollerTest {
+class PulledListTest {
     @Test fun aTitleFilesUnderItsFirstLetterUppercasedWithoutAccents() {
         assertEquals("A", sectionLetter("angels"))
         assertEquals("B", sectionLetter("Bright Side"))
@@ -30,14 +30,18 @@ class AlphabetScrollerTest {
     }
 
     @Test fun theThumbPositionPointsAtARowInTheList() {
-        assertEquals(0, scrollerIndex(0f, 962))
-        assertEquals(961, scrollerIndex(1f, 962))
-        assertEquals(481, scrollerIndex(0.5f, 963))
-        // Out-of-range fractions stay on the list, and an empty list has only row 0.
-        assertEquals(0, scrollerIndex(-0.2f, 10))
-        assertEquals(9, scrollerIndex(1.7f, 10))
-        assertEquals(0, scrollerIndex(0.5f, 0))
+        assertEquals(0f, pulledTo(0f, 962, 12f), 0f)
+        assertEquals(475f, pulledTo(0.5f, 962, 12f), 0f)
+        // Between two rows, so a short list of tall rows moves with the finger.
+        assertEquals(1.5f, pulledTo(0.25f, 10, 4f), 0f)
+        // The very end, however far off the estimate of what fits on screen is.
+        assertEquals(961f, pulledTo(1f, 962, 12f), 0f)
+        assertEquals(9f, pulledTo(1.7f, 10, 4f), 0f)
+        assertEquals(0f, pulledTo(-0.2f, 10, 4f), 0f)
+        assertEquals(0f, pulledTo(0.5f, 0, 4f), 0f)
+        assertEquals(0f, pulledTo(1f, 0, 4f), 0f)
     }
+
     @Test fun aViewportShorterThanTheHandleOrBubbleHasNoNegativeClampRange() {
         for (element in listOf(48f, 56f)) {
             assertEquals(0f, scrollerOffset(24f, element, 0f), 0f)

@@ -50,14 +50,14 @@ internal fun LibraryAlbum.face(endpoint: ServerEndpoint?) = AlbumFace(key, title
  */
 @Composable
 internal fun AlbumsView(albums: List<LibraryAlbum>?, loading: Boolean, endpoint: ServerEndpoint?,
-    state: LazyListState, kind: AlbumKind, open: (LibraryAlbum) -> Unit) {
+    state: LazyListState, kind: AlbumKind, order: AlbumOrder, open: (LibraryAlbum) -> Unit) {
     if (albums.isNullOrEmpty()) EmptyMessageList(
         if (loading || albums == null) "Loading albums…" else "No albums yet. Add music in Tauon, then refresh.")
     else {
         val shown = remember(albums, kind) { albums.filter { kind.lists(it.tracks.size) } }
         if (shown.isEmpty()) EmptyMessageList(if (kind == AlbumKind.Singles) "No singles yet." else "No album has more than one song yet.")
         // Keyed, so the place kept for one kind's rows is not looked for among another's.
-        else key(kind) { AlbumTiles(shown, { it.key }, { it.face(endpoint) }, { it.tracks.size }, state, even = kind == AlbumKind.Albums, open = open) }
+        else key(kind) { AlbumTiles(shown, { it.key }, { it.face(endpoint) }, { it.tracks.size }, state, even = kind == AlbumKind.Albums, byLetter = order == AlbumOrder.Title, open = open) }
     }
 }
 
@@ -69,7 +69,7 @@ internal val ALBUM_TILE_INSET = 5.dp
  */
 @Composable
 internal fun <A : Any> AlbumTiles(albums: List<A>, key: (A) -> String, face: (A) -> AlbumFace, songs: (A) -> Int, state: LazyListState,
-    even: Boolean = false, leadItems: Int = 0, lead: LazyListScope.() -> Unit = {}, open: (A) -> Unit) {
+    even: Boolean = false, byLetter: Boolean = false, leadItems: Int = 0, lead: LazyListScope.() -> Unit = {}, open: (A) -> Unit) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val mixed = albumColumns(maxWidth.value - 2 * ALBUM_TILE_INSET.value, LocalDensity.current.fontScale)
         val columns = if (even) evenColumns(mixed) else mixed
@@ -78,7 +78,7 @@ internal fun <A : Any> AlbumTiles(albums: List<A>, key: (A) -> String, face: (A)
         KeepPlace(state, leadItems, starts, columns)
         // Each tile carries its own padding, so a press lights a box with room around the title; the list's is
         // smaller to match.
-        LazyColumn(Modifier.fillMaxSize(), state = state,
+        PulledList(state, rows.size, { i -> if (byLetter) sectionLetter(face(rows[i].items.first()).title) else placeIn(starts[i]) }) { modifier -> LazyColumn(modifier.fillMaxSize(), state = state,
             contentPadding = PaddingValues(start = ALBUM_TILE_INSET, end = ALBUM_TILE_INSET, bottom = 8.dp + LocalUnderBars.current)) {
             lead()
             itemsIndexed(rows, key = { _, row -> "albums:" + key(row.items.first()) }, contentType = { _, row -> row.kind }) { i, row ->
@@ -103,7 +103,7 @@ internal fun <A : Any> AlbumTiles(albums: List<A>, key: (A) -> String, face: (A)
                     }
                 }
             }
-        }
+        } }
     }
 }
 

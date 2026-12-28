@@ -17,7 +17,7 @@ The library has four views, named in words under the greeting. The chosen one gr
 
 Albums and songs without a cover show Muon's hills instead. Each album has its own, the same everywhere.
 
-- **Sorting:** tap the order to change it. A–Z lists have a letter scroller at the edge for jumping through the alphabet; it ticks lightly at each new letter. Muon remembers each view's order.
+- **Sorting:** tap the order to change it. While a list moves, pull the bar at its edge to go through it quickly. A bubble shows the letter in A–Z order, ticking lightly at each new one, and the place in the list in any other order. Muon remembers each view's order.
 - **Refreshing:** pull down to reload changes from the desktop.
 - **Album, artist and playlist pages:** each starts with **Play**, **Shuffle** and **Save copies**, then its songs. An artist's page opens under their picture in the top corner, in their own shape, and also shows the albums they appear on. On artist pages, once those buttons scroll away, a floating toolbar brings back Play, Shuffle, Back and Back to top. An album's page wears its cover's colors, opens its artists, and ends with more albums by them; its name and Play stay at the top as you scroll. A playlist's page does the same, under a wall of its covers that drifts slowly; the wall holds still on battery saver or with Android's animations off.
 - **Back:** hold the Back gesture on a page to preview the page underneath, then let go or cancel. An album, artist or playlist you opened from its tile shrinks to a card and lands back on that tile.
