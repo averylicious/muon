@@ -56,13 +56,13 @@ internal fun hillSpotLabel(spot: HillSpot): String = when (spot) {
     HillSpot.Two -> "Two"
 }
 
-/** [light] is how much high ground glows and [kick] how far a kick moves the lines, both 1 as designed. */
+/** [light] is how much high ground glows and [kick] how far a kick moves the lines. */
 data class HillLook(
     val spot: HillSpot = HillSpot.Corner,
     /** A kick travels out from the cover; otherwise all the land swells with it at once. */
     val ripple: Boolean = true,
     val light: Float = 1f,
-    val kick: Float = 1f,
+    val kick: Float = 0.95f,
     val marks: Boolean = true,
     /** Snares, claps and hats light up the thin lines; kicks alone move the land. */
     val snaps: Boolean = true,

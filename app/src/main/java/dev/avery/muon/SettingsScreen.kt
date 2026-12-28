@@ -10,6 +10,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -19,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -29,6 +35,8 @@ import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.drop
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -135,14 +143,15 @@ private fun ThemeCard(place: SettingsPlace, appearance: AppearanceSettings) {
         always = { Choices(ThemeChoice.entries, appearance.theme, ::themeChoiceLabel) { appearance.chooseTheme(it) } }) {
         FoldLabel("Color")
         Choices(PaletteChoice.entries, palette, ::paletteLabel, enabled = { it != PaletteChoice.MaterialYou || dynamic }) { appearance.choose(it) }
-        FoldNote(if (dynamic) paletteDescription(palette) else "Material You needs Android 12+")
+        if (!dynamic) FoldNote(Caption.blocked("Material You needs Android 12+"))
         SettingsGroup {
-            SettingsRow(index = 0, count = 2, headline = "Pure black", supporting = "True black in dark mode", leading = rowIcon("contrast"),
+            SettingsRow(index = 0, count = 2, headline = "Pure black", leading = rowIcon("contrast"),
                 trailing = { Switch(checked = appearance.amoled, onCheckedChange = null) },
                 toggled = appearance.amoled, onToggle = { appearance.chooseAmoled(it) })
             // Compose applies blur from Android 12; older phones keep the cover backdrop alone.
             SettingsRow(index = 1, count = 2, headline = "Blur", leading = rowIcon("blur"),
-                supporting = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) "Turn off if the app stutters" else "Blurred cover only (frosted bars need Android 12+)",
+                supporting = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Caption.cost("Turn off if the app stutters")
+                    else Caption.blocked("Frosted bars need Android 12+"),
                 trailing = { Switch(checked = Expressive.blur, onCheckedChange = null) },
                 toggled = Expressive.blur, onToggle = { appearance.chooseExpressiveBlur(it) })
         }
@@ -156,9 +165,9 @@ private fun BarsFold(place: SettingsPlace, appearance: AppearanceSettings, adjus
         supporting = "${barSurfaceLabel(bars.shown)}, ${navBarStyleLabel(appearance.navBar).lowercase()}") {
         BarSurfacePictures(appearance.liquid, appearance.navBar == NavBarStyle.Floating, bars.offered, bars.shown, bars.frosted) { appearance.chooseBarSurface(it) }
         FoldNote(when {
-            bars.frosted -> barSurfaceNote(bars.shown)
-            Build.VERSION.SDK_INT < Build.VERSION_CODES.S -> "Frosted needs Android 12+"
-            else -> "Frosted needs Blur"
+            bars.frosted -> barSurfaceCaption(bars.shown)
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.S -> Caption.blocked("Frosted needs Android 12+")
+            else -> Caption.blocked("Frosted needs Blur")
         })
         Choices(NavBarStyle.entries, appearance.navBar, ::navBarStyleLabel) { appearance.chooseNavBar(it) }
         FoldButton("Preview and adjust", Modifier.fillMaxWidth(), onClick = adjust)
@@ -168,22 +177,39 @@ private fun BarsFold(place: SettingsPlace, appearance: AppearanceSettings, adjus
 @Composable
 private fun NowPlayingFold(place: SettingsPlace, appearance: AppearanceSettings, preview: () -> Unit) {
     val lab = appearance.playerLab
+    var page by rememberSaveable { mutableStateOf(PlayerPage.Backdrop) }
     val backdrop = backdropStyleLabel(appearance.backdropStyle)
     SettingsFoldCard(place, SettingsFold.NowPlaying, "music", "Now Playing",
-        supporting = if (!lab.new) backdrop else "$backdrop, " + when (lab.closed) {
-            ClosedLyrics.Tray -> "lyrics in the tray"
-            ClosedLyrics.Tap -> "lyrics in both"
-            ClosedLyrics.Cover -> "lyrics on the cover"
-            ClosedLyrics.Off -> "no lyrics"
-        }) {
-        FoldLabel("Backdrop")
-        BackdropPictures(appearance.backdropStyle, height = 88.dp, appearance::chooseBackdropStyle)
-        FoldNote(backdropStyleNote(appearance.backdropStyle))
-        if (rememberFastScreen()) SmootherBackdropRow(appearance)
-        if (lab.new) {
-            FoldLabel("Lyrics on the player")
-            ClosedLyricsPictures(lab.closed) { appearance.changePlayerLab(lab.copy(closed = it)) }
-            FoldNote(closedLyricsNote(lab.closed))
+        supporting = if (lab.new) "$backdrop, ${lyricsLookLabel(lab.opened.look)} lyrics" else backdrop) {
+        if (lab.new) Choices(PlayerPage.entries, page, { it.label }) { page = it }
+        val heights = remember { IntArray(PlayerPage.entries.size) }
+        val covered by rememberUpdatedState(coveredByBars())
+        LaunchedEffect(place) {
+            var before = page
+            snapshotFlow { page }.drop(1).collectLatest { now ->
+                // The page now shown is measured at its full height at once, while the fold still grows towards it.
+                withFrameNanos {}
+                val grows = heights[now.ordinal] - heights[before.ordinal]
+                before = now
+                place.reveal(SettingsFold.NowPlaying, closed = null, covered, grows)
+            }
+        }
+        AnimatedContent(if (lab.new) page else PlayerPage.Backdrop, label = "Now Playing choices",
+            transitionSpec = { fadeIn(motionMedium()) togetherWith fadeOut(motionShort()) using SizeTransform(clip = false) { _, _ -> motionSpatialFull() } }) { shown ->
+            Column(Modifier.fillMaxWidth().onSizeChanged { heights[shown.ordinal] = it.height }, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                when (shown) {
+                    PlayerPage.Backdrop -> {
+                        BackdropPictures(appearance.backdropStyle, height = 88.dp, appearance::chooseBackdropStyle)
+                        if (rememberFastScreen()) SmootherBackdropRow(appearance)
+                    }
+                    PlayerPage.Lyrics -> {
+                        FoldLabel("On the player")
+                        ClosedLyricsPictures(lab.closed) { appearance.changePlayerLab(lab.copy(closed = it)) }
+                        FoldLabel("Opened")
+                        OpenLyricsPictures(lab.opened.look) { appearance.changePlayerLab(lab.copy(opened = openLyrics(it))) }
+                    }
+                }
+            }
         }
         FoldButton("Preview", Modifier.fillMaxWidth(), onClick = preview)
     }
@@ -197,7 +223,7 @@ private fun SmootherBackdropRow(appearance: AppearanceSettings) {
     val on = usable && appearance.smootherBackdrop
     SettingsGroup {
         SettingsRow(index = 0, count = 1, headline = "Smoother backdrop",
-            supporting = smootherBackdropNote(appearance.backdropStyle, appearance.smootherBackdrop, powerSave), enabled = usable,
+            supporting = smootherBackdropCaption(appearance.backdropStyle, appearance.smootherBackdrop, powerSave), enabled = usable,
             trailing = { Switch(checked = on, onCheckedChange = null, enabled = usable) },
             toggled = on, onToggle = { if (it) asking = true else appearance.chooseSmootherBackdrop(false) })
     }
@@ -207,7 +233,9 @@ private fun SmootherBackdropRow(appearance: AppearanceSettings) {
 }
 
 @Composable
-private fun FoldNote(text: String) = Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 4.dp))
+private fun FoldNote(caption: Caption?) {
+    if (caption != null) Text(caption.text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 4.dp))
+}
 
 @Composable
 internal fun FoldLabel(text: String) = Text(text, style = MaterialTheme.typography.titleSmall,
@@ -231,7 +259,7 @@ private fun VolumeFold(place: SettingsPlace) {
         control = { FoldSwitch("Even volume", loudness.enabled, enabled = canToggle) { loudness.choose(it) } }) {
         FoldLabel("Loudness")
         Choices(LoudnessTarget.entries, loudness.target, ::loudnessTargetLabel, enabled = { loudness.enabled }) { loudness.chooseTarget(it) }
-        FoldNote(status)
+        FoldNote(Caption.now(status))
     }
 }
 
@@ -247,7 +275,7 @@ private fun LyricsFold(place: SettingsPlace) {
     SettingsFoldCard(place, SettingsFold.Lyrics, "lyrics", "Synced lyrics",
         supporting = if (prefs.online) "On, from LRCLIB" else "Sends title, artist, album, and length to LRCLIB",
         control = { FoldSwitch("Synced lyrics", prefs.online) { prefs.chooseOnline(it) } }) {
-        FoldNote("Looks songs up on LRCLIB (lrclib.net), then Tauon. Sends title, artist, album, and length.")
+        FoldNote(Caption.sends("Looks songs up on LRCLIB (lrclib.net), then Tauon. Sends title, artist, album, and length."))
     }
 }
 
@@ -273,9 +301,9 @@ private fun StorageGroup(model: LibraryModel, openSaved: () -> Unit, clearPlayed
     val availability by OfflineStore.availability.collectAsState()
     if(availability!=StorageAvailability.Ready || OfflineStore.current()==null) {
         SettingsGroup { SettingsRow(index = 0, count = 1,headline="Saved storage",
-            supporting=if(availability==StorageAvailability.Failed)
+            supporting = Caption.now(if (availability == StorageAvailability.Failed)
                 "Couldn't open saved songs. Files are safe; restart Muon to retry."
-            else "Opening saved songs…") }
+            else "Opening saved songs…")) }
         return
     }
     val colors = MaterialTheme.colorScheme
@@ -301,10 +329,10 @@ private fun StorageGroup(model: LibraryModel, openSaved: () -> Unit, clearPlayed
     StorageBreakdown(saved, model.allTracks.takeIf { !model.offline }, used, free, cardFree, context)
     SettingsGroup {
         SettingsRow(index = 0, count = rows, headline = "Saved songs",
-            supporting = if (DownloadMarks.summary == DownloadSummaryStatus.Loading) "Loading totals…"
+            supporting = Caption.now(if (DownloadMarks.summary == DownloadSummaryStatus.Loading) "Loading totals…"
                 else if (DownloadMarks.summary == DownloadSummaryStatus.Unavailable || !DownloadMarks.countsKnown) "Totals unavailable"
                 else if (songs == 0L) "No downloads yet"
-                else "$songs ${if (songs == 1L) "download" else "downloads"} · ${if (DownloadMarks.bytesKnown) formatBytes(DownloadMarks.bytes) else "Size unavailable"}",
+                else "$songs ${if (songs == 1L) "download" else "downloads"} · ${if (DownloadMarks.bytesKnown) formatBytes(DownloadMarks.bytes) else "Size unavailable"}"),
             leading = rowIcon("phone"),
             trailing = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -315,24 +343,24 @@ private fun StorageGroup(model: LibraryModel, openSaved: () -> Unit, clearPlayed
             onClick = openSaved)
         // Full is not a fault: the oldest songs make room.
         SettingsRow(index = 1, count = rows, headline = "Played-song cache", leading = rowIcon("history"),
-            supporting = (if (used == 0L) "Empty" else "${formatBytes(used)} of ${formatBytes(limit)}") +
-                if (full) " · full, oldest removed" else "",
+            supporting = Caption.now((if (used == 0L) "Empty" else "${formatBytes(used)} of ${formatBytes(limit)}") +
+                if (full) " · full, oldest removed" else ""),
             trailing = { if (used > 0) TextButton(onClick = clearPlayed) { Text("Clear") } },
             below = { CacheMeter(used, limit) })
         ChoiceRow(index = 2, count = rows, headline = "Cache limit",
             headlineColor = if (full) colors.primary else colors.onSurface,
             options = CACHE_LIMITS, chosen = limit, label = ::formatBytes) { OfflineStore.setCacheLimit(context, it) }
-        SettingsRow(index = 3, count = rows, headline = "Download quality", supporting = "Opus · 84 kbps",
+        SettingsRow(index = 3, count = rows, headline = "Download quality", supporting = Caption.now("Opus · 84 kbps"),
             leading = rowIcon("download"))
         if (card != null) {
             val cardName = remember(card) { cardDescription(context, card) }
             SettingsRow(index = 4, count = rows, headline = "Store on SD card", leading = rowIcon("sd-card"),
-                supporting = "$cardName · ${formatBytes(cardFree ?: 0L)} free",
+                supporting = Caption.now("$cardName · ${formatBytes(cardFree ?: 0L)} free"),
                 trailing = { Switch(checked = onCard, onCheckedChange = null) },
                 toggled = onCard, onToggle = { onCard = it; OfflineStore.setStoreOnCard(context, it) })
         } else if (cardUnavailable) {
             SettingsRow(index = 4, count = rows, headline = "Store on SD card", leading = rowIcon("sd-card"),
-                supporting = "Card unavailable · its downloads are hidden",
+                supporting = Caption.blocked("Card unavailable · its downloads are hidden"),
                 trailing = { Switch(checked = onCard, onCheckedChange = null) },
                 toggled = onCard, onToggle = { onCard = it; OfflineStore.setStoreOnCard(context, it) })
         }
@@ -395,7 +423,7 @@ internal fun SettingsGroup(content: @Composable ColumnScope.() -> Unit) =
  * [onToggle] with its new value, and a row with [selected] is a radio choice.
  */
 @Composable
-internal fun SettingsRow(index: Int, count: Int, headline: String, supporting: String? = null,
+internal fun SettingsRow(index: Int, count: Int, headline: String, supporting: Caption? = null,
     enabled: Boolean = true, headlineColor: Color = Color.Unspecified,
     trailing: @Composable (() -> Unit)? = null, leading: @Composable (() -> Unit)? = null,
     onClick: (() -> Unit)? = null,
@@ -408,7 +436,7 @@ internal fun SettingsRow(index: Int, count: Int, headline: String, supporting: S
     val supportingText: (@Composable () -> Unit)? = if (supporting == null && below == null) null else {
         {
             Column {
-                supporting?.let { Text(it, color = if (!enabled) faded else Color.Unspecified) }
+                supporting?.let { Text(it.text, color = if (!enabled) faded else Color.Unspecified) }
                 below?.invoke()
             }
         }
@@ -449,7 +477,7 @@ private fun ExpressiveSettingsRow(index: Int, count: Int, enabled: Boolean,
 }
 
 @Composable
-internal fun <T> ChoiceRow(index: Int, count: Int, headline: String, supporting: String? = null, options: List<T>, chosen: T,
+internal fun <T> ChoiceRow(index: Int, count: Int, headline: String, options: List<T>, chosen: T,
     label: (T) -> String, headlineColor: Color = MaterialTheme.colorScheme.onSurface,
     enabled: (T) -> Boolean = { true }, choose: (T) -> Unit) {
     val colors = MaterialTheme.colorScheme
@@ -457,7 +485,6 @@ internal fun <T> ChoiceRow(index: Int, count: Int, headline: String, supporting:
         color = rowGround(), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp)) {
             Text(headline, style = MaterialTheme.typography.bodyLarge, color = headlineColor)
-            supporting?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant) }
             Choices(options, chosen, label, Modifier.padding(top = 12.dp), enabled, colors.surfaceContainer, choose)
         }
     }

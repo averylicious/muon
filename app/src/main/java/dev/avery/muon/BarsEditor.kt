@@ -217,7 +217,7 @@ private fun BarsControls(draft: BarsDraft, change: (BarsDraft) -> Unit, page: Ed
                     DialSlider(chosen.label, chosen.of(draft.glass), chosen.range) { change(draft.copy(glass = chosen.set(draft.glass, it))) }
                 }
                 choices.shown == BarSurface.Frosted && backdropOnThisPhone -> SettingsGroup {
-                    SettingsRow(index = 0, count = 1, headline = "Android 17 backdrop blur", supporting = "System blur for bars; player stays solid while opening",
+                    SettingsRow(index = 0, count = 1, headline = "Android 17 backdrop blur", supporting = Caption.cost("The player stays solid while it opens"),
                         leading = rowIcon("blur"), trailing = { Switch(checked = draft.system, onCheckedChange = null) },
                         toggled = draft.system, onToggle = { change(draft.withSystem(it)) })
                 }

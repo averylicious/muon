@@ -206,7 +206,7 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
         if (!busy) return
         loads.cancel()
         error = null
-        progress = if (endpoint != null) "Showing last loaded library" else "Loading cancelled"
+        progress = if (endpoint != null) "Showing last loaded library" else "Loading canceled"
     }
 
     fun disconnect() {

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Fails when the app has more than it needs (AGENTS.md): code nothing in the app uses, a second place that
-opens saved-song storage, or arithmetic guarding against numbers no library reaches.
+opens saved-song storage, arithmetic guarding against numbers no library reaches, or a sentence explaining
+each option of a choice.
 
   python3 tools/check_overbuilding.py           # this checkout; the same command runs in CI
   python3 tools/check_overbuilding.py <folder>  # another copy of the repository
@@ -15,6 +16,9 @@ from check_comments import c_like_scan
 STORAGE_OWNER = 'OfflineShelves.kt'
 OPENS_STORAGE = re.compile(r'\b(?:SimpleCache|StandaloneDatabaseProvider|SQLiteOpenHelper)\(|\bSQLiteDatabase\s*\.\s*(?:open|create)')
 OVERFLOW = re.compile(r'\b(?:add|subtract|multiply)Exact\(|\b(?:Long|Int)\.MAX_VALUE\s*[-/]')
+LABELED = re.compile(r'\bfun \w*Label\(\w+: (?P<type>\w+)\)|\benum class (?P<own>\w+)\([^)]*\blabel: String')
+WHEN = re.compile(r'\bwhen\b[^{}]*\{(?P<branches>[^{}]*)\}')
+SENTENCE = re.compile(r'\b(?P<type>\w+)\.\w+\s*->\s*"(?P<text>[^"\n]*)"')
 MODIFIERS = r'(?P<modifiers>(?:(?:@[\w.:]+(?:\([^)\n]*\))?|[a-z]+)[ \t]+)*?)'
 DECLARATION = re.compile(r'^[ \t]*' + MODIFIERS + r'(?:fun|val|var|class|object|interface|typealias)[ \t]+(?:<[^>\n]*>[ \t]*)?'
                          r'(?:[\w.]+(?:<[^\n(]*?>)?\??\.)?(?P<name>\w+)', re.MULTILINE)
@@ -29,6 +33,7 @@ def problems(root):
     uses = Counter(WORD.findall((main / 'AndroidManifest.xml').read_text(encoding='utf-8')))
     for text in code.values():
         uses.update(WORD.findall(text))
+    labeled = {match['type'] or match['own'] for text in code.values() for match in LABELED.finditer(text)}
     found = []
 
     def report(path, text, at, message):
@@ -45,6 +50,15 @@ def problems(root):
                                                   'Muon needs another store, ask the user first')
         for match in OVERFLOW.finditer(text):
             report(path, text, match.start(), 'no library is long or large enough to overflow a Long: use plain + and *')
+        for match in WHEN.finditer(text):
+            told = {}
+            for branch in SENTENCE.finditer(match['branches']):
+                if branch['type'] in labeled and len(branch['text'].split()) > 2:
+                    told.setdefault(branch['type'], set()).add(branch['text'])
+            for option, sentences in told.items():
+                if len(sentences) > 1:
+                    report(path, text, match.start(), f'{option} has labels, so its options need no sentence each: delete them. For a '
+                                                      'cost, what is sent, or why one is unavailable, use Caption')
     return found
 
 

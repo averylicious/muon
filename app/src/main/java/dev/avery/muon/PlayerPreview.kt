@@ -37,7 +37,6 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
@@ -47,7 +46,8 @@ import androidx.media3.common.MediaItem
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
-private enum class PlayerPage(val label: String) { Backdrop("Backdrop"), Lyrics("Lyrics") }
+/** The two halves of how Now Playing looks. */
+internal enum class PlayerPage(val label: String) { Backdrop("Backdrop"), Lyrics("Lyrics") }
 
 /** Now Playing at its real size, scaled down, over its real backdrop, wearing the cover of [item] if a song is on. Nothing is stored until Apply. */
 @Composable
@@ -68,8 +68,6 @@ internal fun PlayerPreview(appearance: AppearanceSettings, item: MediaItem?, clo
                 PlayerPage.Backdrop -> BackdropPictures(style, CLOSED_LYRICS_PICTURE) { style = it }
                 PlayerPage.Lyrics -> ClosedLyricsPictures(closed) { closed = it }
             }
-            Text(if (page == PlayerPage.Backdrop) backdropStyleNote(style) else closedLyricsNote(closed), style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
         }
     }
 }

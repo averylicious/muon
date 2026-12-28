@@ -40,7 +40,7 @@ class PlayerLabTest {
     @Test fun unknownAndOutOfRangeValuesAreBroughtBack() {
         prefs.edit().putString("lab_closed_lyrics", "Ceiling").putFloat("lab_cover_text", 400f).putInt("lab_cover_lines", 0).commit()
         val lab = AppearanceSettings(prefs).playerLab
-        assertEquals(ClosedLyrics.Tray, lab.closed)
+        assertEquals(PlayerLab().closed, lab.closed)
         assertEquals(COVER_TEXT_SP.endInclusive, lab.coverTextSp, 0f)
         assertEquals(1, lab.coverLines)
     }

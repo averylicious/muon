@@ -1,6 +1,7 @@
 package dev.avery.muon
 
 import android.os.Build
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -52,8 +53,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.toIntSize
+import androidx.compose.ui.util.lerp
 import kotlinx.coroutines.flow.first
 import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.sign
 import kotlin.math.sin
 
 /** A choice shown as pictures. The chosen one has a ring and a bold name. */
@@ -309,6 +313,42 @@ internal fun ClosedLyricsPictures(chosen: ClosedLyrics, choose: (ClosedLyrics) -
                 val finger = (9f + 6f * (1f - touch)).dp.toPx()
                 drawCircle(Color.White, finger, cover.center, alpha = 0.55f * touch)
                 drawCircle(Color.White, finger, cover.center, alpha = touch, style = Stroke(1.5.dp.toPx()))
+            }
+        }
+    }
+}
+
+private const val SUNG_SEC = 1.6f
+private val SUNG_WIDTHS = floatArrayOf(0.78f, 0.62f, 0.72f, 0.54f, 0.68f)
+
+// How a line looks when it is sung, next to that, and two away.
+private class LineSteps(val height: Dp, val away: FloatArray, val wide: FloatArray, val tall: FloatArray, val alpha: FloatArray)
+
+private val STAGE_LINES = LineSteps(17.dp, floatArrayOf(0f, 27f, 40f), floatArrayOf(1f, 0.52f, 0.52f), floatArrayOf(1f, 0.45f, 0.45f), floatArrayOf(1f, 0.45f, 0f))
+private val WHEEL_LINES = LineSteps(11.dp, floatArrayOf(0f, 23f, 39f), floatArrayOf(1f, 0.86f, 0.86f), floatArrayOf(1f, 0.75f, 0.45f), floatArrayOf(1f, 0.5f, 0.16f))
+
+private fun FloatArray.between(at: Float): Float = lerp(this[at.toInt().coerceAtMost(2)], this[(at.toInt() + 1).coerceAtMost(2)], at % 1f)
+
+/** Open lyrics moving on a line at a time. */
+@Composable
+internal fun OpenLyricsPictures(chosen: LyricsLook, choose: (LyricsLook) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val clock = pictureClock()
+    val ground = lerp(colors.surface, colors.primaryContainer, 0.25f)
+    PictureChoices(listOf(LyricsLook.Stage, LyricsLook.Wheel), chosen, ::lyricsLookLabel, 112.dp, choose = choose) { look ->
+        val steps = if (look == LyricsLook.Stage) STAGE_LINES else WHEEL_LINES
+        onDrawBehind {
+            drawRect(ground)
+            val turn = clock.value / SUNG_SEC
+            val now = turn.toInt()
+            val moved = FastOutSlowInEasing.transform(((turn - now - 0.7f) / 0.3f).coerceIn(0f, 1f))
+            for (line in -2..3) {
+                val at = line - moved
+                val away = abs(at)
+                val height = steps.height.toPx() * steps.tall.between(away)
+                val y = size.height / 2f + steps.away.between(away).dp.toPx() * at.sign
+                val width = size.width * SUNG_WIDTHS[(now + line).mod(SUNG_WIDTHS.size)] * steps.wide.between(away)
+                strip(lerp(colors.primary, colors.onSurface, away.coerceAtMost(1f)), steps.alpha.between(away) * (3f - away).coerceIn(0f, 1f), 16.dp.toPx(), y - height / 2f, width, height)
             }
         }
     }

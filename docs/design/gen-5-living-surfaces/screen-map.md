@@ -90,7 +90,7 @@ A sheet over the blurred screen: cover, title, artists and album, then a `Play`,
 | --- | --- |
 | `Tauon desktop` | The address, `Refresh library`, `Disconnect` |
 | `Bars` | Bar pictures, `Edge to edge` or `Floating`, and `Preview and adjust` |
-| `Now Playing` | `Backdrop` and `Lyrics on the player`, both as pictures |
+| `Now Playing` | Tabs `Backdrop` and `Lyrics`. Lyrics has `On the player` and `Opened`, all as pictures |
 | `Even volume` | `Loudness` |
 | `Synced lyrics` | What it sends to LRCLIB |
 | `Storage` | `Saved songs`, `Played-song cache`, `Cache limit`, `Download quality`, plus `Store on SD card` with a card |
