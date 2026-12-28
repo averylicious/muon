@@ -52,6 +52,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.ClipOp
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.blur.BlurRadiusSpec
 import androidx.compose.ui.draw.drawBehind
@@ -251,7 +253,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
         // decides where Back goes.
         val sheet = rememberPlayerSheet(openAtStart = overlayOpen)
         // Growing out of the mini player changes how far the player's edge travels.
-        val morph = remember(sheet) { PlayerMorph(sheet).also { m -> sheet.morphTravel = { m.travel() } } }
+        val morph = remember(sheet) { PlayerMorph(sheet).also { m -> sheet.morphTravel = { m.travel() }; sheet.sideTravel = { m.sideTravel() } } }
         val topInset = WindowInsets.safeDrawing.getTop(LocalDensity.current).toFloat()
         val pixelsInDp = LocalDensity.current.density
         val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -1140,7 +1142,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                     enter = expandHorizontally(motionSpatialFull(), Alignment.Start, clip = false) + fadeIn(motionShort()),
                     exit = shrinkHorizontally(motionSpatialFull(), Alignment.Start, clip = false) + fadeOut(motionShort())) {
                     ArtworkTheme(song.item) {
-                    PlayerPanel(playback.ui, position, revision, player, panel,
+                    PlayerPanel(playback.ui, position, revision, player, panel, sheet, morph,
                         open = { if (!overlayOpen && player != null && playback.ui.item != null) playerOpen = true },
                         modifier = Modifier.windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout)
                             .only(WindowInsetsSides.Top + WindowInsetsSides.End + WindowInsetsSides.Bottom))
@@ -1334,7 +1336,14 @@ private fun PlayerHost(sheet: PlayerSheet, open: Boolean, backdrop: @Composable 
     Surface(Modifier.fillMaxSize()
         .playerSheet(sheet, WindowInsets.safeDrawing, edge, morph)
         .frostedPanel(frost, libraryGround) { morph.growing() }
-        .drawBehind { drawRect(morph.panelColor(miniColor, ground, blurred = frost != null)) },
+        .drawBehind {
+            val side = morph.side()
+            if (side == null) return@drawBehind drawRect(morph.panelColor(miniColor, ground, blurred = frost != null))
+            // The panel itself is behind this, and goes as the player grows.
+            val color = morph.panelColor(colors.surfaceVariant, ground, blurred = false)
+            clipRect(side.left, side.top, side.right, side.bottom, ClipOp.Difference) { drawRect(color) }
+            drawRect(color, side.topLeft, side.size, alpha = 1f - morph.panelLeft())
+        },
         color = Color.Transparent, contentColor = colors.onBackground) {
         // Fills the whole sheet, status bar included.
         backdrop(Modifier.graphicsLayer { alpha = morph.backdropAlpha(); with(morph) { shrinkHeld() } })
