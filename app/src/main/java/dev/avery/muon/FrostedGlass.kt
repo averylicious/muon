@@ -34,7 +34,7 @@ import kotlin.math.ceil
  * the list re-records the content and the bars show it without being recorded again.
  */
 @Stable
-internal class Frost(val content: GraphicsLayer, val bars: FrostSpot, val tabs: FrostSpot, val panel: FrostSpot) {
+internal class Frost(val content: GraphicsLayer, val bars: FrostSpot, val tabs: FrostSpot, val panel: FrostSpot, val tab: FrostSpot) {
     /** Not snapshot state: read in the draw phase only. */
     var source: LayoutCoordinates? = null
 }
@@ -55,7 +55,8 @@ internal fun rememberFrost(): Frost {
     val bars = rememberGraphicsLayer()
     val tabs = rememberGraphicsLayer()
     val panel = rememberGraphicsLayer()
-    return remember(content, bars, tabs, panel) { Frost(content, FrostSpot(bars), FrostSpot(tabs), FrostSpot(panel)) }
+    val tab = rememberGraphicsLayer()
+    return remember(content, bars, tabs, panel, tab) { Frost(content, FrostSpot(bars), FrostSpot(tabs), FrostSpot(panel), FrostSpot(tab)) }
 }
 
 /**
