@@ -74,6 +74,8 @@ private const val REST_WAKE_SEC = 0.5f
 internal const val HEADER_FRAME_NANOS = 15_000_000L
 // A frame after a long stall moves things as far as this, rather than by the whole stall.
 private const val ART_MAX_FRAME_SEC = 0.05f
+// Less than that on the way from Connect: the Library is being built then, and the first frames, which are the late ones, would take the flight with them.
+private const val ARRIVAL_MAX_STEP_SEC = 1f / 60f
 internal const val ART_LINES = 9
 /** Long enough to see the shape reach the middle and its full size. */
 internal const val CONNECT_ARRIVAL_MS = 1_100L
@@ -219,6 +221,7 @@ private class ArtMotion {
     private var at = ArtAt.Connect
     // Seconds since the art left Connect for the header; null once it is there.
     private var arriving: Float? = null
+    val inFlight: Boolean get() = arriving != null
     private var leftPlace: ArtPlace? = null
     private var leftWave = 0f
     var size = Size.Zero
@@ -241,10 +244,12 @@ private class ArtMotion {
         lines = stepLines(lines, art.at == ArtAt.Connect && art.step.waiting && art.loaded == null, dt)
         hollow = artGlide(hollow, hollowTarget(art), dt * ART_FADE_SPEED, near = 0.004f)
         val to = target(art) ?: return
-        if (at == ArtAt.Connect && art.at == ArtAt.Library && shown > 0f && header < 1f) { arriving = 0f; leftPlace = place; leftWave = wave }
+        val leaves = at == ArtAt.Connect && art.at == ArtAt.Library && shown > 0f && header < 1f
+        if (leaves) { leftPlace = place; leftWave = wave }
         at = art.at
         val left = leftPlace
-        val along = arriving?.plus(dt)
+        // The frame it leaves in still shows it where it was.
+        val along = if (leaves) 0f else arriving?.plus(dt.coerceAtMost(ARRIVAL_MAX_STEP_SEC))
         if (along != null && at == ArtAt.Library && left != null) {
             val there = along >= bounceSeconds(art.bounce)
             val e = if (there) 1f else bounceTravel(along, art.bounce)
@@ -331,7 +336,8 @@ internal fun GroundArtLayer(art: GroundArt, modifier: Modifier = Modifier) {
             if (ink > 0f && place.radius > 0f) {
                 val linesOpacity = ink * (1f - 0.55f * motion.hollow)
                 val targetRadius = if (motion.header > 0f) HEADER_RADIUS_SHARE * motion.unit else place.radius
-                val exact = motion.header >= 1f && folded == 0f
+                // Not while it swings past its place, or its picture would be drawn anew in every size on the way.
+                val exact = motion.header >= 1f && folded == 0f && !motion.inFlight
                 val strokePx = 1.5.dp.toPx()
                 if (linesOpacity > 0f) {
                     val drawLines: DrawScope.() -> Unit = {
