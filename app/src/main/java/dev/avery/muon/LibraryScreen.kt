@@ -1,12 +1,10 @@
 package dev.avery.muon
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
@@ -85,12 +83,6 @@ private fun LibraryHeader(subtitle: String?, expandedHeight: Float?, titled: Boo
     } else {
         LargeTopAppBar(
             title = { Greeting(subtitle, offline, saved) },
-            actions = {
-                val folded by remember(scrollBehavior) { derivedStateOf { scrollBehavior.state.collapsedFraction > SWITCH_HANDOVER } }
-                AnimatedVisibility(saved != null && folded, enter = fadeIn(motionShort()) + scaleIn(motionSpatial(), 0.6f), exit = fadeOut(motionShort())) {
-                    if (saved != null) SavedToggle(saved)
-                }
-            },
             colors = colors,
             expandedHeight = expandedHeight.dp,
             windowInsets = insets,
@@ -102,10 +94,9 @@ private fun LibraryHeader(subtitle: String?, expandedHeight: Float?, titled: Boo
 /** Whether the Library shows saved songs only, and the way to the other. */
 internal class SavedSwitch(val on: Boolean, val flip: () -> Unit)
 
-// How far the greeting folds before its line hands the switch to the bar.
-private const val SWITCH_HANDOVER = 0.5f
 private const val SAVED_SWITCH_LABEL = "Saved songs"
 
+// For a window too short for the greeting, which holds [SavedLine].
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun SavedToggle(saved: SavedSwitch) {
