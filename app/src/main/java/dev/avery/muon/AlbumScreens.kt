@@ -218,12 +218,13 @@ internal fun PlayAllButtons(enabled: Boolean, playAll: (shuffle: Boolean) -> Uni
                 val batch = SaveBatches.batch?.takeIf { saveKey != null && it.sourceKey == saveKey }
                 val token = remember { Any() }
                 DisposableEffect(token) { onDispose { SaveBatches.saveButtonShown(token, null) } }
-                // While its batch runs, another tap would only save the same songs twice.
-                FilledTonalButton(onClick = { if (batch?.active != true) endpoint?.let { OfflineStore.add(context, it, saveable, saveKey) } },
+                FilledTonalButton(onClick = {
+                    if (batch?.active == true) OfflineStore.stopSaving(context) else endpoint?.let { OfflineStore.add(context, it, saveable, saveKey) }
+                },
                     shapes = shapes, contentPadding = PaddingValues(start = 12.dp, end = if (!sized) 12.dp else 18.dp),
                     modifier = height.onGloballyPositioned { SaveBatches.saveButtonShown(token, saveKey?.takeIf { _ -> mostlyOnScreen(it) }) }
                         .semantics {
-                            contentDescription = if (size == null) "Save copies" else "Save copies, about $size"
+                            contentDescription = if (batch?.active == true) "Stop saving" else if (size == null) "Save copies" else "Save copies, about $size"
                             if (batch != null && batch.active) stateDescription = "Saving ${batch.doneCount} of ${batch.totalCount}"
                             else if (batch != null && batch.justFinished) stateDescription = "Saved"
                         }) {
@@ -251,9 +252,12 @@ private fun SaveCopiesIcon(batch: ActiveSaveBatch?) {
             SavePhase.Saving -> {
                 val ink = LocalContentColor.current
                 val track = ink.copy(alpha = 0.24f)
-                if ((batch?.doneCount ?: 0) > 0) CircularWavyProgressIndicator(progress = { share },
-                    modifier = Modifier.size(32.dp), color = ink, trackColor = track)
-                else CircularWavyProgressIndicator(modifier = Modifier.size(32.dp), color = ink, trackColor = track)
+                Box(contentAlignment = Alignment.Center) {
+                    if ((batch?.doneCount ?: 0) > 0) CircularWavyProgressIndicator(progress = { share },
+                        modifier = Modifier.size(32.dp), color = ink, trackColor = track)
+                    else CircularWavyProgressIndicator(modifier = Modifier.size(32.dp), color = ink, trackColor = track)
+                    MuonIcon("close", Modifier.size(20.dp))
+                }
             }
             SavePhase.Done -> MuonIcon("check", Modifier.size(22.dp))
             SavePhase.Idle -> MuonIcon("download", Modifier.size(22.dp))

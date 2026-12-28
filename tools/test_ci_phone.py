@@ -174,20 +174,25 @@ class LeaseTest(unittest.TestCase):
 
 
 class UntuckTest(unittest.TestCase):
-    def untuck(self, *labels):
+    def untuck(self, *labels, tucked=None):
         tree = ('<hierarchy rotation="0">' + ''.join(node(text=label) for label in labels)
+                + (node(content_desc=tucked, clickable='true', bounds='[94,2142][251,2299]') if tucked else '')
                 + node(content_desc='Mini-player, Myself', bounds='[272,2134][997,2307]') + '</hierarchy>')
         with mock.patch.object(phone, 'dump', return_value=tree), mock.patch.object(phone, 'shell') as shell, \
                 mock.patch('builtins.print'):
             phone.untuck('pixel', phone.CANARY)
-        return shell.called
+        return shell.call_args.args[1] if shell.called else None
 
-    def test_a_page_title_is_not_mistaken_for_the_tabs(self):
-        self.assertTrue(self.untuck('Library', 'Songs'))
-        self.assertTrue(self.untuck('Settings', 'Connection'))
+    def test_the_tucked_tab_is_tapped_and_not_the_page_title(self):
+        self.assertIn('input tap 172 2220', self.untuck('Library', 'Songs', tucked='Library'))
+        self.assertIn('input tap 172 2220', self.untuck('Settings', 'Connection', tucked='Settings'))
 
     def test_visible_tabs_are_left_alone(self):
-        self.assertFalse(self.untuck('Library', 'Library', 'Search', 'Settings'))
+        self.assertIsNone(self.untuck('Library', 'Library', 'Search', 'Settings'))
+
+    def test_a_screen_without_tabs_is_reported(self):
+        with self.assertRaises(phone.PhoneError):
+            self.untuck('Now Playing')
 
 
 class InputGuardTest(unittest.TestCase):

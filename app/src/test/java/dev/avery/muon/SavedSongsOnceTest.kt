@@ -190,6 +190,37 @@ class SavedSongsOnceTest {
         assertEquals(6, countDownloads(phoneIndex))
     }
 
+    @Test fun stoppingASaveKeepsFinishedSongsAndDropsTheRest() {
+        val finished = track(1); val held = track(2); val other = track(3)
+        OfflineStore.add(app, endpoint, listOf(finished), batchKey = "album:stop")
+        awaitAll()
+        val doneId = requireNotNull(SaveBatches.batch).requestIds.single()
+        SaveBatches.batch?.let { SaveBatches.clear(it) }
+        val gate = CountDownLatch(1)
+        holdDownload = gate
+        OfflineStore.add(app, endpoint, listOf(other))
+        OfflineStore.add(app, endpoint, listOf(held), batchKey = "album:stop")
+        awaitSaver()
+        shadowOf(Looper.getMainLooper()).idle()
+        // As if both had been saved with one tap.
+        SaveBatches.accepted("album:stop", listOf(doneId))
+        SaveBatches.settled(doneId)
+
+        OfflineStore.stopSaving(app)
+        assertNull(SaveBatches.batch)
+        assertEquals("Stopped saving. Finished songs are kept.", ShadowToast.getTextOfLatestToast())
+        gate.countDown()
+        awaitAll()
+        assertEquals(2, countDownloads(phoneIndex))
+        assertEquals(Download.STATE_COMPLETED, phoneIndex.getDownload(doneId)?.state)
+
+        // The dropped song can be saved again.
+        OfflineStore.add(app, endpoint, listOf(finished, held), batchKey = "album:stop")
+        awaitAll()
+        assertEquals("Saving “${held.title}”. 1 was already saved.", ShadowToast.getTextOfLatestToast())
+        assertEquals(3, countDownloads(phoneIndex))
+    }
+
     @Test fun twoQuickTapsAndDuplicateSelectionSaveEachSongOnce() {
         // Two quick taps before main handover runs: pendingAdds remembers the first save's song key.
         val t1 = track(1)

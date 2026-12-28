@@ -337,18 +337,17 @@ def type_text(serial, package, text):
 
 
 def untuck(serial, package):
-    """The tucked nav capsule is missing from the UI tree; it sits left of the mini player, so tap there."""
     nodes = parse_nodes(dump(serial))
     # One match can be the page's own title.
     if sum(find(nodes, tab, exact=True) is not None for tab in TABS) > 1:
         print('tabs already showing')
         return 0
-    player = find(nodes, 'Mini-player')
-    if player is None:
-        raise PhoneError('no mini player to find the tucked capsule by; scroll the list up instead')
-    left, top, _, bottom = player['bounds']
-    act(serial, package, f'input tap {left // 2 + 30} {(top + bottom) // 2}')
-    print('tapped the tucked capsule')
+    capsule = next((node for node in nodes if node['clickable'] and any(matches(node, tab, True) for tab in TABS)), None)
+    if capsule is None:
+        raise PhoneError('no tabs on this screen, tucked or not')
+    left, top, right, bottom = capsule['bounds']
+    act(serial, package, f'input tap {(left + right) // 2} {(top + bottom) // 2}')
+    print('tapped the tucked tabs')
     return 0
 
 

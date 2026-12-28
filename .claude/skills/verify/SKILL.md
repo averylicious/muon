@@ -62,7 +62,7 @@ python3 tools/phone.py -s $S mute                    # mute again and read it ba
 ```
 
 - `ui` lines read `[i] text | desc=description  flags  @left,top-right,bottom`. Flags: `clickable`, `checked`/`unchecked` (switches, segmented buttons and chips), `selected`, `scrollable`, `disabled`. A line that reads `(switch with no label)` is a switch TalkBack can't name. Match it to the text beside it by its bounds, and report it as an accessibility bug. Song rows are one description: `title, artists, album, m:ss`.
-- Prefer labels from the feature map. Coordinates are a last resort, and the only one needed today is inside `untuck`.
+- Prefer labels from the feature map. Coordinates are a last resort.
 - `tap` fails with the list of labels on screen when nothing matches. Read it rather than retrying.
 - Every `ui`, `tap`, `wait` and `shot` runs UiAutomator, which switches the Accessibility Menu off. `restore` turns it back on, and the Stop hook runs it when you finish.
 - **Sound:** your first phone command mutes media, and `restore` unmutes it. Never unmute yourself. Play and pause with `phone.py play` and `pause`, or tap Muon's button. Media key events are refused because KDE Connect can pass them to the user's desktop.

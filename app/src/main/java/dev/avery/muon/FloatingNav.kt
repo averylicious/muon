@@ -188,7 +188,7 @@ private data class TabShape(private val round: Float) : Shape {
 
 /**
  * [tuck] (0 to 1) shortens the tabs and fades their labels away; with [tuckIn] it also folds every tab
- * but the selected one away. It is read while laying out and drawing only: it moves as a list starts to scroll. Folded tabs keep their semantics, so TalkBack can still reach them.
+ * but the selected one away. It is read while laying out and drawing only: it moves as a list starts to scroll.
  * While mostly folded, activating any tab calls [expand] instead: the one showing is already selected,
  * so selecting it would do nothing. [group] is the glass the bar is part of, which the droplet bends too.
  */
@@ -241,14 +241,19 @@ internal fun FloatingTabs(labels: List<String>, selected: Int, select: (Int) -> 
                     val labelled = look.labels == TabLabels.All || look.labels == TabLabels.Chosen && chosen
                     val shown by animateFloatAsState(if (labelled) 1f else 0f, motionSpatialFull(), label = "tab label")
                     val asField = { if (index == search?.index) rest() else 0f }
+                    val named = labelled && fieldless && untucked
+                    val folding = tuckIn && !untucked
                     // Outside the fades: a fully faded part has no name for a screen reader.
                     Box(Modifier.clip(corner)
-                        .then(if (typing || labelled && fieldless) Modifier else Modifier.semantics { contentDescription = label })
+                        .then(if (typing || named || folding && !chosen) Modifier else Modifier.semantics { contentDescription = label })
                         .then(when {
                             typing -> Modifier
-                            // A chosen tab offers a screen reader nothing to tap, but this one opens.
-                            chosen && index == search?.index -> Modifier.semantics { this.selected = true }.clickable(onClickLabel = "Type a search") {
-                                if (only() > 0.5f) expand() else { tapped.value = true; search.setOpen(true) }
+                            // A chosen tab offers a screen reader nothing to tap, but these open.
+                            chosen && (folding || index == search?.index) -> Modifier.semantics { this.selected = true }.clickable(
+                                onClickLabel = if (folding) "Show tabs" else "Type a search") {
+                                if (only() > 0.5f) expand()
+                                else if (index == search?.index) { tapped.value = true; search.setOpen(true) }
+                                else select(index)
                             }
                             else -> Modifier.selectable(selected = chosen, role = Role.Tab) { if (only() > 0.5f) expand() else select(index) }
                         })) {
@@ -259,7 +264,7 @@ internal fun FloatingTabs(labels: List<String>, selected: Int, select: (Int) -> 
                         CompositionLocalProvider(LocalContentColor provides ink) {
                             icon(index)
                             Text(label, style = MaterialTheme.typography.labelMedium.overGlass(), maxLines = 1, softWrap = false,
-                                modifier = (if (labelled && fieldless) Modifier else Modifier.clearAndSetSemantics {})
+                                modifier = (if (named) Modifier else Modifier.clearAndSetSemantics {})
                                     .graphicsLayer { alpha = (1f - tuck()) * shown * (1f - rest()) }.layout { measurable, constraints ->
                                     val placeable = measurable.measure(constraints)
                                     layout(placeable.width, (placeable.height * (1f - tuck()) * shown * (1f - rest())).roundToInt()) { placeable.place(0, 0) }

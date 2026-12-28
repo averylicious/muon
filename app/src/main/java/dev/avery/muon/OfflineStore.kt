@@ -44,7 +44,7 @@ internal fun saveQueuedMessage(count: Int, title: String): String =
     if (count == 1) "Saving “${title.ifBlank { "Untitled" }}”" else "Saving $count songs"
 
 /** Something saving has to say, with at most one of the two to offer. */
-internal class StoreNotice(val text: String, val undo: (() -> Unit)?, val toSettings: Boolean)
+internal class StoreNotice(val text: String, val undo: (() -> Unit)?, val toSettings: Boolean, val replaces: Boolean)
 
 internal enum class StorageAvailability { Opening, Ready, Failed }
 
@@ -202,8 +202,8 @@ internal object OfflineStore {
     private val said = MutableSharedFlow<StoreNotice>(extraBufferCapacity = 16)
 
     /** Android's own pop-up only while Muon isn't there to say it. */
-    internal fun notice(context: Context, text: String, undo: (() -> Unit)? = null, toSettings: Boolean = false) {
-        if (said.subscriptionCount.value > 0 && said.tryEmit(StoreNotice(text, undo, toSettings))) return
+    internal fun notice(context: Context, text: String, undo: (() -> Unit)? = null, toSettings: Boolean = false, replaces: Boolean = undo != null) {
+        if (said.subscriptionCount.value > 0 && said.tryEmit(StoreNotice(text, undo, toSettings, replaces))) return
         val show = { Toast.makeText(context.applicationContext, text, Toast.LENGTH_LONG).show() }
         if (Looper.myLooper() == Looper.getMainLooper()) show() else Handler(Looper.getMainLooper()).post(show)
     }
@@ -332,6 +332,16 @@ internal object OfflineStore {
                 onHandedOver(app, store)
             }
         }
+    }
+
+    /** Drops the running batch's unfinished songs and keeps its finished ones. Main thread only. */
+    fun stopSaving(context: Context) {
+        val batch = SaveBatches.batch?.takeIf { it.active } ?: return
+        val store = commandStore(context) ?: return
+        SaveBatches.clear(batch)
+        // Asked of both stores: each name is new, and the choice between them may have changed since.
+        for (shelf in store.shelves) for (id in batch.requestIds - batch.settled) shelf.manager.removeDownload(id)
+        notice(context, if (batch.doneCount == 0) "Stopped saving." else "Stopped saving. Finished songs are kept.", replaces = true)
     }
 
     /**
