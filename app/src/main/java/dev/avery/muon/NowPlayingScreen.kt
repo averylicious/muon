@@ -119,6 +119,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
@@ -270,7 +271,7 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
                             val tight = maxWidth < 360.dp
                             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight),
                                 verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically)) {
-                                Row(sharedPart("bar", shared).fillMaxWidth().dismissDrag(dismiss, dragHeight, sideways = true) { away() }, verticalAlignment = Alignment.CenterVertically) {
+                                Row(sharedPart("bar", shared).fillMaxWidth().dismissDrag(dismiss, dragHeight, side = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1) { away() }, verticalAlignment = Alignment.CenterVertically) {
                                     CollapseButton(collapse, glass, icon = "forward")
                                     ViewSwitch(view, { shares.getValue(it).value }, lyricsAvailable, setView, Modifier.weight(1f).padding(horizontal = 6.dp))
                                     menu?.invoke(this)

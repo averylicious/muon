@@ -35,7 +35,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.input.pointer.PointerInputChange
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.util.lerp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -430,12 +429,11 @@ private fun DrawScope.drawTopEdge(path: Path, color: Color, corner: Float, width
  * can end long after it began, and by then Lyrics may have opened over the player, or the player
  * may have gone.
  *
- * With [sideways] the player goes back to the panel at the end of the row, so it is dragged that way instead.
+ * With a [side] the player goes back to the panel there, 1 on the right and -1 on the left, so it is dragged that way instead.
  */
-internal fun Modifier.dismissDrag(state: PlayerSheet?, height: Float, sideways: Boolean = false, collapse: () -> Unit): Modifier =
+internal fun Modifier.dismissDrag(state: PlayerSheet?, height: Float, side: Int = 0, collapse: () -> Unit): Modifier =
     // The detector is torn down with the player, so a drag cannot carry on moving the next one.
-    if (state == null) this else pointerInput(state, height, sideways) {
-        val away = if (sideways && layoutDirection == LayoutDirection.Rtl) -1f else 1f
+    if (state == null) this else pointerInput(state, height, side) {
         var drag = 0f
         var baseline = 0f
         var startedAt = state.generation
@@ -458,7 +456,7 @@ internal fun Modifier.dismissDrag(state: PlayerSheet?, height: Float, sideways: 
                 mine = state.moveTo(baseline)
             }
             val follow = { change: PointerInputChange, amount: Float ->
-                drag += amount * away
+                drag += if (side == 0) amount else amount * side
                 lastMove = change.uptimeMillis
                 tracker.addPosition(change.uptimeMillis, Offset(0f, drag))
                 mine = state.moveTo(playerSheetDragged(baseline, drag, state.travel))
@@ -477,7 +475,7 @@ internal fun Modifier.dismissDrag(state: PlayerSheet?, height: Float, sideways: 
                     collapse()
                 } else restore(speed)
             }
-            if (sideways) detectHorizontalDragGestures(start, end, { restore() }, follow)
+            if (side != 0) detectHorizontalDragGestures(start, end, { restore() }, follow)
             else detectVerticalDragGestures(start, end, { restore() }, follow)
         } finally {
             // Resizing the window restarts this detector, and the player leaving tears it down. If the
