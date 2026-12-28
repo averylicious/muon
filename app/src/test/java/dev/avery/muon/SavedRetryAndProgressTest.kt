@@ -131,7 +131,7 @@ class SavedRetryAndProgressTest {
         assertEquals("Downloading 3 songs. 2 already downloaded. 1 song changed in Tauon and wasn't retried.",
             saveResultMessage(3, 2, "Two Suns", retrySkippedText(1)))
         assertEquals("Downloading “Two Suns”", saveResultMessage(1, 0, "Two Suns"))
-        assertEquals("That song is already saved.", saveResultMessage(0, 1, ""))
+        assertEquals("That song is already downloaded.", saveResultMessage(0, 1, ""))
     }
 
     @Test fun batchCountsAcceptedRequestsUntilEachSettles() {

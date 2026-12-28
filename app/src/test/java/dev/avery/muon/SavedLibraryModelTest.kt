@@ -152,7 +152,7 @@ class SavedLibraryModelTest {
             model.address = "http://127.0.0.1:${socket.localPort}"
             model.connect()
             pumpUntil { !model.busy && model.offline }
-            assertTrue(model.error.orEmpty().contains("too large for Muon"))
+            assertTrue(model.error.orEmpty().contains("too long for Muon"))
             assertTrue(model.error.orEmpty().contains("offline songs still play"))
             assertEquals(1, saved().size)
             assertTrue(saved().single().complete)

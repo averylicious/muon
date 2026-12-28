@@ -55,7 +55,7 @@ class TrackMetadataBudgetTest {
             println("MUON_ACCEPTED_METADATA recordBytes=${encodeSong(track).size} replyBytes=${reply.dataSize()} intentBytes=${intentParcel.dataSize()}")
         } finally { requestParcel.recycle(); reply.recycle(); intentParcel.recycle() }
         val error = assertThrows(IOException::class.java) { requireTrackMetadataBudget(track.copy(title = track.title + "A")) }
-        assertTrue(error.message.orEmpty().contains("Check its tags"))
+        assertTrue(error.message.orEmpty().contains("too large for Muon"))
     }
 
     @Test fun nulSafeCodecExpansionCannotBypassTheIncomingRecordBudget() {

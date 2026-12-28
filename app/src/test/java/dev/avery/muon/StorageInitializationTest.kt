@@ -100,7 +100,7 @@ class StorageInitializationTest {
         val failure = IOException("Injected preparation failure")
         val owner = StorageInitialization<Any, Any>(scope, dispatcher, dispatcher, { prepares++; throw failure }, { binds++; it })
         try {
-            assertTrue(owner.unavailable().message!!.contains("still opening"))
+            assertTrue(owner.unavailable().message!!.contains("still loading"))
             repeat(2) {
                 try {
                     owner.await()
@@ -112,7 +112,7 @@ class StorageInitializationTest {
             assertEquals(1, prepares)
             assertEquals(0, binds)
             assertEquals(StorageAvailability.Failed, owner.availability.value)
-            assertTrue(owner.unavailable().message!!.contains("kept"))
+            assertTrue(owner.unavailable().message!!.contains("files are safe"))
         } finally {
             scope.cancel()
         }

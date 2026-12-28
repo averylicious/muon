@@ -49,7 +49,7 @@ class LyricsResponseTest {
                 val failure = assertThrows(IllegalArgumentException::class.java) {
                     runBlocking { server.api.lyrics(7) }
                 }
-                assertTrue(friendlyError(failure).contains("retry"))
+                assertTrue(friendlyError(failure).contains("try again"))
                 assertTrue(friendlyError(failure).length < 512)
                 assertFalse(friendlyError(failure).contains("PRIVATE_LYRICS_MARKER"))
             }
@@ -73,7 +73,7 @@ class LyricsResponseTest {
         val refused=listOf("x".repeat(LYRICS_TEXT_UNITS+1))+listOf("\n","\r","\r\n","\u0085","\u2028","\u2029").map {it.repeat(LYRICS_LINES)}
         for(text in refused) Response(JSONObject().put("lyrics_text",text).toString()).use {server ->
             val failure=assertThrows(LyricsResourceLimit::class.java) {runBlocking {server.api.lyrics(7)}}
-            assertTrue(friendlyError(failure).length<512);assertTrue(friendlyError(failure).contains("limits"))
+            assertTrue(friendlyError(failure).length<512);assertTrue(friendlyError(failure).contains("too long"))
         }
     }
 
