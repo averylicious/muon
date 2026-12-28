@@ -54,7 +54,7 @@ internal class SaveBatchTracker(private val publish: (ActiveSaveBatch?) -> Unit 
 
 /**
  * The floating "Saving X of Y" pill stands in for the page's own Save copies button only while that
- * button is off screen, and never on On this device, which shows each save itself.
+ * button is off screen, and never over saved songs, which show each save itself.
  */
 internal fun showGlobalPill(batchActive: Boolean, contextualVisible: Boolean, onSavedScreen: Boolean): Boolean =
     batchActive && !contextualVisible && !onSavedScreen

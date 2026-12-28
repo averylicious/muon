@@ -9,6 +9,7 @@ import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.core.SeekableTransitionState
 import androidx.compose.animation.core.rememberTransition
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyItemScope
@@ -16,28 +17,33 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
-/** Where the lists were, kept by the caller so they outlive an open page and a trip to another tab. */
+/** Where the lists were, kept by the caller so they outlive an open page, another tab and a look at the live Library. */
 internal class OfflinePlaces(val songs: LazyListState, val albums: LazyListState, val artists: LazyListState, val bar: TopAppBarState)
+
+@Composable
+internal fun rememberOfflinePlaces(): OfflinePlaces {
+    val songs = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
+    val albums = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
+    val artists = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
+    val bar = rememberSaveable(saver = TopAppBarState.Saver) { TopAppBarState(-Float.MAX_VALUE, 0f, 0f) }
+    return remember(songs, albums, artists, bar) { OfflinePlaces(songs, albums, artists, bar) }
+}
 
 /** [shown] is the list the copy stands in, which playing it queues. */
 @Composable
@@ -57,14 +63,14 @@ internal class SavedActions(val play: (shown: List<SavedEntry>, SavedEntry) -> U
     val retryBlocker: () -> String?, val retry: (List<SavedEntry>) -> Unit)
 
 /**
- * Library while Tauon can't be reached: the same views and header, over the copies on this device alone.
+ * Library over saved songs alone: chosen with [saved], or because Tauon can't be reached, which [note] then says.
  * [open] is the key of the [SavedGroup] whose page shows. [backEnabled] is false while something above the
  * page owns Back.
  */
 @Composable
 internal fun OfflineLibrary(library: SavedLibraryState, settings: LibrarySettings, places: OfflinePlaces, art: GroundArt,
-    titled: Boolean, note: OfflineNote, current: String?, playing: () -> Boolean, ready: Boolean, cardUnavailable: Boolean,
-    actions: SavedActions, refresh: () -> Unit, reconnect: () -> Unit, open: String?, choose: (String?) -> Unit, backEnabled: Boolean, fromSearch: Boolean = false) {
+    titled: Boolean, note: OfflineNote?, saved: SavedSwitch?, current: String?, playing: () -> Boolean, ready: Boolean, cardUnavailable: Boolean,
+    actions: SavedActions, refresh: () -> Unit, reconnect: () -> Unit, open: String?, choose: (String?) -> Unit, backEnabled: Boolean, rise: MenuRise, fromSearch: Boolean = false) {
     val items = (library as? SavedLibraryState.Ready)?.items.orEmpty()
     val readable = library !is SavedLibraryState.Failed
     var groups by remember { mutableStateOf<SavedGroups?>(null) }
@@ -123,28 +129,17 @@ internal fun OfflineLibrary(library: SavedLibraryState, settings: LibrarySetting
                 SavedGroupPage(group, artist = shownPage is LibraryPage.Artist, ready, fromSearch, back = { choose(null) },
                     playAll = { shuffle -> group?.let { actions.playAll(it.copies, shuffle) } }) { entry, index -> row(entry, group?.copies.orEmpty(), index) }
             } else {
-                var finding by rememberSaveable { mutableStateOf(false) }
-                var query by rememberSaveable { mutableStateOf("") }
                 val view = offlineView(settings.view)
-                LibraryTop(items.size, view, { chosen ->
-                    if (chosen != LibraryView.Songs) { finding = false; query = "" }
-                    settings.choose(chosen)
-                },
+                LibraryTop(items.size, view, settings::choose,
                     // The note shows the asking; the pull's own spinner would sit on top of it.
                     refreshing = false, refresh = reconnect, bar = places.bar, titled = titled,
-                    subtitle = offlineSubtitle(items.size, onCard = OfflineStore.current()?.card != null), offline = true, art = art, views = OFFLINE_VIEWS,
-                    order = when (view) { LibraryView.Albums -> settings.albumOrder; LibraryView.Artists -> settings.artistOrder; else -> null },
-                    beside = {
-                        FilledTonalIconToggleButton(checked = finding, onCheckedChange = {
-                            finding = it; query = ""
-                            if (it) settings.choose(LibraryView.Songs)
-                        }, modifier = Modifier.semantics { contentDescription = "Search saved songs" }) { MuonIcon("search") }
-                    }) {
+                    subtitle = savedSubtitle(items.size, away = note != null, cardOut = cardUnavailable), offline = true, art = art, views = OFFLINE_VIEWS,
+                    order = when (view) { LibraryView.Albums -> settings.albumOrder; LibraryView.Artists -> settings.artistOrder; else -> settings.songOrder },
+                    saved = saved) {
                     when (view) {
                         LibraryView.Albums -> SavedAlbums(groups?.albums, places.albums, settings, note, choose)
                         LibraryView.Artists -> SavedArtists(groups?.artists, places.artists, settings, note, choose)
-                        else -> SavedSongs(items, library, places.songs, note, ready, cardUnavailable, actions, refresh,
-                            query.takeIf { finding }, { query = it }) { entry, shown, index -> row(entry, shown, index) }
+                        else -> SavedSongs(items, library, places.songs, settings, note, ready, cardUnavailable, actions, refresh) { entry, shown, index -> row(entry, shown, index) }
                     }
                 }
             }
@@ -152,8 +147,17 @@ internal fun OfflineLibrary(library: SavedLibraryState, settings: LibrarySetting
         }
     }
     }
-    SavedCopySheets(details?.first, current, playing, ready, readable, progress, actions.retryBlocker, dismiss = { details = null },
-        play = { entry -> actions.play(details?.second ?: listOf(entry), entry) }, remove = actions.remove, retry = { actions.retry(listOf(it)) })
+    // Held here, as the sheet lets go of it before its Play runs.
+    val opened = details
+    SavedCopySheets(opened?.first, rise, ready, readable, progress, actions.retryBlocker,
+        places = { entry -> groups?.placesOf(entry, except = open, choose).orEmpty() }, dismiss = { details = null },
+        play = { entry -> actions.play(opened?.second ?: listOf(entry), entry) }, remove = actions.remove, retry = { actions.retry(listOf(it)) })
+}
+
+private fun SavedGroups.placesOf(entry: SavedEntry, except: String?, open: (String) -> Unit): List<SongPlace> {
+    fun List<SavedGroup>.around() = filter { group -> group.key != except && group.copies.any { it.ref == entry.ref } }
+    return albums.around().map { a -> albumPlace(a.name, a.copies.size, { open(a.key) }) { a.albumFace().cover to coverSeed(a.name, a.artist) } } +
+        artists.around().map { a -> SongPlace(artistLabel(a.name), "Artist", true, { open(a.key) }) { SavedArtistPicture(a, 42.dp, artistShape(a.key)) } }
 }
 
 private fun LibraryPage.groupKey(): String? = when (this) {
@@ -163,77 +167,77 @@ private fun LibraryPage.groupKey(): String? = when (this) {
 }
 
 // [inset]: room the container already leaves, as in [SortBar].
-private fun LazyListScope.noteItem(note: OfflineNote, inset: Dp = 0.dp) =
-    item(key = "note", contentType = "note") { OfflineNoteRow(note, Modifier.padding(horizontal = 12.dp - inset, vertical = 6.dp)) }
+private fun LazyListScope.noteItem(note: OfflineNote?, inset: Dp = 0.dp) {
+    if (note != null) item(key = "note", contentType = "note") { OfflineNoteRow(note, Modifier.padding(horizontal = 12.dp - inset, vertical = 6.dp)) }
+}
 
-private class SavedMatches(val source: List<SavedEntry>, val entries: List<SavedEntry>)
+private class SavedShown(val source: List<SavedEntry>, val entries: List<SavedEntry>)
 
-// [query] is null while the search field is away.
 @Composable
-private fun SavedSongs(items: List<SavedEntry>, library: SavedLibraryState, state: LazyListState, note: OfflineNote, ready: Boolean,
-    cardUnavailable: Boolean, actions: SavedActions, refresh: () -> Unit, query: String?, search: (String) -> Unit,
+private fun SavedSongs(items: List<SavedEntry>, library: SavedLibraryState, state: LazyListState, settings: LibrarySettings, note: OfflineNote?, ready: Boolean,
+    cardUnavailable: Boolean, actions: SavedActions, refresh: () -> Unit,
     row: @Composable LazyItemScope.(SavedEntry, List<SavedEntry>, Int) -> Unit) {
-    var sort by rememberSaveable { mutableStateOf(SavedSort.Title) }
-    var matches by remember { mutableStateOf<SavedMatches?>(null) }
-    LaunchedEffect(items, query, sort) {
-        if (matches != null && !query.isNullOrBlank()) delay(SEARCH_DEBOUNCE_MS)
-        matches = withContext(Dispatchers.Default) {
+    var only by rememberSaveable { mutableStateOf<SavedFilter?>(null) }
+    val order = settings.songOrder
+    var listed by remember { mutableStateOf<SavedShown?>(null) }
+    LaunchedEffect(items, only, order) {
+        listed = withContext(Dispatchers.Default) {
             val job = currentCoroutineContext()
-            SavedMatches(items, filterAndSortSaved(items, query.orEmpty(), SavedFilter.All, sort) { job.ensureActive() })
+            SavedShown(items, filterAndSortSaved(items, only, order) { job.ensureActive() })
         }
     }
-    val shown = matches?.entries.orEmpty()
-    val complete = remember(shown) { shown.count { it.complete } }
+    val shown = listed?.entries.orEmpty()
     LazyColumn(Modifier.fillMaxSize(), state = state, contentPadding = PaddingValues(bottom = 24.dp + LocalUnderBars.current)) {
+        if (items.isNotEmpty()) item(key = "sort", contentType = "sort") {
+            SortBar(null, SongOrder.entries, order, { it.label }, beside = {
+                ShuffleAllButton(ready && shown.any { it.complete }) { actions.playAll(shown, true) }
+            }, short = { it.short }, filter = { room -> SavedFilters(only, room) { only = it } }) { settings.chooseSongOrder(it) }
+        }
         noteItem(note)
         savedNotices(library, cardUnavailable, items, actions, refresh)
         if (items.isEmpty()) {
-            item(key = "empty") { SavedEmpty(busy = library is SavedLibraryState.Loading, failed = library is SavedLibraryState.Failed, offline = true) }
+            item(key = "empty") { SavedEmpty(busy = library is SavedLibraryState.Loading, failed = library is SavedLibraryState.Failed, away = note != null) }
             return@LazyColumn
         }
-        if (query != null) item(key = "search") { SavedSearchField(query, search) }
-        item(key = "play", contentType = "play") {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Button(onClick = { actions.playAll(shown, false) }, enabled = ready && complete > 0, modifier = Modifier.weight(1f).heightIn(min = 56.dp),
-                    shape = RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp, topEnd = 10.dp, bottomEnd = 10.dp)) {
-                    MuonIcon("play", Modifier.size(20.dp))
-                    Text("Play $complete", maxLines = 1, softWrap = false, modifier = Modifier.padding(start = 8.dp))
-                }
-                FilledTonalButton(onClick = { actions.playAll(shown, true) }, enabled = ready && complete > 0, shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(0.dp), modifier = Modifier.width(72.dp).heightIn(min = 56.dp).semantics { contentDescription = "Shuffle" }) {
-                    MuonIcon("shuffle", Modifier.size(22.dp))
-                }
-                OrderButton(SavedSort.entries, sort, { it.label }, Modifier.heightIn(min = 56.dp),
-                    RoundedCornerShape(topStart = 10.dp, bottomStart = 10.dp, topEnd = 28.dp, bottomEnd = 28.dp)) { sort = it }
-            }
-        }
         // Not while the list is still being worked out for newly loaded copies.
-        if (matches?.source === items && shown.isEmpty()) item(key = "no-match") { SavedNoMatch(filtered = false) { search("") } }
+        if (listed?.source === items && shown.isEmpty()) item(key = "no-match") { SavedNoMatch { only = null } }
         else itemsIndexed(shown, key = { _, it -> it.ref.handle }, contentType = { _, _ -> "saved" }) { i, it -> row(it, shown, i) }
     }
 }
 
+// Tapping the chosen one again shows every song.
 @Composable
-private fun SavedAlbums(albums: List<SavedGroup>?, state: LazyListState, settings: LibrarySettings, note: OfflineNote, open: (String) -> Unit) =
-    AlbumTiles(albums.orEmpty(), { it.key }, SavedGroup::albumFace, { it.copies.size }, state, leadItems = if (albums != null) 2 else 1, lead = {
-        noteItem(note, ALBUM_TILE_INSET)
+private fun SavedFilters(chosen: SavedFilter?, modifier: Modifier, choose: (SavedFilter?) -> Unit) =
+    Row(modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        SavedFilter.entries.forEach { one ->
+            ToggleButton(checked = chosen == one, onCheckedChange = { choose(one.takeIf { on -> on != chosen }) },
+                colors = ToggleButtonDefaults.colors(containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer),
+                contentPadding = PaddingValues(horizontal = 14.dp)) { Text(one.label, maxLines = 1, softWrap = false) }
+        }
+    }
+
+@Composable
+private fun SavedAlbums(albums: List<SavedGroup>?, state: LazyListState, settings: LibrarySettings, note: OfflineNote?, open: (String) -> Unit) =
+    AlbumTiles(albums.orEmpty(), { it.key }, SavedGroup::albumFace, { it.copies.size }, state, leadItems = listOfNotNull(albums, note).size, lead = {
         if (albums != null) item(key = "sort", contentType = "sort") {
             SortBar("${albums.size} ${if (albums.size == 1) "album" else "albums"}", AlbumOrder.entries, settings.albumOrder, { it.label }, ALBUM_TILE_INSET, short = { it.short }) {
                 settings.chooseAlbumOrder(it)
             }
         }
+        noteItem(note, ALBUM_TILE_INSET)
     }) { open(it.key) }
 
 @Composable
-private fun SavedArtists(artists: List<SavedGroup>?, state: LazyListState, settings: LibrarySettings, note: OfflineNote, open: (String) -> Unit) =
+private fun SavedArtists(artists: List<SavedGroup>?, state: LazyListState, settings: LibrarySettings, note: OfflineNote?, open: (String) -> Unit) =
     ArtistTiles(artists.orEmpty(), { it.key }, { it.name }, { it.copies.size }, state, podium = settings.artistOrder == ArtistOrder.MostSongs,
-        picture = { artist, side, mask -> SavedArtistPicture(artist, side, mask.shape, mask) }, leadItems = if (artists != null) 2 else 1, lead = {
-        noteItem(note, ARTIST_TILE_INSET)
+        picture = { artist, side, mask -> SavedArtistPicture(artist, side, mask.shape, mask) }, leadItems = listOfNotNull(artists, note).size, lead = {
         if (artists != null) item(key = "sort", contentType = "sort") {
             SortBar("${artists.size} ${if (artists.size == 1) "artist" else "artists"}", ArtistOrder.entries, settings.artistOrder, { it.label }, ARTIST_TILE_INSET, short = { it.short }) {
                 settings.chooseArtistOrder(it)
             }
         }
+        noteItem(note, ARTIST_TILE_INSET)
     }) { open(it.key) }
 
 @Composable
@@ -247,7 +251,7 @@ private fun SavedArtistPicture(artist: SavedGroup, side: Dp, shape: Shape, mask:
 private fun SavedGroupPage(group: SavedGroup?, artist: Boolean, ready: Boolean, fromSearch: Boolean, back: () -> Unit, playAll: (shuffle: Boolean) -> Unit,
     row: @Composable LazyItemScope.(SavedEntry, Int) -> Unit) {
     val playable = ready && group?.playable == true
-    val count = group?.let { "${artistSongCount(it.copies.size)} on this device" }
+    val count = group?.let { "${artistSongCount(it.copies.size)} saved" }
     val buttons: @Composable (PaddingValues) -> Unit = { PlayAllButtons(playable, playAll, padding = it) }
     val copies: LazyListScope.() -> Unit = {
         itemsIndexed(group?.copies.orEmpty(), key = { _, it -> it.ref.handle }, contentType = { _, _ -> "saved" }) { i, it -> row(it, i) }

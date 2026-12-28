@@ -43,6 +43,7 @@ ICONS = {
     'blur': [('F', circle(12, 12, 2.3))] + [('F', circle(12 + x, 12 + y, 1.55)) for x, y in ((6, 0), (-6, 0), (0, 6), (0, -6))]
             + [('F', circle(12 + x, 12 + y, 0.95)) for x in (-6, 6) for y in (-6, 6)],
     'forward': [('s', 'M9.5 6 L15.5 12 L9.5 18')],
+    'swap': [('s', 'M7.5 9.5 L12 5 L16.5 9.5 M7.5 14.5 L12 19 L16.5 14.5')],
     'contrast': [('s', circle(12, 12, 8.5)), ('F', 'M12 3.5 A8.5 8.5 0 0 1 12 20.5 Z')],
     # Vertical sliders: the backdrop lab. Upright, so it is not mistaken for settings' horizontal tune.
     'bars': [('s', rrect(4, 5, 16, 5, 2.2)), ('s', rrect(4, 14, 16, 5, 2.2))],

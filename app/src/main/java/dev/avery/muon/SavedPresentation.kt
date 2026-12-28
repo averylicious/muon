@@ -38,9 +38,12 @@ internal fun SavedEntry.statusText(playing: Boolean?, progress: ActiveDownloadPr
     !complete -> "Incomplete · can't play"
     playing != null -> if (playing) "Playing" else "Paused"
     unfinishedSave -> "Save didn't finish"
-    ref.shelf == SavedShelf.Card -> "SD card"
     else -> null
 }
+
+/** [statusText] when it is about saving, not about playing or where the copy is. */
+internal fun SavedEntry.saveTrouble(progress: ActiveDownloadProgress?): String? =
+    if (complete && !stoppedAfterRestart && !unfinishedSave) null else statusText(null, progress)
 
 /** Waiting for or in a download this process may still run; what [OfflineStore.activeDownloadProgress] is polled for. */
 internal val SavedEntry.mightBeSaving: Boolean get() = ref.source == SavedSource.Download && !stoppedAfterRestart &&

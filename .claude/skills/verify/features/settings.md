@@ -12,7 +12,7 @@ Settings shows the version, the theme, then six rows that open in place, one at 
 - `settings-player`: `Backdrop` pictures (Album blur, Topo, Shapes, Hills) and `Lyrics on the player` (Tray, Both, Cover, Hidden), each with a line about the chosen one, and `Preview`. Under the backdrops, on a screen faster than 60 Hz, is the `Smoother backdrop` switch, off at first: turning it on asks (`Keep off`/`Turn on`), and it is unavailable with Album blur or with Android's Battery Saver on. The [Now Playing lab](./backdrop-lab.md) has the rest.
 - `settings-playback`: `Even volume` switch beside its row; open, `Loudness` `Quiet`/`Normal`/`Loud`, only while the switch is on, and the status line. With no loudness tags found, the switch can't be turned on.
 - `settings-lyrics`: `Synced lyrics` switch beside its row. While it is off, the row says what it sends to LRCLIB.
-- `settings-storage`: a headline (`<n> of <total> songs saved`, `All <n> songs saved`, `<n> songs saved` without the live library, `No songs saved yet`) over a bar of the library, then one line each for `Downloads`, `Played songs`, `Covers and lyrics` and `Muon uses`, and per place (`SD card` only with one, `This phone`) what Muon takes and what is free, `On this device`, `Played-song cache` with `Clear`, `Cache limit` `1 GB`/`2 GB`/`5 GB`/`10 GB`, `Download quality`. `Store on SD card` shows only on a phone with a card.
+- `settings-storage`: a headline (`<n> of <total> songs saved`, `All <n> songs saved`, `<n> songs saved` without the live library, `No songs saved yet`) over a bar of the library, then one line each for `Downloads`, `Played songs`, `Covers and lyrics` and `Muon uses`, and per place (`SD card` only with one, `This phone`) what Muon takes and what is free, `Saved songs` (opens them in the Library), `Played-song cache` with `Clear`, `Cache limit` `1 GB`/`2 GB`/`5 GB`/`10 GB`, `Download quality`. `Store on SD card` shows only on a phone with a card.
 - `settings-bars-editor`: `Preview and adjust` opens the bars at their real size, in place of the app's own, under `Cancel`, `Bars` and `Apply`. `Apply` is off until something changes. Drawn by `BarsEditor.kt`; nothing is stored before `Apply`.
 - `editor-style`: the pictures and `Edge to edge`/`Floating`, as in the row.
 - `editor-shape`: with `Floating`, a tile each for `Width`, `Height`, `Corners`, `Edge` and `Gap`, one slider for the chosen one, a handle on the bar that does the same, and `Separate`/`Joined`.
@@ -39,7 +39,7 @@ Preconditions:
 
 ## Gotchas
 
-- Never tap `Disconnect` (forgets the server, stops playback) or the `Clear` buttons beside On this device and Played-song cache (deletes the user's copies). Map them by reading, not tapping.
+- Never tap `Disconnect` (forgets the server, stops playback) or the `Clear` buttons beside Saved songs and Played-song cache (deletes the user's copies). Map them by reading, not tapping.
 - Every choice here is a saved preference. Put each one back the way you found it in the same run.
 - Two choices can't be fully undone. Lowering `Cache limit` deletes the oldest cached songs at once, and turning `Synced lyrics` off deletes the lyrics it had fetched. Don't change them.
 - Scroll in small steps: `swipe` moves a fifth of the screen. Rows near the top edge report clipped bounds. Scroll until a row is fully on screen before tapping it.

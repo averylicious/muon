@@ -32,7 +32,7 @@ import androidx.compose.ui.unit.dp
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun SettingsScreen(model: LibraryModel, appearance: AppearanceSettings, place: SettingsPlace, open: (SettingsPage) -> Unit,
+internal fun SettingsScreen(model: LibraryModel, appearance: AppearanceSettings, place: SettingsPlace, open: (SettingsPage) -> Unit, openSaved: () -> Unit,
     offlineNote: OfflineNote? = null, disconnect: () -> Unit) {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(place.bar)
     // Survives rotation and process death: a half-answered destructive question should not vanish.
@@ -72,7 +72,7 @@ internal fun SettingsScreen(model: LibraryModel, appearance: AppearanceSettings,
                 NowPlayingFold(place, appearance) { open(SettingsPage.Player) }
                 VolumeFold(place)
                 LyricsFold(place)
-                StorageFold(place, model, openSaved = { open(SettingsPage.Saved) }, clearPlayed = { confirmClearPlayed = true }) { confirmClear = true }
+                StorageFold(place, model, openSaved = openSaved, clearPlayed = { confirmClearPlayed = true }) { confirmClear = true }
             }
             SettingsGroup {
                 SettingsRow(index = 0, count = 1, headline = "Open-source licenses", leading = rowIcon("info"),
@@ -108,16 +108,19 @@ private fun TauonFold(place: SettingsPlace, model: LibraryModel, disconnect: () 
         Text(model.address.removePrefix("http://"), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 4.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FoldButton("Refresh library", Modifier.weight(1f), enabled = !model.busy) { model.connect() }
-            FoldButton("Disconnect", Modifier.weight(1f), color = MaterialTheme.colorScheme.error, onClick = disconnect)
+            val colors = MaterialTheme.colorScheme
+            // Error-colored words are hard to read on the dark scheme's surface; on the light one a filled button is too loud.
+            FoldButton("Disconnect", Modifier.weight(1f), color = if (colors.isDark()) colors.onError else colors.error,
+                ground = if (colors.isDark()) colors.error else colors.surface, onClick = disconnect)
         }
     }
 }
 
 @Composable
 internal fun FoldButton(label: String, modifier: Modifier = Modifier, enabled: Boolean = true,
-    color: Color = MaterialTheme.colorScheme.onSurface, onClick: () -> Unit) =
+    color: Color = MaterialTheme.colorScheme.onSurface, ground: Color = MaterialTheme.colorScheme.surface, onClick: () -> Unit) =
     Button(onClick, modifier.heightIn(min = 48.dp), enabled = enabled, contentPadding = PaddingValues(horizontal = 12.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.surface, contentColor = color)) {
+        colors = ButtonDefaults.buttonColors(containerColor = ground, contentColor = color)) {
         Text(label, maxLines = 1, softWrap = false)
     }
 
@@ -254,7 +257,7 @@ private fun StorageFold(place: SettingsPlace, model: LibraryModel, openSaved: ()
     val songs = DownloadMarks.done
     SettingsFoldCard(place, SettingsFold.Storage, "phone", "Storage",
         supporting = when {
-            availability == StorageAvailability.Failed -> "Couldn't open saved copies"
+            availability == StorageAvailability.Failed -> "Couldn't open saved songs"
             availability != StorageAvailability.Ready || DownloadMarks.summary == DownloadSummaryStatus.Loading -> "Loading totals…"
             DownloadMarks.summary == DownloadSummaryStatus.Unavailable || !DownloadMarks.countsKnown -> "Totals unavailable"
             songs == 0L -> "No downloads yet"
@@ -271,8 +274,8 @@ private fun StorageGroup(model: LibraryModel, openSaved: () -> Unit, clearPlayed
     if(availability!=StorageAvailability.Ready || OfflineStore.current()==null) {
         SettingsGroup { SettingsRow(index = 0, count = 1,headline="Saved storage",
             supporting=if(availability==StorageAvailability.Failed)
-                "Couldn't open saved copies. Files are safe; restart Muon to retry."
-            else "Opening saved copies…") }
+                "Couldn't open saved songs. Files are safe; restart Muon to retry."
+            else "Opening saved songs…") }
         return
     }
     val colors = MaterialTheme.colorScheme
@@ -297,7 +300,7 @@ private fun StorageGroup(model: LibraryModel, openSaved: () -> Unit, clearPlayed
     LaunchedEffect(model) { if (saved !is SavedLibraryState.Ready) model.refreshSaved() }
     StorageBreakdown(saved, model.allTracks.takeIf { !model.offline }, used, free, cardFree, context)
     SettingsGroup {
-        SettingsRow(index = 0, count = rows, headline = "On this device",
+        SettingsRow(index = 0, count = rows, headline = "Saved songs",
             supporting = if (DownloadMarks.summary == DownloadSummaryStatus.Loading) "Loading totals…"
                 else if (DownloadMarks.summary == DownloadSummaryStatus.Unavailable || !DownloadMarks.countsKnown) "Totals unavailable"
                 else if (songs == 0L) "No downloads yet"

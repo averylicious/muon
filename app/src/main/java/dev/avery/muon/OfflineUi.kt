@@ -32,7 +32,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 
-/** Stands in for a page's Save copies while that button is off screen ([showGlobalPill]); View opens On this device. */
+/** Stands in for a page's Save copies while that button is off screen ([showGlobalPill]); View opens the saved songs. */
 @Composable
 internal fun SavingPill(visible: Boolean, batch: ActiveSaveBatch?, modifier: Modifier = Modifier, view: () -> Unit) {
     AnimatedVisibility(visible, modifier,

@@ -59,18 +59,31 @@ internal fun SongActionsSheet(track: TauonTrack, endpoint: ServerEndpoint?, rise
         if (canQueue) MenuAction("add-queue", "Add to queue") { queue(false) } else null,
         if (canSave) MenuAction("download", "Save a copy", formatBytes(downloadEstimate(listOf(track))), run = save) else null)
     SongSheet(track.title, track.artist, endpoint?.url("/api1/pic/medium/${track.id}"), track.coverSeed(), rise, dismiss, actions,
-        SongPlaces(endpoint, album, artists, goToAlbum, goToArtist))
+        songPlaces(endpoint, album, artists, goToAlbum, goToArtist))
 }
 
-/** Where a song's menu can go. */
-internal class SongPlaces(val endpoint: ServerEndpoint?, val album: LibraryAlbum?, val artists: List<LibraryArtist>,
-    val goToAlbum: (LibraryAlbum) -> Unit, val goToArtist: (LibraryArtist) -> Unit)
+/** An album or artist a song's menu leads to. */
+internal class SongPlace(val name: String, val kind: String, val artist: Boolean, val go: () -> Unit, val picture: @Composable () -> Unit)
 
-/** A song's menu: its [cover] over the edge, then [actions], then [places]. The sheet closes before the chosen one runs. */
+internal fun songPlaces(pictures: CoverSource?, album: LibraryAlbum?, artists: List<LibraryArtist>,
+    goToAlbum: (LibraryAlbum) -> Unit, goToArtist: (LibraryArtist) -> Unit): List<SongPlace> = listOfNotNull(album?.let { a ->
+    albumPlace(a.title, a.tracks.size, { goToAlbum(a) }) { albumArt(pictures, a) to coverSeed(a.title, a.artist) }
+}) + artists.map { a -> SongPlace(artistLabel(a.name), "Artist", true, { goToArtist(a) }) { ArtistAvatar(a, 42.dp, pictures, shape = artistShape(a.key)) } }
+
+internal fun albumPlace(title: String, songs: Int, go: () -> Unit, cover: () -> Pair<String?, Int>) =
+    SongPlace(albumLabel(title), if (AlbumKind.Singles.lists(songs)) "Single" else "Album", false, go) {
+        val (url, seed) = cover()
+        Artwork(url, Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)), seed)
+    }
+
+/**
+ * A song's menu: its [cover] over the edge, then [actions], then [places]. The sheet closes before the chosen one runs.
+ * [about] goes under the names, and [alert] over the actions.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun SongSheet(title: String, credits: String, cover: String?, seed: Int, rise: MenuRise, dismiss: () -> Unit,
-    actions: List<MenuAction>, places: SongPlaces?) {
+    actions: List<MenuAction>, places: List<SongPlace>, about: (@Composable () -> Unit)? = null, alert: (@Composable () -> Unit)? = null) {
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     var choosing by remember { mutableStateOf(false) }
@@ -103,32 +116,20 @@ internal fun SongSheet(title: String, credits: String, cover: String?, seed: Int
                             Text(it, style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
+                        about?.invoke()
                     }
+                    alert?.invoke()
                     actions.forEachIndexed { i, action ->
                         MenuTile(action.label, action.detail, groupPlace(i, actions.size), action.leads, onClick = { choose(action.run) }) { MenuIcon(action.icon, action.leads) }
                     }
-                    if (places != null) PlaceTiles(places, apart = actions.isNotEmpty(), ::choose)
+                    if (actions.isNotEmpty() && places.isNotEmpty()) Spacer(Modifier.height(10.dp))
+                    places.forEachIndexed { i, place ->
+                        MenuTile(place.name, place.kind, groupPlace(i, places.size),
+                            says = "Go to ${if (place.artist) "artist" else "album"}, ${place.name}", onClick = { choose(place.go) }) { place.picture() }
+                    }
                 }
                 Artwork(cover, Modifier.padding(start = 18.dp).size(MENU_COVER).shadow(10.dp, RoundedCornerShape(32.dp)), seed)
             }
-        }
-    }
-}
-
-@Composable
-private fun PlaceTiles(places: SongPlaces, apart: Boolean, choose: (() -> Unit) -> Unit) {
-    val count = listOfNotNull(places.album).size + places.artists.size
-    if (apart && count > 0) Spacer(Modifier.height(10.dp))
-    places.album?.let { a ->
-        MenuTile(albumLabel(a.title), if (AlbumKind.Singles.lists(a.tracks.size)) "Single" else "Album", groupPlace(0, count),
-            says = "Go to album, ${albumLabel(a.title)}", onClick = { choose { places.goToAlbum(a) } }) {
-            Artwork(albumArt(places.endpoint, a), Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)), coverSeed(a.title, a.artist))
-        }
-    }
-    places.artists.forEachIndexed { i, a ->
-        MenuTile(artistLabel(a.name), "Artist", groupPlace(count - places.artists.size + i, count),
-            says = "Go to artist, ${artistLabel(a.name)}", onClick = { choose { places.goToArtist(a) } }) {
-            ArtistAvatar(a, 42.dp, places.endpoint, shape = artistShape(a.key))
         }
     }
 }

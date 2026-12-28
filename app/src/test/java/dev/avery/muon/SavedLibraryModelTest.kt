@@ -153,7 +153,7 @@ class SavedLibraryModelTest {
             model.connect()
             pumpUntil { !model.busy && model.offline }
             assertTrue(model.error.orEmpty().contains("16 KiB"))
-            assertTrue(model.error.orEmpty().contains("saved copies still play"))
+            assertTrue(model.error.orEmpty().contains("saved songs still play"))
             assertEquals(1, saved().size)
             assertTrue(saved().single().complete)
             assertTrue(model.allTracks.isEmpty())
@@ -181,7 +181,7 @@ class SavedLibraryModelTest {
         assertEquals(bytes.size.toLong(), ready.playedBytes)
         assertEquals(1_074L, ready.items.single { it.ref.requestId == "saved/page_74" }.addedMs)
         assertTrue(ready.items.single { it.ref.source == SavedSource.Played }.addedMs > 0)
-        val newest = filterAndSortSaved(ready.items, "", SavedFilter.Downloads, SavedSort.Recent)
+        val newest = filterAndSortSaved(ready.items, SavedFilter.Downloads, SongOrder.Added)
         assertEquals("Song 074", newest.first().title())
         for (i in 0..39) index.removeDownload("saved/page_$i") // Fixture alters rows, not production deletion.
         model.refreshSaved()
@@ -199,7 +199,7 @@ class SavedLibraryModelTest {
         seed(id)
         index.putDownload(Download(request, Download.STATE_COMPLETED, 1, 1, bytes.size.toLong(), 0, 0))
         model.listenOffline(); pumpUntil { !model.busy && model.offline }
-        val shown = filterAndSortSaved(saved(), "", SavedFilter.All, SavedSort.Title)
+        val shown = filterAndSortSaved(saved(), null, SongOrder.Title)
         assertEquals(listOf("Known", "Unknown saved song"), shown.map { it.title() })
         val plan = requireNotNull(prepareSavedQueue(shown, shown[1].ref))
         assertEquals(shown.map { it.ref.handle }, plan.items.map { it.mediaId })

@@ -174,15 +174,15 @@ internal fun ConnectScreen(model: LibraryModel, art: GroundArt, sideways: Boolea
                 modifier = Modifier.padding(bottom = 4.dp).offset(x = (-12).dp)
                     .semantics { contentDescription = "Back to reconnecting" }) { MuonIcon("back") }
             when (shown) {
-                ConnectStep.Reconnecting -> Title("Reconnecting…", "Saved copies play meanwhile.".takeIf { downloaded > 0 })
+                ConnectStep.Reconnecting -> Title("Reconnecting…", "Saved songs play meanwhile.".takeIf { downloaded > 0 })
                 ConnectStep.AnotherServer -> Title("Another server", "Pick one on this network, or type its address.")
                 else -> Title("Bring your\nlibrary along.", "Stream Tauon on your local network.")
             }
         }) {
             when (storage) {
                 StorageAvailability.Ready -> Unit
-                StorageAvailability.Failed -> Note("Couldn't open saved copies. Files are safe; restart Muon to retry.")
-                StorageAvailability.Opening -> Note("Opening saved copies…")
+                StorageAvailability.Failed -> Note("Couldn't open saved songs. Files are safe; restart Muon to retry.")
+                StorageAvailability.Opening -> Note("Opening saved songs…")
             }
             if (!shown.waiting) model.error?.let { ErrorCard(it, modifier = Modifier) }
             when (shown) {
@@ -236,10 +236,10 @@ internal fun ConnectScreen(model: LibraryModel, art: GroundArt, sideways: Boolea
                     AddressForm(model, focused = false)
                 }
             }
-            if (!shown.waiting && downloaded > 0) GroupRow(groupShape(0, 1), onClick = ::playSaved, enabled = true, label = "Open saved copies") {
+            if (!shown.waiting && downloaded > 0) GroupRow(groupShape(0, 1), onClick = ::playSaved, enabled = true, label = "Open saved songs") {
                 Column(Modifier.weight(1f)) {
-                    Text("Saved copies", style = MaterialTheme.typography.titleMedium)
-                    Text("${copyCount(downloaded)} · offline only", style = MaterialTheme.typography.bodyMedium,
+                    Text("Saved songs", style = MaterialTheme.typography.titleMedium)
+                    Text(savedCount(downloaded), style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Text("Open", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
@@ -383,8 +383,8 @@ private fun PlaySavedButton(saved: SavedLibraryState, copies: Long, play: () -> 
             covers.forEach { Artwork(it, Modifier.size(40.dp).border(2.dp, colors.primary, COVER_SHAPE).padding(2.dp).clip(COVER_SHAPE)) }
         }
         Column(Modifier.weight(1f)) {
-            Text("Play saved copies", style = MaterialTheme.typography.titleMedium)
-            Text("${copyCount(copies)} on this phone", style = MaterialTheme.typography.bodySmall)
+            Text("Play saved songs", style = MaterialTheme.typography.titleMedium)
+            Text(savedCount(copies), style = MaterialTheme.typography.bodySmall)
         }
         MuonIcon("play")
     }
@@ -392,7 +392,7 @@ private fun PlaySavedButton(saved: SavedLibraryState, copies: Long, play: () -> 
 
 private val COVER_SHAPE = RoundedCornerShape(10.dp)
 
-private fun copyCount(copies: Long) = "$copies ${if (copies == 1L) "copy" else "copies"}"
+private fun savedCount(songs: Long) = "$songs ${if (songs == 1L) "song" else "songs"}"
 
 private fun groupShape(index: Int, count: Int) = RoundedCornerShape(
     topStart = if (index == 0) 24.dp else 4.dp, topEnd = if (index == 0) 24.dp else 4.dp,

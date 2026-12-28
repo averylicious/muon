@@ -45,6 +45,7 @@ internal val ICONS = mapOf(
     "motion" to R.drawable.ic_motion,
     "blur" to R.drawable.ic_blur,
     "forward" to R.drawable.ic_forward,
+    "swap" to R.drawable.ic_swap,
     "contrast" to R.drawable.ic_contrast,
     "tune" to R.drawable.ic_tune,
     "bars" to R.drawable.ic_bars,

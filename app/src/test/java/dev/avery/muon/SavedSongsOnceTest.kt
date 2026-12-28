@@ -264,7 +264,7 @@ class SavedSongsOnceTest {
         OfflineStore.retry(app, endpoint, listOf(aliasedRef to song))
         awaitAll()
         assertNotNull("Aliased old row must be kept", phoneIndex.getDownload(aliasedId))
-        assertEquals("Some unfinished copies stayed in On this device.", ShadowToast.getTextOfLatestToast())
+        assertEquals("Some unfinished saves were kept.", ShadowToast.getTextOfLatestToast())
         assertEquals(1, countDownloads(phoneIndex, Download.STATE_COMPLETED))
     }
 
@@ -353,7 +353,7 @@ class SavedSongsOnceTest {
         assertEquals(0L, ready.cardBytes)
 
         // On this device, offline Library (songs/albums/artists), search, Play and Shuffle all see Blame once.
-        val filtered = filterAndSortSaved(ready.items, "", SavedFilter.All, SavedSort.Title, collator)
+        val filtered = filterAndSortSaved(ready.items, null, SongOrder.Title, collator)
         assertEquals(listOf(dlNew.ref), filtered.map { it.ref })
         val groups = groupSaved(ready.items, AlbumOrder.Title, ArtistOrder.MostSongs, collator)
         assertEquals(1, groups.albums.single().copies.size)

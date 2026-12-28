@@ -38,66 +38,46 @@ class SavedLibraryTest {
 
     @Test fun filtersBySourceAndKeepsIncompleteCopiesListed() {
         val items = listOf(download("a", "Alpha"), played("b", "Beta"), download("c", "Gamma", complete = false))
-        val all = filterAndSortSaved(items, "", SavedFilter.All, SavedSort.Title, collator)
+        val all = filterAndSortSaved(items, null, SongOrder.Title, collator)
         assertEquals(listOf("Alpha", "Beta", "Gamma"), titles(all))
-        assertEquals(listOf("Alpha", "Gamma"), titles(filterAndSortSaved(items, "", SavedFilter.Downloads, SavedSort.Title, collator)))
-        assertEquals(listOf("Beta"), titles(filterAndSortSaved(items, "", SavedFilter.Played, SavedSort.Title, collator)))
-    }
-
-    @Test fun searchMatchesTitleArtistAndAlbumLikeTheLiveLibraryAndFallsBackToTheShownTitle() {
-        val items = listOf(download("a", "Night Drive", artist = "Kavinsky"), download("b", "Other", album = "Drive OST"),
-            played("c", "Morning", artist = "Someone"), download("d", null))
-        assertEquals(listOf("Night Drive", "Other"), titles(filterAndSortSaved(items, " drive ", SavedFilter.All, SavedSort.Title, collator)))
-        assertEquals(listOf("Morning"), titles(filterAndSortSaved(items, "SOMEONE", SavedFilter.All, SavedSort.Title, collator)))
-        // No readable tags: the row shows "Unknown saved song", so that is what it matches.
-        assertEquals(listOf("Unknown saved song"), titles(filterAndSortSaved(items, "unknown", SavedFilter.All, SavedSort.Title, collator)))
-        assertTrue(filterAndSortSaved(items, "drive", SavedFilter.Played, SavedSort.Title, collator).isEmpty())
-        // The same predicate as searchTracks, applied to each copy's tags.
-        val songs = items.mapNotNull { it.displaySong }
-        assertEquals(searchTracks(songs, "drive").map { it.title },
-            titles(searchSaved(items.filter { it.displaySong != null }, "drive")))
+        assertEquals(listOf("Alpha", "Gamma"), titles(filterAndSortSaved(items, SavedFilter.Downloads, SongOrder.Title, collator)))
+        assertEquals(listOf("Beta"), titles(filterAndSortSaved(items, SavedFilter.Played, SongOrder.Title, collator)))
     }
 
     @Test fun titleOrderUsesTheCollatorAndPutsUnknownTitlesLast() {
         val items = listOf(download("z", "zebra"), download("u", null), download("e", "Élan"), download("a", "apple"),
             download("e2", "eagle"))
         assertEquals(listOf("apple", "eagle", "Élan", "zebra", "Unknown saved song"),
-            titles(sortSavedEntries(items, SavedSort.Title, collator)))
-    }
-
-    @Test fun artistOrderGroupsByArtistThenTitleWithBlankArtistsLast() {
-        val items = listOf(download("1", "Song B", artist = "Beta"), download("2", "Song A", artist = "Beta"),
-            download("3", "Zed", artist = "alpha"), download("4", "Any", artist = " "))
-        assertEquals(listOf("Zed", "Song A", "Song B", "Any"), titles(sortSavedEntries(items, SavedSort.Artist, collator)))
+            titles(sortSavedEntries(items, SongOrder.Title, collator)))
     }
 
     @Test fun recentOrderIsNewestFirstWithTitleBreakingTies() {
         val items = listOf(download("old", "Old", added = 100), played("new", "New", added = 300),
             download("tie-b", "Tie B", added = 200), download("tie-a", "Tie A", added = 200), download("unknown", "Unknown time"))
-        assertEquals(listOf("New", "Tie A", "Tie B", "Old", "Unknown time"), titles(sortSavedEntries(items, SavedSort.Recent, collator)))
+        assertEquals(listOf("New", "Tie A", "Tie B", "Old", "Unknown time"), titles(sortSavedEntries(items, SongOrder.Added, collator)))
     }
 
     @Test fun sameTagsOnDifferentCopiesStayDistinctAndInAStableOrder() {
         val phone = download("same", "Same")
         val card = download("same", "Same", shelf = SavedShelf.Card)
-        val once = sortSavedEntries(listOf(card, phone), SavedSort.Title, collator)
-        assertEquals(once, sortSavedEntries(listOf(phone, card), SavedSort.Title, collator))
+        val once = sortSavedEntries(listOf(card, phone), SongOrder.Title, collator)
+        assertEquals(once, sortSavedEntries(listOf(phone, card), SongOrder.Title, collator))
         assertEquals(2, once.map { it.ref.handle }.toSet().size)
     }
 
     @Test fun queueOrderIsExactlyTheFilteredSortedScreenOrder() {
         val items = listOf(download("c", "Charlie", added = 1), played("a", "Alpha", added = 3), download("b", "Bravo", added = 2),
             download("x", "Broken", complete = false), download("d", "Delta", artist = "Other", added = 4))
-        val shown = filterAndSortSaved(items, "", SavedFilter.All, SavedSort.Recent, collator)
+        val shown = filterAndSortSaved(items, null, SongOrder.Added, collator)
         assertEquals(listOf("Delta", "Alpha", "Bravo", "Charlie", "Broken"), titles(shown))
         val tapped = requireNotNull(prepareSavedQueue(shown, shown[2].ref))
         val playable = shown.filter { it.complete }
         assertEquals(playable.map { it.ref.handle }, tapped.items.map { it.mediaId })
         assertEquals(2, tapped.startIndex)
-        // Searching narrows the queue to what is shown, still in screen order.
-        val searched = filterAndSortSaved(items, "artist", SavedFilter.Downloads, SavedSort.Title, collator)
-        val plan = requireNotNull(prepareSavedQueue(searched, searched.first().ref))
-        assertEquals(searched.filter { it.complete }.map { it.ref.handle }, plan.items.map { it.mediaId })
+        // A filter narrows the queue to what is shown, still in screen order.
+        val downloads = filterAndSortSaved(items, SavedFilter.Downloads, SongOrder.Title, collator)
+        val plan = requireNotNull(prepareSavedQueue(downloads, downloads.first().ref))
+        assertEquals(downloads.filter { it.complete }.map { it.ref.handle }, plan.items.map { it.mediaId })
         // An incomplete row never queues, and never stands in for another copy.
         assertNull(prepareSavedQueue(shown, items[3].ref))
     }
