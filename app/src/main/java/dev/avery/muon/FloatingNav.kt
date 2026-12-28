@@ -245,7 +245,7 @@ internal fun FloatingTabs(labels: List<String>, selected: Int, select: (Int) -> 
                     val folding = tuckIn && !untucked
                     // Outside the fades: a fully faded part has no name for a screen reader.
                     Box(Modifier.clip(corner)
-                        .then(if (typing || named) Modifier else Modifier.semantics { contentDescription = label })
+                        .then(if (typing || named || folding && !chosen) Modifier else Modifier.semantics { contentDescription = label })
                         .then(when {
                             typing -> Modifier
                             // A chosen tab offers a screen reader nothing to tap, but these open.
