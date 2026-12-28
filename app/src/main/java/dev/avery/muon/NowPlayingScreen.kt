@@ -660,7 +660,8 @@ private fun FullControls(p: PlaybackUi, position: () -> Long, player: MediaContr
     val folds = sharedFold("volume", shared)
     Column(modifier) {
         SeekControls(item.mediaId, position, p.duration, p.seekable, p.buffering, player, moving, look = SeekLook.Slim)
-        Box(Modifier.fillMaxWidth().height(PlaySide), contentAlignment = Alignment.Center) {
+        // No wider than upright, or the buttons would stretch and play lose its shape.
+        Box(Modifier.align(Alignment.CenterHorizontally).widthIn(max = 380.dp).fillMaxWidth().height(PlaySide), contentAlignment = Alignment.Center) {
             if (buttons) ButtonGroup(overflowIndicator = {}, modifier = Modifier.fillMaxWidth().graphicsLayer {
                 alpha = 1f - 2f * unfolded.value
                 translationX = VolumeSlide.toPx() * unfolded.value
@@ -707,7 +708,8 @@ private fun Modifier.unfolding(share: () -> Float, folded: () -> Int): Modifier 
         val edge = lerp(folded().toFloat(), size.width, at)
         val tall = 56.dp.toPx()
         drawRoundRect(ground, Offset(0f, (size.height - tall) / 2f), Size(edge, tall), CornerRadius(tall / 2f), alpha = 1f - at)
-        clipRect(right = edge) { translate(left = (folded() / 2f - speaker.toPx()) * (1f - at)) { this@drawWithContent.drawContent() } }
+        // The bar itself ends at the speaker, or its thumb would still show in the button.
+        clipRect(right = lerp(folded() / 2f + VolumeIconSize.toPx() / 2f, size.width, at)) { translate(left = (folded() / 2f - speaker.toPx()) * (1f - at)) { this@drawWithContent.drawContent() } }
     }
 }
 
