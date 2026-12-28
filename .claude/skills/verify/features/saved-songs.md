@@ -4,7 +4,7 @@ The Library can show only the songs kept on the phone: downloads and played song
 
 ## Sub-features
 
-- `saved-switch`: `desc=Saved songs`, `checked` over saved songs. It is the button under the greeting, `From Tauon` or `<n> songs saved`. Once the greeting has folded away it is a round button in the bar, outlined or filled. In a short window without a greeting it stands in the bar, or at the end of the views. It is gone while Tauon is away.
+- `saved-switch`: `desc=Saved songs`, `checked` over saved songs. It is the button under the greeting, `From Tauon` or `<n> songs saved`. It folds away with the greeting, so scroll to the top to switch. In a short window without a greeting it is a round button, outlined or filled, in the bar or at the end of the views. It is gone while Tauon is away.
 - `saved-top`: `Your music,` `with you.`, and `Songs`, `Albums` and `Artists` only.
 - `saved-filter`: in Songs, `Downloads` and `Cached`. A tap keeps that kind only, and a second tap shows every song again.
 - `saved-order`: the order button and `desc=Shuffle all`, as in the live Songs, with the order they share.
@@ -26,11 +26,11 @@ Preconditions:
 - Baseline state (README). At least one download and one cached song exist (Settings shows `<n> downloads` and a used cache).
 
 - **Switch.** From the Library's top, run `tap "Saved songs"`, then `ui`. `Your music,` and `<n> songs saved` show, and `Saved songs  … checked`.
-- **Folded.** Run `swipe up`, then `ui --grep "Saved songs"`. The button is now in the bar, still `checked`. Tap it: `Saved songs … unchecked`, and the live songs show.
+- **Back.** Run `tap "Saved songs"` again: `Saved songs … unchecked`, and the live songs show.
 - **Filter.** Over saved songs, run `tap Downloads --exact`. It reads `checked` and only `Download` rows remain. Tap it again.
 - **Menu.** Run `tap <title> --hold`. The menu shows how the song is kept and its size. Run `back`.
 - **From Settings.** Run `untuck`, `tap Settings --exact`, `tap Storage --exact`, then `tap "Saved songs"`. Run `back`: Settings returns.
-- **Proof.** `shot <run>/saved-on`, `shot <run>/saved-folded` and `shot <run>/saved-downloads`.
+- **Proof.** `shot <run>/saved-on` and `shot <run>/saved-downloads`.
 
 ## Gotchas
 
