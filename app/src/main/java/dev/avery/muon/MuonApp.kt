@@ -375,8 +375,8 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
             lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 OfflineStore.notices.collect { said ->
                     scope.launch {
-                        // Only a save replaces the line before it; the others wait their turn, as each says something else.
-                        val result = if (said.undo != null) queueNotices.show(said.text, "Undo")
+                        // Only starting or stopping a save replaces the line before it; the others wait their turn, as each says something else.
+                        val result = if (said.replaces) queueNotices.show(said.text, "Undo".takeIf { said.undo != null })
                             else snackbar.showSnackbar(said.text, "Settings".takeIf { said.toSettings }, duration = SnackbarDuration.Long)
                         if (result != SnackbarResult.ActionPerformed) return@launch
                         said.undo?.invoke()
