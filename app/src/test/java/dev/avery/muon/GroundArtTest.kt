@@ -133,4 +133,46 @@ class GroundArtTest {
         assertEquals(rest, artMaskBakeRadius(rest, folded, exact = false), 0f)
         assertEquals(rest * 1.4f, artMaskBakeRadius(rest, rest * 1.4f, exact = false), 0f)
     }
+
+    @Test fun arrivalFlightStartsAtZeroAndDoesNotSkipThroughStalls() {
+        val bounce = BarLook().bounce
+        val duration = arrivalSeconds(bounce)
+        assertEquals(bounceSeconds(bounce), duration, 0f)
+        assertEquals(bounceTravel(0.08f, bounce), arrivalTravel(0.08f, bounce), 0f)
+        // First flight frame ignores pre-switch frame time.
+        var elapsed = stepArrival(null, dt = 0.05f, duration = duration)
+        assertEquals(0f, elapsed!!, 0f)
+        assertEquals(0f, arrivalTravel(elapsed, bounce), 1e-6f)
+        // Three stalled 50 ms frames still leave most of the flight visible instead of jumping to the corner.
+        val seen = mutableListOf(arrivalTravel(elapsed, bounce))
+        repeat(3) {
+            elapsed = stepArrival(elapsed, dt = 0.05f, duration = duration)
+            seen += arrivalTravel(elapsed!!, bounce)
+        }
+        assertEquals(3f * ARRIVAL_MAX_STEP_SEC, elapsed!!, 1e-5f)
+        assertTrue("after 3 stall frames the shape should still be early in flight: $seen", seen.last() < 0.4f)
+        // Smooth 120 Hz frames advance at exact wall time and eventually settle.
+        val before = elapsed!!
+        elapsed = stepArrival(elapsed, dt = 1f / 120f, duration = duration)
+        assertEquals(before + 1f / 120f, elapsed!!, 1e-6f)
+        var frames = 0
+        while (elapsed != null && frames++ < 500) {
+            seen += arrivalTravel(elapsed, bounce)
+            elapsed = stepArrival(elapsed, dt = 1f / 120f, duration = duration)
+        }
+        assertEquals(null, elapsed)
+        assertTrue("flight should cross midpoint and bounce", seen.any { it in 0.4f..0.6f } && seen.max() > 1.1f)
+    }
+
+    @Test fun holdConnectDelaysOnlyTheLibraryFlight() {
+        val art = GroundArt()
+        art.holdConnect = true
+        art.placed = ArtAt.Library
+        assertEquals(ArtAt.Connect, art.at)
+        art.placed = ArtAt.Nowhere
+        assertEquals(ArtAt.Nowhere, art.at)
+        art.placed = ArtAt.Library
+        art.holdConnect = false
+        assertEquals(ArtAt.Library, art.at)
+    }
 }

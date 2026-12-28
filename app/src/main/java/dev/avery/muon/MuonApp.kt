@@ -470,7 +470,10 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
             val searchFold = remember { { searchBar.collapsedFraction } }
             val onSearchTop = tab == Tab.Search && searchInBar && !searchOpen
             val onLibraryTop = tab == Tab.Library && !rail && openList == null && !artistPage && !albumPage && (!savedOnly || offlineGroup == null)
+            val animate = remember(context) { systemAnimationsOn(context) }
             SideEffect {
+                if (!connected) art.holdConnect = !rail && animate
+                else if (rail || !animate) art.holdConnect = false
                 art.placed = if (!connected) ArtAt.Connect else if ((onLibraryTop || onSearchTop) && art.headerFits) ArtAt.Library else ArtAt.Nowhere
                 art.fold = if (onSearchTop) searchFold else libraryFold
                 art.bounce = appearance.barLook.bounce
@@ -723,7 +726,16 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                         val tabPeek = remember { BackPeek() }
                         LaunchedEffect(screen) {
                             tabPeek.navigate(screen) {
-                                if (tabPeek.active) screenState.animatePreparedTo(screen) else screenState.animateTo(screen)
+                                if (screen == null) screenState.animateTo(null)
+                                else if (tabPeek.active) { art.holdConnect = false; screenState.animatePreparedTo(screen) }
+                                else if (screenState.currentState == null && !rail && animate) {
+                                    // Compose Library at fraction 0 before starting the page and cookie flight together.
+                                    try { screenState.seekTo(0f, screen) } finally { art.holdConnect = false }
+                                    screenState.animateTo(screen)
+                                } else {
+                                    art.holdConnect = false
+                                    screenState.animateTo(screen)
+                                }
                             }
                         }
                         val screenTransition = rememberTransition(screenState, label = "screen")

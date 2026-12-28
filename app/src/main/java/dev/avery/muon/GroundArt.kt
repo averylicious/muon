@@ -74,6 +74,24 @@ private const val REST_WAKE_SEC = 0.5f
 internal const val HEADER_FRAME_NANOS = 15_000_000L
 // A frame after a long stall moves things as far as this, rather than by the whole stall.
 private const val ART_MAX_FRAME_SEC = 0.05f
+// Connect-to-header flight: 1f and barBounce keep motionBounce's timing until tuned.
+private const val ARRIVAL_TIME_SCALE = 1f
+private fun arrivalBounce(barBounce: Float): Float = barBounce
+internal fun arrivalSeconds(barBounce: Float): Float = bounceSeconds(arrivalBounce(barBounce)) * ARRIVAL_TIME_SCALE
+internal fun arrivalTravel(seconds: Float, barBounce: Float): Float = bounceTravel(seconds / ARRIVAL_TIME_SCALE, arrivalBounce(barBounce))
+// Cap each flight frame to a 60 Hz step so a stall while the Library builds never skips the flight.
+internal const val ARRIVAL_MAX_STEP_SEC = 1f / 60f
+
+/**
+ * Advances the Connect-to-header flight clock: [elapsed] is null before the first flight frame, which
+ * holds at 0 without charging the previous frame's [dt], and returns null once [duration] is reached.
+ */
+internal fun stepArrival(elapsed: Float?, dt: Float, duration: Float): Float? {
+    if (duration <= 0f) return null
+    if (elapsed == null) return 0f
+    val next = elapsed + dt.coerceIn(0f, ARRIVAL_MAX_STEP_SEC)
+    return next.takeIf { it < duration }
+}
 internal const val ART_LINES = 9
 /** Long enough to see the shape reach the middle and its full size. */
 internal const val CONNECT_ARRIVAL_MS = 1_100L
@@ -176,7 +194,13 @@ internal class GroundArt {
     var placed by mutableStateOf(ArtAt.Connect)
     /** Back is uncovering the Library's front, which is not on show yet. */
     var uncovered by mutableStateOf(false)
-    val at: ArtAt get() = if (uncovered && placed == ArtAt.Nowhere && headerFits) ArtAt.Library else placed
+    /** Connect stays on show while Library composes its first frame at fraction 0. */
+    var holdConnect by mutableStateOf(false)
+    val at: ArtAt get() = when {
+        holdConnect && placed == ArtAt.Library -> ArtAt.Connect
+        uncovered && placed == ArtAt.Nowhere && headerFits -> ArtAt.Library
+        else -> placed
+    }
     var step by mutableStateOf(ConnectStep.Looking)
     var loaded by mutableStateOf<Float?>(null)
     var sideways by mutableStateOf(false)
@@ -241,18 +265,19 @@ private class ArtMotion {
         lines = stepLines(lines, art.at == ArtAt.Connect && art.step.waiting && art.loaded == null, dt)
         hollow = artGlide(hollow, hollowTarget(art), dt * ART_FADE_SPEED, near = 0.004f)
         val to = target(art) ?: return
-        if (at == ArtAt.Connect && art.at == ArtAt.Library && shown > 0f && header < 1f) { arriving = 0f; leftPlace = place; leftWave = wave }
+        val starting = at == ArtAt.Connect && art.at == ArtAt.Library && shown > 0f && header < 1f
+        if (starting) { leftPlace = place; leftWave = wave }
         at = art.at
         val left = leftPlace
-        val along = arriving?.plus(dt)
-        if (along != null && at == ArtAt.Library && left != null) {
-            val there = along >= bounceSeconds(art.bounce)
-            val e = if (there) 1f else bounceTravel(along, art.bounce)
+        if ((starting || arriving != null) && at == ArtAt.Library && left != null) {
+            val along = stepArrival(if (starting) null else arriving, dt, arrivalSeconds(art.bounce))
+            val there = along == null
+            val e = if (there) 1f else arrivalTravel(along, art.bounce)
             place = if (there) to else ArtPlace(lerp(left.x, to.x, e), lerp(left.y, to.y, e), lerp(left.radius, to.radius, e))
             // Only the shape swings past; what fades in or leaves with it stops where it belongs.
             header = maxOf(header, e.coerceAtMost(1f))
             wave = if (there) waveTarget(art) else maxOf(wave, lerp(leftWave, waveTarget(art), e.coerceAtMost(1f)))
-            arriving = along.takeUnless { there }
+            arriving = along
             return
         }
         arriving = null
@@ -265,6 +290,8 @@ private class ArtMotion {
     }
 
     fun settle(art: GroundArt) {
+        at = art.at
+        arriving = null
         place = target(art)
         if (art.at != ArtAt.Nowhere) header = if (art.at == ArtAt.Library) 1f else 0f
         shown = if (art.at == ArtAt.Nowhere) 0f else 1f
@@ -272,7 +299,7 @@ private class ArtMotion {
         wave = waveTarget(art)
     }
 
-    fun settled(art: GroundArt): Boolean = size == Size.Zero || place == target(art) && lines == 0f && hollow == hollowTarget(art) &&
+    fun settled(art: GroundArt): Boolean = size == Size.Zero || arriving == null && place == target(art) && lines == 0f && hollow == hollowTarget(art) &&
         header == (if (art.at == ArtAt.Library) 1f else if (art.at == ArtAt.Connect) 0f else header) && shown == (if (art.at == ArtAt.Nowhere) 0f else 1f) && (wave.isNaN() || wave == waveTarget(art))
 }
 
