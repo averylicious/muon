@@ -321,6 +321,13 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
         SaveBatchCleanup()
         // Opening the list picks up a card put back in; background download/played changes coalesce and reload quietly.
         LaunchedEffect(savedShown) { if (savedShown) model.refreshSaved() }
+        val showingSaved by rememberUpdatedState(!connected || (!overlayOpen && (savedOnly || tab == Tab.Search || tab == Tab.Settings)))
+        // Read in snapshotFlow so per-song batch progress doesn't recompose MuonApp.
+        LaunchedEffect(model) {
+            snapshotFlow { (SaveBatches.batch?.active == true) to showingSaved }.collect { (batchActive, visible) ->
+                model.savedLibrary.deferQuiet(batchActive && !visible, flush = visible)
+            }
+        }
         LaunchedEffect(Unit) {
             snapshotFlow { Triple(DownloadMarks.revision, DownloadMarks.bytes, PlayedCacheState.used) }
                 .drop(1).collect { model.savedLibrary.refresh(quiet = true) }

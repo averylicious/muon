@@ -12,6 +12,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
@@ -84,12 +85,13 @@ internal fun savedLibraryReady(entries: Iterable<SavedEntry>): SavedLibraryState
 internal class SavedLibrary(private val scope: CoroutineScope, private val worker: CoroutineDispatcher = Dispatchers.IO,
     private val settleMs: Long = SAVED_CHANGES_SETTLE_MS, private val ready: suspend () -> Unit = {},
     private val read: (checkpoint: () -> Unit) -> Iterable<SavedEntry>) {
-    private class Request(val revision: Long, val quiet: Boolean)
+    private data class Request(val revision: Long, val urgentRevision: Long)
 
     private val published = MutableStateFlow<SavedLibraryState>(SavedLibraryState.Loading)
     val state: StateFlow<SavedLibraryState> = published.asStateFlow()
-    private val requests = MutableStateFlow(Request(0, quiet = true))
+    private val requests = MutableStateFlow(Request(0, 0))
     private val finished = MutableStateFlow(0L)
+    private val quietDeferred = MutableStateFlow(false)
     private val started = AtomicBoolean(false)
 
     private fun start() {
@@ -97,12 +99,21 @@ internal class SavedLibrary(private val scope: CoroutineScope, private val worke
         scope.launch {
             while (true) {
                 var request = requests.first { it.revision > finished.value }
-                // Settle: each newer request restarts the wait, and an explicit one ends it.
-                while (request.quiet) {
+                // Hold quiet refreshes while deferred; settle once released; an explicit refresh breaks out.
+                while (request.urgentRevision <= finished.value) {
+                    if (quietDeferred.value) {
+                        request = combine(requests, quietDeferred) { r, deferred -> r to deferred }
+                            .first { (r, deferred) -> !deferred || r.urgentRevision > finished.value }.first
+                        continue
+                    }
                     val current = request
-                    request = withTimeoutOrNull(settleMs) { requests.first { it.revision > current.revision } } ?: break
+                    request = withTimeoutOrNull(settleMs) {
+                        combine(requests, quietDeferred) { r, deferred -> r to deferred }
+                            .first { (r, deferred) -> deferred || r.revision > current.revision || r.urgentRevision > finished.value }.first
+                    } ?: break
                 }
-                if (!request.quiet && published.value is SavedLibraryState.Failed) published.value = SavedLibraryState.Loading
+                val quiet = request.urgentRevision <= finished.value
+                if (!quiet && published.value is SavedLibraryState.Failed) published.value = SavedLibraryState.Loading
                 val loaded = try {
                     ready()
                     withContext(worker) {
@@ -115,7 +126,7 @@ internal class SavedLibrary(private val scope: CoroutineScope, private val worke
                 published.value = when {
                     loaded != null -> loaded
                     // Background changes never take a good list away.
-                    request.quiet && previous is SavedLibraryState.Ready -> previous
+                    quiet && previous is SavedLibraryState.Ready -> previous
                     else -> SavedLibraryState.Failed(SAVED_READ_FAILED)
                 }
                 finished.value = request.revision
@@ -129,7 +140,21 @@ internal class SavedLibrary(private val scope: CoroutineScope, private val worke
      */
     fun refresh(quiet: Boolean = false): Long {
         start()
-        return requests.updateAndGet { Request(it.revision + 1, quiet) }.revision
+        return requests.updateAndGet {
+            val next = it.revision + 1
+            Request(next, if (quiet) it.urgentRevision else next)
+        }.revision
+    }
+
+    /**
+     * Holds quiet refreshes while a save batch runs off screen; releasing with [flush] reloads any
+     * pending change at once instead of waiting to settle. Explicit refreshes still run at once.
+     */
+    fun deferQuiet(defer: Boolean, flush: Boolean = false) {
+        if (!defer && flush && requests.value.revision > finished.value) {
+            requests.update { if (it.revision > finished.value) Request(it.revision, it.revision) else it }
+        }
+        quietDeferred.value = defer
     }
 
     /** Takes a copy being deleted off the list now. The read that follows brings it back if it couldn't be deleted. */
