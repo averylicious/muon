@@ -12,6 +12,7 @@ import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.cache.Cache
 import androidx.media3.datasource.cache.SimpleCache
+import androidx.media3.exoplayer.offline.DefaultDownloadIndex
 import androidx.media3.exoplayer.offline.Download
 import androidx.media3.exoplayer.offline.DownloadIndex
 import androidx.media3.exoplayer.offline.DownloadRequest
@@ -359,6 +360,19 @@ internal object OfflineStore {
      * the card is in: [OfflineDataSource] does.
      */
     fun admitsSaved(context: Context, refs: Set<SavedRef>): Set<SavedRef> = admitSavedRefs(context, refs)
+
+    /**
+     * The song of every download on the card, by request ID. The list of them is kept on the phone, so it can
+     * be read while the card is out. Reads an index, so it is called off the main thread.
+     */
+    fun cardSongs(): Map<String, SavedSongKey> = runCatching {
+        buildMap {
+            val store = current() ?: return@buildMap
+            DefaultDownloadIndex(store.database, "card").getDownloads().use { rows ->
+                while (rows.moveToNext()) rows.download.songKey()?.let { put(rows.download.request.id, it) }
+            }
+        }
+    }.getOrDefault(emptyMap())
 
     /** A saved copy's own cover for a [savedArtUrl] or [playedArtUrl]; null for anything else. Reads a file. */
     fun savedCover(url: String): ByteArray? = readSavedCover(url)

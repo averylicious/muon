@@ -332,7 +332,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
         }
         val savedLibrary by model.savedLibrary.state.collectAsState()
         val savedCardUnavailable = remember(savedShown, savedLibrary) { OfflineStore.current()?.card?.available() == false }
-        val recovery = rememberPlaybackRecoveryState(model, playback, song, player, playerShown, savedLibrary, snackbar)
+        val recovery = rememberPlaybackRecoveryState(model, playback, song, player, playerShown, savedLibrary, all, snackbar)
         val recoveryOnShow by rememberUpdatedState(playerShown && recovery.errorBanner !is PlaybackBannerState.Hidden)
         val lifecycle = LocalLifecycleOwner.current.lifecycle
         // Keyed by origin: each failed load publishes a new endpoint, and restarting would reset the backoff.
