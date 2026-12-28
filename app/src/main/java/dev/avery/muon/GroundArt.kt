@@ -555,8 +555,8 @@ internal fun GroundCurtain(art: GroundArt, modifier: Modifier = Modifier) {
     })
 }
 
-/** What the curtain opens on moves with it, by the last bit of the way. */
-internal fun Modifier.behindCurtain(art: GroundArt): Modifier = if (art.curtain == Curtain.Open) this else graphicsLayer {
+/** What the curtain opens on moves with it, by the last bit of the way. What it closes over stays put. */
+internal fun Modifier.behindCurtain(art: GroundArt): Modifier = if (art.curtain == Curtain.Open || art.curtain == Curtain.Closing) this else graphicsLayer {
     val left = 1f - art.motion.opened
     translationY = 30.dp.toPx() * left
     scaleX = 1f + 0.035f * left
