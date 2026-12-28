@@ -1,9 +1,6 @@
 package dev.avery.muon
 
-import android.os.Bundle
-import android.os.IBinder
 import android.os.Looper
-import android.os.Parcel
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
@@ -138,7 +135,6 @@ class QueueSwapTest {
         pumpUntil { items(p).count { isSavedHandle(it.mediaId) } == 1 }
 
         assertFalse(restoreOutcome.currentSwitched)
-        assertNull(restoreOutcome.skippedCurrentKey)
         assertEquals(count - 1, restoreOutcome.appliedKeys.size)
         assertTrue("Controller reported an unshuffled timeline during restore", observedOrders.all { it == order })
         assertEquals(order, queueShuffledOrder(player))
@@ -167,75 +163,80 @@ class QueueSwapTest {
         )
     }
 
-    @Test fun bundleStaysTinyAndBundleListRetrieverRoundTrips959FullMetadataItemsAcrossTransactions() {
+    @Test fun streaming959ShuffledCardSongsToTauonRespectsPlayWhenReadyAndKeepsOrder() {
         val count = 959
-        val live = List(count) { track(it + 1L).mediaItem(endpoint) }
-        val replacements = live.indices.associateWith { live[it] }
-        player.setMediaItems(live, 0, 0L)
-        val request = requireNotNull(QueueSwapRequest.capture(
-            player, replacements, restartCurrent = false, anchorIndex = 0, anchorPositionMs = 12_345L,
-        ))
-        val args = request.toBundle()
+        val tracks = List(count) { track(it + 1L) }
+        val cardEntries = tracks.map { savedEntry("saved/card-${it.id}", it, SavedShelf.Card) }
+        val cardItems = cardEntries.map { it.mediaItem() }
+        val onCard = cardEntries.associate { it.ref.requestId to SavedSongKey.of(requireNotNull(it.song)) }
+        val bySong = tracks.associateBy(SavedSongKey::of)
+        val order = QueueShuffleOrder.startingWith(count, 479, Random(99L)).order()
+        val startIndex = 479
+        val startPosMs = 28_000L
 
-        val topParcel = Parcel.obtain()
-        val topBytes = try {
-            topParcel.writeBundle(args)
-            topParcel.dataSize()
-        } finally { topParcel.recycle() }
-        assertTrue("Top-level args Bundle should be tiny (got $topBytes bytes)", topBytes < 4 * 1024)
+        player.setMediaItems(cardItems, startIndex, startPosMs)
+        player.playWhenReady = false
+        player.shuffleModeEnabled = true
+        player.repeatMode = Player.REPEAT_MODE_ALL
+        player.setShuffleOrder(QueueShuffleOrder.restored(order))
 
-        // Exercise BundleListRetriever.onTransact explicitly to verify cross-process chunking.
-        val binder = requireNotNull(args.getBinder("entries"))
-        val streamed = ArrayList<Bundle>(count)
-        var transactions = 0
-        var index = 0
-        var code = 1
-        while (code != 0) {
-            val data = Parcel.obtain()
-            val reply = Parcel.obtain()
-            try {
-                data.writeInt(index)
-                data.setDataPosition(0)
-                assertTrue(binder.transact(IBinder.FIRST_CALL_TRANSACTION, data, reply, 0))
-                reply.setDataPosition(0)
-                transactions++
-                while (true) {
-                    code = reply.readInt()
-                    if (code != 1) break
-                    streamed += requireNotNull(reply.readBundle(javaClass.classLoader))
-                    index++
-                }
-            } finally {
-                reply.recycle()
-                data.recycle()
+        val p = connectController(PlaybackSessionCallback(admitSaved = { it }, shufflePlayer = player))
+        pumpUntil { p.mediaItemCount == count && queueShuffledOrder(p) == order }
+
+        val beforeKeys = items(player).map(::queueOccurrenceKey)
+        val plan = planCardToStreams(items(p), onCard, bySong, endpoint)
+        assertEquals(count, plan.replacements.size)
+
+        // A paused queue stays paused and untouched when onlyIfPlaying is set.
+        val pausedFuture = applyQueueSwitchToSaved(p, startIndex, startPosMs, plan, onlyIfPlaying = true)
+        pumpUntil { pausedFuture.isDone }
+        assertNull(pausedFuture.get(1, TimeUnit.SECONDS))
+        assertFalse(player.playWhenReady)
+        assertTrue(items(player).all { isSavedHandle(it.mediaId) })
+
+        // Once the user presses Play, all 959 card items switch to Tauon without unshuffling.
+        player.playWhenReady = true
+        pumpUntil { p.playWhenReady }
+        val observedOrders = ArrayList<List<Int>>()
+        p.addListener(object : Player.Listener {
+            override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+                observedOrders += queueShuffledOrder(p)
             }
-        }
-        assertTrue("959 full-metadata items must span multiple IPC chunks", transactions > 1)
-        assertEquals(count, streamed.size)
+            override fun onEvents(player: Player, events: Player.Events) {
+                if (events.contains(Player.EVENT_TIMELINE_CHANGED)) observedOrders += queueShuffledOrder(p)
+            }
+        })
 
-        val decoded = requireNotNull(QueueSwapRequest.fromBundle(args))
-        val decodedItems = decoded.replacementItems()
-        assertEquals(count, decodedItems.size)
-        assertEquals(live[0].mediaId, decodedItems[0].mediaId)
-        assertEquals(live[0].localConfiguration?.uri, decodedItems[0].localConfiguration?.uri)
-        assertEquals(queueOccurrenceKey(live[0]), queueOccurrenceKey(decodedItems[0]))
-        assertArrayEquals(
-            live[count - 1].mediaMetadata.extras?.getByteArray(SONG_EXTRA),
-            decodedItems[count - 1].mediaMetadata.extras?.getByteArray(SONG_EXTRA),
-        )
+        val outcome = awaitSuspend {
+            applyQueueSwitchToSaved(p, startIndex, startPosMs, plan, onlyIfPlaying = true).awaitOutcome()
+        }
+        pumpUntil { items(p).none { isSavedHandle(it.mediaId) } }
+
+        assertNotNull(outcome)
+        assertTrue(requireNotNull(outcome).currentSwitched)
+        assertEquals(count, outcome.appliedKeys.size)
+        assertTrue("Expected at least one timeline update", observedOrders.isNotEmpty())
+        assertTrue("Controller reported an unshuffled timeline during card-out swap", observedOrders.all { it == order })
+        assertEquals(order, queueShuffledOrder(player))
+        assertEquals(order, queueShuffledOrder(p))
+        assertEquals(startIndex, player.currentMediaItemIndex)
+        assertEquals(startPosMs, player.currentPosition)
+        assertTrue(player.playWhenReady)
+        assertEquals(Player.REPEAT_MODE_ALL, player.repeatMode)
+        assertEquals(beforeKeys, items(player).map(::queueOccurrenceKey))
     }
 
-    @Test fun refusedSwapForUnadmittedSavedCopyOrInvalidUriChangesNothing() {
+    @Test fun missingNonPlayingCopyIsSkippedWhileMissingCurrentCopyOrBadUriChangesNothing() {
         val tracks = List(5) { track(it + 1L) }
         val live = tracks.map { it.mediaItem(endpoint) }
         val entries = tracks.map { savedEntry("saved/${it.id}", it) }
-        val missingRef = entries[3].ref
         val order = listOf(2, 4, 0, 3, 1)
         player.setMediaItems(live, 2, 15_000L)
         player.shuffleModeEnabled = true
         player.repeatMode = Player.REPEAT_MODE_ONE
         player.setShuffleOrder(QueueShuffleOrder.restored(order))
 
+        var missingRef = entries[2].ref // First test: playing song's own copy is gone.
         var admitCalls = 0
         val worker = HeldAdmission().also { pendingWorker = it }
         val p = connectController(PlaybackSessionCallback(
@@ -245,7 +246,7 @@ class QueueSwapTest {
         ))
         pumpUntil { p.mediaItemCount == 5 && queueShuffledOrder(p) == order }
 
-        // Missing saved copy fails all-or-nothing without touching the queue.
+        // If the playing song's own copy is not admitted, nothing changes.
         val plan = planQueueSwitchToSaved(items(p), completeSavedBySong(entries))
         var currentSwitched = false
         val deniedFuture = applyQueueSwitchToSaved(p, p.currentMediaItemIndex, 15_000L, plan) {
@@ -274,7 +275,25 @@ class QueueSwapTest {
         assertEquals(1, admitCalls)
         assertTrue(worker.tasks.isEmpty())
         assertEquals(live.map { it.mediaId }, items(player).map { it.mediaId })
+
+        // Missing non-playing copy (index 3) is left out so the playing song and the rest still swap.
+        missingRef = entries[3].ref
+        val partialFuture = applyQueueSwitchToSaved(p, p.currentMediaItemIndex, 15_000L, plan) {
+            currentSwitched = true
+        }
+        pumpUntil { worker.tasks.size == 1 }
+        worker.next()
+        pumpUntil { partialFuture.isDone }
+        val partialOutcome = requireNotNull(partialFuture.get(1, TimeUnit.SECONDS))
+        assertTrue(partialOutcome.currentSwitched)
+        assertTrue(currentSwitched)
+        assertEquals(4, partialOutcome.appliedKeys.size)
+        assertFalse(queueOccurrenceKey(live[3]) in partialOutcome.appliedKeys)
+        assertEquals(live[3].mediaId, player.getMediaItemAt(3).mediaId)
+        for (i in listOf(0, 1, 2, 4)) assertTrue(isSavedHandle(player.getMediaItemAt(i).mediaId))
         assertEquals(order, queueShuffledOrder(player))
+        assertEquals(2, player.currentMediaItemIndex)
+        assertEquals(15_000L, player.currentPosition)
     }
 
     @Test fun queueChangedWhileSwapIsInFlightHandlesRemovalNextMoveInsertionAndNewQueue() {
@@ -351,7 +370,7 @@ class QueueSwapTest {
         val restoreFuture = restoreReq.sendOrApply(p)
         pumpUntil { restoreFuture.isDone }
         val restoreOutcome = requireNotNull(restoreFuture.get(1, TimeUnit.SECONDS))
-        assertEquals(newlyPlayingKey, restoreOutcome.skippedCurrentKey)
+        assertFalse(newlyPlayingKey in restoreOutcome.appliedKeys)
         assertTrue("Newly playing song must stay saved mid-song", isSavedHandle(player.getMediaItemAt(3).mediaId))
         assertFalse(isSavedHandle(player.getMediaItemAt(0).mediaId))
         assertFalse(isSavedHandle(player.getMediaItemAt(1).mediaId))
@@ -483,7 +502,7 @@ class QueueSwapTest {
         return future.get(1, TimeUnit.SECONDS).also { controller = it }
     }
 
-    private fun awaitSuspend(action: suspend () -> Boolean): Boolean {
+    private fun <T> awaitSuspend(action: suspend () -> T): T {
         val deferred = CoroutineScope(Dispatchers.Main.immediate).async { action() }
         pumpUntil { deferred.isCompleted }
         return runBlocking { deferred.await() }
@@ -503,8 +522,8 @@ class QueueSwapTest {
 
     private fun track(id: Long) = TauonTrack(id, "Track $id", "Artist $id", "Album $id", 180_000L, playable = true, hasLyrics = false)
 
-    private fun savedEntry(id: String, track: TauonTrack): SavedEntry {
-        val ref = requireNotNull(SavedRef.download(SavedShelf.Phone, id, id))
+    private fun savedEntry(id: String, track: TauonTrack, shelf: SavedShelf = SavedShelf.Phone): SavedEntry {
+        val ref = requireNotNull(SavedRef.download(shelf, id, id))
         return SavedEntry(
             ref = ref,
             song = track,
