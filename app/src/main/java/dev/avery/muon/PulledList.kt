@@ -25,6 +25,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -71,17 +72,17 @@ private const val LENS_SATURATION = 2f
 
 /**
  * A list with a thumb to pull. Its last [rows] items are what it lists, below any header, and [label] says
- * where a row is: a letter, or a place in the list.
+ * where a row is: a letter, or a place in the list. [top] is what a bar covers of it.
  */
 @Composable
-internal fun PulledList(state: LazyListState, rows: Int, label: (Int) -> String, list: @Composable (Modifier) -> Unit) {
+internal fun PulledList(state: LazyListState, rows: Int, label: (Int) -> String, top: Dp = 0.dp, list: @Composable (Modifier) -> Unit) {
     val indicator = rememberScrollIndicator(state)
     // Under see-through bars the list runs on behind them; its thumb stops above.
     val under = LocalUnderBars.current
     Box {
         list(Modifier.scrollIndicator(indicator, MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-            width = SCROLLER_WIDTH, minLength = SCROLLER_MIN_LENGTH, bottomInset = under))
-        Box(Modifier.matchParentSize().padding(bottom = under)) { ThumbHandle(indicator, rows, label) }
+            width = SCROLLER_WIDTH, minLength = SCROLLER_MIN_LENGTH, topInset = top, bottomInset = under))
+        Box(Modifier.matchParentSize().padding(top = top, bottom = under)) { ThumbHandle(indicator, rows, label) }
     }
 }
 

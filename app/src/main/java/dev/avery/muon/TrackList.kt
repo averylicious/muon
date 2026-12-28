@@ -31,12 +31,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 @Composable
 internal fun TrackList(tracks: List<TauonTrack>, endpoint: ServerEndpoint?, currentIndex: Int, ready: Boolean,
     playing: () -> Boolean, emptyText: String, loading: Boolean = false, state: LazyListState = rememberLazyListState(),
-    sections: ((TauonTrack) -> String)? = null, header: (LazyListScope.() -> Unit)? = null,
+    sections: ((TauonTrack) -> String)? = null, barAbove: Dp = 0.dp, header: (LazyListScope.() -> Unit)? = null,
     actions: ((TauonTrack) -> Unit)? = null, play: (TauonTrack, Int) -> Unit) {
     if (tracks.isEmpty() && loading) PlaceholderRows()
     else if (tracks.isEmpty()) EmptyMessageList(emptyText)
@@ -44,7 +45,7 @@ internal fun TrackList(tracks: List<TauonTrack>, endpoint: ServerEndpoint?, curr
         val keys = remember(tracks) { trackKeys(tracks) }
         // Only the real list takes [state]: a moment of loading or emptiness must not clamp a
         // position the caller is keeping.
-        PulledList(state, tracks.size, { i -> tracks.getOrNull(i)?.let { sections?.invoke(it) } ?: placeIn(i) }) { modifier ->
+        PulledList(state, tracks.size, { i -> tracks.getOrNull(i)?.let { sections?.invoke(it) } ?: placeIn(i) }, barAbove) { modifier ->
             LazyColumn(modifier, state = state, contentPadding = PaddingValues(bottom = 12.dp + LocalUnderBars.current)) {
                 header?.invoke(this)
                 itemsIndexed(tracks, key = { i, _ -> keys[i] }, contentType = { _, _ -> "track" }) { i, t ->
