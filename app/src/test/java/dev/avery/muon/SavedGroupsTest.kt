@@ -18,8 +18,10 @@ class SavedGroupsTest {
             title?.let { TauonTrack(1, it, artist, album, 1000, true, false) }, null, Download.STATE_COMPLETED,
             SavedCoverage.Full, 10L, cover, addedMs = added)
 
-    private fun group(items: List<SavedEntry>, albums: AlbumOrder = AlbumOrder.Title, artists: ArtistOrder = ArtistOrder.MostSongs) =
-        groupSaved(items, albums, artists, collator)
+    private fun group(items: List<SavedEntry>, albums: AlbumOrder = AlbumOrder.Title, artists: ArtistOrder = ArtistOrder.MostSongs): SavedGroups {
+        val catalog = savedCatalog(items)
+        return SavedGroups(sortSavedAlbums(catalog, albums, collator), sortSavedArtists(catalog, artists, collator))
+    }
 
     private fun titles(group: SavedGroup) = group.copies.map { it.title() }
 
