@@ -62,16 +62,16 @@ internal class SettingsPlace(val scroll: ScrollState, val bar: TopAppBarState, o
 
     /**
      * Brings what [fold] opened on screen, as far as its header allows. [closed] shuts at the same time.
-     * [under] is how much of the page the bars cover.
+     * [under] is how much of the page the bars cover, and [grows] how much taller an open fold is about to get.
      */
-    suspend fun reveal(fold: SettingsFold, closed: SettingsFold?, under: Int) {
+    suspend fun reveal(fold: SettingsFold, closed: SettingsFold?, under: Int, grows: Int = 0) {
         // A fold's full height is known once it has been laid out open.
         withFrameNanos {}
         val page = viewport?.takeIf { it.isAttached } ?: return
         val spot = spot(fold)
         val header = spot.header?.takeIf { it.isAttached } ?: return
         val shut = if (closed != null && closed < fold) spot(closed).body else 0
-        val by = foldReveal(page.localPositionOf(header, Offset.Zero).y.roundToInt(), header.size.height + spot.body,
+        val by = foldReveal(page.localPositionOf(header, Offset.Zero).y.roundToInt(), header.size.height + spot.body + grows,
             shut, scroll.value, page.size.height - under)
         if (by > 0) scroll.animateScrollBy(by.toFloat(), motionSpatialFull())
     }
@@ -202,11 +202,13 @@ private fun Modifier.holdsPage(place: SettingsPlace, fold: SettingsFold): Modifi
     }
 }
 
+@Composable
+internal fun coveredByBars(): Int = with(LocalDensity.current) { (LocalUnderBars.current + FoldGap).roundToPx() }
+
 /** Scrolls to what a tap opened. A fold already open when the page appears is left where it was. */
 @Composable
 internal fun RevealFolds(place: SettingsPlace) {
-    val under = with(LocalDensity.current) { (LocalUnderBars.current + FoldGap).roundToPx() }
-    val covered by rememberUpdatedState(under)
+    val covered by rememberUpdatedState(coveredByBars())
     LaunchedEffect(place) {
         var before = place.open
         snapshotFlow { place.open }.collectLatest { now ->

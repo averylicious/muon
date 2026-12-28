@@ -145,7 +145,7 @@ class AppearanceSettingsTest {
         assertEquals(false, settings.backdropGlassControls)
         assertEquals(false, settings.backdropFocusZone)
         assertEquals(false, settings.backdropSoftInk)
-        assertEquals(true, settings.backdropLowerBlur)
+        assertEquals(false, settings.backdropLowerBlur)
         assertEquals(ThemeChoice.System, settings.theme)
     }
 
@@ -171,7 +171,7 @@ class AppearanceSettingsTest {
         settings.chooseBackdropGlassControls(true)
         settings.chooseBackdropFocusZone(true)
         settings.chooseBackdropSoftInk(true)
-        settings.chooseBackdropLowerBlur(false)
+        settings.chooseBackdropLowerBlur(true)
         settings.chooseTheme(ThemeChoice.Dark)
         val restarted = AppearanceSettings(prefs)
         assertEquals(BackdropStyle.Topographic, restarted.backdropStyle)
@@ -193,7 +193,7 @@ class AppearanceSettingsTest {
         assertEquals(true, restarted.backdropGlassControls)
         assertEquals(true, restarted.backdropFocusZone)
         assertEquals(true, restarted.backdropSoftInk)
-        assertEquals(false, restarted.backdropLowerBlur)
+        assertEquals(true, restarted.backdropLowerBlur)
         assertEquals(ThemeChoice.Dark, restarted.theme)
         assertEquals("hide", prefs.getString("backdrop_pause_fade", null))
     }
@@ -231,7 +231,7 @@ class AppearanceSettingsTest {
         settings.chooseBackdropGlassControls(true)
         settings.chooseBackdropFocusZone(true)
         settings.chooseBackdropSoftInk(true)
-        settings.chooseBackdropLowerBlur(false)
+        settings.chooseBackdropLowerBlur(true)
         settings.chooseBackdropShape(BackdropShape.Big)
         settings.changeHillLook(HillLook(HillSpot.None))
         settings.chooseTheme(ThemeChoice.Light)
@@ -249,7 +249,7 @@ class AppearanceSettingsTest {
         assertEquals(false, settings.backdropGlassControls)
         assertEquals(false, settings.backdropFocusZone)
         assertEquals(false, settings.backdropSoftInk)
-        assertEquals(true, settings.backdropLowerBlur)
+        assertEquals(false, settings.backdropLowerBlur)
         assertEquals(BackdropShape.Outline, settings.backdropShape)
         assertEquals(HillLook(), settings.hillLook)
         assertEquals(ThemeChoice.Light, settings.theme)
@@ -271,7 +271,7 @@ class AppearanceSettingsTest {
         assertEquals(false, restarted.backdropGlassControls)
         assertEquals(false, restarted.backdropFocusZone)
         assertEquals(false, restarted.backdropSoftInk)
-        assertEquals(true, restarted.backdropLowerBlur)
+        assertEquals(false, restarted.backdropLowerBlur)
         assertEquals(ThemeChoice.Light, restarted.theme)
         assertEquals(NavBarStyle.Floating, restarted.navBar)
     }

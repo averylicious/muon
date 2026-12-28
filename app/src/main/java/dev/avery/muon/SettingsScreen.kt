@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -34,6 +35,8 @@ import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.drop
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -179,9 +182,21 @@ private fun NowPlayingFold(place: SettingsPlace, appearance: AppearanceSettings,
     SettingsFoldCard(place, SettingsFold.NowPlaying, "music", "Now Playing",
         supporting = if (lab.new) "$backdrop, ${lyricsLookLabel(lab.opened.look)} lyrics" else backdrop) {
         if (lab.new) Choices(PlayerPage.entries, page, { it.label }) { page = it }
+        val heights = remember { IntArray(PlayerPage.entries.size) }
+        val covered by rememberUpdatedState(coveredByBars())
+        LaunchedEffect(place) {
+            var before = page
+            snapshotFlow { page }.drop(1).collectLatest { now ->
+                // The page now shown is measured at its full height at once, while the fold still grows towards it.
+                withFrameNanos {}
+                val grows = heights[now.ordinal] - heights[before.ordinal]
+                before = now
+                place.reveal(SettingsFold.NowPlaying, closed = null, covered, grows)
+            }
+        }
         AnimatedContent(if (lab.new) page else PlayerPage.Backdrop, label = "Now Playing choices",
             transitionSpec = { fadeIn(motionMedium()) togetherWith fadeOut(motionShort()) using SizeTransform(clip = false) { _, _ -> motionSpatialFull() } }) { shown ->
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.fillMaxWidth().onSizeChanged { heights[shown.ordinal] = it.height }, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 when (shown) {
                     PlayerPage.Backdrop -> {
                         BackdropPictures(appearance.backdropStyle, height = 88.dp, appearance::chooseBackdropStyle)

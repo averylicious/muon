@@ -72,7 +72,7 @@ internal fun NowPlayingLabSheet(appearance: AppearanceSettings, playing: Boolean
                     modifier = Modifier.semantics { contentDescription = if (playing) "Pause" else "Play" }) {
                     MuonIcon(if (playing) "pause" else "play", Modifier.size(20.dp))
                 }
-                TextButton(onClick = { if (page == LabPage.Backdrop) appearance.resetBackdrop() else { appearance.changePlayerLab(PlayerLab()); appearance.chooseSongLook(SongLook.Today) } }) { Text("Reset") }
+                TextButton(onClick = { if (page == LabPage.Backdrop) appearance.resetBackdrop() else { appearance.changePlayerLab(PlayerLab()); appearance.chooseSongLook(SongLook.Blend) } }) { Text("Reset") }
             }
             LabChoice("Tune", LabPage.entries, page, { it.label }) { page = it }
             when (page) {

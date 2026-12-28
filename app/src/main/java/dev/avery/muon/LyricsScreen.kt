@@ -370,7 +370,7 @@ private fun SyncedLyricsHint(turnOn: () -> Unit, close: () -> Unit) {
         Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Lyrics aren't synced", style = MaterialTheme.typography.titleSmall, color = colors.onSecondaryContainer)
-                Text("Find timed lyrics via LRCLIB", style = MaterialTheme.typography.bodySmall, color = colors.onSecondaryContainer)
+                Text("Sends title, artist, album, and length to LRCLIB", style = MaterialTheme.typography.bodySmall, color = colors.onSecondaryContainer)
             }
             Button(onClick = turnOn) { Text("Turn on") }
             IconButton(onClick = close, modifier = Modifier.semantics { contentDescription = "Close" }) { MuonIcon("close") }

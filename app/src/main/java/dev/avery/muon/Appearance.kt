@@ -224,7 +224,7 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
         private set
     var floatTabHeight by mutableStateOf(floatTabHeightFrom(prefs.getInt(KEY_FLOAT_TAB_HEIGHT, FLOAT_TAB_HEIGHT_DEFAULT_DP)))
         private set
-    var songLook by mutableStateOf(SongLook.entries.firstOrNull { it.name == prefs.getString(KEY_SONG_LOOK, null) } ?: SongLook.Today)
+    var songLook by mutableStateOf(SongLook.entries.firstOrNull { it.name == prefs.getString(KEY_SONG_LOOK, null) } ?: SongLook.Blend)
         private set
     var backdropStyle by mutableStateOf(backdropStyleFrom(prefs.getString(KEY_BACKDROP_STYLE, null)))
         private set
@@ -274,7 +274,7 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
     var backdropSoftInk by mutableStateOf(prefs.getBoolean(KEY_BACKDROP_SOFT_INK, false))
         private set
     /** Visual separation lab toggle C (Android 17 QPR2): progressive blur behind the lower controls. */
-    var backdropLowerBlur by mutableStateOf(prefs.getBoolean(KEY_BACKDROP_LOWER_BLUR, true))
+    var backdropLowerBlur by mutableStateOf(prefs.getBoolean(KEY_BACKDROP_LOWER_BLUR, false))
         private set
     var playerLab by mutableStateOf(prefs.playerLab())
         private set
@@ -460,7 +460,7 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
         backdropGlassControls = false
         backdropFocusZone = false
         backdropSoftInk = false
-        backdropLowerBlur = true
+        backdropLowerBlur = false
         backdropShape = backdropShapeFrom(null)
         changeHillLook(HillLook())
         prefs.edit().remove(KEY_BACKDROP_STYLE).remove(KEY_BACKDROP_GROUND).remove(KEY_BACKDROP_OPACITY)

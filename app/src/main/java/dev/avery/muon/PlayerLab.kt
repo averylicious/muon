@@ -112,10 +112,10 @@ internal const val COVER_LINES_MAX = 3
 /** Now Playing's layout choices, tried out in the lab. Everything but [layout] applies to [PlayerLayout.New] only. */
 data class PlayerLab(
     val layout: PlayerLayout = PlayerLayout.New,
-    val closed: ClosedLyrics = ClosedLyrics.Tray,
-    val lyricsOpen: OpenLayout = OpenLayout.Volume,
-    val queueOpen: OpenLayout = OpenLayout.Volume,
-    val coverSwipe: CoverSwipe = CoverSwipe.Fade,
+    val closed: ClosedLyrics = ClosedLyrics.Tap,
+    val lyricsOpen: OpenLayout = OpenLayout.Full,
+    val queueOpen: OpenLayout = OpenLayout.Full,
+    val coverSwipe: CoverSwipe = CoverSwipe.Stay,
     val coverLines: Int = 2,
     val coverTextSp: Float = 22f,
     val coverNextScale: Float = 0.76f,
@@ -123,7 +123,7 @@ data class PlayerLab(
     val coverShadow: Float = 0.6f,
     val coverRestAlpha: Float = 0.82f,
     val coverRestBlurDp: Float = 0f,
-    val opened: OpenLyrics = openLyrics(LyricsLook.Spotlight),
+    val opened: OpenLyrics = openLyrics(LyricsLook.Wheel),
     /** In Up next, swiping a song towards the end of the row plays it next instead of removing it. */
     val swipePlaysNext: Boolean = true,
 ) {
