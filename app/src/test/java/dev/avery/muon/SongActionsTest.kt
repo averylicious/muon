@@ -33,7 +33,7 @@ class SongActionsTest {
 
     @Test fun theConfirmationUsesTheActionsOwnWords() {
         assertEquals("“Hold On” will play next", queuedMessage("Hold On", next = true))
-        assertEquals("“Hold On” added to the queue", queuedMessage("Hold On", next = false))
+        assertEquals("Added “Hold On” to queue", queuedMessage("Hold On", next = false))
         assertEquals("“Untitled” will play next", queuedMessage(" ", next = true))
     }
 }

@@ -60,10 +60,10 @@ internal suspend fun pollSavedProgressWhileStarted(
 internal fun LazyListScope.savedNotices(library: SavedLibraryState, cardUnavailable: Boolean, items: List<SavedEntry>,
     actions: SavedActions, refresh: () -> Unit) {
     if (cardUnavailable) item(key = "card") {
-        Notice("sd-card", "SD card unavailable", "Copies on it are hidden until reconnected.")
+        Notice("sd-card", "SD card isn't connected", "Downloads on it are hidden until you put it back.")
     }
     if (library is SavedLibraryState.Failed) item(key = "error") {
-        ErrorCard(library.message, "Refresh", retry = refresh)
+        ErrorCard(library.message, "Retry", retry = refresh)
     }
     val retryable = items.filter { it.canRetry }
     val banner = retryBannerText(retryable) ?: return
@@ -82,8 +82,8 @@ internal fun SavedCopySheets(details: SavedEntry?, rise: MenuRise, ready: Boolea
         val blocked = retryBlocker()
         val actions = listOfNotNull(
             if (ready && entry.complete) MenuAction("play", "Play", entry.displaySong?.durationMs?.takeIf { it > 0 }?.let(::formatTime), leads = true) { play(entry) } else null,
-            if (entry.canRetry && blocked == null) MenuAction("refresh", "Retry save", "From Tauon") { retry(entry) } else null,
-            if (readable) MenuAction("delete", "Delete copy", "Frees ${songSize(entry.bytes)}") { confirm = entry } else null)
+            if (entry.canRetry && blocked == null) MenuAction("refresh", "Retry download") { retry(entry) } else null,
+            if (readable) MenuAction("delete", if (entry.ref.source == SavedSource.Played) "Delete cached copy" else "Delete download", "Frees ${songSize(entry.bytes)}") { confirm = entry } else null)
         SongSheet(entry.title(), entry.artistLine(), entry.coverUrl(), entry.displaySong?.coverSeed() ?: entry.ref.handle.hashCode(),
             rise, dismiss, actions, remember(entry) { places(entry) }, about = { Kept(entry) },
             alert = entry.saveTrouble(progress[entry.ref.requestId])?.let { what ->
@@ -145,10 +145,10 @@ internal fun SavedRow(entry: SavedEntry, current: Boolean, playing: Boolean, rea
             contentDescription = listOfNotNull(title, artist, duration?.let(::formatTime),
                 if (!marked) null else if (kept) "Download" else "Cached").joinToString(", ")
             status?.let { stateDescription = it }
-            onClick(if (playable) "Play" else "Song options") { tap(); true }
+            onClick(if (playable) "Play" else "More options") { tap(); true }
             onLongClick("More options") { open(); true }
             // The row is one node, so its Retry button is reached as an action.
-            if (canRetry) customActions = listOf(CustomAccessibilityAction("Retry save") { retry?.invoke(); true })
+            if (canRetry) customActions = listOf(CustomAccessibilityAction("Retry download") { retry?.invoke(); true })
         },
         onLongClick = open,
         colors = ListItemDefaults.segmentedColors(containerColor = ground, contentColor = ink,
@@ -169,7 +169,7 @@ internal fun SavedRow(entry: SavedEntry, current: Boolean, playing: Boolean, rea
                 // In the duration's 44 dp slot, so ⋮ stays in line with the other rows.
                 if (retry != null) Box(Modifier.width(44.dp), contentAlignment = Alignment.Center) {
                     FilledTonalIconButton(onClick = retry, enabled = canRetry, modifier = Modifier.size(40.dp)
-                        .semantics { contentDescription = "Retry save" }) { MuonIcon("refresh", Modifier.size(20.dp)) }
+                        .semantics { contentDescription = "Retry download" }) { MuonIcon("refresh", Modifier.size(20.dp)) }
                 }
                 else if (duration != null) Text(formatTime(duration), style = MaterialTheme.typography.labelSmall,
                     textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.widthIn(min = 44.dp))
@@ -251,7 +251,7 @@ private fun RetryAllNotice(text: String, blocker: String?, retryAll: () -> Unit)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(text, style = MaterialTheme.typography.bodyMedium)
-                Text(blocker ?: "Each starts over from Tauon as it is now.", style = MaterialTheme.typography.bodySmall,
+                Text(blocker ?: "Starts each download over from Tauon.", style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
                 FilledTonalButton(onClick = retryAll, enabled = blocker == null, modifier = Modifier.padding(top = 8.dp)) {
                     Text("Retry all")
@@ -262,10 +262,10 @@ private fun RetryAllNotice(text: String, blocker: String?, retryAll: () -> Unit)
 }
 
 @Composable
-private fun Notice(icon: String, title: String, body: String?) {
+internal fun Notice(icon: String, title: String, body: String?, modifier: Modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
     val colors = MaterialTheme.colorScheme
     Surface(shape = RoundedCornerShape(16.dp), color = colors.surfaceContainerHighest,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+        modifier = modifier.fillMaxWidth()) {
         Row(Modifier.padding(14.dp)) {
             MuonIcon(icon, Modifier.size(20.dp))
             Spacer(Modifier.width(12.dp))
@@ -281,15 +281,10 @@ private fun Notice(icon: String, title: String, body: String?) {
 @Composable
 internal fun SavedEmpty(busy: Boolean, failed: Boolean, away: Boolean) {
     val colors = MaterialTheme.colorScheme
-    Column(Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         if (busy) { Text("Loading…", style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant); return@Column }
-        if (failed) { Text("Couldn't load saved songs.", style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant); return@Column }
-        CoverPlaceholder(Modifier.size(96.dp).clip(RoundedCornerShape(28.dp)))
-        Spacer(Modifier.height(20.dp))
-        Text("Nothing saved yet", style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(8.dp))
-        Text(if (away) "Songs you save or play while connected to Tauon appear here."
-            else "Long-press any song to save a copy.", style = MaterialTheme.typography.bodyMedium,
-            color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
+        if (failed) { Text("Couldn't load offline songs.", style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant); return@Column }
+        EmptyScreen("download", "No offline songs yet",
+            below = if (away) "Songs you download or play while connected to Tauon appear here" else "Long-press a song to download it")
     }
 }

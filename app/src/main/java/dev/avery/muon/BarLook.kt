@@ -36,7 +36,7 @@ enum class TabLabels(val label: String) { All("All"), Chosen("Current"), None("N
  * are half circles. [edgeDp] is the room under the bars and [gapDp] the room between them.
  */
 data class BarLook(val round: Float = 1f, val edgeDp: Int = 12, val gapDp: Int = 8, val labels: TabLabels = TabLabels.All,
-    val joined: Boolean = false, val slide: Boolean = true, val bounce: Float = 0.9f) {
+    val joined: Boolean = false, val bounce: Float = 0.9f) {
     fun bounded() = copy(round = if (round.isNaN()) 1f else round.coerceIn(0f, 1f), edgeDp = edgeDp.coerceIn(BAR_EDGE_DP),
         gapDp = gapDp.coerceIn(BAR_GAP_DP), bounce = if (bounce.isNaN()) 0.9f else bounce.coerceIn(0f, 1f))
 }
@@ -45,12 +45,12 @@ internal fun SharedPreferences.barLook(): BarLook {
     val usual = BarLook()
     return BarLook(getFloat("bar_round", usual.round), getInt("bar_edge", usual.edgeDp), getInt("bar_gap", usual.gapDp),
         TabLabels.entries.firstOrNull { it.name == getString("bar_labels", null) } ?: usual.labels,
-        getBoolean("bar_joined", usual.joined), getBoolean("bar_slide", usual.slide), getFloat("bar_bounce", usual.bounce)).bounded()
+        getBoolean("bar_joined", usual.joined), getFloat("bar_bounce", usual.bounce)).bounded()
 }
 
 internal fun SharedPreferences.saveBarLook(look: BarLook) = edit().putFloat("bar_round", look.round).putInt("bar_edge", look.edgeDp)
     .putInt("bar_gap", look.gapDp).putString("bar_labels", look.labels.name).putBoolean("bar_joined", look.joined)
-    .putBoolean("bar_slide", look.slide).putFloat("bar_bounce", look.bounce).apply()
+    .putFloat("bar_bounce", look.bounce).apply()
 
 internal val LEAST_BAR_CORNER = 12.dp
 private val JOINED_CORNER = 24.dp

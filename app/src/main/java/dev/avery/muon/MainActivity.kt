@@ -48,7 +48,7 @@ class MainActivity : ComponentActivity() {
         future = f
         f.addListener({
             if (future === f) runCatching { controller = f.get(); controllerError = null }
-                .onFailure { controller = null; controllerError = "Playback service could not connect. Reopen Muon to retry." }
+                .onFailure { controller = null; controllerError = "Couldn't start playback. Reopen Muon to try again." }
         }, ContextCompat.getMainExecutor(this))
     }
     override fun onStop() {

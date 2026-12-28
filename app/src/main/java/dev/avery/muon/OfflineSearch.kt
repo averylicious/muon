@@ -85,7 +85,7 @@ internal fun OfflineSearch(library: SavedLibraryState, query: String, onQuery: (
         note = note?.let { { OfflineNoteRow(it, Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) } }) {
         val shown = found
         if (shown == null || shown.songs.isEmpty() && shown.artists.isEmpty() && shown.albums.isEmpty())
-            EmptyMessageList(searchEmptyText(query, searching = shown == null, shown?.completed.orEmpty()))
+            EmptyMessageList(searchEmpty(query, searching = shown == null, shown?.completed.orEmpty()))
         else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp + LocalUnderBars.current)) {
             searchCollection(shown.best, shown.artists, shown.albums, shown.catalog, ready, play = { match ->
                 chosen()
@@ -112,4 +112,4 @@ private fun SavedCatalog.placesOf(entry: SavedEntry, openAlbum: (LibraryAlbum) -
     return songPlaces(this, songAlbum(track, albums), songArtists(track, artists), openAlbum, openArtist)
 }
 
-internal const val SAVED_SEARCH_HINT = "Search saved songs"
+internal const val SAVED_SEARCH_HINT = "Search offline songs"

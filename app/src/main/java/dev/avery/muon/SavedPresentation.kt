@@ -23,21 +23,21 @@ internal fun SavedEntry.savingNow(progress: ActiveDownloadProgress?): Boolean = 
 
 /** Kept short: on a narrow phone it shares the row with the Retry button. */
 internal fun savingText(progress: ActiveDownloadProgress?): String = when {
-    progress == null -> "Saving…"
-    progress.percentDownloaded >= 0f -> "Saving · ${progress.percentDownloaded.coerceIn(0f, 100f).roundToInt()}%"
-    progress.bytesDownloaded > 0 -> "Saving · ${songSize(progress.bytesDownloaded)}"
-    else -> "Saving…"
+    progress == null -> "Downloading…"
+    progress.percentDownloaded >= 0f -> "Downloading · ${progress.percentDownloaded.coerceIn(0f, 100f).roundToInt()}%"
+    progress.bytesDownloaded > 0 -> "Downloading · ${songSize(progress.bytesDownloaded)}"
+    else -> "Downloading…"
 }
 
 /** Null when the row needs no status. [playing] is null for a copy that isn't the current one. */
 internal fun SavedEntry.statusText(playing: Boolean?, progress: ActiveDownloadProgress? = null): String? = when {
-    stoppedAfterRestart -> if (complete) "Kept after restart" else "Interrupted"
-    state == Download.STATE_FAILED -> "Saving failed"
+    stoppedAfterRestart && !complete -> "Interrupted"
+    state == Download.STATE_FAILED -> "Download failed"
     savingNow(progress) -> savingText(progress)
-    state == Download.STATE_QUEUED || state == Download.STATE_RESTARTING -> "Waiting to save"
+    state == Download.STATE_QUEUED || state == Download.STATE_RESTARTING -> "Waiting to download"
     !complete -> "Incomplete · can't play"
     playing != null -> if (playing) "Playing" else "Paused"
-    unfinishedSave -> "Save didn't finish"
+    unfinishedSave -> "Download didn't finish"
     else -> null
 }
 

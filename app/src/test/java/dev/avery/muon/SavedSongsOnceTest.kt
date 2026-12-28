@@ -133,14 +133,14 @@ class SavedSongsOnceTest {
         OfflineStore.add(app, endpoint, listOf(t1), batchKey = "album:skip1")
         awaitAll()
         assertEquals(1, countDownloads(phoneIndex))
-        assertEquals("That song is already saved.", ShadowToast.getTextOfLatestToast())
+        assertEquals("That song is already downloaded.", ShadowToast.getTextOfLatestToast())
         assertNull(SaveBatches.batch)
 
         // Selection with 1 already saved and 2 new: batch progress counts only the 2 really saved.
         OfflineStore.add(app, endpoint, listOf(t1, t2, t3), batchKey = "album:mix1")
         awaitAll()
         assertEquals(3, countDownloads(phoneIndex))
-        assertEquals("Saving 2 songs. 1 was already saved.",
+        assertEquals("Downloading 2 songs. 1 already downloaded.",
             ShadowToast.getTextOfLatestToast())
         assertEquals(2, SaveBatches.batch?.totalCount)
         assertEquals(2, SaveBatches.batch?.doneCount)
@@ -150,14 +150,14 @@ class SavedSongsOnceTest {
         OfflineStore.add(app, endpoint, listOf(t1, t2, t3), batchKey = "album:all")
         awaitAll()
         assertEquals(3, countDownloads(phoneIndex))
-        assertEquals("Those songs are already saved.", ShadowToast.getTextOfLatestToast())
+        assertEquals("Those songs are already downloaded.", ShadowToast.getTextOfLatestToast())
         assertNull(SaveBatches.batch)
 
         // Selection with 3 already saved and 1 new.
         OfflineStore.add(app, endpoint, listOf(t1, t2, t3, t4), batchKey = "album:mix3")
         awaitAll()
         assertEquals(4, countDownloads(phoneIndex))
-        assertEquals("Saving “${t4.title}”. 3 were already saved.",
+        assertEquals("Downloading “${t4.title}”. 3 already downloaded.",
             ShadowToast.getTextOfLatestToast())
         assertEquals(1, SaveBatches.batch?.totalCount)
 
@@ -171,7 +171,7 @@ class SavedSongsOnceTest {
         OfflineStore.add(app, endpoint, listOf(t5), batchKey = "album:run")
         awaitSaver()
         shadowOf(Looper.getMainLooper()).idle()
-        assertEquals("That song is already saved.", ShadowToast.getTextOfLatestToast())
+        assertEquals("That song is already downloaded.", ShadowToast.getTextOfLatestToast())
         assertEquals(1, SaveBatches.batch?.totalCount)
         gate.countDown()
         awaitAll()
@@ -182,13 +182,13 @@ class SavedSongsOnceTest {
         seedDownload(card, cardIndex, "saved/card-6", endpoint, onCard, Download.STATE_COMPLETED)
         OfflineStore.add(app, endpoint, listOf(onCard))
         awaitAll()
-        assertEquals("That song is already saved.", ShadowToast.getTextOfLatestToast())
+        assertEquals("That song is already downloaded.", ShadowToast.getTextOfLatestToast())
         assertEquals(5, countDownloads(phoneIndex))
 
         cardAvailable = false
         OfflineStore.add(app, endpoint, listOf(onCard))
         awaitAll()
-        assertEquals("Saving “${onCard.title}”", ShadowToast.getTextOfLatestToast())
+        assertEquals("Downloading “${onCard.title}”", ShadowToast.getTextOfLatestToast())
         assertEquals(6, countDownloads(phoneIndex))
     }
 
@@ -210,7 +210,7 @@ class SavedSongsOnceTest {
 
         OfflineStore.stopSaving(app)
         assertNull(SaveBatches.batch)
-        assertEquals("Stopped saving. Finished songs are kept.", ShadowToast.getTextOfLatestToast())
+        assertEquals("Stopped downloading. Finished songs were kept.", ShadowToast.getTextOfLatestToast())
         gate.countDown()
         awaitAll()
         assertEquals(2, countDownloads(phoneIndex))
@@ -219,7 +219,7 @@ class SavedSongsOnceTest {
         // The dropped song can be saved again.
         OfflineStore.add(app, endpoint, listOf(finished, held), batchKey = "album:stop")
         awaitAll()
-        assertEquals("Saving “${held.title}”. 1 was already saved.", ShadowToast.getTextOfLatestToast())
+        assertEquals("Downloading “${held.title}”. 1 already downloaded.", ShadowToast.getTextOfLatestToast())
         assertEquals(3, countDownloads(phoneIndex))
     }
 
@@ -232,7 +232,7 @@ class SavedSongsOnceTest {
         OfflineStore.add(app, endpoint, listOf(t1), batchKey = "album:quick")
         awaitSaver()
         shadowOf(Looper.getMainLooper()).idle()
-        assertEquals("That song is already saved.", ShadowToast.getTextOfLatestToast())
+        assertEquals("That song is already downloaded.", ShadowToast.getTextOfLatestToast())
         assertEquals(1, SaveBatches.batch?.totalCount)
         gate.countDown()
         awaitAll()
@@ -243,7 +243,7 @@ class SavedSongsOnceTest {
         SaveBatches.batch?.let { SaveBatches.clear(it) }
         OfflineStore.add(app, endpoint, listOf(t2, t3, t2), batchKey = "playlist:dups")
         awaitAll()
-        assertEquals("Saving 2 songs", ShadowToast.getTextOfLatestToast())
+        assertEquals("Downloading 2 songs", ShadowToast.getTextOfLatestToast())
         assertEquals(2, SaveBatches.batch?.totalCount)
         assertEquals(3, countDownloads(phoneIndex))
     }
@@ -257,7 +257,7 @@ class SavedSongsOnceTest {
 
         OfflineStore.add(app, endpoint, listOf(stopped, failed))
         awaitAll()
-        assertEquals("Saving 2 songs", ShadowToast.getTextOfLatestToast())
+        assertEquals("Downloading 2 songs", ShadowToast.getTextOfLatestToast())
         assertEquals(2, countDownloads(phoneIndex, Download.STATE_COMPLETED))
     }
 
@@ -268,7 +268,7 @@ class SavedSongsOnceTest {
 
         OfflineStore.add(app, endpoint, listOf(song))
         awaitAll()
-        assertEquals("Saving “${song.title}”", ShadowToast.getTextOfLatestToast())
+        assertEquals("Downloading “${song.title}”", ShadowToast.getTextOfLatestToast())
         val listed = savedLibraryReady(OfflineStore.savedEntries(app)).items.single()
         assertTrue("The fresh copy is the one that plays", listed.ref.requestId.startsWith(NEW_SAVE_PREFIX))
         assertEquals(listOf(oldId), listed.otherRefs.map { it.requestId })
@@ -282,7 +282,7 @@ class SavedSongsOnceTest {
 
         OfflineStore.retry(app, endpoint, listOf(oldRef to song))
         awaitAll()
-        assertEquals("That song is already saved.", ShadowToast.getTextOfLatestToast())
+        assertEquals("That song is already downloaded.", ShadowToast.getTextOfLatestToast())
         assertNull("Old unfinished row must be removed", phoneIndex.getDownload("saved/old-failed"))
         assertNotNull("Existing finished download must stay", phoneIndex.getDownload("saved/done"))
         assertEquals(1, countDownloads(phoneIndex))
@@ -297,7 +297,7 @@ class SavedSongsOnceTest {
         OfflineStore.retry(app, endpoint, listOf(aliasedRef to song))
         awaitAll()
         assertNotNull("Aliased old row must be kept", phoneIndex.getDownload(aliasedId))
-        assertEquals("Some unfinished saves were kept.", ShadowToast.getTextOfLatestToast())
+        assertEquals("Some unfinished downloads were kept.", ShadowToast.getTextOfLatestToast())
         assertEquals(1, countDownloads(phoneIndex, Download.STATE_COMPLETED))
     }
 
@@ -437,7 +437,7 @@ class SavedSongsOnceTest {
         awaitAll()
         OfflineStore.add(app, newAddress, listOf(originalMix))
         awaitAll()
-        assertEquals("That song is already saved.", ShadowToast.getTextOfLatestToast())
+        assertEquals("That song is already downloaded.", ShadowToast.getTextOfLatestToast())
         assertEquals(3, countDownloads(phoneIndex, Download.STATE_COMPLETED))
 
         // An unreadable download under the same track number is still listed and never blocks saving.
@@ -492,7 +492,7 @@ class SavedSongsOnceTest {
         awaitAll()
         assertNull(phoneIndex.getDownload("saved/sole-81"))
         assertNotNull("Aliased hidden copy must be kept", phoneIndex.getDownload("saved/shared-81"))
-        assertEquals("Muon can't tell that copy's bytes belong to it alone, so it was kept.",
+        assertEquals("Couldn't safely delete this file, so it was kept.",
             ShadowToast.getTextOfLatestToast())
 
         // Clear downloads removes downloads and reveals a previously hidden cached copy.

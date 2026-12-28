@@ -132,8 +132,8 @@ class SyncedLyricsTest {
 
     @Test fun liveLyricsWithOnlyFileTagsCountAsNone() = runBlocking {
         suspend fun live(stored: String) = resolveLiveLyrics(online = false, lrclib = { null }, tauon = { stored })
-        assertEquals(LiveLyricsView.Plain("The sun"), live("[ti:Myself]\n\nThe sun"))
-        assertEquals(LiveLyricsView.Message("No lyrics in Tauon"), live("[ti:Myself]\n"))
+        assertEquals(LiveLyricsView.Plain("The sun", LyricsCredit(LyricsSource.Tauon)), live("[ti:Myself]\n\nThe sun"))
+        assertEquals(LiveLyricsView.Missing(NoLyrics.NotInTauon), live("[ti:Myself]\n"))
     }
 
     @Test fun liveResolutionPrefersLrclibWhenOnlineAndMarksFallback() {
@@ -144,7 +144,7 @@ class SyncedLyricsTest {
             lrclib = { SyncedLookup.Found("[00:01.00]From LRCLIB") },
             tauon = { tauonCalls++; "From Tauon" },
         )
-        assertEquals(LiveLyricsView.Synced(listOf(LyricLine(1_000, "From LRCLIB")), LyricsSource.Lrclib), found)
+        assertEquals(LiveLyricsView.Synced(listOf(LyricLine(1_000, "From LRCLIB")), LyricsCredit(LyricsSource.Lrclib)), found)
         assertEquals(0, tauonCalls)
 
         val tauonLrc = resolveLiveLyrics(
@@ -153,7 +153,7 @@ class SyncedLyricsTest {
             tauon = { "[00:02.00]v1:From Tauon" },
         )
         assertEquals(
-            LiveLyricsView.Synced(listOf(LyricLine(2_000, "From Tauon")), LyricsSource.Tauon, LrclibFallback.NotFound),
+            LiveLyricsView.Synced(listOf(LyricLine(2_000, "From Tauon")), LyricsCredit(LyricsSource.Tauon, fallback = true)),
             tauonLrc,
         )
 
@@ -162,28 +162,28 @@ class SyncedLyricsTest {
             lrclib = { SyncedLookup.Missing },
             tauon = { "Plain words" },
         )
-        assertEquals(LiveLyricsView.Plain("Plain words", LrclibFallback.NotFound), tauonPlain)
+        assertEquals(LiveLyricsView.Plain("Plain words", LyricsCredit(LyricsSource.Tauon, fallback = true)), tauonPlain)
 
         val lrclibInstrumental = resolveLiveLyrics(
             online = true,
             lrclib = { SyncedLookup.Instrumental },
             tauon = { "" },
         )
-        assertEquals(LiveLyricsView.Message("Instrumental"), lrclibInstrumental)
+        assertEquals(LiveLyricsView.Missing(NoLyrics.Instrumental), lrclibInstrumental)
 
         val tauonInstrumental = resolveLiveLyrics(
             online = true,
             lrclib = { SyncedLookup.Missing },
             tauon = { "[instrumental:true]\n" },
         )
-        assertEquals(LiveLyricsView.Message("Instrumental"), tauonInstrumental)
+        assertEquals(LiveLyricsView.Missing(NoLyrics.Instrumental), tauonInstrumental)
 
         val noneAnywhere = resolveLiveLyrics(
             online = true,
             lrclib = { SyncedLookup.Missing },
             tauon = { "" },
         )
-        assertEquals(LiveLyricsView.Message("No lyrics found"), noneAnywhere)
+        assertEquals(LiveLyricsView.Missing(NoLyrics.NotFound), noneAnywhere)
         }
     }
 
@@ -195,7 +195,7 @@ class SyncedLyricsTest {
             tauon = { "[00:03.00]Local LRC" },
         )
         assertEquals(
-            LiveLyricsView.Synced(listOf(LyricLine(3_000, "Local LRC")), LyricsSource.Tauon, LrclibFallback.Unavailable),
+            LiveLyricsView.Synced(listOf(LyricLine(3_000, "Local LRC")), LyricsCredit(LyricsSource.Tauon, fallback = true)),
             fallbackOnError,
         )
 
@@ -204,14 +204,14 @@ class SyncedLyricsTest {
             lrclib = { throw LrclibBusy() },
             tauon = { "" },
         )
-        assertEquals(LiveLyricsView.Error("LRCLIB asked Muon to wait. No lyrics in Tauon."), busyAndEmpty)
+        assertEquals(LiveLyricsView.Error("LRCLIB is busy", LyricsSource.Lrclib), busyAndEmpty)
 
         val errorAndEmpty = resolveLiveLyrics(
             online = true,
             lrclib = { throw IOException("offline") },
             tauon = { "" },
         )
-        assertEquals(LiveLyricsView.Error("Couldn't reach LRCLIB. No lyrics in Tauon."), errorAndEmpty)
+        assertEquals(LiveLyricsView.Error("Couldn't reach LRCLIB", LyricsSource.Lrclib), errorAndEmpty)
 
         var lrclibCalls = 0
         val offlineLrc = resolveLiveLyrics(
@@ -220,11 +220,11 @@ class SyncedLyricsTest {
             tauon = { "[00:04.00]Tauon timed" },
         )
         assertEquals(0, lrclibCalls)
-        assertEquals(LiveLyricsView.Synced(listOf(LyricLine(4_000, "Tauon timed")), LyricsSource.Tauon), offlineLrc)
+        assertEquals(LiveLyricsView.Synced(listOf(LyricLine(4_000, "Tauon timed")), LyricsCredit(LyricsSource.Tauon)), offlineLrc)
 
         val offlineEmpty = resolveLiveLyrics(online = false, lrclib = { lrclibCalls++; null }, tauon = { "" })
         assertEquals(0, lrclibCalls)
-        assertEquals(LiveLyricsView.Message("No lyrics in Tauon"), offlineEmpty)
+        assertEquals(LiveLyricsView.Missing(NoLyrics.NotInTauon), offlineEmpty)
 
         val tauonFailed = resolveLiveLyrics(
             online = false,
@@ -232,7 +232,7 @@ class SyncedLyricsTest {
             tauon = { throw IOException("boom") },
             tauonError = { "Tauon failed" },
         )
-        assertEquals(LiveLyricsView.Error("Tauon failed"), tauonFailed)
+        assertEquals(LiveLyricsView.Error("Tauon failed", LyricsSource.Tauon), tauonFailed)
 
         assertThrows(CancellationException::class.java) {
             runBlocking { resolveLiveLyrics(online = true, lrclib = { throw CancellationException("cancelled") }, tauon = { "" }) }
@@ -240,14 +240,10 @@ class SyncedLyricsTest {
         }
     }
 
-    @Test fun lyricsCreditsNameTheSourceAndFallbackReason() {
-        assertEquals("Synced lyrics from LRCLIB", lyricsCredit(synced = true, LyricsSource.Lrclib))
-        assertEquals("Synced lyrics from Tauon", lyricsCredit(synced = true, LyricsSource.Tauon))
-        assertEquals("Synced lyrics from Tauon · not on LRCLIB", lyricsCredit(synced = true, LyricsSource.Tauon, LrclibFallback.NotFound))
-        assertEquals("Synced lyrics from Tauon · LRCLIB unavailable", lyricsCredit(synced = true, LyricsSource.Tauon, LrclibFallback.Unavailable))
-        assertEquals("Plain lyrics from Tauon", lyricsCredit(synced = false, LyricsSource.Tauon))
-        assertEquals("Plain lyrics from Tauon · not on LRCLIB", lyricsCredit(synced = false, LyricsSource.Tauon, LrclibFallback.NotFound))
-        assertEquals("Plain lyrics from Tauon · LRCLIB unavailable", lyricsCredit(synced = false, LyricsSource.Tauon, LrclibFallback.Unavailable))
+    @Test fun lyricsCreditsNameTheSourceAndSayWhenItIsTheSecondChoice() {
+        assertEquals("LRCLIB", LyricsCredit(LyricsSource.Lrclib).label)
+        assertEquals("Tauon", LyricsCredit(LyricsSource.Tauon).label)
+        assertEquals("Tauon (fallback)", LyricsCredit(LyricsSource.Tauon, fallback = true).label)
     }
 
     @Test fun theCacheKeyIgnoresCaseButNotLength() {

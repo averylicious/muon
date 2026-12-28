@@ -150,7 +150,7 @@ class ServerDiscoveryLifecycleTest {
         advance(5_000)
         assertEquals(listOf(a, listenerAt(1)), nsd.stopResolutions)
         assertEquals(DiscoverySnapshot(DiscoveryStatus.COMPLETE, emptyList(), 1), snapshots.last())
-        assertEquals("Discovery finished. If Tauon is missing, enter its LAN address.", messages.last())
+        assertEquals("Discovery finished. If Tauon is missing, enter its address.", messages.last())
         assertTrue(found.isEmpty())
     }
 
@@ -182,7 +182,7 @@ class ServerDiscoveryLifecycleTest {
 
         advance(4_000)
         assertEquals(DiscoverySnapshot(DiscoveryStatus.COMPLETE, emptyList(), 1), snapshots.last())
-        assertEquals("Discovery finished. If Tauon is missing, enter its LAN address.", messages.last())
+        assertEquals("Discovery finished. If Tauon is missing, enter its address.", messages.last())
         assertEquals(listOf(nsd.discoveries.single()), nsd.stoppedDiscoveries)
         assertEquals(listOf(a), nsd.stopResolutions)
 

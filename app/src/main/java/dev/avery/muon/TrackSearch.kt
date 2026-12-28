@@ -18,10 +18,10 @@ internal fun searchTracks(tracks: List<TauonTrack>, query: String, checkpoint: (
 }
 
 /** [completed] is the query that actually finished, not the one being typed. */
-internal fun searchEmptyText(query: String, searching: Boolean, completed: String): String = when {
-    query.isBlank() -> "Your collection, one search away."
-    searching || completed.isBlank() -> "Searching…"
-    else -> "Nothing matches \u201c$completed\u201d."
+internal fun searchEmpty(query: String, searching: Boolean, completed: String): Empty = when {
+    query.isBlank() -> Empty("Your library, one search away.")
+    searching || completed.isBlank() -> Empty("Searching…")
+    else -> Empty("Nothing matches \u201c$completed\u201d", "search")
 }
 
 /** The songs below already hold the rest. */

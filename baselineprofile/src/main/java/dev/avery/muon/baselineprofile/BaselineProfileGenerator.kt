@@ -90,8 +90,8 @@ class BaselineProfileGenerator {
 
         // Start a song, open Now Playing via the mini player, visit Up next and Lyrics, then pause and close.
         show(By.desc("Pause"), "Pause, after starting a song,", PLAYBACK) { first("song").click() }
-        show(By.desc("Collapse the player"), "Now Playing") {
-            val mini = need(By.descStartsWith("Mini-player"), "The mini-player").visibleBounds
+        show(By.desc("Close Now Playing"), "Now Playing") {
+            val mini = need(By.descStartsWith("Mini player"), "The mini-player").visibleBounds
             device.click(mini.left + mini.width() / 3, mini.centerY())
         }
 
@@ -110,10 +110,10 @@ class BaselineProfileGenerator {
         }
         show(By.text("Lyrics"), lyrics, "Lyrics view")
         leave(lyrics, "Lyrics view") { device.pressBack() }
-        need(By.desc("Collapse the player"), "Now Playing, back from Lyrics,")
+        need(By.desc("Close Now Playing"), "Now Playing, back from Lyrics,")
 
         leave(By.desc("Pause"), "Pause, after pausing,") { check(pause()) { "Now Playing had no Pause button" } }
-        leave(By.desc("Collapse the player"), "Now Playing") { swipeBack() }
+        leave(By.desc("Close Now Playing"), "Now Playing") { swipeBack() }
     }
 
     private fun grantLocalNetwork() {

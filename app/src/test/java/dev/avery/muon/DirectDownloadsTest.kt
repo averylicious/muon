@@ -145,7 +145,7 @@ class DirectDownloadsTest {
     @Test fun savingOneSongAndAnAlbumListsSeparateCopiesWithOwnIdsCoversAndLyrics() {
         OfflineStore.add(app, endpoint, listOf(track(1)))
         awaitAll()
-        assertEquals("Saving “${track(1).title}”", ShadowToast.getTextOfLatestToast())
+        assertEquals("Downloading “${track(1).title}”", ShadowToast.getTextOfLatestToast())
         val started = drainStartedServices()
         assertTrue(started.isNotEmpty())
         assertTrue(started.all { it.action == DownloadService.ACTION_INIT })
@@ -179,7 +179,7 @@ class DirectDownloadsTest {
         try {
             OfflineStore.add(app, endpoint, listOf(track(1), track(2), track(3)))
             awaitAll()
-            assertEquals("Saving 2 songs. 1 was already saved.", heard.single().text)
+            assertEquals("Downloading 2 songs. 1 already downloaded.", heard.single().text)
             assertEquals(toasts, ShadowToast.shownToastCount())
             assertEquals(3, OfflineStore.savedEntries(app).size)
             requireNotNull(heard.single().undo)()
@@ -208,7 +208,7 @@ class DirectDownloadsTest {
         OfflineStore.add(app, endpoint, library, batchKey = "playlist:all")
         awaitSaver()
         shadowOf(Looper.getMainLooper()).idle()
-        assertEquals("Saving $total songs", ShadowToast.getTextOfLatestToast())
+        assertEquals("Downloading $total songs", ShadowToast.getTextOfLatestToast())
         assertEquals(total, SaveBatches.batch?.totalCount)
 
         awaitSettledLong(phone.manager, 60)
@@ -231,7 +231,7 @@ class DirectDownloadsTest {
         OfflineStore.removeAll(app)
         awaitSaver()
         shadowOf(Looper.getMainLooper()).idle()
-        assertEquals("Removing $total saved songs.", ShadowToast.getTextOfLatestToast())
+        assertEquals("Deleting $total downloads.", ShadowToast.getTextOfLatestToast())
         holdFirst.countDown()
         awaitSettledLong(phone.manager, 60)
         assertEquals(0, countDownloads(rawPhoneIndex))
@@ -274,7 +274,7 @@ class DirectDownloadsTest {
 
         OfflineStore.removeAll(app)
         awaitAll()
-        assertEquals("Removing 2 saved songs.", ShadowToast.getTextOfLatestToast())
+        assertEquals("Deleting 2 downloads.", ShadowToast.getTextOfLatestToast())
         assertTrue(OfflineStore.savedEntries(app).isEmpty())
         assertTrue(phone.cache.keys.isEmpty())
     }
@@ -320,7 +320,7 @@ class DirectDownloadsTest {
         val ref = requireNotNull(SavedRef.download(SavedShelf.Phone, sharedId, sharedId))
         OfflineStore.removeSaved(app, ref)
         awaitAll()
-        assertEquals("Muon can't tell that copy's bytes belong to it alone, so it was kept.",
+        assertEquals("Couldn't safely delete this file, so it was kept.",
             ShadowToast.getTextOfLatestToast())
         assertNotNull(rawPhoneIndex.getDownload(sharedId))
         assertNotNull(rawPhoneIndex.getDownload(alias.id))
@@ -328,7 +328,7 @@ class DirectDownloadsTest {
 
         OfflineStore.removeAll(app)
         awaitAll()
-        assertEquals("2 saved songs were kept: Muon can't safely remove them in their current state.",
+        assertEquals("2 downloads were kept because Muon can't safely delete them right now.",
             ShadowToast.getTextOfLatestToast())
         assertNotNull(rawPhoneIndex.getDownload(sharedId))
         assertNotNull(rawPhoneIndex.getDownload(alias.id))
@@ -351,7 +351,7 @@ class DirectDownloadsTest {
         assertEquals(15, entries.size)
         assertTrue(entries.all { it.canRetry })
         assertTrue(SaveBatches.batch?.justFinished == true)
-        assertEquals("Stopped saving after repeated download failures.", ShadowToast.getTextOfLatestToast())
+        assertEquals("Stopped downloading after repeated failures.", ShadowToast.getTextOfLatestToast())
     }
 
     @Test fun oneCompletedDownloadResetsTheConsecutiveFailureCount() {
@@ -382,7 +382,7 @@ class DirectDownloadsTest {
         assertEquals(10, rows.size)
         assertEquals(1, rows.count { it.state == Download.STATE_FAILED })
         assertEquals(9, rows.count { it.state == Download.STATE_STOPPED && it.stopReason == RETAINED_STOP_REASON })
-        assertEquals("The SD card isn't available, so saving stopped.", ShadowToast.getTextOfLatestToast())
+        assertEquals("SD card isn't connected, so downloading stopped.", ShadowToast.getTextOfLatestToast())
     }
 
     @Test fun missingSdCardSavesNothingAndDeletingWhileCardIsOutSaysSo() {
@@ -397,7 +397,7 @@ class DirectDownloadsTest {
         assertEquals(1, countDownloads(rawPhoneIndex))
         assertEquals(1, countDownloads(rawCardIndex))
         assertEquals(
-            "SD card unavailable. Nothing was saved.",
+            "SD card isn't connected. Nothing was downloaded.",
             ShadowToast.getTextOfLatestToast(),
         )
 
@@ -411,7 +411,7 @@ class DirectDownloadsTest {
         awaitAll()
         assertNull(rawPhoneIndex.getDownload("saved/on-phone"))
         assertNotNull(rawCardIndex.getDownload("saved/on-card"))
-        assertEquals("The SD card isn't available, so its saved songs weren't removed.",
+        assertEquals("SD card isn't connected, so downloads on it weren't deleted.",
             ShadowToast.getTextOfLatestToast())
     }
 
@@ -425,14 +425,14 @@ class DirectDownloadsTest {
         OfflineStore.removeSaved(app, phoneRef)
         awaitAll()
         assertEquals(2, countDownloads(rawPhoneIndex))
-        assertEquals("Saved songs couldn't be read. Try again or restart Muon.", ShadowToast.getTextOfLatestToast())
+        assertEquals("Offline songs couldn't be read. Try again or restart Muon.", ShadowToast.getTextOfLatestToast())
         assertTrue(phoneIndex.failing.isNotEmpty() && phoneIndex.failing.all { it.isClosed })
 
         OfflineStore.removeAll(app)
         awaitAll()
         assertEquals(2, countDownloads(rawPhoneIndex))
         assertEquals(0, countDownloads(rawCardIndex))
-        assertEquals("Removing 1 saved song. Couldn't check all saved songs. Check storage and retry.",
+        assertEquals("Deleting 1 download. Couldn't check all offline songs. Check storage and try again.",
             ShadowToast.getTextOfLatestToast())
         assertTrue(phoneIndex.failing.all { it.isClosed })
 
@@ -462,7 +462,7 @@ class DirectDownloadsTest {
         OfflineStore.retry(app, endpoint, listOf(stoppedRef to original))
         awaitAll()
         assertNotNull(rawPhoneIndex.getDownload("saved/old-stopped"))
-        assertEquals("SD card unavailable. Nothing was saved.", ShadowToast.getTextOfLatestToast())
+        assertEquals("SD card isn't connected. Nothing was downloaded.", ShadowToast.getTextOfLatestToast())
 
         // Song changed in Tauon: nothing matched, old row stays.
         OfflineStore.setStoreOnCard(app, false)
@@ -476,7 +476,7 @@ class DirectDownloadsTest {
         // Valid retry: new save completes under a fresh ID, old stopped row is removed, changed row stays.
         OfflineStore.retry(app, endpoint, listOf(stoppedRef to original), skippedChanged = 1)
         awaitAll()
-        assertEquals("Saving “${original.title}”. 1 song changed in Tauon and wasn't retried.",
+        assertEquals("Downloading “${original.title}”. 1 song changed in Tauon and wasn't retried.",
             ShadowToast.getTextOfLatestToast())
         assertNull(rawPhoneIndex.getDownload("saved/old-stopped"))
         assertNotNull(rawPhoneIndex.getDownload("saved/old-changed"))

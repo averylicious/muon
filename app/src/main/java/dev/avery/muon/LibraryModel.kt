@@ -87,7 +87,7 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
                 var firstFailure: Exception? = null
                 lists.forEachIndexed { i, list ->
                     ensureCurrent()
-                    progress = "Loading playlists ${i + 1} / ${lists.size}"
+                    progress = "Loading playlists (${i + 1} of ${lists.size})"
                     loadedShare = i.toFloat() / lists.size
                     // A failed playlist does not discard the others.
                     val songs = try { api.tracks(list.id) }
@@ -113,7 +113,7 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
                 offline = false; awaitedServer = null; OfflineStore.phoneOnlyView = false
                 address = e.origin; prefs.edit().putString("origin", e.origin).apply()
                 if (load.failed > 0) error = partialLoadMessage(load.failed, lists.size)
-                progress = "Connected · ${merged.size} tracks"
+                progress = "Connected · ${merged.size} ${if (merged.size == 1) "song" else "songs"}"
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
                 ensureCurrent()
@@ -124,8 +124,8 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
                 if (server != null && kept != null && kept.completeCount > 0) {
                     showOffline(server, kept, awaited = !answered || e is InterruptedIOException ||
                         e is SocketException || e is UnknownHostException)
-                    if (e is LocalNetworkDenied) error = "Muon needs your permission to reach Tauon. Your saved songs still play."
-                    else if (e is LibraryResourceLimit) error = friendlyError(e) + " Your saved songs still play."
+                    if (e is LocalNetworkDenied) error = "Muon needs permission to reach Tauon. Your offline songs still play."
+                    else if (e is LibraryResourceLimit) error = friendlyError(e) + " Your offline songs still play."
                 }
                 else {
                     error = friendlyError(e)
@@ -180,7 +180,7 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
         cancelLoad()
         reconnecting = instead
         loads.start {
-            progress = "Opening saved songs…"
+            progress = "Loading offline songs…"
             try {
                 val entries = when (val saved = savedLibrary.load()) {
                     is SavedLibraryState.Ready -> saved
@@ -224,22 +224,22 @@ internal suspend fun LibraryModel.returnToTauon(server: ServerEndpoint, networkC
     retryOnNetworkChanges(networkChanges) { allowed() && probeTauonReachable(server) && resumeFromOffline() }
 
 internal const val TAUON_AWAY = "Tauon isn't answering"
-internal const val OFFLINE_NOTE = "$TAUON_AWAY. Saved songs still play."
+internal const val OFFLINE_NOTE = "$TAUON_AWAY. Offline songs still play."
 internal const val NOT_ANSWERING = "Not answering yet"
 
 internal class LocalNetworkDenied : Exception("Muon needs your permission to reach Tauon on your local network.")
 
 /** Parser diagnostics may contain the entire response; they are not UI copy. */
-private const val INVALID_TAUON_DATA = "Tauon returned unreadable data. Check its library and retry."
-private const val CONNECTION_FAILURE = "Connection failed. Check your LAN connection and retry."
+private const val INVALID_TAUON_DATA = "Tauon returned unreadable data. Check its library and try again."
+private const val CONNECTION_FAILURE = "Connection failed. Check your local network and try again."
 internal const val UNREADABLE_AUDIO_FILE = "This song's file couldn't be read."
 private const val MAX_CONNECTION_ERROR_LENGTH = 512
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 fun friendlyError(e: Throwable): String = when (e) {
-    is java.io.InterruptedIOException -> "Tauon did not respond. Check the server, LAN firewall and VPN LAN access, then retry."
-    is java.net.ConnectException -> "Cannot reach Tauon. Enable remote control, restart Tauon, and check the address."
-    is java.net.UnknownHostException -> "Server address could not be resolved."
+    is java.io.InterruptedIOException -> "Tauon didn't respond. Check that Tauon is running, allow local network access on your firewall or VPN, and try again."
+    is java.net.ConnectException -> "Can't reach Tauon. Turn on remote control in Tauon, restart it, and check the address."
+    is java.net.UnknownHostException -> "Couldn't find that server address."
     is org.json.JSONException -> INVALID_TAUON_DATA
     is androidx.media3.common.ParserException,
     is androidx.media3.exoplayer.upstream.Loader.UnexpectedLoaderException -> UNREADABLE_AUDIO_FILE

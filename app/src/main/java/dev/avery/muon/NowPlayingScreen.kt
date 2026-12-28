@@ -801,13 +801,13 @@ private fun PlayerBar(dismiss: PlayerSheet?, dragHeight: Float, collapse: () -> 
                 modifier = Modifier.align(Alignment.CenterStart).minimumInteractiveComponentSize().size(40.dp)
                     .backdropBlur(BlurRadiusSpec.uniform(GlassControlBlur), CircleShape, enabled = true,
                         saturation = GLASS_CONTROL_SATURATION)
-                    .semantics { contentDescription = "Collapse the player" }) {
+                    .semantics { contentDescription = "Close Now Playing" }) {
                 Box(contentAlignment = Alignment.Center) { MuonIcon("collapse", Modifier.size(20.dp)) }
             }
         } else {
             FilledTonalIconButton(onClick = collapse,
                 modifier = Modifier.align(Alignment.CenterStart)
-                    .semantics { contentDescription = "Collapse the player" }) {
+                    .semantics { contentDescription = "Close Now Playing" }) {
                 MuonIcon("collapse", Modifier.size(20.dp))
             }
         }
@@ -874,7 +874,7 @@ private fun PlaybackNote(banner: PlaybackBannerState, canPlaySaved: Boolean, ret
             val info = banner.info
             val away = info.kind == PlaybackErrorKind.Network || info.kind == PlaybackErrorKind.CardOut
             NoteRow(errorIcon(info), info.title.removeSuffix("."), dashed = away, details = { details = info }) {
-                if (canPlaySaved) Button(onClick = playSaved) { Text("Play saved", maxLines = 1, softWrap = false) }
+                if (canPlaySaved) Button(onClick = playSaved) { Text("Play offline", maxLines = 1, softWrap = false) }
                 // An unreadable file fails again the same way.
                 else if (info.kind != PlaybackErrorKind.Unreadable && info.kind != PlaybackErrorKind.CardOut) TextButton(onClick = retry) { Text("Retry", maxLines = 1, softWrap = false) }
             }
@@ -1450,7 +1450,7 @@ private fun ButtonGroupScope.transportItems(p: PlaybackUi, player: MediaControll
         val mod = Modifier.animateWidth(press).then(sides)
             .backdropMember(glassGroup, CircleShape)
             .then(if (rim != null) Modifier.border(0.75.dp, rim, CircleShape) else Modifier)
-            .semantics { contentDescription = "Previous" }
+            .semantics { contentDescription = "Previous track" }
         // Fixed CircleShape under glass keeps pressed corners aligned with the backdrop clip.
         if (sideColors != null) FilledTonalIconButton(onClick = { player?.seekToPrevious() }, shape = CircleShape,
             colors = sideColors, enabled = p.previousOrRestart && player != null, interactionSource = press,
@@ -1459,7 +1459,7 @@ private fun ButtonGroupScope.transportItems(p: PlaybackUi, player: MediaControll
             enabled = p.previousOrRestart && player != null, interactionSource = press,
             modifier = mod) { MuonIcon("previous") }
     }, { menu ->
-        DropdownMenuItem(text = { Text("Previous") }, enabled = p.previousOrRestart && player != null,
+        DropdownMenuItem(text = { Text("Previous track") }, enabled = p.previousOrRestart && player != null,
             onClick = { menu.dismiss(); player?.seekToPrevious() })
     })
     customItem({

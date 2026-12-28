@@ -114,7 +114,7 @@ class NetworkRequestTest {
     @Test fun totalAndReadTimeoutsHaveTheSameRetryGuidance() {
         val total = friendlyError(InterruptedIOException("timeout"))
         assertEquals(friendlyError(java.net.SocketTimeoutException("read timed out")), total)
-        assertTrue(total.contains("retry"))
+        assertTrue(total.contains("try again"))
     }
 
     private enum class Mode { COMPLETE, DRIBBLE, STALL_HEADERS, STALL_BODY }

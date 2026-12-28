@@ -441,7 +441,7 @@ internal fun SavedEntry.coverUrl(): String? = when {
 }
 
 internal fun SavedEntry.title(): String = displaySong?.title?.takeIf { it.isNotBlank() }
-    ?: if (metadataTooLarge) "Saved song (metadata too large)" else "Unknown saved song"
+    ?: if (metadataTooLarge) "Song (details too large)" else "Unknown song"
 
 /** [SavedSource.token] and [SavedShelf.token] of a queued copy, for in-app UI only. */
 internal const val SAVED_SOURCE_EXTRA = "muon.saved.source"

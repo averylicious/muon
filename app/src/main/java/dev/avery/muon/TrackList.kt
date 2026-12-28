@@ -36,11 +36,11 @@ import androidx.compose.ui.unit.dp
 
 @Composable
 internal fun TrackList(tracks: List<TauonTrack>, endpoint: ServerEndpoint?, currentIndex: Int, ready: Boolean,
-    playing: () -> Boolean, emptyText: String, loading: Boolean = false, state: LazyListState = rememberLazyListState(),
+    playing: () -> Boolean, empty: Empty, loading: Boolean = false, state: LazyListState = rememberLazyListState(),
     sections: ((TauonTrack) -> String)? = null, barAbove: Dp = 0.dp, header: (LazyListScope.() -> Unit)? = null,
     actions: ((TauonTrack) -> Unit)? = null, play: (TauonTrack, Int) -> Unit) {
     if (tracks.isEmpty() && loading) PlaceholderRows()
-    else if (tracks.isEmpty()) EmptyMessageList(emptyText)
+    else if (tracks.isEmpty()) EmptyMessageList(empty)
     else {
         val keys = remember(tracks) { trackKeys(tracks) }
         // Only the real list takes [state]: a moment of loading or emptiness must not clamp a
@@ -231,7 +231,7 @@ private fun PlaceholderRows() {
  */
 internal fun trackSubtitle(artist: String, album: String, playable: Boolean): String =
     listOfNotNull(
-        if (playable) null else "Unavailable for direct streaming",
+        if (playable) null else "Can't stream",
         displayCredits(artist).ifBlank { null },
         if (playable) album.trim().ifBlank { null } else null,
     ).joinToString(" · ")

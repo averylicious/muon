@@ -10,7 +10,7 @@ Connect shows one step at a time on a panel at the bottom, over a big slowly tur
 - `connect-none`: `No server found` with `Scan again` and `Enter address`.
 - `connect-address`: `Server address` with the keyboard up, `Connect` (disabled while empty) and `Scan again`.
 - `connect-loading`: the address, `Loading playlists 3 / 4`, a progress bar and `Cancel`.
-- `connect-reconnecting`: `Reconnecting…`, `Not answering yet`, `Play saved songs` when there are any, and `Use another server`.
+- `connect-reconnecting`: `Reconnecting…`, `Not answering yet`, `Play offline songs` when there are any, and `Use another server`.
 - `connect-another`: `Another server` with `desc=Back to reconnecting`, the server list and an empty address field.
 
 ## How to get to it (user POV)

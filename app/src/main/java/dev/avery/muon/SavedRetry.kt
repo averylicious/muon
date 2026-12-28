@@ -8,11 +8,11 @@ import androidx.media3.exoplayer.offline.Download
 internal val SavedEntry.canRetry: Boolean get() = unfinishedSave || (ref.source == SavedSource.Download &&
     ((stoppedAfterRestart && !complete) || state == Download.STATE_FAILED))
 
-internal const val RETRY_NEEDS_TAUON = "Retry needs Tauon"
+internal const val RETRY_NEEDS_TAUON = "Connect to Tauon to retry"
 
-internal const val RETRY_LOADING = "Retry when your library finishes loading"
+internal const val RETRY_LOADING = "Wait for your library to finish loading"
 
-internal const val RETRY_CHANGED_ONE = "This song changed in Tauon, so it wasn't retried. Save it again from your library."
+internal const val RETRY_CHANGED_ONE = "This song changed in Tauon and wasn't retried. Download it again from your library."
 
 /**
  * Each entry's live song, in order, or null when it changed. Strict: it must be playable, under the same
@@ -34,7 +34,7 @@ internal fun savedRetryBlocker(connected: Boolean, libraryReady: Boolean): Strin
 /** Above the list once two or more copies can be retried; null otherwise. */
 internal fun retryBannerText(entries: List<SavedEntry>): String? {
     val count = entries.count { it.canRetry }
-    return if (count < 2) null else "$count saves didn't finish."
+    return if (count < 2) null else "$count downloads didn't finish."
 }
 
 /** Appended to the queued message; empty when nothing was skipped. */
@@ -43,4 +43,4 @@ internal fun retrySkippedText(changed: Int): String = if (changed <= 0) "" else
 
 /** When every copy asked for had changed, so nothing was queued. */
 internal fun retryChangedMessage(changed: Int): String = if (changed == 1) RETRY_CHANGED_ONE
-    else "$changed songs changed in Tauon, so they weren't retried. Save them again from your library."
+    else "$changed songs changed in Tauon and weren't retried. Download them again from your library."

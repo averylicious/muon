@@ -36,7 +36,7 @@ Each feature file has an H1, one paragraph on what the user sees (ending with th
 - [Search](./search.md): recent searches, browse shelves, typed search and results.
 - [Now Playing](./now-playing.md): mini player, the player, Lyrics, Up next and playback controls.
 - [Now Playing lab](./backdrop-lab.md): the sheet that tunes the moving Now Playing backdrop.
-- [Saved songs](./saved-songs.md): the Library over saved and cached songs only, its switch, filters and song menu.
+- [Offline songs](./saved-songs.md): the Library over downloads and cached songs only, its switch, filters and song menu.
 - [Settings](./settings.md): the theme, the folds, and what each holds.
 
 ## Not mapped yet

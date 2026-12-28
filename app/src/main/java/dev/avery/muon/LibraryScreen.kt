@@ -94,7 +94,9 @@ private fun LibraryHeader(subtitle: String?, expandedHeight: Float?, titled: Boo
 /** Whether the Library shows saved songs only, and the way to the other. */
 internal class SavedSwitch(val on: Boolean, val flip: () -> Unit)
 
-private const val SAVED_SWITCH_LABEL = "Saved songs"
+internal const val ADD_MUSIC = "Add music in Tauon, then pull down to refresh"
+
+private const val SAVED_SWITCH_LABEL = "Offline songs only"
 
 // For a window too short for the greeting, which holds [SavedLine].
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -279,7 +281,7 @@ private fun <T> OrderToggle(options: List<T>, current: T, label: (T) -> String, 
     val next = options[(at + 1) % options.size]
     FilledTonalButton(onClick = { choose(next) }, contentPadding = PaddingValues(start = 12.dp, end = 16.dp),
         modifier = Modifier.semantics {
-            contentDescription = "Order: ${label(current)}"
+            contentDescription = "Sort: ${label(current)}"
             onClick("Sort by ${label(next)}", null)
         }) {
         MuonIcon("sort", Modifier.size(20.dp))
@@ -306,7 +308,7 @@ internal fun <T> OrderButton(options: List<T>, current: T, label: (T) -> String,
             Spacer(Modifier.width(4.dp))
             MuonIcon("collapse", Modifier.size(18.dp))
         }
-        val described = modifier.semantics { contentDescription = "Order: ${label(current)}" }
+        val described = modifier.semantics { contentDescription = "Sort: ${label(current)}" }
         FilledTonalButton(onClick = { open = true }, modifier = described, shape = shape,
             contentPadding = PaddingValues(start = 16.dp, end = 12.dp), content = order)
         DropdownMenuPopup(expanded = open, onDismissRequest = { open = false }) {
@@ -339,7 +341,7 @@ internal fun PlaylistsView(playlists: List<TauonPlaylist>, loading: Boolean, sta
     endpoint: ServerEndpoint?, canPlay: Boolean, play: (TauonPlaylist, List<TauonTrack>) -> Unit, open: (String) -> Unit) {
     val listed = playlists.filter { it.count > 0 }
     if (listed.isEmpty()) EmptyMessageList(
-        if (loading) "Loading playlists…" else "No playlists yet. Add one in Tauon, then refresh.")
+        if (loading) Empty("Loading playlists…") else Empty("No playlists yet", "queue", "Add one in Tauon, then pull down to refresh"))
     else BoxWithConstraints(Modifier.fillMaxSize()) {
         val columns = playlistColumns(maxWidth.value - 2 * PLAYLIST_TILE_INSET.value, LocalDensity.current.fontScale)
         LazyColumn(Modifier.fillMaxSize().scrollIndicator(rememberScrollIndicator(state),
@@ -395,7 +397,7 @@ private fun PlaylistTile(playlist: TauonPlaylist, songs: List<TauonTrack>, endpo
 internal fun ArtistsView(artists: List<LibraryArtist>?, loading: Boolean, state: LazyListState, order: ArtistOrder,
     endpoint: ServerEndpoint? = null, open: (LibraryArtist) -> Unit) {
     if (artists.isNullOrEmpty()) EmptyMessageList(
-        if (loading || artists == null) "Loading artists…" else "No artists yet. Add music in Tauon, then refresh.")
+        if (loading || artists == null) Empty("Loading artists…") else Empty("No artists yet", "artist", ADD_MUSIC))
     else ArtistTiles(artists, { it.key }, { it.name }, { it.tracks.size }, state, podium = order == ArtistOrder.MostSongs, byLetter = order == ArtistOrder.Name,
         picture = { artist, side, mask -> ArtistAvatar(artist, side, endpoint, sharedPicture(artistPictureKey(artist.key)), mask.shape, covers = 1, mask) },
         open = open)

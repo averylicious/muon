@@ -38,7 +38,7 @@ class TauonApiProjectionTest {
         for(list in listOf(over,unicode,exact.copy(id="1".repeat(PLAYLIST_LABEL_BYTES+1),name=""))) {
             Response(payload(list)).use {server ->
                 val failure=assertThrows(LibraryResourceLimit::class.java) {runBlocking {server.api.playlists()}}
-                assertTrue(friendlyError(failure).contains("16 KiB"));assertTrue(friendlyError(failure).length<512)
+                assertTrue(friendlyError(failure).contains("too long for Muon"));assertTrue(friendlyError(failure).length<512)
             }
         }
     }

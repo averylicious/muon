@@ -18,7 +18,7 @@ import kotlinx.coroutines.withContext
 
 /** Every file in `assets/licenses/`, in the order shown. */
 internal enum class LicenseFile(val title: String, val covers: String, val file: String, private val wrapped: Boolean = true) {
-    Notices("Third-party notices", "Who made what Muon is built on", "THIRD-PARTY-NOTICES.txt", wrapped = false),
+    Notices("Third-party notices", "Libraries and credits", "THIRD-PARTY-NOTICES.txt", wrapped = false),
     Muon("MIT License", "Muon", "Muon-MIT.txt"),
     Apache("Apache License 2.0", "AndroidX, OkHttp, Guava, Kotlin and an icon", "Apache-2.0.txt"),
     Font("SIL Open Font License 1.1", "Google Sans Flex", "GoogleSansFlex-OFL.txt"),

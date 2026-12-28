@@ -278,7 +278,7 @@ private fun SavedArtistPicture(artist: SavedGroup, side: Dp, shape: Shape, mask:
 private fun SavedGroupPage(group: SavedGroup?, artist: Boolean, ready: Boolean, fromSearch: Boolean, back: () -> Unit, playAll: (shuffle: Boolean) -> Unit,
     row: @Composable LazyItemScope.(SavedEntry, Int) -> Unit) {
     val playable = ready && group?.playable == true
-    val count = group?.let { "${artistSongCount(it.copies.size)} saved" }
+    val count = group?.let { "${artistSongCount(it.copies.size)} offline" }
     val buttons: @Composable (PaddingValues) -> Unit = { PlayAllButtons(playable, playAll, padding = it) }
     val copies: LazyListScope.() -> Unit = {
         itemsIndexed(group?.copies.orEmpty(), key = { _, it -> it.ref.handle }, contentType = { _, _ -> "saved" }) { i, it -> row(it, i) }

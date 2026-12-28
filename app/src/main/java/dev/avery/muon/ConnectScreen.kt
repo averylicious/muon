@@ -174,21 +174,21 @@ internal fun ConnectScreen(model: LibraryModel, art: GroundArt, sideways: Boolea
                 modifier = Modifier.padding(bottom = 4.dp).offset(x = (-12).dp)
                     .semantics { contentDescription = "Back to reconnecting" }) { MuonIcon("back") }
             when (shown) {
-                ConnectStep.Reconnecting -> Title("Reconnecting…", "Saved songs play meanwhile.".takeIf { downloaded > 0 })
-                ConnectStep.AnotherServer -> Title("Another server", "Pick one on this network, or type its address.")
+                ConnectStep.Reconnecting -> Title("Reconnecting…", "Offline songs still play.".takeIf { downloaded > 0 })
+                ConnectStep.AnotherServer -> Title("Another server", null)
                 else -> Title("Bring your\nlibrary along.", "Stream Tauon on your local network.")
             }
         }) {
             when (storage) {
                 StorageAvailability.Ready -> Unit
-                StorageAvailability.Failed -> Note("Couldn't open saved songs. Files are safe; restart Muon to retry.")
-                StorageAvailability.Opening -> Note("Opening saved songs…")
+                StorageAvailability.Failed -> Note("Couldn't open offline songs. Files are safe; restart Muon to try again.")
+                StorageAvailability.Opening -> Note("Loading offline songs…")
             }
             if (!shown.waiting) model.error?.let { ErrorCard(it, modifier = Modifier) }
             when (shown) {
                 ConnectStep.Reconnecting -> {
                     Status(model.address.removePrefix("http://"), model.progress,
-                        "On a VPN? Allow LAN access".takeIf { model.progress == NOT_ANSWERING }) { ConnectLoader() }
+                        "Using a VPN? Allow local network access".takeIf { model.progress == NOT_ANSWERING }) { ConnectLoader() }
                     if (downloaded > 0) PlaySavedButton(saved, downloaded, ::playSaved)
                     TextButton(onClick = {
                         autoTried = true // The only server found may be the one being left.
@@ -221,7 +221,7 @@ internal fun ConnectScreen(model: LibraryModel, art: GroundArt, sideways: Boolea
                     TextButton(onClick = { typing = true }, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Enter address") }
                 }
                 ConnectStep.NotFound -> {
-                    Status("No server found", "Check Tauon's remote control or enter its address.") { MuonIcon("info", Modifier.size(32.dp)) }
+                    Status("No server found", "Make sure Tauon's remote control is on, or enter its address.") { MuonIcon("info", Modifier.size(32.dp)) }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilledTonalButton(onClick = ::rescan, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text("Scan again") }
                         FilledTonalButton(onClick = { typing = true }, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text("Enter address") }
@@ -236,15 +236,15 @@ internal fun ConnectScreen(model: LibraryModel, art: GroundArt, sideways: Boolea
                     AddressForm(model, focused = false)
                 }
             }
-            if (!shown.waiting && downloaded > 0) GroupRow(groupShape(0, 1), onClick = ::playSaved, enabled = true, label = "Open saved songs") {
+            if (!shown.waiting && downloaded > 0) GroupRow(groupShape(0, 1), onClick = ::playSaved, enabled = true, label = "Open offline songs") {
                 Column(Modifier.weight(1f)) {
-                    Text("Saved songs", style = MaterialTheme.typography.titleMedium)
+                    Text("Offline songs", style = MaterialTheme.typography.titleMedium)
                     Text(savedCount(downloaded), style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Text("Open", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             }
-            if (shown != ConnectStep.Reconnecting) Text("Tauon's API has no login or encryption. Only connect on a network you trust.",
+            if (shown != ConnectStep.Reconnecting) Text("Tauon has no login or encryption. Only connect on a network you trust.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 6.dp))
         }
@@ -361,7 +361,7 @@ private fun ServerRows(servers: List<DiscoveredServer>, searching: Boolean, choo
                     modifier = Modifier.padding(start = 16.dp))
             } else Column {
                 Text("Scan again", style = MaterialTheme.typography.titleMedium, color = colors.primary)
-                if (servers.isEmpty()) Text("No server found. Check Tauon's remote control.",
+                if (servers.isEmpty()) Text("No server found. Make sure Tauon's remote control is on.",
                     style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
             }
         }
@@ -383,7 +383,7 @@ private fun PlaySavedButton(saved: SavedLibraryState, copies: Long, play: () -> 
             covers.forEach { Artwork(it, Modifier.size(40.dp).border(2.dp, colors.primary, COVER_SHAPE).padding(2.dp).clip(COVER_SHAPE)) }
         }
         Column(Modifier.weight(1f)) {
-            Text("Play saved songs", style = MaterialTheme.typography.titleMedium)
+            Text("Play offline songs", style = MaterialTheme.typography.titleMedium)
             Text(savedCount(copies), style = MaterialTheme.typography.bodySmall)
         }
         MuonIcon("play")

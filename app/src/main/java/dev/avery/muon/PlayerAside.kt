@@ -98,7 +98,7 @@ internal fun CoverAside(menu: PlayerMenu?, open: Boolean, close: () -> Unit, mod
             val actions = listOfNotNull(
                 MenuAction("play-next", "Play again next") { menu.queue(true) },
                 MenuAction("add-queue", "Add to queue") { menu.queue(false) },
-                if (menu.canSave) MenuAction("download", "Save a copy", formatBytes(downloadEstimate(listOf(menu.track))), run = menu.save) else null)
+                if (menu.canSave) MenuAction("download", "Download", formatBytes(downloadEstimate(listOf(menu.track))), run = menu.save) else null)
             // Three rows fill what is left under the cover.
             val row = (maxHeight - small - ASIDE_GAP - GROUP_GAP * 2) / 3
             Column(Modifier.align(Alignment.TopCenter).leaving(!open).padding(top = small + ASIDE_GAP)) {

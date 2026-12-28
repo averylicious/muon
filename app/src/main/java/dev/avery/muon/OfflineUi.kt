@@ -46,7 +46,7 @@ internal fun SavingPill(visible: Boolean, batch: ActiveSaveBatch?, modifier: Mod
         Surface(shape = RoundedCornerShape(50), color = colors.inverseSurface, contentColor = colors.inverseOnSurface,
             shadowElevation = 6.dp) {
             Row(Modifier.heightIn(min = 48.dp).padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                // Indeterminate until the first song settles so "Saving 0 of N" doesn't sit on an empty track.
+                // Indeterminate until the first song settles so "Downloading 0 of N" doesn't sit on an empty track.
                 if ((batch?.doneCount ?: 0) > 0) CircularWavyProgressIndicator(
                     progress = { share }, modifier = Modifier.size(24.dp), color = colors.inverseOnSurface,
                     trackColor = track, stroke = stroke, trackStroke = stroke, gapSize = 2.dp, wavelength = 10.dp, waveSpeed = 0.dp)
@@ -54,7 +54,7 @@ internal fun SavingPill(visible: Boolean, batch: ActiveSaveBatch?, modifier: Mod
                     modifier = Modifier.size(24.dp), color = colors.inverseOnSurface,
                     trackColor = track, stroke = stroke, trackStroke = stroke, gapSize = 2.dp, wavelength = 10.dp)
                 Spacer(Modifier.width(10.dp))
-                Text(batch?.let { "Saving ${it.doneCount} of ${it.totalCount}" } ?: "Saving",
+                Text(batch?.let { "Downloading ${it.doneCount} of ${it.totalCount}" } ?: "Downloading",
                     style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 TextButton(onClick = view, colors = ButtonDefaults.textButtonColors(contentColor = colors.inversePrimary)) {
                     Text("View")

@@ -161,7 +161,7 @@ internal fun PlayerPanel(p: PlaybackUi, position: () -> Long, revision: () -> In
                     SeekControls(item.mediaId, position, p.duration, p.seekable, p.buffering, player, { p.moving }, SeekLook.Panel,
                         SliderDefaults.colors(inactiveTrackColor = panelTonal()))
                 }
-                PanelButton(PanelPart.Previous, "previous", "Previous", p.previousOrRestart && player != null) { player?.seekToPrevious() }
+                PanelButton(PanelPart.Previous, "previous", "Previous track", p.previousOrRestart && player != null) { player?.seekToPrevious() }
                 PanelPlay(p, position, player, move)
                 PanelButton(PanelPart.Next, "next", "Next track", p.next && player != null) { player?.seekToNextMediaItem() }
                 PanelToggle(PanelPart.Lyrics, "lyrics", "Lyrics", !state.slim && state.view == PanelView.Lyrics) { state.toggle(PanelView.Lyrics) }
@@ -272,7 +272,7 @@ private fun PanelHandle(state: PlayerPanelState, modifier: Modifier) {
         .clickable(interactionSource = null, indication = null, onClickLabel = if (state.slim) "Widen" else "Narrow") { state.toggleSlim() }
         .draggable(rememberDraggableState { state.pull(it * narrower / density) }, Orientation.Horizontal, interactionSource = source,
             onDragStarted = { state.hold() }, onDragStopped = { state.letGo(it * narrower / density) })
-        .semantics { contentDescription = if (state.slim) "Widen the player" else "Narrow the player" }, contentAlignment = Alignment.Center) {
+        .semantics { contentDescription = if (state.slim) "Expand player panel" else "Collapse player panel" }, contentAlignment = Alignment.Center) {
         // The box around it is what is touched.
         CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) { VerticalDragHandle(interactionSource = source) }
     }

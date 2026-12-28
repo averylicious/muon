@@ -187,7 +187,7 @@ private fun SearchBrowse(artists: List<LibraryArtist>, albums: List<LibraryAlbum
     recent: List<String>, again: (String) -> Unit, clearRecent: () -> Unit, top: Dp = 0.dp, shortcuts: List<SearchShortcut> = emptyList(), note: (@Composable () -> Unit)? = null) {
     if (artists.isEmpty() && albums.isEmpty() && recent.isEmpty() && shortcuts.isEmpty() && note == null) {
         Box(modifier.padding(bottom = LocalUnderBars.current).padding(32.dp), contentAlignment = Alignment.Center) {
-            Text("Your collection, one search away.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Your library, one search away.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         return
     }

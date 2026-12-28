@@ -11,7 +11,7 @@ internal const val TRACK_METADATA_MAX_BYTES = 16 * 1024
  */
 internal fun requireTrackMetadataBudget(track: TauonTrack) {
     fun tooLarge(): Nothing = throw IOException(
-        "Track ${track.id} metadata is too large for Muon (16 KiB limit). Check its tags, then retry.")
+        "A song's tags in Tauon are too large for Muon to load (track ${track.id}).")
     // Keeps encoding itself small even when a wire-capped field is huge.
     var remaining = TRACK_METADATA_MAX_BYTES
     for (field in listOf(track.title, track.artist, track.album, track.albumArtist, track.trackNumber)) {

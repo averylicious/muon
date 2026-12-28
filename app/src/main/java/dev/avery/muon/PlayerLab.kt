@@ -73,10 +73,10 @@ internal fun playerLayoutLabel(choice: PlayerLayout) = when (choice) {
 }
 
 internal fun closedLyricsLabel(choice: ClosedLyrics) = when (choice) {
-    ClosedLyrics.Tap -> "Both"
-    ClosedLyrics.Tray -> "Tray"
+    ClosedLyrics.Tap -> "Tap cover"
+    ClosedLyrics.Tray -> "Bottom"
     ClosedLyrics.Cover -> "Cover"
-    ClosedLyrics.Off -> "Hidden"
+    ClosedLyrics.Off -> "Off"
 }
 
 internal fun openLayoutLabel(choice: OpenLayout) = when (choice) {
@@ -87,10 +87,10 @@ internal fun openLayoutLabel(choice: OpenLayout) = when (choice) {
 
 internal fun lyricsLookLabel(choice: LyricsLook) = when (choice) {
     LyricsLook.Blur -> "Blur"
-    LyricsLook.Spotlight -> "Spotlight"
+    LyricsLook.Spotlight -> "Old spotlight"
     LyricsLook.Sing -> "Sing"
-    LyricsLook.Stage -> "Stage"
-    LyricsLook.Wheel -> "Wheel"
+    LyricsLook.Stage -> "Spotlight"
+    LyricsLook.Wheel -> "Roller"
 }
 
 internal fun coverSwipeLabel(choice: CoverSwipe) = when (choice) {

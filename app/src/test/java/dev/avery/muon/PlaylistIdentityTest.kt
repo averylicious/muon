@@ -31,7 +31,7 @@ class PlaylistIdentityTest {
                 val failure = assertThrows(IllegalArgumentException::class.java) {
                     runBlocking { server.api.playlists() }
                 }
-                assertTrue(failure.message.orEmpty().contains("duplicate playlist identifiers"))
+                assertTrue(failure.message.orEmpty().contains("duplicate playlist IDs"))
                 assertEquals("GET /api1/playlists HTTP/1.1", server.requestLine)
             }
         }

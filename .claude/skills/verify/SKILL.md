@@ -101,5 +101,5 @@ The user's own phone, server and library are the only copy. You can't start a se
 
 - Drive only while the user expects you to. If doctor shows another app focused, launching Muon covers it. Say so first.
 - Read-only journeys need no undo. Anything that changes the user's data needs an undo plan before you start, and the feature files say which steps change data.
-- Never tap **Disconnect** in Settings. It forgets the server and stops playback. Never **Clear** downloads or the played-song cache.
+- Never tap **Disconnect** in Settings. It forgets the server and stops playback. Never tap **Clear cache** or **Clear data**.
 - Muon's recent searches, play modes and queue belong to the user. The feature files say which steps change them.

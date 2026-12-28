@@ -37,7 +37,7 @@ class LibraryLoadTest {
     }
 
     @Test fun theNoteSaysHowManyOfHowMany() {
-        assertEquals("1 of 12 playlists didn't load. Retry to try again.", partialLoadMessage(1, 12))
+        assertEquals("1 of 12 playlists didn't load.", partialLoadMessage(1, 12))
     }
     @Test fun uniqueProjectionKeepsFirstObjectAndOrderAcrossEmptyDuplicatesAndLaterRefresh() {
         val first = song(7).single()

@@ -24,13 +24,13 @@ class TrackSubtitleTest {
     }
 
     @Test fun anUnstreamableTrackSaysSoAndKeepsItsArtist() {
-        assertEquals("Unavailable for direct streaming · Ahrix",
+        assertEquals("Can't stream · Ahrix",
             trackSubtitle("Ahrix", "Nova", playable = false))
     }
 
     /** With no artist either, the reason stands alone rather than trailing a separator. */
     @Test fun anUnstreamableUntaggedTrackStillExplainsItself() {
-        assertEquals("Unavailable for direct streaming", trackSubtitle("", "", playable = false))
-        assertEquals("Unavailable for direct streaming", trackSubtitle(" ", "Nova", playable = false))
+        assertEquals("Can't stream", trackSubtitle("", "", playable = false))
+        assertEquals("Can't stream", trackSubtitle(" ", "Nova", playable = false))
     }
 }

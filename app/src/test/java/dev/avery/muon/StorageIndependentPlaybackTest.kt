@@ -23,7 +23,7 @@ class StorageIndependentPlaybackTest {
         var network = 0
         val reader = OfflineDataSource(live = DataSource.Factory { network++; ByteArrayDataSource(byteArrayOf(2, 5, 8)) }) {
             routes++
-            throw IOException("Saved storage unavailable")
+            throw IOException("Offline storage unavailable")
         }
         try {
             assertEquals(3L, reader.open(DataSpec.Builder().setUri("http://127.0.0.1/fixture").build()))
@@ -61,11 +61,11 @@ class StorageIndependentPlaybackTest {
         assertFalse(folder.exists())
 
         OfflineStore.add(app, ServerEndpoint.parse("http://127.0.0.1:7814"), emptyList())
-        assertTrue(ShadowToast.getTextOfLatestToast().orEmpty().contains("Saved storage"))
+        assertTrue(ShadowToast.getTextOfLatestToast().orEmpty().contains("Offline storage"))
         OfflineStore.removeSaved(app, requireNotNull(SavedRef.download(SavedShelf.Phone, "saved/1", "saved/1")))
-        assertTrue(ShadowToast.getTextOfLatestToast().orEmpty().contains("Saved storage"))
+        assertTrue(ShadowToast.getTextOfLatestToast().orEmpty().contains("Offline storage"))
         OfflineStore.removeAll(app)
-        assertTrue(ShadowToast.getTextOfLatestToast().orEmpty().contains("Saved storage"))
+        assertTrue(ShadowToast.getTextOfLatestToast().orEmpty().contains("Offline storage"))
         OfflineStore.setCacheLimit(app, 123)
         OfflineStore.clearPlayed(app)
         OfflineStore.setStoreOnCard(app, true)

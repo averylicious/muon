@@ -34,15 +34,15 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
 
-private const val CARD_SAVE_UNAVAILABLE = "SD card unavailable. Nothing was saved."
+private const val CARD_SAVE_UNAVAILABLE = "SD card isn't connected. Nothing was downloaded."
 private const val CARD_UNREADABLE = "SD card unavailable or unreadable. Check the card and try again."
-private const val PHONE_UNREADABLE = "Saved songs couldn't be read. Try again or restart Muon."
-private const val NOT_SOLE_OWNER = "Muon can't tell that copy's bytes belong to it alone, so it was kept."
-private const val BULK_REMOVAL_UNREADABLE = "Couldn't check all saved songs. Check storage and retry."
+private const val PHONE_UNREADABLE = "Offline songs couldn't be read. Try again or restart Muon."
+private const val NOT_SOLE_OWNER = "Couldn't safely delete this file, so it was kept."
+private const val BULK_REMOVAL_UNREADABLE = "Couldn't check all offline songs. Check storage and try again."
 
 /** [title] is the first song's. */
 internal fun saveQueuedMessage(count: Int, title: String): String =
-    if (count == 1) "Saving “${title.ifBlank { "Untitled" }}”" else "Saving $count songs"
+    if (count == 1) "Downloading “${title.ifBlank { "Untitled" }}”" else "Downloading $count songs"
 
 /** Something saving has to say, with at most one of the two to offer. */
 internal class StoreNotice(val text: String, val undo: (() -> Unit)?, val toSettings: Boolean, val replaces: Boolean)
@@ -80,18 +80,18 @@ internal class StorageInitialization<P : Any, T : Any>(
 
     fun unavailable(): IOException = IOException(
         if (state.value == StorageAvailability.Failed) {
-            "Saved storage couldn't open. Existing copies were kept; fully restart Muon before retrying."
+            "Couldn't open offline storage. Your files are safe; restart Muon to try again."
         } else {
-            "Saved storage is still opening. Wait until it is ready before trying again."
+            "Offline storage is still loading. Try again in a moment."
         },
     )
 }
 
 /** [more] is one or more sentences, with a space before them. */
 internal fun saveResultMessage(queued: Int, alreadySaved: Int, title: String, more: String = ""): String = when {
-    queued == 0 -> if (alreadySaved == 1) "That song is already saved.$more" else "Those songs are already saved.$more"
+    queued == 0 -> if (alreadySaved == 1) "That song is already downloaded.$more" else "Those songs are already downloaded.$more"
     alreadySaved == 0 -> saveQueuedMessage(queued, title) + if (more.isEmpty()) "" else ".$more"
-    else -> saveQueuedMessage(queued, title) + ". $alreadySaved ${if (alreadySaved == 1) "was" else "were"} already saved.$more"
+    else -> saveQueuedMessage(queued, title) + ". $alreadySaved already downloaded.$more"
 }
 
 private val ACTIVE_OR_COMPLETE_DOWNLOAD_STATES = intArrayOf(
@@ -189,7 +189,7 @@ internal object OfflineStore {
 
     /** UI commands are known refusals while startup is pending/failed, never uncaught callbacks. */
     internal fun commandStore(context: Context): Store? = current() ?: run {
-        notice(context, initialization.unavailable().message ?: "Saved storage unavailable")
+        notice(context, initialization.unavailable().message ?: "Offline storage unavailable")
         null
     }
 
@@ -342,7 +342,7 @@ internal object OfflineStore {
         SaveBatches.clear(batch)
         // Asked of both stores: each name is new, and the choice between them may have changed since.
         for (shelf in store.shelves) for (id in batch.requestIds - batch.settled) shelf.manager.removeDownload(id)
-        notice(context, if (batch.doneCount == 0) "Stopped saving." else "Stopped saving. Finished songs are kept.", replaces = true)
+        notice(context, if (batch.doneCount == 0) "Stopped downloading." else "Stopped downloading. Finished songs were kept.", replaces = true)
     }
 
     /**
@@ -427,7 +427,7 @@ internal object OfflineStore {
                         SavedRemoval.Sent -> store.playedExtras?.forget(ref.key)
                         SavedRemoval.Unavailable -> report(PHONE_UNREADABLE)
                         SavedRemoval.NotOwned -> report(NOT_SOLE_OWNER)
-                        SavedRemoval.Failed -> report("Muon couldn't remove that saved song. Restart Muon before retrying.")
+                        SavedRemoval.Failed -> report("Couldn't delete that song. Restart Muon and try again.")
                     }
                     continue
                 }
@@ -479,16 +479,15 @@ internal object OfflineStore {
                     sent += ids.size
                 }
                 if (sent > 0) {
-                    val removing = if (sent == 1) "Removing 1 saved song." else "Removing $sent saved songs."
+                    val removing = if (sent == 1) "Deleting 1 download." else "Deleting $sent downloads."
                     notice(app, removing + if (unreadable > 0) " $BULK_REMOVAL_UNREADABLE" else "")
                 } else if (unreadable > 0) {
                     notice(app, BULK_REMOVAL_UNREADABLE)
                 }
                 if (!store.phone.available()) notice(app, PHONE_UNREADABLE)
                 else if (store.card?.available() == false)
-                    notice(app, "The SD card isn't available, so its saved songs weren't removed.")
-                if (kept > 0) notice(app, "$kept saved ${if (kept == 1) "song was" else "songs were"} kept: " +
-                    "Muon can't safely remove them in their current state.")
+                    notice(app, "SD card isn't connected, so downloads on it weren't deleted.")
+                if (kept > 0) notice(app, "$kept ${if (kept == 1) "download was" else "downloads were"} kept because Muon can't safely delete ${if (kept == 1) "it" else "them"} right now.")
             }
         }
     }
@@ -512,7 +511,7 @@ internal object OfflineStore {
                     runCatching { DownloadService.start(app, shelf.service) }
                     for (id in ids) shelf.manager.removeDownload(id)
                 }
-                if (kept > 0) notice(app, "Some unfinished saves were kept.")
+                if (kept > 0) notice(app, "Some unfinished downloads were kept.")
             }
         }
     }

@@ -97,7 +97,7 @@ class SavedLibraryModelTest {
         val first = saved().single()
         assertNull(first.song)
         assertTrue(first.complete)
-        assertEquals("Unknown saved song", first.title())
+        assertEquals("Unknown song", first.title())
         assertNull(first.mediaItem().mediaMetadata.artist)
         val handle = first.ref.handle
         model.disconnect()
@@ -152,8 +152,8 @@ class SavedLibraryModelTest {
             model.address = "http://127.0.0.1:${socket.localPort}"
             model.connect()
             pumpUntil { !model.busy && model.offline }
-            assertTrue(model.error.orEmpty().contains("16 KiB"))
-            assertTrue(model.error.orEmpty().contains("saved songs still play"))
+            assertTrue(model.error.orEmpty().contains("too long for Muon"))
+            assertTrue(model.error.orEmpty().contains("offline songs still play"))
             assertEquals(1, saved().size)
             assertTrue(saved().single().complete)
             assertTrue(model.allTracks.isEmpty())
@@ -200,7 +200,7 @@ class SavedLibraryModelTest {
         index.putDownload(Download(request, Download.STATE_COMPLETED, 1, 1, bytes.size.toLong(), 0, 0))
         model.listenOffline(); pumpUntil { !model.busy && model.offline }
         val shown = filterAndSortSaved(saved(), null, SongOrder.Title)
-        assertEquals(listOf("Known", "Unknown saved song"), shown.map { it.title() })
+        assertEquals(listOf("Known", "Unknown song"), shown.map { it.title() })
         val plan = requireNotNull(prepareSavedQueue(shown, shown[1].ref))
         assertEquals(shown.map { it.ref.handle }, plan.items.map { it.mediaId })
         assertEquals(1, plan.startIndex)

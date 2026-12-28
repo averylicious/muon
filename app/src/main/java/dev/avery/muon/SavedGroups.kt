@@ -44,4 +44,4 @@ internal fun offlineView(chosen: LibraryView): LibraryView = if (chosen in OFFLI
 
 /** [away] while Tauon can't be reached. Without the card, whose songs aren't counted, it says where these are. */
 internal fun savedSubtitle(count: Int, away: Boolean, cardOut: Boolean): String =
-    (if (away) "Offline · " else "") + artistSongCount(count) + if (cardOut) " on this phone" else " saved"
+    (if (away) "Offline · " else "") + artistSongCount(count) + if (cardOut) " on this phone" else if (away) "" else " offline"

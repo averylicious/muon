@@ -62,7 +62,7 @@ internal fun OfflineNoteRow(note: OfflineNote, modifier: Modifier = Modifier) {
                     Row(Modifier.background(colors.surfaceContainerHigh, RoundedCornerShape(topStart = 24.dp, bottomStart = 24.dp, topEnd = 8.dp, bottomEnd = 8.dp))
                         .heightIn(min = 48.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                         CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                        Text("Asking Tauon…", style = MaterialTheme.typography.titleSmall, maxLines = 1, modifier = Modifier.padding(start = 10.dp).announced())
+                        Text("Reconnecting…", style = MaterialTheme.typography.titleSmall, maxLines = 1, modifier = Modifier.padding(start = 10.dp).announced())
                     }
                     Button(onClick = shown.act, modifier = Modifier.heightIn(min = 48.dp), contentPadding = PaddingValues(start = 16.dp, end = 18.dp),
                         shape = RoundedCornerShape(topStart = 8.dp, bottomStart = 8.dp, topEnd = 24.dp, bottomEnd = 24.dp)) { Text("Stop", maxLines = 1, softWrap = false) }

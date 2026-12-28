@@ -22,11 +22,11 @@ class ServerEndpoint private constructor(val origin: String) : CoverSource {
         fun parse(input: String): ServerEndpoint {
             val text = input.trim().let { if ("://" in it) it else "http://$it" }
             val uri = URI(text)
-            require(uri.scheme in listOf("http", "https")) { "Use an http or https LAN address" }
+            require(uri.scheme in listOf("http", "https")) { "Use an http:// or https:// local network address" }
             require(uri.rawUserInfo == null && uri.rawQuery == null && uri.rawFragment == null &&
                 uri.path.orEmpty() in listOf("", "/")) { "Enter only a server address and port" }
             val host = requireNotNull(uri.host) { "Invalid server address" }.removeSurrounding("[", "]")
-            require('%' !in host) { "Scoped IPv6 addresses are not supported yet" }
+            require('%' !in host) { "IPv6 addresses with % aren't supported" }
             val local = if (':' in host) {
                 val bytes = InetAddress.getByName(host).address
                 bytes.size == 16 && ((bytes[0].toInt() and 0xfe) == 0xfc ||
@@ -34,14 +34,14 @@ class ServerEndpoint private constructor(val origin: String) : CoverSource {
             } else {
                 val parts = host.split('.')
                 require(parts.size == 4 && parts.all(IPV4_OCTET::matches)) {
-                    "Enter a numeric private LAN address (for example 192.168.1.10)"
+                    "Enter a local IP address (for example, 192.168.1.10)"
                 }
                 val b = parts.map { it.toInt() }
-                require(b.all { it in 0..255 }) { "Invalid IPv4 address" }
+                require(b.all { it in 0..255 }) { "Invalid IP address" }
                 b[0] == 10 || b[0] == 127 || (b[0] == 192 && b[1] == 168) ||
                     (b[0] == 172 && b[1] in 16..31)
             }
-            require(local) { "Trusted LAN only: public and VPN addresses are not enabled" }
+            require(local) { "Local network only: public and VPN addresses aren't allowed" }
             val port = if (uri.port == -1) 7814 else uri.port
             require(port in 1..65535) { "Invalid port" }
             val authority = if (':' in host) "[$host]" else host

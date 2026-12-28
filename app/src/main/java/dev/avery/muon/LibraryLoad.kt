@@ -21,7 +21,7 @@ internal fun combineLoad(lists: List<TauonPlaylist>, loaded: Map<String, List<Ta
 }
 
 internal fun partialLoadMessage(failed: Int, total: Int): String =
-    "$failed of $total ${if (total == 1) "playlist" else "playlists"} didn't load. Retry to try again."
+    "$failed of $total ${if (total == 1) "playlist" else "playlists"} didn't load."
 
 /**
  * The first occurrence in [order] wins. Pass it explicitly for a state map, whose own order can be stale

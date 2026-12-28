@@ -79,29 +79,29 @@ class SavedRetryAndProgressTest {
         val listed = deduplicateSavedEntries(listOf(cached, interrupted)).single()
         assertEquals("The cached copy still plays", cached.ref, listed.ref)
         assertTrue(listed.complete && listed.canRetry)
-        assertEquals("Save didn't finish", listed.statusText(null))
+        assertEquals("Download didn't finish", listed.statusText(null))
         assertFalse("Being saved again", deduplicateSavedEntries(listOf(cached, interrupted, saving)).single().canRetry)
         assertFalse("Saved since", deduplicateSavedEntries(listOf(cached, interrupted, finished)).single().canRetry)
     }
 
     @Test fun blockersNameWhatRetryWaitsFor() {
-        assertEquals("Retry needs Tauon", savedRetryBlocker(connected = false, libraryReady = true))
-        assertEquals("Retry when your library finishes loading", savedRetryBlocker(connected = true, libraryReady = false))
+        assertEquals("Connect to Tauon to retry", savedRetryBlocker(connected = false, libraryReady = true))
+        assertEquals("Wait for your library to finish loading", savedRetryBlocker(connected = true, libraryReady = false))
         assertNull(savedRetryBlocker(connected = true, libraryReady = true))
     }
 
     @Test fun statusLinesStayShort() {
         assertEquals("Interrupted", entry(state = Download.STATE_STOPPED, stopped = true).statusText(null))
-        assertEquals("Saving failed", entry(state = Download.STATE_FAILED).statusText(null))
-        assertEquals("Waiting to save", entry(state = Download.STATE_QUEUED).statusText(null))
+        assertEquals("Download failed", entry(state = Download.STATE_FAILED).statusText(null))
+        assertEquals("Waiting to download", entry(state = Download.STATE_QUEUED).statusText(null))
         val downloading = entry(state = Download.STATE_DOWNLOADING)
-        assertEquals("Saving · 42%", downloading.statusText(null, ActiveDownloadProgress(42f, 1)))
-        assertEquals("Saving · 2.1 MB", downloading.statusText(null, ActiveDownloadProgress(-1f, 2_100_000)))
-        assertEquals("Saving…", downloading.statusText(null, ActiveDownloadProgress(-1f, 0)))
-        assertEquals("Saving…", downloading.statusText(null))
-        assertEquals("The manager is ahead of the listed state", "Saving · 5%",
+        assertEquals("Downloading · 42%", downloading.statusText(null, ActiveDownloadProgress(42f, 1)))
+        assertEquals("Downloading · 2.1 MB", downloading.statusText(null, ActiveDownloadProgress(-1f, 2_100_000)))
+        assertEquals("Downloading…", downloading.statusText(null, ActiveDownloadProgress(-1f, 0)))
+        assertEquals("Downloading…", downloading.statusText(null))
+        assertEquals("The manager is ahead of the listed state", "Downloading · 5%",
             entry(state = Download.STATE_QUEUED).statusText(null, ActiveDownloadProgress(5f, 1)))
-        assertEquals("Kept after restart",
+        assertNull("Whole again after a restart, it needs no word",
             entry(state = Download.STATE_STOPPED, stopped = true, coverage = SavedCoverage.Full).statusText(null))
     }
 
@@ -118,20 +118,20 @@ class SavedRetryAndProgressTest {
     @Test fun bannerNeedsTwoRetryableCopies() {
         val stopped = entry(state = Download.STATE_STOPPED, stopped = true)
         assertNull(retryBannerText(listOf(stopped, entry(state = Download.STATE_COMPLETED, coverage = SavedCoverage.Full))))
-        assertEquals("2 saves didn't finish.", retryBannerText(listOf(stopped, stopped)))
-        assertEquals("3 saves didn't finish.", retryBannerText(listOf(stopped, stopped, entry())))
+        assertEquals("2 downloads didn't finish.", retryBannerText(listOf(stopped, stopped)))
+        assertEquals("3 downloads didn't finish.", retryBannerText(listOf(stopped, stopped, entry())))
     }
 
     @Test fun skippedAndChangedMessages() {
         assertEquals("", retrySkippedText(0))
         assertEquals(" 1 song changed in Tauon and wasn't retried.", retrySkippedText(1))
         assertEquals(" 2 songs changed in Tauon and weren't retried.", retrySkippedText(2))
-        assertEquals("This song changed in Tauon, so it wasn't retried. Save it again from your library.", retryChangedMessage(1))
-        assertEquals("Saving “Two Suns”. 1 song changed in Tauon and wasn't retried.", saveResultMessage(1, 0, "Two Suns", retrySkippedText(1)))
-        assertEquals("Saving 3 songs. 2 were already saved. 1 song changed in Tauon and wasn't retried.",
+        assertEquals("This song changed in Tauon and wasn't retried. Download it again from your library.", retryChangedMessage(1))
+        assertEquals("Downloading “Two Suns”. 1 song changed in Tauon and wasn't retried.", saveResultMessage(1, 0, "Two Suns", retrySkippedText(1)))
+        assertEquals("Downloading 3 songs. 2 already downloaded. 1 song changed in Tauon and wasn't retried.",
             saveResultMessage(3, 2, "Two Suns", retrySkippedText(1)))
-        assertEquals("Saving “Two Suns”", saveResultMessage(1, 0, "Two Suns"))
-        assertEquals("That song is already saved.", saveResultMessage(0, 1, ""))
+        assertEquals("Downloading “Two Suns”", saveResultMessage(1, 0, "Two Suns"))
+        assertEquals("That song is already downloaded.", saveResultMessage(0, 1, ""))
     }
 
     @Test fun batchCountsAcceptedRequestsUntilEachSettles() {

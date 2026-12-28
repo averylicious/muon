@@ -27,8 +27,8 @@ XML_TEXT = re.compile(r'>([^<]+)<')
 # Bold spans in features.md that are not a label the app draws: lead-ins, gestures, and example text.
 NOT_LABELS = {
     'sorting', 'album, artist and playlist pages', 'song menu', 'swipe a song', 'shuffle and repeat',
-    'in the background', 'covers and lyrics offline', 'saving progress', 'saving 3 of 12 \u00b7 view',
-    'all \u00b7 downloads \u00b7 cached', 'saving \u00b7 42%', 'when tauon can\'t be reached',
+    'in the background', 'covers and lyrics offline', 'download progress', 'downloading 3 of 12 \u00b7 view',
+    'all \u00b7 downloads \u00b7 cached', 'downloading \u00b7 42%', 'when tauon can\'t be reached',
     'lossless streams', 'muon \u03b2',
 }
 

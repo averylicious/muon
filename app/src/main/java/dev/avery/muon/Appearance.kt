@@ -69,7 +69,7 @@ internal fun floatWidthFrom(stored: Float): Float = if (stored.isNaN()) FLOAT_WI
 internal fun floatTabHeightFrom(stored: Int): Int = stored.coerceIn(FLOAT_TAB_HEIGHT_MIN_DP, FLOAT_TAB_HEIGHT_MAX_DP)
 
 internal fun navBarStyleLabel(style: NavBarStyle): String = when (style) {
-    NavBarStyle.EdgeToEdge -> "Edge to edge"
+    NavBarStyle.EdgeToEdge -> "Docked"
     NavBarStyle.Floating -> "Floating"
 }
 
@@ -98,9 +98,9 @@ internal fun barSurfaceCaption(choice: BarSurface): Caption? =
     if (choice == BarSurface.Liquid || choice == BarSurface.Frosted) Caption.cost("Uses more battery") else null
 
 internal fun barSurfaceLabel(choice: BarSurface): String = when (choice) {
-    BarSurface.Liquid -> "Liquid"
+    BarSurface.Liquid -> "Glass"
     BarSurface.Frosted -> "Frosted"
-    BarSurface.Tinted -> "Tinted"
+    BarSurface.Tinted -> "Translucent"
     BarSurface.Solid -> "Solid"
 }
 
@@ -112,7 +112,7 @@ internal fun backdropStyleFrom(stored: String?): BackdropStyle =
 
 internal fun backdropStyleLabel(style: BackdropStyle): String = when (style) {
     BackdropStyle.Static -> "Album blur"
-    BackdropStyle.Topographic -> "Topo"
+    BackdropStyle.Topographic -> "Map lines"
     BackdropStyle.Shapes -> "Shapes"
     BackdropStyle.Hills -> "Hills"
 }

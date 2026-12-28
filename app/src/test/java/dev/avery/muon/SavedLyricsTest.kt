@@ -105,15 +105,15 @@ class SavedLyricsTest {
             SavedLyricsView.Synced(requireNotNull(parseLrc(lrc)), LyricsSource.Tauon),
             view(SyncedLookup.Missing, lrc),
         )
-        assertEquals(SavedLyricsView.Message("Instrumental"), view(null, "[instrumental:true]\n"))
+        assertEquals(SavedLyricsView.Missing(NoLyrics.Instrumental), view(null, "[instrumental:true]\n"))
         assertEquals(SavedLyricsView.Plain("Plain"), view(null, "Plain"))
         assertEquals(SavedLyricsView.Plain("Plain"), view(null, "[ti:Myself]\n[by:Someone]\n\nPlain"))
-        assertEquals(SavedLyricsView.Message("No saved lyrics"), view(null, "[ti:Myself]\n"))
+        assertEquals(SavedLyricsView.Missing(NoLyrics.NotOffline), view(null, "[ti:Myself]\n"))
         assertEquals(SavedLyricsView.Plain("Plain"), view(SyncedLookup.Instrumental, "Plain"))
         assertEquals(SavedLyricsView.Plain("Plain"), view(SyncedLookup.Missing, "Plain"))
-        assertEquals(SavedLyricsView.Message("Instrumental"), view(SyncedLookup.Instrumental, null))
-        assertEquals(SavedLyricsView.Message("No saved lyrics"), view(SyncedLookup.Missing, null))
-        assertEquals(SavedLyricsView.Message("No saved lyrics"), view(null, null))
+        assertEquals(SavedLyricsView.Missing(NoLyrics.Instrumental), view(SyncedLookup.Instrumental, null))
+        assertEquals(SavedLyricsView.Missing(NoLyrics.NotOffline), view(SyncedLookup.Missing, null))
+        assertEquals(SavedLyricsView.Missing(NoLyrics.NotOffline), view(null, null))
     }
 
     @Test fun decodingIsStrict() {

@@ -73,11 +73,11 @@ internal fun MiniPlayer(p: PlaybackUi, position: () -> Long, ready: Boolean, act
             .then(face ?: Modifier)
             .clickable(enabled = active, onClickLabel = "Open Now Playing", onClick = open)
             .semantics {
-                contentDescription = listOfNotNull("Mini-player",
+                contentDescription = listOfNotNull("Mini player",
                     p.item?.mediaMetadata?.title?.toString()?.takeIf { it.isNotBlank() },
                     p.item?.mediaMetadata?.artist?.toString()?.takeIf { it.isNotBlank() },
                     if (p.error?.kind == PlaybackErrorKind.CardOut) CARD_OUT
-                    else if (p.error != null) "Playback interrupted; open player to retry"
+                    else if (p.error != null) "Playback stopped; open player to retry"
                     else if (!frozen() && stalled()) "Buffering" else null).joinToString(", ")
                 if (active && ready && p.previous) customActions = listOf(
                     CustomAccessibilityAction("Previous track") { previous(); true })
@@ -239,7 +239,7 @@ internal fun MiniPlayerFace(p: PlaybackUi, position: () -> Long, ready: Boolean,
                 Text(p.item?.mediaMetadata?.title?.toString().orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.titleSmall.overGlass())
                 MiniSubtitle(
-                    p.error?.let { if (it.kind == PlaybackErrorKind.CardOut) CARD_OUT else "Playback interrupted · open player to retry" },
+                    p.error?.let { if (it.kind == PlaybackErrorKind.CardOut) CARD_OUT else "Playback stopped · open player to retry" },
                     p.item?.mediaMetadata?.artist?.toString().orEmpty(), stalled, frozen)
             }
             }

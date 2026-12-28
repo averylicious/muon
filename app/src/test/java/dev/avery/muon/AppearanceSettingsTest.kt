@@ -75,7 +75,7 @@ class AppearanceSettingsTest {
     @Test fun theBarsLookIsKept() {
         val settings = AppearanceSettings(prefs)
         assertEquals(BarLook(), settings.barLook)
-        val look = BarLook(round = 0.5f, edgeDp = 20, gapDp = 4, labels = TabLabels.None, joined = true, slide = false, bounce = 0f)
+        val look = BarLook(round = 0.5f, edgeDp = 20, gapDp = 4, labels = TabLabels.None, joined = true, bounce = 0f)
         settings.changeBarLook(look)
         assertEquals(look, AppearanceSettings(prefs).barLook)
     }
