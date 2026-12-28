@@ -3,6 +3,7 @@ package dev.avery.muon
 import android.os.Process
 import android.os.Bundle
 import android.os.Handler
+import android.os.Looper
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -39,7 +40,8 @@ internal class PlaybackSessionCallback(
             ownsQueue(session, controller) -> MediaSession.ConnectionResult.accept(
                 MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
                     .add(REMOVE_QUEUE_ITEM).add(RESTORE_QUEUE_REMOVAL)
-                    .add(INSERT_QUEUE_ITEM).add(UNDO_QUEUE_INSERTION).build(),
+                    .add(INSERT_QUEUE_ITEM).add(UNDO_QUEUE_INSERTION)
+                    .add(SWAP_QUEUE_ITEMS).build(),
                 MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS,
             )
             controller.uid == Process.myUid() || controller.isTrusted -> MediaSession.ConnectionResult.accept(
@@ -54,10 +56,34 @@ internal class PlaybackSessionCallback(
         customCommand: SessionCommand, args: Bundle): ListenableFuture<SessionResult> {
         val action = customCommand.customAction
         val insertionCommand = action == INSERT_QUEUE_ITEM.customAction || action == UNDO_QUEUE_INSERTION.customAction
-        if (!insertionCommand && action != REMOVE_QUEUE_ITEM.customAction && action != RESTORE_QUEUE_REMOVAL.customAction)
+        if (!insertionCommand && action != REMOVE_QUEUE_ITEM.customAction &&
+            action != RESTORE_QUEUE_REMOVAL.customAction && action != SWAP_QUEUE_ITEMS.customAction)
             return super.onCustomCommand(session, controller, customCommand, args)
         if (!ownsQueue(session, controller)) return Futures.immediateFuture(
             SessionResult(SessionError.ERROR_PERMISSION_DENIED))
+        if (action == SWAP_QUEUE_ITEMS.customAction) {
+            val swap = QueueSwapRequest.fromBundle(args) ?: return Futures.immediateFuture(
+                SessionResult(SessionError.ERROR_BAD_VALUE))
+            val admitted = onAddMediaItems(session, controller, swap.replacementItems())
+            val looper = session.player.applicationLooper
+            val handler = Handler(looper)
+            val applied = Futures.transform(admitted, { items ->
+                val outcome = items?.let { swap.applyTo(session.player, it) }
+                if (outcome != null) SessionResult(SessionResult.RESULT_SUCCESS, outcome.toBundle())
+                else SessionResult(SessionError.ERROR_INVALID_STATE)
+            }, Executor { work ->
+                // Live-only restores admit synchronously on this looper; saved swaps hop back from background.
+                if (Looper.myLooper() == looper) work.run()
+                else if (!handler.post(work)) throw RejectedExecutionException("The player's thread has stopped")
+            })
+            return Futures.catching(applied, Exception::class.java, { error ->
+                SessionResult(when (error) {
+                    is IllegalArgumentException -> SessionError.ERROR_BAD_VALUE
+                    is UnsupportedOperationException -> SessionError.ERROR_PERMISSION_DENIED
+                    else -> SessionError.ERROR_INVALID_STATE
+                })
+            }, MoreExecutors.directExecutor())
+        }
         if (action == UNDO_QUEUE_INSERTION.customAction) return Futures.immediateFuture(
             SessionResult(if (applyInsertionUndo(session.player, args)) SessionResult.RESULT_SUCCESS
                 else SessionError.ERROR_INVALID_STATE))
