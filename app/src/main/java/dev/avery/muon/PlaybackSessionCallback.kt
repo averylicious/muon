@@ -3,6 +3,7 @@ package dev.avery.muon
 import android.os.Process
 import android.os.Bundle
 import android.os.Handler
+import android.os.Looper
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -39,7 +40,8 @@ internal class PlaybackSessionCallback(
             ownsQueue(session, controller) -> MediaSession.ConnectionResult.accept(
                 MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
                     .add(REMOVE_QUEUE_ITEM).add(RESTORE_QUEUE_REMOVAL)
-                    .add(INSERT_QUEUE_ITEM).add(UNDO_QUEUE_INSERTION).build(),
+                    .add(INSERT_QUEUE_ITEM).add(UNDO_QUEUE_INSERTION)
+                    .add(SWAP_QUEUE_ITEMS).build(),
                 MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS,
             )
             controller.uid == Process.myUid() || controller.isTrusted -> MediaSession.ConnectionResult.accept(
@@ -54,10 +56,34 @@ internal class PlaybackSessionCallback(
         customCommand: SessionCommand, args: Bundle): ListenableFuture<SessionResult> {
         val action = customCommand.customAction
         val insertionCommand = action == INSERT_QUEUE_ITEM.customAction || action == UNDO_QUEUE_INSERTION.customAction
-        if (!insertionCommand && action != REMOVE_QUEUE_ITEM.customAction && action != RESTORE_QUEUE_REMOVAL.customAction)
+        if (!insertionCommand && action != REMOVE_QUEUE_ITEM.customAction &&
+            action != RESTORE_QUEUE_REMOVAL.customAction && action != SWAP_QUEUE_ITEMS.customAction)
             return super.onCustomCommand(session, controller, customCommand, args)
         if (!ownsQueue(session, controller)) return Futures.immediateFuture(
             SessionResult(SessionError.ERROR_PERMISSION_DENIED))
+        if (action == SWAP_QUEUE_ITEMS.customAction) {
+            val swap = QueueSwapRequest.fromBundle(args) ?: return Futures.immediateFuture(
+                SessionResult(SessionError.ERROR_BAD_VALUE))
+            val saved = runCatching {
+                LinkedHashSet<SavedRef>().also { refs -> swap.targets.forEach { validateItemUri(it.replacement)?.let(refs::add) } }
+            }.getOrElse { return Futures.immediateFuture(SessionResult(SessionError.ERROR_BAD_VALUE)) }
+            val admitted = runCatching { admitSavedBatch(saved) }
+                .getOrElse { return Futures.immediateFuture(SessionResult(SessionError.ERROR_INVALID_STATE)) }
+            val looper = session.player.applicationLooper
+            val handler = Handler(looper)
+            val applied = Futures.transform(admitted, { refs ->
+                val outcome = refs?.let { swap.applyTo(session.player, it) }
+                if (outcome != null) SessionResult(SessionResult.RESULT_SUCCESS, outcome.toBundle())
+                else SessionResult(SessionError.ERROR_INVALID_STATE)
+            }, Executor { work ->
+                // Live-only swaps admit synchronously on this looper; saved swaps hop back from background.
+                if (Looper.myLooper() == looper) work.run()
+                else if (!handler.post(work)) throw RejectedExecutionException("The player's thread has stopped")
+            })
+            return Futures.catching(applied, Exception::class.java, {
+                SessionResult(SessionError.ERROR_INVALID_STATE)
+            }, MoreExecutors.directExecutor())
+        }
         if (action == UNDO_QUEUE_INSERTION.customAction) return Futures.immediateFuture(
             SessionResult(if (applyInsertionUndo(session.player, args)) SessionResult.RESULT_SUCCESS
                 else SessionError.ERROR_INVALID_STATE))
@@ -111,39 +137,47 @@ internal class PlaybackSessionCallback(
         return try {
             val items = mediaItems.toMutableList()
             val saved = LinkedHashSet<SavedRef>()
-            items.forEach { item ->
-                val uri = requireNotNull(item.localConfiguration?.uri)
-                if (uri.scheme == SAVED_SCHEME) {
-                    val ref = requireNotNull(SavedRef.parse(uri.toString())) { "Not a saved copy Muon made" }
-                    require(item.mediaId == ref.handle)
-                    saved += ref
-                    return@forEach
-                }
-                val endpoint = ServerEndpoint.parse("${uri.scheme}://${uri.encodedAuthority}")
-                require(uri.toString().startsWith(endpoint.origin + "/api1/file/"))
-                require(LIVE_FILE_PATH.matches(uri.path.orEmpty()))
-                require(uri.query == null && uri.fragment == null)
-            }
+            items.forEach { item -> validateItemUri(item)?.let(saved::add) }
             if (saved.isEmpty()) return Futures.immediateFuture(items)
-            check(savedAdmissionPending.compareAndSet(false, true)) {
-                "Muon is checking another saved queue. Retry after it finishes"
-            }
-            val admitted = SettableFuture.create<MutableList<MediaItem>>()
-            try {
-                background.execute {
-                    val checked = runCatching {
-                        if (!admitted.isCancelled) require(admitSaved(saved).containsAll(saved)) { "That saved copy isn't here any more" }
-                    }
-                    // Before the answer: Media3 runs the controller's next queued command as soon as it has it.
-                    savedAdmissionPending.set(false)
-                    checked.fold({ admitted.set(items) }, { admitted.setException(it) })
-                }
-            } catch (e: Exception) {
-                savedAdmissionPending.set(false)
-                admitted.setException(e)
-            }
-            admitted
+            Futures.transform(admitSavedBatch(saved), { admitted ->
+                require(admitted != null && admitted.containsAll(saved)) { "That saved copy isn't here any more" }
+                items
+            }, MoreExecutors.directExecutor())
         } catch (e: Exception) { Futures.immediateFailedFuture(e) }
+    }
+
+    private fun validateItemUri(item: MediaItem): SavedRef? {
+        val uri = requireNotNull(item.localConfiguration?.uri)
+        if (uri.scheme == SAVED_SCHEME) {
+            val ref = requireNotNull(SavedRef.parse(uri.toString())) { "Not a saved copy Muon made" }
+            require(item.mediaId == ref.handle)
+            return ref
+        }
+        val endpoint = ServerEndpoint.parse("${uri.scheme}://${uri.encodedAuthority}")
+        require(uri.toString().startsWith(endpoint.origin + "/api1/file/"))
+        require(LIVE_FILE_PATH.matches(uri.path.orEmpty()))
+        require(uri.query == null && uri.fragment == null)
+        return null
+    }
+
+    private fun admitSavedBatch(saved: Set<SavedRef>): ListenableFuture<Set<SavedRef>> {
+        if (saved.isEmpty()) return Futures.immediateFuture(emptySet())
+        check(savedAdmissionPending.compareAndSet(false, true)) {
+            "Muon is checking another saved queue. Retry after it finishes"
+        }
+        val admitted = SettableFuture.create<Set<SavedRef>>()
+        try {
+            background.execute {
+                val checked = runCatching { if (admitted.isCancelled) emptySet() else admitSaved(saved) }
+                // Before the answer: Media3 runs the controller's next queued command as soon as it has it.
+                savedAdmissionPending.set(false)
+                checked.fold(admitted::set, admitted::setException)
+            }
+        } catch (e: Exception) {
+            savedAdmissionPending.set(false)
+            admitted.setException(e)
+        }
+        return admitted
     }
 
     override fun onPlaybackResumption(

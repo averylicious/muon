@@ -98,6 +98,17 @@ private fun insertionToken(item: MediaItem): String? =
         runCatching { UUID.fromString(it).toString() == it }.getOrDefault(false)
     }
 
+/** Keeps the row's occurrence key and pending insertion Undo token across a live/saved swap. */
+internal fun preserveQueueIdentity(from: MediaItem, to: MediaItem): MediaItem {
+    val keyed = queueOccurrenceWithKey(to, queueOccurrenceKey(from))
+    val token = insertionToken(from) ?: return keyed
+    val extras = keyed.mediaMetadata.extras?.let(::Bundle) ?: Bundle()
+    extras.putString(INSERTION_EXTRA, token)
+    return keyed.buildUpon().setMediaMetadata(
+        keyed.mediaMetadata.buildUpon().setExtras(extras).build(),
+    ).build()
+}
+
 internal suspend fun QueueInsertionRequest.confirm(player: MediaController): Boolean =
     player.confirmQueueCommand(INSERT_QUEUE_ITEM, toBundle())
 

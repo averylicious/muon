@@ -32,6 +32,8 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.upstream.Loader
 import androidx.media3.session.MediaController
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
@@ -316,7 +318,7 @@ internal fun planQueueSwitchToSaved(
     val originals = LinkedHashMap<String, MediaItem>()
     items.forEachIndexed { index, item ->
         val entry = copies.copyOf(item) ?: return@forEachIndexed
-        val savedItem = entry.mediaItem()
+        val savedItem = preserveQueueIdentity(from = item, to = entry.mediaItem())
         replacements[index] = savedItem
         queueOccurrenceKey(savedItem)?.let { originals[it] = item }
     }
@@ -332,7 +334,9 @@ internal fun planCardToStreams(items: List<MediaItem>, onCard: Map<String, Saved
     val replacements = LinkedHashMap<Int, MediaItem>()
     items.forEachIndexed { index, item ->
         val ref = SavedRef.parse(item.mediaId)?.takeIf { it.shelf == SavedShelf.Card } ?: return@forEachIndexed
-        onCard[ref.requestId]?.let(live::get)?.let { replacements[index] = it.mediaItem(endpoint) }
+        onCard[ref.requestId]?.let(live::get)?.let {
+            replacements[index] = preserveQueueIdentity(from = item, to = it.mediaItem(endpoint))
+        }
     }
     return QueueSavedSwitchPlan(replacements, emptyMap())
 }
@@ -358,6 +362,7 @@ internal fun planQueueRestoreToStreams(
     items.forEachIndexed { index, item ->
         val key = queueOccurrenceKey(item) ?: return@forEachIndexed
         val original = originalsByOccurrence[key] ?: return@forEachIndexed
+        if (item.mediaId == original.mediaId) return@forEachIndexed
         if (index == currentIndex) remaining[key] = original
         else replacements[index] = original
     }
@@ -409,18 +414,16 @@ internal fun applyQueueSwitchToSaved(
     currentIdx: Int,
     positionMs: Long,
     plan: QueueSavedSwitchPlan,
+    onlyIfPlaying: Boolean = false,
     onCurrentSwitched: () -> Unit = {},
-) {
-    // Switch and restart the playing item first so audio returns without waiting for the rest of the queue.
-    plan.replacements[currentIdx]?.let { currentSaved ->
-        onCurrentSwitched()
-        player.replaceMediaItem(currentIdx, currentSaved)
-        // Even to 0: with shuffle on, replacing the queue's last song makes Media3 move on to another one.
-        player.seekTo(currentIdx, positionMs)
-        player.prepare()
-        player.play()
-    }
-    applyQueueReplacementBatches(player, batchQueueReplacements(plan.replacements, excludeIndex = currentIdx))
+): ListenableFuture<QueueSwapOutcome?> {
+    val request = QueueSwapRequest.capture(player, plan.replacements, restartCurrent = true, currentIdx, positionMs, onlyIfPlaying)
+        ?: return Futures.immediateFuture(null)
+    val future = request.sendOrApply(player)
+    future.addListener({
+        if (runCatching { future.get() }.getOrNull()?.currentSwitched == true) onCurrentSwitched()
+    }, applicationExecutor(player))
+    return future
 }
 
 @Stable
@@ -467,14 +470,23 @@ internal fun rememberPlaybackRecoveryState(
         val currentIdx = p.currentMediaItemIndex
         val plan = planQueueSwitchToSaved(items, currentCompleteSaved)
         if (plan.replacements.isEmpty()) return
-        swappedEndpoint = endpointForLiveItem(p.currentMediaItem, model.endpoint)
-        swappedOriginals = swappedOriginals + plan.originalsByOccurrence
-        tauonBackForSwap = false
+        val endpoint = endpointForLiveItem(p.currentMediaItem, model.endpoint)
         val pos = p.currentPosition.coerceAtLeast(0L)
-        applyQueueSwitchToSaved(p, currentIdx, pos, plan) {
-            errorBanner = errorTracker.clear()
-            homeErrorNotified = false
+        val future = applyQueueSwitchToSaved(p, currentIdx, pos, plan) {
+            if (currentPlayer === p) {
+                errorBanner = errorTracker.clear()
+                homeErrorNotified = false
+            }
         }
+        future.addListener({
+            if (currentPlayer !== p) return@addListener
+            val outcome = runCatching { future.get() }.getOrNull() ?: return@addListener
+            val swapped = plan.originalsByOccurrence.filterKeys { it in outcome.appliedKeys }
+            if (swapped.isEmpty()) return@addListener
+            swappedEndpoint = endpoint
+            swappedOriginals = swappedOriginals + swapped
+            tauonBackForSwap = false
+        }, applicationExecutor(p))
     }
 
     /** False when Tauon can't play the current song either. */
@@ -488,8 +500,8 @@ internal fun rememberPlaybackRecoveryState(
         val current = p.currentMediaItemIndex
         val plan = planCardToStreams(List(p.mediaItemCount) { p.getMediaItemAt(it) }, onCard, bySong, endpoint)
         if (current !in plan.replacements) return false
-        applyQueueSwitchToSaved(p, current, p.currentPosition.coerceAtLeast(0L), plan)
-        return true
+        val outcome = applyQueueSwitchToSaved(p, current, p.currentPosition.coerceAtLeast(0L), plan, onlyIfPlaying = true).awaitOutcome()
+        return outcome?.currentSwitched == true
     }
 
     fun restoreSwappedQueueItems() {
@@ -497,10 +509,22 @@ internal fun rememberPlaybackRecoveryState(
         val p = currentPlayer?.takeIf { it.isConnected } ?: return
         if (swappedOriginals.isEmpty()) return
         val items = List(p.mediaItemCount) { p.getMediaItemAt(it) }
-        val plan = planQueueRestoreToStreams(items, p.currentMediaItemIndex, swappedOriginals)
-        applyQueueReplacementBatches(p, batchQueueReplacements(plan.replacements))
-        swappedOriginals = plan.remainingOriginals
-        if (swappedOriginals.isEmpty()) { swappedEndpoint = null; tauonBackForSwap = false }
+        val currentIdx = p.currentMediaItemIndex
+        val plan = planQueueRestoreToStreams(items, currentIdx, swappedOriginals)
+        if (plan.replacements.isEmpty()) {
+            swappedOriginals = plan.remainingOriginals
+            if (swappedOriginals.isEmpty()) { swappedEndpoint = null; tauonBackForSwap = false }
+            return
+        }
+        val request = QueueSwapRequest.capture(p, plan.replacements, restartCurrent = false, currentIdx, anchorPositionMs = 0L)
+            ?: return
+        val future = request.sendOrApply(p)
+        future.addListener({
+            if (currentPlayer !== p) return@addListener
+            val outcome = runCatching { future.get() }.getOrNull() ?: return@addListener
+            swappedOriginals = swappedOriginals - outcome.appliedKeys
+            if (swappedOriginals.isEmpty()) { swappedEndpoint = null; tauonBackForSwap = false }
+        }, applicationExecutor(p))
     }
 
     LaunchedEffect(tauonBackForSwap, song.item?.mediaId, song.occurrenceKey, playback.revision) {
