@@ -100,21 +100,26 @@ class QueuePersistenceTest {
         val gone = MediaItem.Builder().setMediaId(goneRef.handle).setUri(goneRef.handle).build().let(::queueOccurrence)
         val kept = MediaItem.Builder().setMediaId(keptRef.handle).setUri(keptRef.handle).build().let(::queueOccurrence)
 
+        val batches = ArrayList<Set<SavedRef>>()
         val shifted = requireNotNull(
-            filterAdmittedQueue(PersistedQueue(listOf(gone, live, kept), index = 2, positionMs = 9_000L)) { it == keptRef }
+            filterAdmittedQueue(PersistedQueue(listOf(gone, live, kept, kept), index = 2, positionMs = 9_000L)) { refs ->
+                batches += refs
+                refs.filterTo(HashSet()) { it == keptRef }
+            }
         )
-        assertEquals(listOf(live.mediaId, kept.mediaId), shifted.items.map { it.mediaId })
+        assertEquals(listOf(setOf(goneRef, keptRef)), batches)
+        assertEquals(listOf(live.mediaId, kept.mediaId, kept.mediaId), shifted.items.map { it.mediaId })
         assertEquals(1, shifted.index)
         assertEquals(9_000L, shifted.positionMs)
 
         val currentDropped = requireNotNull(
-            filterAdmittedQueue(PersistedQueue(listOf(gone, live), index = 0, positionMs = 9_000L)) { false }
+            filterAdmittedQueue(PersistedQueue(listOf(gone, live), index = 0, positionMs = 9_000L)) { emptySet() }
         )
         assertEquals(listOf(live.mediaId), currentDropped.items.map { it.mediaId })
         assertEquals(0, currentDropped.index)
         assertEquals(0L, currentDropped.positionMs)
 
-        assertNull(filterAdmittedQueue(PersistedQueue(listOf(gone), index = 0, positionMs = 0L)) { false })
+        assertNull(filterAdmittedQueue(PersistedQueue(listOf(gone), index = 0, positionMs = 0L)) { emptySet() })
     }
 
     @Test fun miniPlayerExitAnimationIsDisabledWhenControllerReconnectsEmpty() {

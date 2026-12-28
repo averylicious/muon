@@ -354,11 +354,11 @@ internal object OfflineStore {
         listSavedEntries(context, checkpoint)
 
     /**
-     * Whether [ref] names a saved copy: a row on its shelf whose key is the one named, or a played copy in
-     * the phone's cache. Reads one index row, so it is called off the main thread. It doesn't ask whether
-     * the card is in, which takes milliseconds per song: [OfflineDataSource] does.
+     * Which [refs] name a saved copy: one read per index for a list, one row for a single song.
+     * Off main; doesn't check whether the card is in ([OfflineDataSource] does).
      */
-    fun admitsSaved(context: Context, ref: SavedRef): Boolean = admitSavedRef(context, ref)
+    fun admitsSaved(context: Context, refs: Collection<SavedRef>, cancelled: () -> Boolean = { false }): Set<SavedRef> =
+        admitSavedRefs(context, refs, cancelled)
 
     /** A saved copy's own cover for a [savedArtUrl] or [playedArtUrl]; null for anything else. Reads a file. */
     fun savedCover(url: String): ByteArray? = readSavedCover(url)

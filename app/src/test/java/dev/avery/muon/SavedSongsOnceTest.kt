@@ -11,11 +11,13 @@ import androidx.media3.datasource.cache.NoOpCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.exoplayer.offline.DefaultDownloadIndex
 import androidx.media3.exoplayer.offline.Download
+import androidx.media3.exoplayer.offline.DownloadCursor
 import androidx.media3.exoplayer.offline.DownloadManager
 import androidx.media3.exoplayer.offline.DownloadRequest
 import androidx.media3.exoplayer.offline.DownloadService
 import androidx.media3.exoplayer.offline.Downloader
 import androidx.media3.exoplayer.offline.DownloaderFactory
+import androidx.media3.exoplayer.offline.WritableDownloadIndex
 import androidx.media3.exoplayer.scheduler.Requirements
 import org.junit.After
 import org.junit.Assert.*
@@ -50,8 +52,8 @@ import kotlin.concurrent.thread
 class SavedSongsOnceTest {
     @get:Rule val folders = TemporaryFolder()
     private lateinit var database: StandaloneDatabaseProvider
-    private lateinit var phoneIndex: DefaultDownloadIndex
-    private lateinit var cardIndex: DefaultDownloadIndex
+    private lateinit var phoneIndex: CountingDownloadIndex
+    private lateinit var cardIndex: CountingDownloadIndex
     private lateinit var phone: Shelf
     private lateinit var card: Shelf
     private lateinit var store: OfflineStore.Store
@@ -72,8 +74,8 @@ class SavedSongsOnceTest {
     @Before fun setUp() {
         DownloadService.clearDownloadManagerHelpers()
         database = StandaloneDatabaseProvider(app)
-        phoneIndex = DefaultDownloadIndex(database, "once_phone")
-        cardIndex = DefaultDownloadIndex(database, "once_card")
+        phoneIndex = CountingDownloadIndex(DefaultDownloadIndex(database, "once_phone"))
+        cardIndex = CountingDownloadIndex(DefaultDownloadIndex(database, "once_card"))
         phone = shelf("phone", phoneIndex, MuonDownloadService::class.java) { true }
         card = shelf("card", cardIndex, MuonCardDownloadService::class.java) { cardChecks.incrementAndGet(); cardAvailable }
         val prefs = app.getSharedPreferences("saved-songs-once-fixture", Context.MODE_PRIVATE)
@@ -519,7 +521,7 @@ class SavedSongsOnceTest {
         assertEquals("saved/dl-90", listed.ref.requestId)
         assertEquals(listOf(hiddenRef), listed.otherRefs)
 
-        assertTrue(OfflineStore.admitsSaved(app, hiddenRef))
+        assertEquals(setOf(hiddenRef), OfflineStore.admitsSaved(app, setOf(hiddenRef)))
         val source = OfflineDataSource { routeOfflineRequest(it, phone, card) }
         val read = ByteArray(cachedPayload.size)
         source.open(DataSpec.Builder().setUri(Uri.parse(hiddenRef.handle)).build())
@@ -542,8 +544,8 @@ class SavedSongsOnceTest {
         cardChecks.set(0)
         cardAvailable = false
 
-        assertTrue(OfflineStore.admitsSaved(app, ref))
-        assertFalse(OfflineStore.admitsSaved(app, gone))
+        assertEquals(setOf(ref), OfflineStore.admitsSaved(app, setOf(ref)))
+        assertTrue(OfflineStore.admitsSaved(app, setOf(gone)).isEmpty())
         assertEquals("A long queue can't ask about the card for every song", 0, cardChecks.get())
         val source = OfflineDataSource { routeOfflineRequest(it, phone, card) }
         try {
@@ -559,12 +561,86 @@ class SavedSongsOnceTest {
         assertEquals("Polling active progress must stay in memory on main", 0, cardChecks.get())
     }
 
+    @Test fun batchAdmissionReadsEachIndexOnceAndKeepsSingleSongToOneQuery() {
+        seedDownload(phone, phoneIndex, "saved/p1", endpoint, track(101), Download.STATE_COMPLETED)
+        seedDownload(phone, phoneIndex, "saved/p2", endpoint, track(102), Download.STATE_COMPLETED)
+        seedDownload(phone, phoneIndex, "saved/p-removing", endpoint, track(103), Download.STATE_REMOVING)
+        seedDownload(card, cardIndex, "saved/c1", endpoint, track(104), Download.STATE_COMPLETED)
+        seedDownload(card, cardIndex, "saved/c2", endpoint, track(105), Download.STATE_COMPLETED)
+        val playedPresent = playedKey("saved/pl1")
+        seedPlayed(playedPresent, endpoint, track(106), cachedPayload)
+
+        val p1 = requireNotNull(SavedRef.download(SavedShelf.Phone, "saved/p1", "saved/p1"))
+        val p2 = requireNotNull(SavedRef.download(SavedShelf.Phone, "saved/p2", "saved/p2"))
+        val pWrongKey = requireNotNull(SavedRef.download(SavedShelf.Phone, "saved/p1", "saved/other"))
+        val pRemoving = requireNotNull(SavedRef.download(SavedShelf.Phone, "saved/p-removing", "saved/p-removing"))
+        val pMissing = requireNotNull(SavedRef.download(SavedShelf.Phone, "saved/p-missing", "saved/p-missing"))
+        val c1 = requireNotNull(SavedRef.download(SavedShelf.Card, "saved/c1", "saved/c1"))
+        val c2 = requireNotNull(SavedRef.download(SavedShelf.Card, "saved/c2", "saved/c2"))
+        val cMissing = requireNotNull(SavedRef.download(SavedShelf.Card, "saved/c-missing", "saved/c-missing"))
+        val pl1 = requireNotNull(SavedRef.played(playedPresent))
+        val plMissing = requireNotNull(SavedRef.played(playedKey("saved/pl-missing")))
+
+        // Single song stays one direct row query, never a full index scan.
+        phoneIndex.resetCounts(); cardIndex.resetCounts(); cardChecks.set(0)
+        assertEquals(setOf(p1), OfflineStore.admitsSaved(app, setOf(p1)))
+        assertEquals(1, phoneIndex.getDownloadCalls.get())
+        assertEquals(0, phoneIndex.getDownloadsCalls.get())
+        assertEquals(0, cardIndex.getDownloadCalls.get())
+        assertEquals(0, cardIndex.getDownloadsCalls.get())
+
+        phoneIndex.resetCounts(); cardIndex.resetCounts()
+        assertEquals(setOf(c1), OfflineStore.admitsSaved(app, setOf(c1)))
+        assertEquals(1, cardIndex.getDownloadCalls.get())
+        assertEquals(0, cardIndex.getDownloadsCalls.get())
+        assertEquals(0, cardChecks.get())
+
+        // Multi-song list reads each needed index once and enforces the exact admitSavedRef rules.
+        phoneIndex.resetCounts(); cardIndex.resetCounts(); cardChecks.set(0)
+        cardAvailable = false
+        val all = setOf(p1, p2, pWrongKey, pRemoving, pMissing, c1, c2, cMissing, pl1, plMissing)
+        assertEquals(setOf(p1, p2, c1, c2, pl1), OfflineStore.admitsSaved(app, all))
+        assertEquals(0, phoneIndex.getDownloadCalls.get())
+        assertEquals(1, phoneIndex.getDownloadsCalls.get())
+        assertEquals(0, cardIndex.getDownloadCalls.get())
+        assertEquals(1, cardIndex.getDownloadsCalls.get())
+        assertEquals(0, cardChecks.get())
+
+        // Mixed list with multiple phone songs and one card song scans phone once and queries card once.
+        phoneIndex.resetCounts(); cardIndex.resetCounts()
+        assertEquals(setOf(p1, p2, c1), OfflineStore.admitsSaved(app, setOf(p1, p2, c1)))
+        assertEquals(0, phoneIndex.getDownloadCalls.get())
+        assertEquals(1, phoneIndex.getDownloadsCalls.get())
+        assertEquals(1, cardIndex.getDownloadCalls.get())
+        assertEquals(0, cardIndex.getDownloadsCalls.get())
+    }
+
+    private class CountingDownloadIndex(private val actual: WritableDownloadIndex) : WritableDownloadIndex by actual {
+        val getDownloadCalls = AtomicInteger()
+        val getDownloadsCalls = AtomicInteger()
+
+        fun resetCounts() {
+            getDownloadCalls.set(0)
+            getDownloadsCalls.set(0)
+        }
+
+        override fun getDownload(id: String): Download? {
+            getDownloadCalls.incrementAndGet()
+            return actual.getDownload(id)
+        }
+
+        override fun getDownloads(vararg states: Int): DownloadCursor {
+            getDownloadsCalls.incrementAndGet()
+            return actual.getDownloads(*states)
+        }
+    }
+
     private fun track(id: Long) =
         TauonTrack(id, "Song $id", "Artist", "Album", 120_000, playable = true, hasLyrics = false)
 
     private fun shelf(
         name: String,
-        index: DefaultDownloadIndex,
+        index: WritableDownloadIndex,
         service: Class<out DownloadService>,
         present: () -> Boolean,
     ): Shelf {
@@ -590,7 +666,7 @@ class SavedSongsOnceTest {
 
     private fun seedDownload(
         shelf: Shelf,
-        index: DefaultDownloadIndex,
+        index: WritableDownloadIndex,
         id: String,
         from: ServerEndpoint,
         track: TauonTrack,
@@ -625,7 +701,7 @@ class SavedSongsOnceTest {
             ContentMetadataMutations.setContentLength(ContentMetadataMutations(), bytes.size.toLong()))
     }
 
-    private fun countDownloads(index: DefaultDownloadIndex, state: Int? = null): Int {
+    private fun countDownloads(index: WritableDownloadIndex, state: Int? = null): Int {
         var n = 0
         val cursor = if (state == null) index.getDownloads() else index.getDownloads(state)
         cursor.use { while (it.moveToNext()) n++ }

@@ -108,11 +108,82 @@ internal fun admitSavedRef(context: Context, ref: SavedRef): Boolean = runCatchi
         SavedSource.Download -> {
             val shelf = (if (ref.shelf == SavedShelf.Card) store.card else store.phone) ?: return@runCatching false
             val download = shelf.manager.downloadIndex.getDownload(ref.requestId) ?: return@runCatching false
-            download.state != Download.STATE_REMOVING &&
-                (download.request.customCacheKey ?: download.request.uri.toString()) == ref.key
+            download.state != Download.STATE_REMOVING && keyOf(download) == ref.key
         }
     }
 }.getOrDefault(false)
+
+/**
+ * Same rule as [admitSavedRef], reading each needed download index once when checking more than one
+ * song on that shelf; a single song stays one query. Does not check whether the card is in.
+ */
+internal fun admitSavedRefs(
+    context: Context,
+    refs: Collection<SavedRef>,
+    cancelled: () -> Boolean = { false },
+): Set<SavedRef> {
+    if (refs.isEmpty() || cancelled()) return emptySet()
+    if (refs.size == 1) {
+        val single = refs.first()
+        return if (admitSavedRef(context, single)) setOf(single) else emptySet()
+    }
+    val store = runCatching { OfflineStore.get(context) }.getOrNull() ?: return emptySet()
+    val admitted = HashSet<SavedRef>(refs.size)
+    var phoneDownloads: MutableList<SavedRef>? = null
+    var cardDownloads: MutableList<SavedRef>? = null
+    var played: MutableList<SavedRef>? = null
+    for (ref in refs) {
+        when {
+            ref.source == SavedSource.Played -> (played ?: ArrayList<SavedRef>().also { played = it }) += ref
+            ref.shelf == SavedShelf.Card -> (cardDownloads ?: ArrayList<SavedRef>().also { cardDownloads = it }) += ref
+            else -> (phoneDownloads ?: ArrayList<SavedRef>().also { phoneDownloads = it }) += ref
+        }
+    }
+    fun admitShelf(shelf: Shelf?, wanted: List<SavedRef>?) {
+        if (wanted.isNullOrEmpty() || shelf == null || cancelled()) return
+        if (wanted.size == 1) {
+            val ref = wanted[0]
+            val ok = runCatching {
+                val download = shelf.manager.downloadIndex.getDownload(ref.requestId) ?: return@runCatching false
+                download.state != Download.STATE_REMOVING && keyOf(download) == ref.key
+            }.getOrDefault(false)
+            if (ok) admitted += ref
+            return
+        }
+        val byId = HashMap<String, MutableList<SavedRef>>(wanted.size)
+        for (ref in wanted) byId.getOrPut(ref.requestId) { ArrayList(1) } += ref
+        runCatching {
+            shelf.manager.downloadIndex.getDownloads().use { cursor ->
+                while (byId.isNotEmpty() && !cancelled() && cursor.moveToNext()) {
+                    val download = cursor.download
+                    val matches = byId.remove(download.request.id) ?: continue
+                    if (download.state == Download.STATE_REMOVING) continue
+                    val key = keyOf(download)
+                    for (ref in matches) if (key == ref.key) admitted += ref
+                }
+            }
+        }
+    }
+    admitShelf(store.phone, phoneDownloads)
+    admitShelf(store.card, cardDownloads)
+    val playedList = played
+    if (!playedList.isNullOrEmpty() && !cancelled()) {
+        if (playedList.size == 1) {
+            val ref = playedList[0]
+            if (runCatching { store.phone.audio.contains(ref.key) }.getOrDefault(false)) admitted += ref
+        } else {
+            val wanted = playedList.associateByTo(HashMap(playedList.size)) { it.key }
+            runCatching {
+                store.phone.audio.forEachKey { key ->
+                    if (cancelled()) return@forEachKey false
+                    wanted.remove(key)?.let { admitted += it }
+                    wanted.isNotEmpty()
+                }
+            }
+        }
+    }
+    return admitted
+}
 
 internal fun readSavedCover(url: String): ByteArray? {
     val store = OfflineStore.current() ?: return null
