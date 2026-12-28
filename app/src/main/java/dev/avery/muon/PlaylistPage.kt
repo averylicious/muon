@@ -44,7 +44,7 @@ internal fun PlaylistPage(playlist: TauonPlaylist, tracks: List<TauonTrack>, end
     playing: () -> Boolean, ready: Boolean, loading: Boolean, awake: () -> Boolean, saveKey: String, actions: (TauonTrack) -> Unit,
     back: () -> Unit, playAll: (shuffle: Boolean) -> Unit, play: (TauonTrack, Int) -> Unit) {
     val songs: @Composable (LazyListState, header: (LazyListScope.() -> Unit)?) -> Unit = { state, header ->
-        TrackList(tracks, endpoint, currentIndex, ready, playing, state = state, header = header, actions = actions, loading = loading,
+        TrackList(tracks, endpoint, currentIndex, ready, playing, state = state, barAbove = if (header == null) 0.dp else PAGE_BAR_HEIGHT, header = header, actions = actions, loading = loading,
             emptyText = "This playlist is empty. Add local music in Tauon, then refresh.", play = play)
     }
     val state = rememberLazyListState()
@@ -88,7 +88,7 @@ internal fun PlaylistPage(playlist: TauonPlaylist, tracks: List<TauonTrack>, end
             }
             if (!sideways) item(key = "actions", contentType = "actions") { PlayAllButtons(playable, playAll, tracks, endpoint, saveKey = saveKey) }
         }
-        PageBar(state, nameTop - 60.dp, playlist.name, playable, "Back to playlists", back) { playAll(false) }
+        PageBar(state, nameTop - PAGE_BAR_HEIGHT, playlist.name, playable, "Back to playlists", back) { playAll(false) }
     }
 }
 

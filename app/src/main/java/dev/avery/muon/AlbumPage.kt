@@ -245,7 +245,7 @@ private fun AlbumRings(state: LazyListState, cover: Dp, sideways: Boolean) {
     })
 }
 
-private val BAR_HEIGHT = 60.dp
+internal val PAGE_BAR_HEIGHT = 60.dp
 
 /** Over a page's list. Back stays; the [cover], [name] and Play join it once the list's first item has scrolled [after]. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -257,7 +257,7 @@ internal fun BoxScope.PageBar(state: LazyListState, after: Dp, name: String, pla
     val past = with(LocalDensity.current) { after.roundToPx() }
     val gone by remember(state, past) { derivedStateOf { state.firstVisibleItemIndex > 0 || state.firstVisibleItemScrollOffset > past } }
     val shown by animateFloatAsState(if (gone) 1f else 0f, motionSpatialFull(), label = "page bar")
-    Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(BAR_HEIGHT).drawBehind {
+    Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(PAGE_BAR_HEIGHT).drawBehind {
         drawRect(colors.background, Offset(0f, -above.toPx()), Size(size.width, size.height + above.toPx()), alpha = shown.coerceIn(0f, 1f))
     }) {
         if (shown > 0f) Row(Modifier.fillMaxSize().leaving(!gone).padding(start = 68.dp, end = 14.dp).graphicsLayer {
