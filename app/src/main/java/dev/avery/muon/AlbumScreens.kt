@@ -254,7 +254,7 @@ private fun SaveCopiesIcon(batch: ActiveSaveBatch?) {
                 val track = ink.copy(alpha = 0.24f)
                 Box(contentAlignment = Alignment.Center) {
                     if ((batch?.doneCount ?: 0) > 0) CircularWavyProgressIndicator(progress = { share },
-                        modifier = Modifier.size(32.dp), color = ink, trackColor = track)
+                        modifier = Modifier.size(32.dp), color = ink, trackColor = track, waveSpeed = 0.dp)
                     else CircularWavyProgressIndicator(modifier = Modifier.size(32.dp), color = ink, trackColor = track)
                     MuonIcon("close", Modifier.size(20.dp))
                 }

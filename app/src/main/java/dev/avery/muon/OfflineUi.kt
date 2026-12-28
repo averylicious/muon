@@ -49,7 +49,7 @@ internal fun SavingPill(visible: Boolean, batch: ActiveSaveBatch?, modifier: Mod
                 // Indeterminate until the first song settles so "Saving 0 of N" doesn't sit on an empty track.
                 if ((batch?.doneCount ?: 0) > 0) CircularWavyProgressIndicator(
                     progress = { share }, modifier = Modifier.size(24.dp), color = colors.inverseOnSurface,
-                    trackColor = track, stroke = stroke, trackStroke = stroke, gapSize = 2.dp, wavelength = 10.dp)
+                    trackColor = track, stroke = stroke, trackStroke = stroke, gapSize = 2.dp, wavelength = 10.dp, waveSpeed = 0.dp)
                 else CircularWavyProgressIndicator(
                     modifier = Modifier.size(24.dp), color = colors.inverseOnSurface,
                     trackColor = track, stroke = stroke, trackStroke = stroke, gapSize = 2.dp, wavelength = 10.dp)
