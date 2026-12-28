@@ -17,7 +17,7 @@ Settings shows the version, the theme, then six rows that open in place, one at 
 - `editor-style`: the pictures and `Edge to edge`/`Floating`, as in the row.
 - `editor-shape`: with `Floating`, a tile each for `Width`, `Height`, `Corners`, `Edge` and `Gap`, one slider for the chosen one, a handle on the bar that does the same, and `Separate`/`Joined`.
 - `editor-glass`: with `Liquid`, `Clear`/`Soft`/`Deep`, then tiles `Bend`, `Blur`, `Tint` and `Shine` with one slider. On Android 17 QPR2 without Liquid, `Android 17 backdrop blur` for blurred bars.
-- `editor-behavior`: with `Floating`, `Tab labels` `All`/`Current`/`None`, switches `Tuck in` and `Slide tabs`, and `Bounce`. The bars act it out: the highlight walks along the tabs, then they tuck.
+- `editor-behavior`: with `Floating`, `Tab labels` `All`/`Current`/`None`, the switch `Tuck in`, and `Bounce`. The bars act it out: the highlight walks along the tabs, then they tuck.
 - `settings-player-preview`: `Preview` in `Now Playing` opens a small player over the real backdrop, under `Cancel`, `Now Playing` and `Apply`, with tabs `Backdrop` and `Lyrics` for the same pictures as in the row. It has the playing song's cover and Muon's own lyrics; only the cover (`Album artwork`, with `Both`) can be tapped. The app's bars leave while it is open, and nothing is stored before `Apply`.
 - `settings-about`: `Open-source licenses` opens a sheet with a line about Tauon and LRCLIB, then `Third-party notices` and one row a license. A tap opens or closes its text in place, and its state reads `Open` or `Closed`.
 

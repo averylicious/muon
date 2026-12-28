@@ -217,7 +217,7 @@ internal fun FloatingTabs(labels: List<String>, selected: Int, select: (Int) -> 
     val open = animateFloatAsState(if (typing) 1f else 0f, motionSpatialFull(), label = "search open").value.coerceIn(0f, 1f)
     // What is typed must stay readable over a list, however clear the glass is.
     Surface(color = colors.surfaceContainerHigh.copy(alpha = FIELD_FILL * open), contentColor = colors.onSurface, modifier = modifier.fillMaxWidth()) {
-        Box(Modifier.padding(TABS_PADDING).then(if (look.slide && untucked && !typing) Modifier.slideTabs(labels.size, place, settle,
+        Box(Modifier.padding(TABS_PADDING).then(if (untucked && !typing) Modifier.slideTabs(labels.size, place, settle,
             hold = { held = it }, select = { if (it != selected) select(it) }) else Modifier)) {
             fun widths(total: Dp, folded: Float) = tabWidths(total.value, labels.size, selected, folded, tabHeight().value, search?.index ?: 0, rest(), open)
             // A cell's width only while the tabs share the capsule evenly, so it fades as they fold.

@@ -227,10 +227,7 @@ private fun BarsControls(draft: BarsDraft, change: (BarsDraft) -> Unit, page: Ed
             else {
                 FoldLabel("Tab labels")
                 Choices(TabLabels.entries, draft.look.labels, { it.label }) { change(draft.copy(look = draft.look.copy(labels = it))) }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ToggleTile("Tuck in", draft.tuckIn, Modifier.weight(1f)) { change(draft.copy(tuckIn = it)) }
-                    ToggleTile("Slide tabs", draft.look.slide, Modifier.weight(1f)) { change(draft.copy(look = draft.look.copy(slide = it))) }
-                }
+                ToggleTile("Tuck in", draft.tuckIn, Modifier.fillMaxWidth()) { change(draft.copy(tuckIn = it)) }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Bounce", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = 4.dp, end = 14.dp))
                     DialSlider("Bounce", draft.look.bounce, 0f..1f, Modifier.weight(1f)) { change(draft.copy(look = draft.look.copy(bounce = it))) }
