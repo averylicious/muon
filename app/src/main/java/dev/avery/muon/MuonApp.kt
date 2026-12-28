@@ -191,12 +191,15 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
         val revision = remember(playback) { { playback.revision } }
         // Offline, the saved copies show with or without a known server.
         val reached = model.endpoint != null || model.offline
-        // A first connection waits for Connect's shape to finish growing, which a fast network would skip. Not
-        // reconnecting at launch, which would then be slower every time.
+        // A first connection waits for Connect's shape to finish growing, which a fast network would skip. Coming back,
+        // it waits for the curtain, behind which the Library is then built.
         val art = remember { GroundArt() }
         var arrived by remember { mutableStateOf(reached) }
         LaunchedEffect(reached) {
-            if (reached && !model.offline && art.step == ConnectStep.Connecting && systemAnimationsOn(context)) delay(CONNECT_ARRIVAL_MS)
+            if (reached && !model.offline && systemAnimationsOn(context)) {
+                if (art.step == ConnectStep.Connecting) delay(CONNECT_ARRIVAL_MS)
+                else if (art.step == ConnectStep.Reconnecting && art.at == ArtAt.Connect && art.lands) art.close()
+            } else art.curtain = Curtain.Open
             arrived = reached
         }
         val connected = reached && arrived
@@ -473,6 +476,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
             val onSearchTop = tab == Tab.Search && searchInBar && !searchOpen
             val onLibraryTop = tab == Tab.Library && !rail && openList == null && !artistPage && !albumPage && (!savedOnly || offlineGroup == null)
             SideEffect {
+                art.lands = (onLibraryTop || onSearchTop) && art.headerFits && !overlayOpen
                 art.placed = if (!connected) ArtAt.Connect else if ((onLibraryTop || onSearchTop) && art.headerFits) ArtAt.Library else ArtAt.Nowhere
                 art.fold = if (onSearchTop) searchFold else libraryFold
                 art.bounce = appearance.barLook.bounce
@@ -747,8 +751,9 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                             }
                         }
                         val above = LocalAbovePage.current
-                        screenTransition.AnimatedContent(Modifier.reachingUp(above), transitionSpec = {
-                            if (tabPeek.active) peekStepTransform(forward = targetState != Tab.Library)
+                        screenTransition.AnimatedContent(Modifier.reachingUp(above).behindCurtain(art), transitionSpec = {
+                            if (art.curtain != Curtain.Open && initialState == null) EnterTransition.None togetherWith ExitTransition.None
+                            else if (tabPeek.active) peekStepTransform(forward = targetState != Tab.Library)
                             // From Connect, the page comes up around the shape on its way to the header.
                             else if (initialState == null) (fadeIn(motionMedium()) +
                                 slideInVertically(motionBounce(appearance.barLook.bounce)) { it / 16 })
@@ -1150,6 +1155,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                     }
                 }
             }
+            GroundCurtain(art, Modifier.fillMaxSize())
             }
             actionTrack?.let { track ->
                 // Read now: the panel is dismissed before its chosen action runs.
