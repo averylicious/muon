@@ -262,9 +262,7 @@ class PlaybackSessionCallbackTest {
         return MediaItem.Builder().setMediaId(handle).setUri(handle).build()
     }
 
-    private fun perRef(check: (SavedRef) -> Boolean): (Set<SavedRef>, () -> Boolean) -> Set<SavedRef> = { refs, cancelled ->
-        refs.filterTo(HashSet()) { !cancelled() && check(it) }
-    }
+    private fun perRef(check: (SavedRef) -> Boolean): (Set<SavedRef>) -> Set<SavedRef> = { refs -> refs.filterTo(HashSet()) { check(it) } }
 
     @Test fun aRejectedItemFailsTheWholeQueueBeforeSavedReadsAndKeepsCurrentPlayback() {
         player.setMediaItems(listOf(item(1), item(2)), 1, 1234)
@@ -423,7 +421,7 @@ class PlaybackSessionCallbackTest {
         val worker = HeldAdmission(); val own = controller(uid = Process.myUid())
         val calls = ArrayList<Set<String>>()
         val missing = requireNotNull(SavedRef.download(SavedShelf.Phone, "saved/missing", "saved/missing"))
-        val bounded = PlaybackSessionCallback({ refs, _ ->
+        val bounded = PlaybackSessionCallback({ refs ->
             calls += refs.map { it.requestId }.toSet()
             refs.filterTo(HashSet()) { it != missing }
         }, worker)

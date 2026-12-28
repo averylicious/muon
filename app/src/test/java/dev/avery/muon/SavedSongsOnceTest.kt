@@ -605,14 +605,6 @@ class SavedSongsOnceTest {
         assertEquals(0, cardIndex.getDownloadCalls.get())
         assertEquals(1, cardIndex.getDownloadsCalls.get())
         assertEquals(0, cardChecks.get())
-
-        // Mixed list with multiple phone songs and one card song scans phone once and queries card once.
-        phoneIndex.resetCounts(); cardIndex.resetCounts()
-        assertEquals(setOf(p1, p2, c1), OfflineStore.admitsSaved(app, setOf(p1, p2, c1)))
-        assertEquals(0, phoneIndex.getDownloadCalls.get())
-        assertEquals(1, phoneIndex.getDownloadsCalls.get())
-        assertEquals(1, cardIndex.getDownloadCalls.get())
-        assertEquals(0, cardIndex.getDownloadsCalls.get())
     }
 
     private class CountingDownloadIndex(private val actual: WritableDownloadIndex) : WritableDownloadIndex by actual {

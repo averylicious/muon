@@ -25,11 +25,11 @@ import java.util.concurrent.RejectedExecutionException
  */
 @androidx.annotation.OptIn(UnstableApi::class)
 internal class PlaybackSessionCallback(
-    private val admitSaved: (Set<SavedRef>, () -> Boolean) -> Set<SavedRef> = { _, _ -> emptySet() },
+    private val admitSaved: (Set<SavedRef>) -> Set<SavedRef> = { emptySet() },
     private val background: Executor = Executor { it.run() },
     private val shufflePlayer: ExoPlayer? = null,
     private val restoreQueue: () -> PersistedQueue? = { null },
-    private val keepRestored: (Set<SavedRef>) -> Set<SavedRef> = { refs -> admitSaved(refs) { false } },
+    private val keepRestored: (Set<SavedRef>) -> Set<SavedRef> = admitSaved,
 ) : MediaSession.Callback {
     override fun onConnectAsync(
         session: MediaSession,
@@ -132,12 +132,7 @@ internal class PlaybackSessionCallback(
             try {
                 background.execute {
                     val checked = runCatching {
-                        if (!admitted.isCancelled) {
-                            val allowed = admitSaved(saved) { admitted.isCancelled }
-                            if (!admitted.isCancelled) {
-                                require(saved.all { it in allowed }) { "That saved copy isn't here any more" }
-                            }
-                        }
+                        if (!admitted.isCancelled) require(admitSaved(saved).containsAll(saved)) { "That saved copy isn't here any more" }
                     }
                     // Before the answer: Media3 runs the controller's next queued command as soon as it has it.
                     savedAdmissionPending.set(false)
