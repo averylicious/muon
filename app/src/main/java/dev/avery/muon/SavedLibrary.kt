@@ -22,7 +22,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 /** How long kept copies must stop changing before a quiet refresh reads them again. */
 internal const val SAVED_CHANGES_SETTLE_MS = 1_500L
 
-internal const val SAVED_READ_FAILED = "Saved songs couldn't be read. Refresh to try again."
+internal const val SAVED_READ_FAILED = "Couldn't load offline songs. Pull down to try again."
 
 internal sealed interface SavedLibraryState {
     data object Loading : SavedLibraryState

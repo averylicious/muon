@@ -93,9 +93,9 @@ internal fun decodeSavedLyrics(bytes: ByteArray): String? {
 
 /** What a saved copy's Lyrics view shows. */
 internal sealed interface SavedLyricsView {
-    data class Synced(val lines: List<LyricLine>, val source: LyricsSource = LyricsSource.Lrclib) : SavedLyricsView
+    data class Synced(val lines: List<LyricLine>, val source: LyricsSource) : SavedLyricsView
     data class Plain(val text: String) : SavedLyricsView
-    data class Message(val text: String) : SavedLyricsView
+    data class Missing(val why: NoLyrics) : SavedLyricsView
 }
 
 /**
@@ -107,8 +107,8 @@ internal suspend fun savedLyricsView(cached: suspend () -> SyncedLookup?, stored
     (synced as? SyncedLookup.Found)?.lrc?.let(::parseLrc)?.let { return SavedLyricsView.Synced(it, LyricsSource.Lrclib) }
     stored()?.let { text ->
         parseLrc(text)?.let { return SavedLyricsView.Synced(it, LyricsSource.Tauon) }
-        if (isInstrumentalLrc(text)) return SavedLyricsView.Message("Instrumental")
+        if (isInstrumentalLrc(text)) return SavedLyricsView.Missing(NoLyrics.Instrumental)
         withoutFileTags(text).takeIf(String::isNotBlank)?.let { return SavedLyricsView.Plain(it) }
     }
-    return SavedLyricsView.Message(if (synced == SyncedLookup.Instrumental) "Instrumental" else "No saved lyrics")
+    return SavedLyricsView.Missing(if (synced == SyncedLookup.Instrumental) NoLyrics.Instrumental else NoLyrics.NotOffline)
 }

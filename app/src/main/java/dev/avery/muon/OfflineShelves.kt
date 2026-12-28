@@ -274,8 +274,8 @@ internal fun watchShelf(shelf: Shelf, store: OfflineStore.Store, main: Handler) 
                     if (unavailable || consecutiveFailures >= SAVE_MAX_CONSECUTIVE_FAILURES) {
                         consecutiveFailures = 0
                         if (stopActiveSaves(shelf)) store.notify(
-                            if (unavailable) "The SD card isn't available, so saving stopped."
-                            else "Stopped saving after repeated download failures.")
+                            if (unavailable) "SD card isn't connected, so downloading stopped."
+                            else "Stopped downloading after repeated failures.")
                     }
                 }
             }

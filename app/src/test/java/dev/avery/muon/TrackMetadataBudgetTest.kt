@@ -116,7 +116,7 @@ class TrackMetadataBudgetTest {
         try {
             val api = TauonApi(ServerEndpoint.parse("http://127.0.0.1:${socket.localPort}"))
             val error = assertThrows(IOException::class.java) { runBlocking { withContext(Dispatchers.IO) { api.tracks("1") } } }
-            assertTrue(error.message.orEmpty().contains("16 KiB"))
+            assertTrue(error.message.orEmpty().contains("too large for Muon"))
             val old = listOf(song("Previously loaded"))
             val retained = combineLoad(listOf(TauonPlaylist("1", "Fixture", 1)), emptyMap(), mapOf("1" to old))
             assertSame(old, retained.tracks["1"])

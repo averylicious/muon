@@ -130,7 +130,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
         LaunchedEffect(loudnessPlayback) {
             if (!loudnessNotices.shouldShow(loudnessPlayback)) return@LaunchedEffect
             // Queued behind any snackbar on show, so it never replaces an Undo.
-            val result = snackbar.showSnackbar("No ReplayGain tags for this song.", actionLabel = "Details",
+            val result = snackbar.showSnackbar("No loudness tags for this song.", actionLabel = "Details",
                 duration = SnackbarDuration.Long)
             if (result == SnackbarResult.ActionPerformed) loudnessDetails = true
         }
@@ -398,7 +398,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
             val prefs = context.getSharedPreferences("storage", android.content.Context.MODE_PRIVATE)
             if (prefs.getLong("fullNoticed", 0L) == limit) return@LaunchedEffect
             prefs.edit().putLong("fullNoticed", limit).apply()
-            val result = snackbar.showSnackbar("Played-song cache full (${formatBytes(limit)}). Oldest songs will be removed.",
+            val result = snackbar.showSnackbar("Cache full (${formatBytes(limit)}). Oldest songs will be removed.",
                 actionLabel = "Settings", duration = SnackbarDuration.Long)
             if (result == SnackbarResult.ActionPerformed) tab = Tab.Settings
         }
@@ -812,7 +812,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                                     BarsEditor(appearance, Tab.entries.map { it.name }, { TabIcon(Tab.entries[it]) }, face.takeIf { song.item != null }, loan.takeIf { !rail }) { settingsPage = null }
                                                 }
                                                 SettingsPage.Player -> PlayerPreview(appearance, song.item) { settingsPage = null }
-                                                null -> SettingsScreen(model, appearance, settingsPlace, open = { settingsPage = it }, openSaved = { openSaved(from = Tab.Settings) }, offlineNote.takeIf { model.offline }) {
+                                                null -> SettingsScreen(model, appearance, settingsPlace, open = { settingsPage = it }, offlineNote.takeIf { model.offline }) {
                                                     player?.stop(); player?.clearMediaItems(); model.disconnect()
                                                     recovery.resetOnDisconnect()
                                                     // Nothing from the server just left is shown again or kept on disk.
@@ -1011,7 +1011,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                                                 // Plays on in the order shown; an order still being sorted is
                                                                 // loading, not empty, and starts nothing.
                                                                 TrackList(songs.orEmpty(), model.endpoint, activeIndex, player != null, listMoving, actions = { actionTrack = it; actionList = songs.orEmpty(); actionSourceKey = songsSource },
-                                                                    emptyText = "No music yet. Add local music in Tauon, then refresh.",
+                                                                    empty = Empty("No songs yet", "music", ADD_MUSIC),
                                                                     loading = model.busy || songs == null, state = songList,
                                                                     sections = if (library.songOrder == SongOrder.Title) {
                                                                         { t: TauonTrack -> sectionLetter(t.title) }
@@ -1110,7 +1110,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                         songs?.takeIf { it.isNotEmpty() }?.let { SearchShortcut("Surprise me", "Shuffle everything", covers(it)) { playbackActions.playAll(it, true, songsSource) } },
                                         withLyrics.takeIf { it.isNotEmpty() }?.let { SearchShortcut("With lyrics", "Shuffle ${artistSongCount(it.size)}", covers(it)) { playbackActions.playAll(it, true, "lyrics") } },
                                         remixes.takeIf { it.isNotEmpty() }?.let { SearchShortcut("Remixes", artistSongCount(it.size), covers(it)) { query = REMIXES; searchOpen = true } },
-                                        saved.takeIf { it.isNotEmpty() }?.let { SearchShortcut("Saved songs", artistSongCount(it.size), savedCovers(it, 3)) {
+                                        saved.takeIf { it.isNotEmpty() }?.let { SearchShortcut("Offline songs", artistSongCount(it.size), savedCovers(it, 3)) {
                                             openSaved(from = Tab.Search)
                                         } },
                                     ) }
@@ -1119,7 +1119,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                         recent = recentSearches.items, submit = { recentSearches.remember(it) }, clearRecent = { recentSearches.clear() }, shortcuts = shortcuts,
                                         inBar = searchInBar, counts = libraryCounts(all.size, albums?.size, artists?.size), header = searchBar, art = art) {
                                         TrackList(search.tracks, model.endpoint, searchActiveIndex, player != null && songs != null, listMoving, actions = { actionTrack = it; actionList = songs.orEmpty(); actionSourceKey = songsSource },
-                                            emptyText = searchEmptyText(query, search.searching, search.completed), state = searchList,
+                                            empty = searchEmpty(query, search.searching, search.completed), state = searchList,
                                             header = { searchCollection(best, foundArtists, foundAlbums, model.endpoint, player != null && songs != null, playMatch, openArtistPage, openAlbumPage) }) { track, _ ->
                                             // A search finds where to start, not what to play: the song plays on
                                             // through the whole library in the Songs order, so Next and Shuffle

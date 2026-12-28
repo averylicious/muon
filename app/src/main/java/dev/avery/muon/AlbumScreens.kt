@@ -52,10 +52,10 @@ internal fun LibraryAlbum.face(endpoint: ServerEndpoint?) = AlbumFace(key, title
 internal fun AlbumsView(albums: List<LibraryAlbum>?, loading: Boolean, endpoint: ServerEndpoint?,
     state: LazyListState, kind: AlbumKind, order: AlbumOrder, open: (LibraryAlbum) -> Unit) {
     if (albums.isNullOrEmpty()) EmptyMessageList(
-        if (loading || albums == null) "Loading albums…" else "No albums yet. Add music in Tauon, then refresh.")
+        if (loading || albums == null) Empty("Loading albums…") else Empty("No albums yet", "album", ADD_MUSIC))
     else {
         val shown = remember(albums, kind) { albums.filter { kind.lists(it.tracks.size) } }
-        if (shown.isEmpty()) EmptyMessageList(if (kind == AlbumKind.Singles) "No singles yet." else "No album has more than one song yet.")
+        if (shown.isEmpty()) EmptyMessageList(Empty(if (kind == AlbumKind.Singles) "No singles yet" else "No album has more than one song yet", "album"))
         // Keyed, so the place kept for one kind's rows is not looked for among another's.
         else key(kind) { AlbumTiles(shown, { it.key }, { it.face(endpoint) }, { it.tracks.size }, state, even = kind == AlbumKind.Albums, byLetter = order == AlbumOrder.Title, open = open) }
     }
@@ -138,7 +138,7 @@ internal fun AlbumTrackRow(index: Int, count: Int, track: TauonTrack, albumArtis
         .clip(shape)
         .background(ground)
         .combinedClickable(enabled = track.playable && ready, onClickLabel = "Play",
-            onLongClickLabel = "Song actions", onLongClick = actions, onClick = play)
+            onLongClickLabel = "More options", onLongClick = actions, onClick = play)
         .padding(start = 16.dp, end = 0.dp, top = 8.dp, bottom = 8.dp)
         .semantics { if (current) stateDescription = "Now playing" },
         verticalAlignment = Alignment.CenterVertically) {
@@ -188,7 +188,7 @@ internal fun tileHiddenAbove(offsetY: Int): Boolean = offsetY < 0
 internal val PAGE_ACTIONS_PADDING = PaddingValues(horizontal = 20.dp, vertical = 12.dp)
 
 /**
- * [saveKey] names the page for [SaveBatches]: its Save copies shows that batch's progress, and says
+ * [saveKey] names the page for [SaveBatches]: its Download all shows that batch's progress, and says
  * whether it is on screen so the floating pill can stand in for it when it isn't.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -224,9 +224,9 @@ internal fun PlayAllButtons(enabled: Boolean, playAll: (shuffle: Boolean) -> Uni
                     shapes = shapes, contentPadding = PaddingValues(start = 12.dp, end = if (!sized) 12.dp else 18.dp),
                     modifier = height.onGloballyPositioned { SaveBatches.saveButtonShown(token, saveKey?.takeIf { _ -> mostlyOnScreen(it) }) }
                         .semantics {
-                            contentDescription = if (batch?.active == true) "Stop saving" else if (size == null) "Save copies" else "Save copies, about $size"
-                            if (batch != null && batch.active) stateDescription = "Saving ${batch.doneCount} of ${batch.totalCount}"
-                            else if (batch != null && batch.justFinished) stateDescription = "Saved"
+                            contentDescription = if (batch?.active == true) "Stop downloading" else if (size == null) "Download all" else "Download all, about $size"
+                            if (batch != null && batch.active) stateDescription = "Downloading ${batch.doneCount} of ${batch.totalCount}"
+                            else if (batch != null && batch.justFinished) stateDescription = "Downloaded"
                         }) {
                     Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) { SaveCopiesIcon(batch) }
                     if (sized) Text(size.orEmpty(), maxLines = 1, softWrap = false, modifier = Modifier.padding(start = 4.dp).clearAndSetSemantics {})

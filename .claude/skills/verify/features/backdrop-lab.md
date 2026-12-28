@@ -6,10 +6,10 @@ The Now Playing lab is a sheet over Now Playing that tunes the moving backdrop w
 
 - `lab-pages`: `Tune` switches between `Layout` (the page it opens on), `Lyrics` and `Backdrop`.
 - `lab-song-list`: `Song list` `Today`/`Room`/`Ribbon`/`Blend`, on the Layout page. It changes the joined song rows in the Library and on artist and playlist pages, so close Now Playing to see it.
-- `lab-layout`: `Layout` `Today`/`New`; with `New`, `Lyrics while closed` `Tray`/`Both`/`Cover`/`Hidden`, `Under open lyrics` and `Under Up next` `Volume`/`No volume`/`Full screen`, and the `Swipe to play next` switch.
-- `lab-lyrics`: with `New`. `On the cover`: sliders `Active size`, `Inactive size`, `Inactive opacity`, `Inactive blur`, `Gap at the bottom` and `Shadow`, then `Cover lines` and `While swiping the cover` `Fade away`/`Stay`. `Open lyrics`: `Look` `Blur`/`Spotlight`/`Sing`/`Stage`/`Wheel`, sliders `Open active size`, `Open inactive size`, `Open inactive opacity` and `Open inactive blur`, then `Lines kept clear each side`.
+- `lab-layout`: `Layout` `Today`/`New`; with `New`, `Lyrics while closed` `Bottom`/`Tap cover`/`Cover`/`Off`, `Under open lyrics` and `Under Up next` `Volume`/`No volume`/`Full screen`, and the `Swipe to play next` switch.
+- `lab-lyrics`: with `New`. `On the cover`: sliders `Active size`, `Inactive size`, `Inactive opacity`, `Inactive blur`, `Gap at the bottom` and `Shadow`, then `Cover lines` and `While swiping the cover` `Fade away`/`Stay`. `Open lyrics`: `Look` `Blur`/`Old spotlight`/`Sing`/`Spotlight`/`Roller`, sliders `Open active size`, `Open inactive size`, `Open inactive opacity` and `Open inactive blur`, then `Lines kept clear each side`.
 - `lab-header`: `Now Playing lab`, `Play` or `Pause`, and `Reset`, which puts back the page on show, except `Theme`.
-- `lab-look`: `Theme` (Auto, Light, Dark), `Style` (Album blur, Topo, Shapes, Hills), `Ground` (Auto, Tonal, Vibrant) and the `Opacity` slider.
+- `lab-look`: `Theme` (Auto, Light, Dark), `Style` (Album blur, Map lines, Shapes, Hills), `Ground` (Auto, Tonal, Vibrant) and the `Opacity` slider.
 - `lab-motion`: `Pause taper` and `Play ramp` sliders, and the `Beat reactive`, `Beat pulse`, `Tell drums apart` and `Beat speed` switches. `Tell drums apart` makes kicks and snares count for more than bass, voices and synths.
 - `lab-pause`: `On pause` (Keep, Dim, Hide), the `Blur on pause` switch and the `Pause blur` slider.
 - `lab-legibility`: `Focus zone`, `Soft line ink` and `Lower blur` switches.
@@ -30,7 +30,7 @@ Preconditions:
 - Baseline state (README); a song is in the queue.
 - Record the user's choices first with two `shot`s, one before and one after `swipe up`. They are tuned by hand.
 
-- **Open.** Run `tap Mini-player`, then `tap "Now Playing lab"`. It opens on `Layout`; run `tap Backdrop --exact`. The sheet lists `Theme`, `Style`, `Ground` and `Opacity`, with the chosen option `checked`.
+- **Open.** Run `tap "Mini player"`, then `tap "Now Playing lab"`. It opens on `Layout`; run `tap Backdrop --exact`. The sheet lists `Theme`, `Style`, `Ground` and `Opacity`, with the chosen option `checked`.
 - **Read the rest.** Run `swipe up`. The switches and the `On pause` choice show. To return to the top, run `back` and open the sheet again.
 - **Try a style.** Note the checked style. Run `tap "Album blur"`, which then reads `checked`. Take a `shot`, then tap the recorded style again and check it.
 - **See it move.** Run `phone.py play`, close the sheet with `back`, and take two `shot`s a second apart. The lines or shapes sit in different places. Run `phone.py pause`.

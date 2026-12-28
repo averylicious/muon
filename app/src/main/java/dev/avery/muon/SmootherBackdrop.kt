@@ -20,12 +20,12 @@ internal fun smoothsBackdrop(smoother: Boolean, powerSave: Boolean): Boolean = s
 
 internal fun smootherBackdropCaption(style: BackdropStyle, smoother: Boolean, powerSave: Boolean): Caption? = when {
     style == BackdropStyle.Static -> Caption.blocked("Album blur doesn't move")
-    powerSave -> Caption.blocked("Android's Battery Saver is on")
+    powerSave -> Caption.blocked("Battery Saver is on")
     // Off says nothing: a line there would be read as what turning it on does.
     else -> if (smoother) Caption.cost("Uses more battery") else null
 }
 
-/** Whether Android's Battery Saver is on, as it changes. */
+/** Whether Battery Saver is on, as it changes. */
 @Composable
 internal fun rememberPowerSaveMode(): Boolean {
     val context = LocalContext.current

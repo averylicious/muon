@@ -26,7 +26,7 @@ class SavedScreenPresentationTest {
     @Test fun aCopysMenuTellsOfItsSaveOnlyWhenThatWentWrongOrIsUnderWay() {
         assertEquals(null, download("a").saveTrouble(null))
         assertEquals(null, download("b", shelf = SavedShelf.Card).saveTrouble(null))
-        assertEquals("Saving · 40%", download("c", complete = false).saveTrouble(ActiveDownloadProgress(40f, 100L)))
-        assertEquals("Saving…", download("d", complete = false).saveTrouble(null))
+        assertEquals("Downloading · 40%", download("c", complete = false).saveTrouble(ActiveDownloadProgress(40f, 100L)))
+        assertEquals("Downloading…", download("d", complete = false).saveTrouble(null))
     }
 }

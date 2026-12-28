@@ -66,7 +66,7 @@ internal enum class BarDial(val label: String, val min: Float, val max: Float, v
     Width("Width", FLOAT_WIDTH_MIN * 100f, 100f, 1f, "%"),
     Height("Height", FLOAT_TAB_HEIGHT_MIN_DP.toFloat(), FLOAT_TAB_HEIGHT_MAX_DP.toFloat(), 1f, " dp"),
     Corners("Corners", 0f, 100f, 1f, "%"),
-    Edge("Edge", BAR_EDGE_DP.first.toFloat(), BAR_EDGE_DP.last.toFloat(), 1f, " dp"),
+    Edge("Lift", BAR_EDGE_DP.first.toFloat(), BAR_EDGE_DP.last.toFloat(), 1f, " dp"),
     Gap("Gap", BAR_GAP_DP.first.toFloat(), BAR_GAP_DP.last.toFloat(), 1f, " dp");
 
     fun of(draft: BarsDraft): Float = when (this) {
@@ -98,7 +98,7 @@ internal enum class BarDial(val label: String, val min: Float, val max: Float, v
 }
 
 internal enum class GlassDial(val label: String, val range: ClosedFloatingPointRange<Float>, val unit: String, private val scale: Float) {
-    Bend("Bend", LIQUID_BEND_DP, " dp", 1f), Blur("Blur", LIQUID_BLUR_DP, " dp", 1f), Tint("Tint", LIQUID_TINT, "%", 100f), Shine("Shine", LIQUID_SHINE, "%", 100f);
+    Bend("Bend", LIQUID_BEND_DP, " dp", 1f), Blur("Blur", LIQUID_BLUR_DP, " dp", 1f), Tint("Opacity", LIQUID_TINT, "%", 100f), Shine("Shine", LIQUID_SHINE, "%", 100f);
 
     fun of(glass: LiquidGlass): Float = when (this) {
         Bend -> glass.bendDp
@@ -129,7 +129,7 @@ private enum class LiquidStart(val label: String, val glass: LiquidGlass) {
     Clear("Clear", LiquidGlass.Clear), Soft("Soft", LiquidGlass.Soft), Deep("Deep", LiquidGlass.Deep)
 }
 
-private enum class EditorPage(val label: String) { Style("Style"), Shape("Shape"), Glass("Glass"), Behavior("Behavior") }
+private enum class EditorPage(val label: String) { Style("Style"), Shape("Shape"), Effect("Effect"), Behavior("Behavior") }
 
 /** The mini player with the song in it. It fills itself, seen through as much as [tint], and wears what [dress] makes for that colour. */
 internal typealias EditedMini = @Composable (tint: Float, floating: Boolean, dress: @Composable (Color) -> Modifier) -> Unit
@@ -188,7 +188,7 @@ internal fun BarsEditor(appearance: AppearanceSettings, labels: List<String>, ic
             here = loan == null || loan.taken, home = (loan?.tab ?: 0).takeIf { grounded || leaving }, { flight.value }, it, icon)
     }
     val controls: @Composable (Modifier) -> Unit = { BarsControls(draft, { draft = it }, page, { page = it }, dial, { dial = it }, it) }
-    PreviewPage("Bars", changed = draft != stored && !leaving, { leave(keep = false) }, { leave(keep = true) }, stage, controls)
+    PreviewPage("Bottom bars", changed = draft != stored && !leaving, { leave(keep = false) }, { leave(keep = true) }, stage, controls)
 }
 
 @Composable
@@ -197,37 +197,33 @@ private fun BarsControls(draft: BarsDraft, change: (BarsDraft) -> Unit, page: Ed
     val colors = MaterialTheme.colorScheme
     val choices = barChoices(draft)
     PreviewCard(modifier.heightIn(min = CONTROLS_HEIGHT)) {
-        PreviewTabs(EditorPage.entries, page, { it.label }, turn)
+        PreviewTabs(EditorPage.entries.filter { it != EditorPage.Effect || choices.shown == BarSurface.Liquid || choices.shown == BarSurface.Frosted }, page, { it.label }, turn)
         when (page) {
             EditorPage.Style -> {
                 BarSurfacePictures(draft.glass, draft.floating, choices.offered, choices.shown, choices.frosted) { change(draft.copy(surface = it)) }
                 Choices(NavBarStyle.entries, draft.style, ::navBarStyleLabel) { change(draft.copy(style = it)) }
             }
-            EditorPage.Shape -> if (!draft.floating) PreviewNote("Edge-to-edge bars keep one shape", "Use floating bars") { change(draft.copy(style = NavBarStyle.Floating)) }
+            EditorPage.Shape -> if (!draft.floating) PreviewNote("Docked bars have a fixed shape", "Use floating bars") { change(draft.copy(style = NavBarStyle.Floating)) }
             else {
                 Dials(BarDial.entries, dial, { it.label }, { "${it.of(draft).roundToInt()}${it.unit}" }, pick)
                 DialSlider(dial.label, dial.of(draft), dial.min..dial.max) { change(dial.set(draft, it)) }
                 Choices(listOf(false, true), draft.look.joined, { if (it) "Joined" else "Separate" }) { change(draft.copy(look = draft.look.copy(joined = it))) }
             }
-            EditorPage.Glass -> when {
-                choices.shown == BarSurface.Liquid -> {
-                    var chosen by remember { mutableStateOf(GlassDial.Bend) }
-                    Choices(LiquidStart.entries, LiquidStart.entries.firstOrNull { it.glass == draft.glass }, { it?.label.orEmpty() }) { start -> start?.let { change(draft.copy(glass = it.glass)) } }
-                    Dials(GlassDial.entries, chosen, { it.label }, { it.shown(draft.glass) }) { chosen = it }
-                    DialSlider(chosen.label, chosen.of(draft.glass), chosen.range) { change(draft.copy(glass = chosen.set(draft.glass, it))) }
-                }
-                choices.shown == BarSurface.Frosted && backdropOnThisPhone -> SettingsGroup {
-                    SettingsRow(index = 0, count = 1, headline = "Android 17 backdrop blur", supporting = Caption.cost("The player stays solid while it opens"),
-                        leading = rowIcon("blur"), trailing = { Switch(checked = draft.system, onCheckedChange = null) },
-                        toggled = draft.system, onToggle = { change(draft.withSystem(it)) })
-                }
-                else -> PreviewNote("${barSurfaceLabel(choices.shown)} has nothing to adjust")
+            EditorPage.Effect -> if (choices.shown == BarSurface.Liquid) {
+                var chosen by remember { mutableStateOf(GlassDial.Bend) }
+                Choices(LiquidStart.entries, LiquidStart.entries.firstOrNull { it.glass == draft.glass }, { it?.label.orEmpty() }) { start -> start?.let { change(draft.copy(glass = it.glass)) } }
+                Dials(GlassDial.entries, chosen, { it.label }, { it.shown(draft.glass) }) { chosen = it }
+                DialSlider(chosen.label, chosen.of(draft.glass), chosen.range) { change(draft.copy(glass = chosen.set(draft.glass, it))) }
+            } else {
+                FoldLabel("Blur made by")
+                Choices(listOf(true, false), draft.system && backdropOnThisPhone, { if (it) "Android" else "Muon" }, enabled = { !it || backdropOnThisPhone }) { change(draft.withSystem(it)) }
+                if (!backdropOnThisPhone) Notice("info", "Android's blur needs a newer update", "You have Android ${Build.VERSION.RELEASE}", Modifier)
             }
-            EditorPage.Behavior -> if (!draft.floating) PreviewNote("Edge-to-edge bars stay put", "Use floating bars") { change(draft.copy(style = NavBarStyle.Floating)) }
+            EditorPage.Behavior -> if (!draft.floating) PreviewNote("Docked bars don't change on scroll", "Use floating bars") { change(draft.copy(style = NavBarStyle.Floating)) }
             else {
                 FoldLabel("Tab labels")
                 Choices(TabLabels.entries, draft.look.labels, { it.label }) { change(draft.copy(look = draft.look.copy(labels = it))) }
-                ToggleTile("Tuck in", draft.tuckIn, Modifier.fillMaxWidth()) { change(draft.copy(tuckIn = it)) }
+                ToggleTile("Shrink on scroll", draft.tuckIn, Modifier.fillMaxWidth()) { change(draft.copy(tuckIn = it)) }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Bounce", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = 4.dp, end = 14.dp))
                     DialSlider("Bounce", draft.look.bounce, 0f..1f, Modifier.weight(1f)) { change(draft.copy(look = draft.look.copy(bounce = it))) }
@@ -243,10 +239,10 @@ private fun BarsControls(draft: BarsDraft, change: (BarsDraft) -> Unit, page: Ed
 private val CONTROLS_HEIGHT = 300.dp
 
 @Composable
-private fun ColumnScope.PreviewNote(text: String, action: String? = null, act: () -> Unit = {}) =
+private fun ColumnScope.PreviewNote(text: String, action: String, act: () -> Unit) =
     Column(Modifier.fillMaxWidth().weight(1f, fill = false).padding(vertical = 28.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text(text, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
-        if (action != null) FoldButton(action, onClick = act)
+        FoldButton(action, onClick = act)
     }
 
 // Every value at a glance; the chosen one is what the slider under them, or a handle, changes.

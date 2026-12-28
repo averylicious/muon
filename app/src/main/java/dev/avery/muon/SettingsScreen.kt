@@ -15,8 +15,6 @@ import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -40,7 +38,7 @@ import kotlinx.coroutines.flow.drop
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun SettingsScreen(model: LibraryModel, appearance: AppearanceSettings, place: SettingsPlace, open: (SettingsPage) -> Unit, openSaved: () -> Unit,
+internal fun SettingsScreen(model: LibraryModel, appearance: AppearanceSettings, place: SettingsPlace, open: (SettingsPage) -> Unit,
     offlineNote: OfflineNote? = null, disconnect: () -> Unit) {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(place.bar)
     // Survives rotation and process death: a half-answered destructive question should not vanish.
@@ -80,7 +78,7 @@ internal fun SettingsScreen(model: LibraryModel, appearance: AppearanceSettings,
                 NowPlayingFold(place, appearance) { open(SettingsPage.Player) }
                 VolumeFold(place)
                 LyricsFold(place)
-                StorageFold(place, model, openSaved = openSaved, clearPlayed = { confirmClearPlayed = true }) { confirmClear = true }
+                StorageFold(place, model, clearPlayed = { confirmClearPlayed = true }) { confirmClear = true }
             }
             SettingsGroup {
                 SettingsRow(index = 0, count = 1, headline = "Open-source licenses", leading = rowIcon("info"),
@@ -89,16 +87,16 @@ internal fun SettingsScreen(model: LibraryModel, appearance: AppearanceSettings,
             PrivacyNote()
         }
     }
-    if (confirmClear) MuonDialog("delete", "Clear all downloads?",
-        "Deletes every download on this device. Your Tauon library isn't changed.", close = { confirmClear = false },
+    if (confirmClear) MuonDialog("delete", "Clear data?",
+        "Deletes every download on this device. Your settings and Tauon library stay as they are.", close = { confirmClear = false },
         confirm = "Clear", onConfirm = { confirmClear = false; OfflineStore.removeAll(context) }, other = "Cancel")
-    if (confirmClearPlayed) MuonDialog("delete", "Clear played-song cache?",
+    if (confirmClearPlayed) MuonDialog("delete", "Clear cache?",
         "Deletes ${formatBytes(PlayedCacheState.used)} of songs cached while listening. Your Tauon library isn't changed.",
         close = { confirmClearPlayed = false },
         confirm = "Clear", onConfirm = { confirmClearPlayed = false; OfflineStore.clearPlayed(context) }, other = "Cancel")
     if (showLicenses) LicensesSheet { showLicenses = false }
     if (confirmDisconnect) MuonDialog("desktop-off", "Disconnect from Tauon?",
-        "Stops playback and forgets ${model.address.removePrefix("http://")}.", close = { confirmDisconnect = false },
+        "Stops playback and forgets ${model.address.removePrefix("http://")}. Your downloads are kept.", close = { confirmDisconnect = false },
         confirm = "Disconnect", onConfirm = { confirmDisconnect = false; disconnect() }, other = "Cancel")
 }
 
@@ -116,21 +114,27 @@ private fun TauonFold(place: SettingsPlace, model: LibraryModel, disconnect: () 
         Text(model.address.removePrefix("http://"), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 4.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FoldButton("Refresh library", Modifier.weight(1f), enabled = !model.busy) { model.connect() }
-            val colors = MaterialTheme.colorScheme
-            // Error-colored words are hard to read on the dark scheme's surface; on the light one a filled button is too loud.
-            FoldButton("Disconnect", Modifier.weight(1f), color = if (colors.isDark()) colors.onError else colors.error,
-                ground = if (colors.isDark()) colors.error else colors.surface, onClick = disconnect)
+            ErrorFoldButton("Disconnect", Modifier.weight(1f), onClick = disconnect)
         }
     }
 }
 
 @Composable
 internal fun FoldButton(label: String, modifier: Modifier = Modifier, enabled: Boolean = true,
-    color: Color = MaterialTheme.colorScheme.onSurface, ground: Color = MaterialTheme.colorScheme.surface, onClick: () -> Unit) =
+    color: Color = MaterialTheme.colorScheme.onSurface, ground: Color = MaterialTheme.colorScheme.surface, icon: String? = null, onClick: () -> Unit) =
     Button(onClick, modifier.heightIn(min = 48.dp), enabled = enabled, contentPadding = PaddingValues(horizontal = 12.dp),
         colors = ButtonDefaults.buttonColors(containerColor = ground, contentColor = color)) {
+        if (icon != null) MuonIcon(icon, Modifier.padding(end = 8.dp).size(20.dp))
         Text(label, maxLines = 1, softWrap = false)
     }
+
+// Error-colored words are hard to read on the dark scheme's surface; on the light one a filled button is too loud.
+@Composable
+private fun ErrorFoldButton(label: String, modifier: Modifier, enabled: Boolean = true, icon: String? = null, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    FoldButton(label, modifier, enabled, color = if (colors.isDark()) colors.onError else colors.error,
+        ground = if (colors.isDark()) colors.error else colors.surface, icon = icon, onClick = onClick)
+}
 
 // First and never shut away: the theme is switched by hand more often than anything else here.
 @Composable
@@ -151,7 +155,7 @@ private fun ThemeCard(place: SettingsPlace, appearance: AppearanceSettings) {
             // Compose applies blur from Android 12; older phones keep the cover backdrop alone.
             SettingsRow(index = 1, count = 2, headline = "Blur", leading = rowIcon("blur"),
                 supporting = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Caption.cost("Turn off if the app stutters")
-                    else Caption.blocked("Frosted bars need Android 12+"),
+                    else Caption.blocked("Blurred bars need Android 12+"),
                 trailing = { Switch(checked = Expressive.blur, onCheckedChange = null) },
                 toggled = Expressive.blur, onToggle = { appearance.chooseExpressiveBlur(it) })
         }
@@ -161,16 +165,16 @@ private fun ThemeCard(place: SettingsPlace, appearance: AppearanceSettings) {
 @Composable
 private fun BarsFold(place: SettingsPlace, appearance: AppearanceSettings, adjust: () -> Unit) {
     val bars = barChoices(appearance.barsDraft())
-    SettingsFoldCard(place, SettingsFold.Bars, "bars", "Bars",
+    SettingsFoldCard(place, SettingsFold.Bars, "bars", "Bottom bars",
         supporting = "${barSurfaceLabel(bars.shown)}, ${navBarStyleLabel(appearance.navBar).lowercase()}") {
         BarSurfacePictures(appearance.liquid, appearance.navBar == NavBarStyle.Floating, bars.offered, bars.shown, bars.frosted) { appearance.chooseBarSurface(it) }
         FoldNote(when {
             bars.frosted -> barSurfaceCaption(bars.shown)
             Build.VERSION.SDK_INT < Build.VERSION_CODES.S -> Caption.blocked("Frosted needs Android 12+")
-            else -> Caption.blocked("Frosted needs Blur")
+            else -> Caption.blocked("Turn on Blur in Theme")
         })
         Choices(NavBarStyle.entries, appearance.navBar, ::navBarStyleLabel) { appearance.chooseNavBar(it) }
-        FoldButton("Preview and adjust", Modifier.fillMaxWidth(), onClick = adjust)
+        FoldButton("Customize", Modifier.fillMaxWidth(), onClick = adjust)
     }
 }
 
@@ -203,9 +207,9 @@ private fun NowPlayingFold(place: SettingsPlace, appearance: AppearanceSettings,
                         if (rememberFastScreen()) SmootherBackdropRow(appearance)
                     }
                     PlayerPage.Lyrics -> {
-                        FoldLabel("On the player")
+                        FoldLabel("At a glance")
                         ClosedLyricsPictures(lab.closed) { appearance.changePlayerLab(lab.copy(closed = it)) }
-                        FoldLabel("Opened")
+                        FoldLabel("Lyrics page")
                         OpenLyricsPictures(lab.opened.look) { appearance.changePlayerLab(lab.copy(opened = openLyrics(it))) }
                     }
                 }
@@ -254,10 +258,9 @@ private fun VolumeFold(place: SettingsPlace) {
         LoudnessSource.Estimated -> "Estimated from other songs"
         LoudnessSource.Tagged -> "Using ReplayGain tags"
     }
-    SettingsFoldCard(place, SettingsFold.Volume, "loudness", "Even volume",
+    SettingsFoldCard(place, SettingsFold.Volume, "loudness", "Volume leveling",
         supporting = if (loudness.enabled) "On, ${loudnessTargetLabel(loudness.target)}" else if (canToggle) "Off" else status,
-        control = { FoldSwitch("Even volume", loudness.enabled, enabled = canToggle) { loudness.choose(it) } }) {
-        FoldLabel("Loudness")
+        control = { FoldSwitch("Volume leveling", loudness.enabled, enabled = canToggle) { loudness.choose(it) } }) {
         Choices(LoudnessTarget.entries, loudness.target, ::loudnessTargetLabel, enabled = { loudness.enabled }) { loudness.chooseTarget(it) }
         FoldNote(Caption.now(status))
     }
@@ -280,37 +283,35 @@ private fun LyricsFold(place: SettingsPlace) {
 }
 
 @Composable
-private fun StorageFold(place: SettingsPlace, model: LibraryModel, openSaved: () -> Unit, clearPlayed: () -> Unit, clear: () -> Unit) {
+private fun StorageFold(place: SettingsPlace, model: LibraryModel, clearPlayed: () -> Unit, clear: () -> Unit) {
     val availability by OfflineStore.availability.collectAsState()
     val songs = DownloadMarks.done
     SettingsFoldCard(place, SettingsFold.Storage, "phone", "Storage",
         supporting = when {
-            availability == StorageAvailability.Failed -> "Couldn't open saved songs"
+            availability == StorageAvailability.Failed -> "Couldn't open offline songs"
             availability != StorageAvailability.Ready || DownloadMarks.summary == DownloadSummaryStatus.Loading -> "Loading totals…"
             DownloadMarks.summary == DownloadSummaryStatus.Unavailable || !DownloadMarks.countsKnown -> "Totals unavailable"
             songs == 0L -> "No downloads yet"
             else -> "$songs ${if (songs == 1L) "download" else "downloads"}" +
                 if (DownloadMarks.bytesKnown) ", ${formatBytes(DownloadMarks.bytes)}" else ""
-        }) { StorageGroup(model, openSaved, clearPlayed, clear) }
+        }) { StorageGroup(model, clearPlayed, clear) }
 }
 
 /** Downloads are kept across disconnecting, since offline is exactly when they are wanted. */
 @Composable
-private fun StorageGroup(model: LibraryModel, openSaved: () -> Unit, clearPlayed: () -> Unit, clear: () -> Unit) {
+private fun StorageGroup(model: LibraryModel, clearPlayed: () -> Unit, clear: () -> Unit) {
     val context = LocalContext.current
     val availability by OfflineStore.availability.collectAsState()
     if(availability!=StorageAvailability.Ready || OfflineStore.current()==null) {
-        SettingsGroup { SettingsRow(index = 0, count = 1,headline="Saved storage",
+        SettingsGroup { SettingsRow(index = 0, count = 1,headline="Offline storage",
             supporting = Caption.now(if (availability == StorageAvailability.Failed)
-                "Couldn't open saved songs. Files are safe; restart Muon to retry."
-            else "Opening saved songs…")) }
+                "Couldn't open offline songs. Files are safe; restart Muon to try again."
+            else "Loading offline songs…")) }
         return
     }
     val colors = MaterialTheme.colorScheme
-    val songs = DownloadMarks.done
     val used = PlayedCacheState.used
     val limit = PlayedCacheState.limit
-    val full = cacheFull(used, limit)
     // Read once per visit; it changes slowly.
     val free = remember { runCatching { android.os.StatFs(context.filesDir.path).availableBytes }.getOrDefault(0L) }
     // Offered only while the card found when the store opened is still there; with no card at all, the
@@ -321,73 +322,47 @@ private fun StorageGroup(model: LibraryModel, openSaved: () -> Unit, clearPlayed
     // That card gone, or the card chosen with none found: unavailable, not empty. The row stays so the
     // choice can be turned off.
     val cardUnavailable = card == null && (store.card != null || onCard)
-    val rows = if (card != null || cardUnavailable) 5 else 4
+    val rows = if (card != null || cardUnavailable) 3 else 2
     val cardFree = remember(card) { card?.let { runCatching { android.os.StatFs(it.path).availableBytes }.getOrDefault(0L) } }
     val saved by model.savedLibrary.state.collectAsState()
     // Nothing else reads the saved songs until one of their screens opens.
     LaunchedEffect(model) { if (saved !is SavedLibraryState.Ready) model.refreshSaved() }
     StorageBreakdown(saved, model.allTracks.takeIf { !model.offline }, used, free, cardFree, context)
     SettingsGroup {
-        SettingsRow(index = 0, count = rows, headline = "Saved songs",
-            supporting = Caption.now(if (DownloadMarks.summary == DownloadSummaryStatus.Loading) "Loading totals…"
-                else if (DownloadMarks.summary == DownloadSummaryStatus.Unavailable || !DownloadMarks.countsKnown) "Totals unavailable"
-                else if (songs == 0L) "No downloads yet"
-                else "$songs ${if (songs == 1L) "download" else "downloads"} · ${if (DownloadMarks.bytesKnown) formatBytes(DownloadMarks.bytes) else "Size unavailable"}"),
-            leading = rowIcon("phone"),
-            trailing = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (DownloadMarks.countsKnown && songs > 0) TextButton(onClick = clear) { Text("Clear") }
-                    MuonIcon("forward")
-                }
-            },
-            onClick = openSaved)
-        // Full is not a fault: the oldest songs make room.
-        SettingsRow(index = 1, count = rows, headline = "Played-song cache", leading = rowIcon("history"),
-            supporting = Caption.now((if (used == 0L) "Empty" else "${formatBytes(used)} of ${formatBytes(limit)}") +
-                if (full) " · full, oldest removed" else ""),
-            trailing = { if (used > 0) TextButton(onClick = clearPlayed) { Text("Clear") } },
-            below = { CacheMeter(used, limit) })
-        ChoiceRow(index = 2, count = rows, headline = "Cache limit",
-            headlineColor = if (full) colors.primary else colors.onSurface,
+        ChoiceRow(index = 0, count = rows, headline = "Cache limit",
             options = CACHE_LIMITS, chosen = limit, label = ::formatBytes) { OfflineStore.setCacheLimit(context, it) }
-        SettingsRow(index = 3, count = rows, headline = "Download quality", supporting = Caption.now("Opus · 84 kbps"),
+        SettingsRow(index = 1, count = rows, headline = "Download quality", supporting = Caption.now("Opus · 84 kbps"),
             leading = rowIcon("download"))
         if (card != null) {
             val cardName = remember(card) { cardDescription(context, card) }
-            SettingsRow(index = 4, count = rows, headline = "Store on SD card", leading = rowIcon("sd-card"),
+            SettingsRow(index = 2, count = rows, headline = "Store on SD card", leading = rowIcon("sd-card"),
                 supporting = Caption.now("$cardName · ${formatBytes(cardFree ?: 0L)} free"),
                 trailing = { Switch(checked = onCard, onCheckedChange = null) },
                 toggled = onCard, onToggle = { onCard = it; OfflineStore.setStoreOnCard(context, it) })
         } else if (cardUnavailable) {
-            SettingsRow(index = 4, count = rows, headline = "Store on SD card", leading = rowIcon("sd-card"),
-                supporting = Caption.blocked("Card unavailable · its downloads are hidden"),
+            SettingsRow(index = 2, count = rows, headline = "Store on SD card", leading = rowIcon("sd-card"),
+                supporting = Caption.blocked("SD card isn't connected · downloads on it are hidden"),
                 trailing = { Switch(checked = onCard, onCheckedChange = null) },
                 toggled = onCard, onToggle = { onCard = it; OfflineStore.setStoreOnCard(context, it) })
         }
     }
-    if (card != null) Text(if (onCard) "New downloads go to the SD card."
-        else "New downloads go to this phone.",
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FoldButton("Clear cache", Modifier.weight(1f), enabled = used > 0, onClick = clearPlayed)
+        ErrorFoldButton("Clear data", Modifier.weight(1f), enabled = DownloadMarks.countsKnown && DownloadMarks.done > 0, icon = "delete", onClick = clear)
+    }
+    if (card != null && onCard) Text("Existing downloads stay where they are.",
         style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
         modifier = Modifier.padding(horizontal = 16.dp))
     else if (cardUnavailable) Text(if (onCard) "Insert the SD card or turn this off to download to this phone."
-            else "New downloads go to this phone; SD card copies are hidden.",
+            else "New downloads go to this phone; downloads on the SD card are hidden.",
         style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
         modifier = Modifier.padding(horizontal = 16.dp))
-    Text("Played songs cache as Opus for offline playback. Downloads stay until deleted.",
+    Text("Songs you play are cached in Opus for offline listening. Downloads stay until you delete them.",
         style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
         modifier = Modifier.padding(horizontal = 16.dp))
 }
 
 internal fun rowIcon(kind: String): @Composable () -> Unit = { MuonIcon(kind) }
-
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun CacheMeter(used: Long, limit: Long) {
-    val share by animateFloatAsState(if (limit > 0) (used.toFloat() / limit).coerceIn(0f, 1f) else 0f, motionSpatial(), label = "cache share")
-    // Still: the wave shows the fill, and nothing in Settings moves on its own.
-    LinearWavyProgressIndicator(progress = { share }, waveSpeed = 0.dp,
-        modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp).clearAndSetSemantics {})
-}
 
 @Composable
 private fun DiagnosticBuildBanner() {
@@ -398,7 +373,7 @@ private fun DiagnosticBuildBanner() {
         modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) {
         Column(Modifier.padding(horizontal = 20.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("Diagnostic build — debugging enabled", style = MaterialTheme.typography.titleMedium)
-            Text("Temporary debug build; performance isn't representative. Use Canary or Stable for everyday listening.", style = MaterialTheme.typography.bodyMedium)
+            Text("Temporary debug build; it may run slower than usual. Use Canary or Stable for everyday listening.", style = MaterialTheme.typography.bodyMedium)
         }
     }
 }
@@ -424,23 +399,13 @@ internal fun SettingsGroup(content: @Composable ColumnScope.() -> Unit) =
  */
 @Composable
 internal fun SettingsRow(index: Int, count: Int, headline: String, supporting: Caption? = null,
-    enabled: Boolean = true, headlineColor: Color = Color.Unspecified,
+    enabled: Boolean = true,
     trailing: @Composable (() -> Unit)? = null, leading: @Composable (() -> Unit)? = null,
     onClick: (() -> Unit)? = null,
-    toggled: Boolean? = null, onToggle: ((Boolean) -> Unit)? = null, selected: Boolean? = null,
-    below: (@Composable () -> Unit)? = null) {
-    val colors = MaterialTheme.colorScheme
-    val faded = colors.onSurface.copy(alpha = 0.38f)
-    val headlineText: @Composable () -> Unit = { Text(headline, color = if (!enabled) faded else headlineColor) }
-    // [below] goes under the supporting line, such as the cache's meter.
-    val supportingText: (@Composable () -> Unit)? = if (supporting == null && below == null) null else {
-        {
-            Column {
-                supporting?.let { Text(it.text, color = if (!enabled) faded else Color.Unspecified) }
-                below?.invoke()
-            }
-        }
-    }
+    toggled: Boolean? = null, onToggle: ((Boolean) -> Unit)? = null, selected: Boolean? = null) {
+    val faded = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+    val headlineText: @Composable () -> Unit = { Text(headline, color = if (!enabled) faded else Color.Unspecified) }
+    val supportingText: (@Composable () -> Unit)? = supporting?.let { { Text(it.text, color = if (!enabled) faded else Color.Unspecified) } }
     ExpressiveSettingsRow(index, count, enabled, headlineText, supportingText, trailing, leading,
         onClick, toggled, onToggle, selected)
 }
@@ -478,13 +443,13 @@ private fun ExpressiveSettingsRow(index: Int, count: Int, enabled: Boolean,
 
 @Composable
 internal fun <T> ChoiceRow(index: Int, count: Int, headline: String, options: List<T>, chosen: T,
-    label: (T) -> String, headlineColor: Color = MaterialTheme.colorScheme.onSurface,
+    label: (T) -> String,
     enabled: (T) -> Boolean = { true }, choose: (T) -> Unit) {
     val colors = MaterialTheme.colorScheme
     Surface(shape = ListItemDefaults.segmentedShapes(index, count).shape,
         color = rowGround(), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp)) {
-            Text(headline, style = MaterialTheme.typography.bodyLarge, color = headlineColor)
+            Text(headline, style = MaterialTheme.typography.bodyLarge, color = colors.onSurface)
             Choices(options, chosen, label, Modifier.padding(top = 12.dp), enabled, colors.surfaceContainer, choose)
         }
     }
@@ -530,8 +495,8 @@ private fun ConnectedBadge(offline: Boolean = false) {
 internal fun PrivacyNote() {
     HorizontalDivider()
     Text("Trusted networks only", style = MaterialTheme.typography.titleMedium)
-    Text("Tauon's HTTP API has no login or encryption. Never expose port 7814 to the Internet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-    Text("Streams original audio · Downloads save Opus\nPlayback stays independent from desktop", style = MaterialTheme.typography.bodySmall)
+    Text("Tauon uses unencrypted HTTP with no login. Never expose port 7814 to the Internet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text("Streams original audio · Downloads use Opus\nPlayback is separate from desktop", style = MaterialTheme.typography.bodySmall)
 }
 
 private fun appVersion(context: android.content.Context): String =

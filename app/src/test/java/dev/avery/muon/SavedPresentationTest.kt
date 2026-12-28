@@ -29,7 +29,7 @@ class SavedPresentationTest {
         val item = saved.mediaItem()
         assertEquals(saved.ref.handle, item.mediaId)
         assertEquals(saved.ref.handle, requireNotNull(item.localConfiguration).uri.toString())
-        assertEquals("Saved song (metadata too large)", item.mediaMetadata.title.toString())
+        assertEquals("Song (details too large)", item.mediaMetadata.title.toString())
         assertNull("Too large to display: no artist text crosses IPC", item.mediaMetadata.artist)
         assertEquals(SavedSource.Download.token, item.mediaMetadata.extras?.getString(SAVED_SOURCE_EXTRA))
         assertNull(item.mediaMetadata.albumTitle)

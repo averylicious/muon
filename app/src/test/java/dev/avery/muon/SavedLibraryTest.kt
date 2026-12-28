@@ -47,7 +47,7 @@ class SavedLibraryTest {
     @Test fun titleOrderUsesTheCollatorAndPutsUnknownTitlesLast() {
         val items = listOf(download("z", "zebra"), download("u", null), download("e", "Élan"), download("a", "apple"),
             download("e2", "eagle"))
-        assertEquals(listOf("apple", "eagle", "Élan", "zebra", "Unknown saved song"),
+        assertEquals(listOf("apple", "eagle", "Élan", "zebra", "Unknown song"),
             titles(sortSavedEntries(items, SongOrder.Title, collator)))
     }
 

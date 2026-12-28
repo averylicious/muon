@@ -10,7 +10,7 @@ internal const val LYRICS_TEXT_BYTES = LYRICS_TEXT_UNITS * 3L
 
 /** Fixed text: never stringify or reflect server content into an error. */
 internal class LyricsResourceLimit : IOException(
-    "Lyrics exceed Muon's limits (512 KiB response, 64 Ki UTF-16 units or 2,048 lines). Check stored lyrics in Tauon and retry.")
+    "These lyrics are too long for Muon to show. Check the lyrics in Tauon.")
 
 /** Never truncates; bounds layout input before it reaches selectable Compose text. */
 internal fun requireLyricsBudget(text:String):String {

@@ -46,10 +46,10 @@ internal fun libraryShare(items: List<SavedEntry>, library: List<TauonTrack>): L
 
 /** [saved] counts every complete copy listed, also one whose song has left the library. */
 internal fun savedHeadline(share: LibraryShare?, saved: Int): String = when {
-    saved == 0 -> "No songs saved yet"
-    share == null -> "$saved ${if (saved == 1) "song" else "songs"} saved"
-    share.saved == share.total && share.total > 1 -> "All ${share.total} songs saved"
-    else -> "${share.saved} of ${share.total} ${if (share.total == 1) "song" else "songs"} saved"
+    saved == 0 -> "No offline songs yet"
+    share == null -> "$saved ${if (saved == 1) "song" else "songs"} offline"
+    share.saved == share.total && share.total > 1 -> "All ${share.total} songs offline"
+    else -> "${share.saved} of ${share.total} ${if (share.total == 1) "song" else "songs"} offline"
 }
 
 /** What Muon keeps, in bytes. [played] has its own covers and lyrics in it, as its limit counts them. */
@@ -103,7 +103,7 @@ internal fun StorageBreakdown(saved: SavedLibraryState, library: List<TauonTrack
                 AmountRow("Downloads", formatBytes(use.downloads), songs = ready.completeCount - ready.playedCount) {
                     Mark(CircleShape, MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.primary)
                 }
-                AmountRow("Played songs", formatBytes(use.played), songs = ready.playedCount) {
+                AmountRow("Cached songs", formatBytes(use.played), songs = ready.playedCount) {
                     Mark(CircleShape, MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.primary)
                 }
                 AmountRow("Covers and lyrics", formatBytes(use.extras)) {

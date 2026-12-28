@@ -25,7 +25,7 @@ The button under the greeting switches the Library, and Search with it, to saved
 
 ## On every tab
 
-The mini player and the tabs float over the content and cover the bottom 20% of the screen. With **Tuck in** on, scrolling folds them into one row that covers 11%.
+The mini player and the tabs float over the content and cover the bottom 20% of the screen. With **Shrink on scroll** on, scrolling folds them into one row that covers 11%.
 
 - **Mini player:** cover, title, artists, `Play`, `Next track` and a thin progress line. A tap or a swipe up opens Now Playing. A sideways swipe changes the song.
 - **Tabs:** `Library`, `Search`, `Settings`.
@@ -49,7 +49,7 @@ The mini player and the tabs float over the content and cover the bottom 20% of 
 
 <img src="screens/song-menu.webp" alt="Song menu" width="200">
 
-A sheet over the blurred screen: cover, title, artists and album, then a `Play`, `Play next`, `Add to queue` group, then rows for `Go to album`, one `Go to artist` per artist, and `Save a copy`.
+A sheet over the blurred screen: cover, title, artists and album, then a `Play`, `Play next`, `Add to queue` group, then rows for `Go to album`, one `Go to artist` per artist, and `Download`.
 
 ## Search
 
@@ -69,10 +69,10 @@ A sheet over the blurred screen: cover, title, artists and album, then a `Play`,
 
 **Player,** from the top:
 
-1. `Collapse the player`, a drag handle, `Now Playing lab` and ⋮.
+1. `Close Now Playing`, a drag handle, `Now Playing lab` and ⋮.
 2. Cover, title and artists.
 3. Seek bar with elapsed and total time.
-4. `Shuffle`, `Previous`, `Play`, `Next track`, `Repeat`.
+4. `Shuffle`, `Previous track`, `Play`, `Next track`, `Repeat`.
 5. `Media volume` slider.
 6. A capsule with `Lyrics` and `Up next`.
 
@@ -89,11 +89,11 @@ A sheet over the blurred screen: cover, title, artists and album, then a `Play`,
 | Row | Holds |
 | --- | --- |
 | `Tauon desktop` | The address, `Refresh library`, `Disconnect` |
-| `Bars` | Bar pictures, `Edge to edge` or `Floating`, and `Preview and adjust` |
-| `Now Playing` | Tabs `Backdrop` and `Lyrics`. Lyrics has `On the player` and `Opened`, all as pictures |
-| `Even volume` | `Loudness` |
+| `Bottom bars` | Bar pictures, `Docked` or `Floating`, and `Customize` |
+| `Now Playing` | Tabs `Backdrop` and `Lyrics`. Lyrics has `At a glance` and `Lyrics page`, all as pictures |
+| `Volume leveling` | `Quiet`, `Normal` or `Loud` |
 | `Synced lyrics` | What it sends to LRCLIB |
-| `Storage` | `Saved songs`, `Played-song cache`, `Cache limit`, `Download quality`, plus `Store on SD card` with a card |
+| `Storage` | `Cache limit`, `Download quality`, `Clear cache` and `Clear data`, plus `Store on SD card` with a card |
 
 The page ends with a note about trusted networks.
 
@@ -132,7 +132,7 @@ These are suggestions from an agent, not decisions. Write **keep**, **change** o
 | # | Idea | Why | User's call |
 | --- | --- | --- | --- |
 | 2 | Settings: give `Appearance` its own page, or split it into Colours, Bars and Now Playing | It holds 12 of the 22 rows | |
-| 3 | Fold `Blur`, `Bars` and `Android 17 backdrop blur` into one choice | All three decide how the bars look | |
+| 3 | Fold `Blur`, `Bottom bars` and `Blur made by` into one choice | All three decide how the bars look | |
 | 4 | Keep the backdrop style in one place | It is in Settings and the lab | |
 | 5 | Now Playing: hide the volume slider until it is needed | The phone's volume keys already do this | |
 | 6 | Artist page: show songs first, albums after | Songs start at 70% | |

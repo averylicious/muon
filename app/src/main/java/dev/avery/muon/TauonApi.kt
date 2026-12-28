@@ -31,7 +31,7 @@ internal const val PLAYLIST_LABEL_BYTES = 16 * 1024
 internal class LibraryResourceLimit(message: String) : IOException(message)
 internal fun requirePlaylistLabelBudget(id:String,name:String) {
     fun tooLarge():Nothing=throw LibraryResourceLimit(
-        "Playlist label exceeds Muon's 16 KiB limit. Check the playlist data in Tauon and retry.")
+        "A playlist name in Tauon is too long for Muon to load.")
     if(id.length.toLong()+name.length>PLAYLIST_LABEL_BYTES) tooLarge()
     if(id.toByteArray(Charsets.UTF_8).size.toLong()+name.toByteArray(Charsets.UTF_8).size>PLAYLIST_LABEL_BYTES) tooLarge()
 }
@@ -40,8 +40,8 @@ class TauonApi(val endpoint: ServerEndpoint) {
     private suspend fun text(path: String, maximumBytes:Int=16*1024*1024,
         client: OkHttpClient = Transport.metadataClient): String = withContext(Dispatchers.IO) {
         val bytes = client.newCall(Request.Builder().url(endpoint.url(path)).build()).readCancellable { response ->
-            if (!response.isSuccessful) throw IOException("Tauon returned HTTP ${response.code}")
-            val body = response.body ?: throw IOException("Empty Tauon response")
+            if (!response.isSuccessful) throw IOException("Tauon returned an error (HTTP ${response.code}).")
+            val body = response.body ?: throw IOException("Tauon sent an empty response.")
             val output = java.io.ByteArrayOutputStream()
             val buffer = ByteArray(8192)
             val stream = body.byteStream()
@@ -50,7 +50,7 @@ class TauonApi(val endpoint: ServerEndpoint) {
                 if (count == -1) break
                 if (output.size() + count > maximumBytes) {
                     if(maximumBytes==LYRICS_RESPONSE_BYTES) throw LyricsResourceLimit()
-                    throw IOException("Tauon response exceeds 16 MiB")
+                    throw IOException("Tauon's response is too large for Muon to load.")
                 }
                 output.write(buffer, 0, count)
             }
@@ -63,7 +63,7 @@ class TauonApi(val endpoint: ServerEndpoint) {
         JSONObject(text(path,maximumBytes,client))
     }
     suspend fun connect(client: OkHttpClient = Transport.metadataClient) {
-        require(json("/api1/version", client = client).getInt("version") == 1) { "Unsupported Tauon API version" }
+        require(json("/api1/version", client = client).getInt("version") == 1) { "This version of Tauon isn't supported. Update Tauon and try again." }
     }
     suspend fun playlists(): List<TauonPlaylist> = withContext(Dispatchers.IO) {
         val a = json("/api1/playlists").getJSONArray("playlists")
@@ -72,8 +72,8 @@ class TauonApi(val endpoint: ServerEndpoint) {
             val id = it.getString("id")
             val name = it.getString("name")
             requirePlaylistLabelBudget(id,name)
-            require(id.matches(Regex("[0-9]+"))) { "Invalid playlist identifier" }
-            require(ids.add(id)) { "Tauon returned duplicate playlist identifiers. Refresh its playlists and retry." }
+            require(id.matches(Regex("[0-9]+"))) { "Tauon sent an invalid playlist ID." }
+            require(ids.add(id)) { "Tauon sent duplicate playlist IDs. Restart Tauon and try again." }
             TauonPlaylist(id, name, it.getInt("count"))
         } }
     }
@@ -87,7 +87,7 @@ class TauonApi(val endpoint: ServerEndpoint) {
         require(trackId >= 0)
         val text = json("/api1/lyrics/$trackId",LYRICS_RESPONSE_BYTES).opt("lyrics_text")
         if (text == null || text === JSONObject.NULL) return ""
-        require(text is String) { "Tauon returned invalid lyrics text. Refresh its lyrics and retry." }
+        require(text is String) { "Tauon sent unreadable lyrics. Check the lyrics in Tauon and try again." }
         return requireLyricsBudget(text)
     }
 }

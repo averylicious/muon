@@ -23,7 +23,7 @@ class ConnectionErrorTest {
         val displayed = friendlyError(failure)
         assertTrue(displayed.length < 512)
         assertFalse(displayed.contains("PRIVATE_PAYLOAD_MARKER"))
-        assertTrue(displayed.contains("retry"))
+        assertTrue(displayed.contains("try again"))
     }
 
     @Test fun wrongTypedFieldsUseTheSameSafeParserGuidance() {
@@ -37,11 +37,11 @@ class ConnectionErrorTest {
 
     @Test fun establishedNetworkGuidanceDoesNotCopyExceptionPayloads() {
         val payload = "PRIVATE_NETWORK_MARKER" + "x".repeat(64 * 1024)
-        assertEquals("Tauon did not respond. Check the server, LAN firewall and VPN LAN access, then retry.",
+        assertEquals("Tauon didn't respond. Check that Tauon is running, allow local network access on your firewall or VPN, and try again.",
             friendlyError(SocketTimeoutException(payload)))
-        assertEquals("Cannot reach Tauon. Enable remote control, restart Tauon, and check the address.",
+        assertEquals("Can't reach Tauon. Turn on remote control in Tauon, restart it, and check the address.",
             friendlyError(ConnectException(payload)))
-        assertEquals("Server address could not be resolved.", friendlyError(UnknownHostException(payload)))
+        assertEquals("Couldn't find that server address.", friendlyError(UnknownHostException(payload)))
     }
 
     @Test fun shortErrorsArePreservedAndOversizedOnesFallBackWithoutTruncation() {
@@ -52,7 +52,7 @@ class ConnectionErrorTest {
         val fallback = friendlyError(Exception())
         assertEquals(fallback, friendlyError(IllegalArgumentException(boundary + "\uD83C\uDFB5")))
         assertEquals(fallback, friendlyError(Exception("x".repeat(64 * 1024))))
-        assertTrue(fallback.contains("retry"))
+        assertTrue(fallback.contains("try again"))
     }
 
     @Test fun missingAndBlankErrorsStillGiveRetryGuidance() {

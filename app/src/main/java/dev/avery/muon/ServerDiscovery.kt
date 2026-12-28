@@ -30,7 +30,7 @@ class ServerDiscovery(
         stop()
         val token = scan.begin()
         publish()
-        message("Looking for Tauon on your LAN…")
+        message("Looking for Tauon on your network…")
         // A failed platform stop can leave its listener registered; that must not retain the
         // screen's owner/callbacks.
         val owner = WeakReference(this)
@@ -148,8 +148,8 @@ class ServerDiscovery(
         scan.finish(token, unavailable)
         stopPlatform()
         publish()
-        message(if (unavailable) "Discovery unavailable. Enter the LAN address manually."
-            else "Discovery finished. If Tauon is missing, enter its LAN address.")
+        message(if (unavailable) "Discovery unavailable. Enter the address yourself."
+            else "Discovery finished. If Tauon is missing, enter its address.")
     }
     fun stop() {
         // No publish(): disposal must not invoke the caller's UI callbacks.

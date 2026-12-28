@@ -5,12 +5,12 @@ Search at rest shows the user's recent searches as chips, then top artists and r
 ## Sub-features
 
 - `search-rest`: `Recent searches` with `Clear`, chips described `Search again for <query>`, then `Artists` and `Albums` shelves.
-- `search-shortcuts`: under the chips, `Surprise me` (shuffles everything), `With lyrics` (shuffles those songs), `Remixes` (searches `remix`) and `Saved songs` (opens them in the Library). The first two replace the queue.
+- `search-shortcuts`: under the chips, `Surprise me` (shuffles everything), `With lyrics` (shuffles those songs), `Remixes` (searches `remix`) and `Offline songs` (opens them in the Library). The first two replace the queue.
 - `search-best`: the closest artist, album or song leads the results as a card in its cover's colours, with `desc=Play <name>`. Tapping an artist or album card opens it; a song card plays it.
 - `search-open-field`: the open, empty field shows the chips, then `From your library` with a few artists and albums.
 - `search-field`: with floating bars, the Search tab itself is the field. Once Search is open, tap the `Search` tab again to type; the other tabs leave until `Back`. On Search the three tabs have descriptions rather than text, and the closed field shows the words it still holds. Otherwise it is a bar at the top of the page.
 - `search-type`: the field (`Search songs, artists, albums`) with `Back` and `Clear search`. Results come under `Artists`, `Albums`, `Songs`. When only songs match, `Songs` has no heading.
-- `search-offline` (`OfflineSearch.kt`): over saved songs, or with Tauon unreachable, the page says `<n> songs saved`, after `Offline ·` when Tauon is away, has no shortcuts, and the field reads `Search saved songs`. Results are copies, with the same best match. An artist or album opens its saved page, whose Back is `Back to search`.
+- `search-offline` (`OfflineSearch.kt`): over saved songs, or with Tauon unreachable, the page says `<n> songs offline`, or `Offline · <n> songs` when Tauon is away, has no shortcuts, and the field reads `Search offline songs`. Results are copies, with the same best match. An artist or album opens its saved page, whose Back is `Back to search`.
 - `search-none`: `Nothing matches “<query>”.`
 - `search-again`: tapping a recent chip runs that query.
 - `search-open`: an artist or album result opens its page, and Back returns to the results; a song result starts the queue through the whole library in Songs order.

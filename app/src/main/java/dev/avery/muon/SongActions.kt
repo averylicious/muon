@@ -43,7 +43,7 @@ internal fun songArtists(track: TauonTrack, artists: List<LibraryArtist>?): List
 
 internal fun queuedMessage(title: String, next: Boolean): String {
     val name = "“${title.ifBlank { "Untitled" }}”"
-    return if (next) "$name will play next" else "$name added to the queue"
+    return if (next) "$name will play next" else "Added $name to queue"
 }
 
 /** [album] and [artists] leave out the page already on show. */
@@ -57,7 +57,7 @@ internal fun SongActionsSheet(track: TauonTrack, endpoint: ServerEndpoint?, rise
         play.takeIf { canQueue }?.let { MenuAction("play", "Play", formatTime(track.durationMs), leads = true, run = it) },
         if (canQueue) MenuAction("play-next", "Play next") { queue(true) } else null,
         if (canQueue) MenuAction("add-queue", "Add to queue") { queue(false) } else null,
-        if (canSave) MenuAction("download", "Save a copy", formatBytes(downloadEstimate(listOf(track))), run = save) else null)
+        if (canSave) MenuAction("download", "Download", formatBytes(downloadEstimate(listOf(track))), run = save) else null)
     SongSheet(track.title, track.artist, endpoint?.url("/api1/pic/medium/${track.id}"), track.coverSeed(), rise, dismiss, actions,
         songPlaces(endpoint, album, artists, goToAlbum, goToArtist))
 }

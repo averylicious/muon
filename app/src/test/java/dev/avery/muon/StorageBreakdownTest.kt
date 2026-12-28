@@ -42,23 +42,23 @@ class StorageBreakdownTest {
 
     @Test fun songsThatCannotBeSavedDoNotKeepTheLibraryFromBeingComplete() {
         val share = libraryShare(listOf(download(1), download(2)), listOf(track(1), track(2), track(3, playable = false)))
-        assertEquals("All 2 songs saved", savedHeadline(share, 2))
+        assertEquals("All 2 songs offline", savedHeadline(share, 2))
     }
 
     @Test fun withoutTheLibraryThereIsNothingToCompareWith() {
         assertNull(libraryShare(listOf(download(1)), emptyList()))
-        assertEquals("1 song saved", savedHeadline(null, 1))
-        assertEquals("125 songs saved", savedHeadline(null, 125))
-        assertEquals("No songs saved yet", savedHeadline(null, 0))
+        assertEquals("1 song offline", savedHeadline(null, 1))
+        assertEquals("125 songs offline", savedHeadline(null, 125))
+        assertEquals("No offline songs yet", savedHeadline(null, 0))
     }
 
     @Test fun theHeadlineSaysHowMuchOfTheLibraryIsSaved() {
-        assertEquals("125 of 959 songs saved", savedHeadline(LibraryShare(49, 76, 959), 125))
-        assertEquals("All 959 songs saved", savedHeadline(LibraryShare(959, 0, 959), 959))
-        assertEquals("No songs saved yet", savedHeadline(LibraryShare(0, 0, 959), 0))
-        assertEquals("1 of 1 song saved", savedHeadline(LibraryShare(1, 0, 1), 1))
+        assertEquals("125 of 959 songs offline", savedHeadline(LibraryShare(49, 76, 959), 125))
+        assertEquals("All 959 songs offline", savedHeadline(LibraryShare(959, 0, 959), 959))
+        assertEquals("No offline songs yet", savedHeadline(LibraryShare(0, 0, 959), 0))
+        assertEquals("1 of 1 song offline", savedHeadline(LibraryShare(1, 0, 1), 1))
         // Saved, but no longer in the library.
-        assertEquals("0 of 959 songs saved", savedHeadline(LibraryShare(0, 0, 959), 3))
+        assertEquals("0 of 959 songs offline", savedHeadline(LibraryShare(0, 0, 959), 3))
     }
 
     @Test fun eachPlaceIsGivenWhatItHoldsAndTheyAddUpToTheTotal() {

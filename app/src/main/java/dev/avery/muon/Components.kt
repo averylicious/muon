@@ -12,6 +12,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -87,13 +88,34 @@ internal fun largeBarHeight(windowHeight: Float, fontScale: Float, minimumBelow:
     return header.takeIf { windowHeight - it >= minimumBelow * scale }
 }
 
+/** Why there is nothing to show. Without an [icon] it is a passing state, such as loading. */
+internal class Empty(val title: String, val icon: String? = null, val below: String? = null)
+
+/** [tight] where there is little height, as in the panel beside the Library. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun EmptyScreen(icon: String, title: String, modifier: Modifier = Modifier, below: String? = null, tight: Boolean = false, action: String? = null, act: () -> Unit = {}) {
+    val colors = MaterialTheme.colorScheme
+    Column(modifier.fillMaxWidth().padding(horizontal = if (tight) 8.dp else 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Surface(shape = MaterialShapes.Cookie9Sided.toShape(), color = colors.secondaryContainer, modifier = Modifier.size(if (tight) 56.dp else 96.dp)) {
+            Box(contentAlignment = Alignment.Center) { MuonIcon(icon, Modifier.size(if (tight) 24.dp else 36.dp)) }
+        }
+        Spacer(Modifier.height(if (tight) 8.dp else 18.dp))
+        Text(title, style = if (tight) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+        if (below != null) Text(below, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant,
+            textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
+        if (action != null) FilledTonalButton(onClick = act, modifier = Modifier.padding(top = if (tight) 4.dp else 16.dp)) { Text(action) }
+    }
+}
+
 /** Full height so the list can still be pulled down to refresh. */
 @Composable
-internal fun EmptyMessageList(message: String) {
+internal fun EmptyMessageList(empty: Empty) {
     LazyColumn(Modifier.fillMaxSize().then(quietAtFirst()), contentPadding = PaddingValues(bottom = LocalUnderBars.current)) {
         item {
             Box(Modifier.fillParentMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
-                Text(message, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (empty.icon != null) EmptyScreen(empty.icon, empty.title, below = empty.below)
+                else Text(empty.title, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

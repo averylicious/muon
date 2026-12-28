@@ -26,13 +26,13 @@ class TrackSearchTest {
     }
 
     @Test fun emptyStateDistinguishesNotTypedSearchingAndNoMatches() {
-        assertEquals("Your collection, one search away.", searchEmptyText("", false, ""))
-        assertEquals("Your collection, one search away.", searchEmptyText("   ", false, "blue"))
-        assertEquals("Searching\u2026", searchEmptyText("blu", true, ""))
+        assertEquals("Your library, one search away.", searchEmpty("", false, "").title)
+        assertEquals("Your library, one search away.", searchEmpty("   ", false, "blue").title)
+        assertEquals("Searching\u2026", searchEmpty("blu", true, "").title)
         // A finished query must not be reported as missing while the next one is still running.
-        assertEquals("Searching\u2026", searchEmptyText("blue", true, "blu"))
-        assertEquals("Searching\u2026", searchEmptyText("blue", false, ""))
-        assertEquals("Nothing matches \u201cblue\u201d.", searchEmptyText("blue", false, "blue"))
+        assertEquals("Searching\u2026", searchEmpty("blue", true, "blu").title)
+        assertEquals("Searching\u2026", searchEmpty("blue", false, "").title)
+        assertEquals("Nothing matches \u201cblue\u201d", searchEmpty("blue", false, "blue").title)
     }
 
     @Test fun unmatchedQueryReturnsNothing() {

@@ -152,7 +152,7 @@ class SavedOwnershipCensusTest {
         assertNull("Do not retain a decoded oversized record", entry.song)
         assertTrue(entry.complete)
         assertTrue(entry.metadataTooLarge)
-        assertEquals("Saved song (metadata too large)", entry.title())
+        assertEquals("Song (details too large)", entry.title())
         assertEquals(entry.ref.handle, entry.mediaItem().mediaId)
         assertNull(entry.mediaItem().mediaMetadata.extras?.getByteArray(SONG_EXTRA))
         assertArrayEquals(record, requireNotNull(index.getDownload(request.id)).request.data)

@@ -89,34 +89,30 @@ internal fun withoutFileTags(text: String): String =
     if (text.lineSequence().none(FILE_TAGS::matches)) text
     else text.lineSequence().filterNot(FILE_TAGS::matches).dropWhile(String::isBlank).joinToString("\n")
 
-internal enum class LyricsSource { Lrclib, Tauon }
+internal enum class LyricsSource(val label: String, val icon: String) { Lrclib("LRCLIB", "globe"), Tauon("Tauon", "desktop") }
 
-internal enum class LrclibFallback { NotFound, Unavailable }
+/** [fallback] when LRCLIB was asked first and had no lyrics to give. */
+internal data class LyricsCredit(val source: LyricsSource, val fallback: Boolean = false) {
+    val label: String get() = if (fallback) "${source.label} (fallback)" else source.label
+}
 
-internal fun lyricsCredit(synced: Boolean, source: LyricsSource, fallback: LrclibFallback? = null): String {
-    val base = when {
-        source == LyricsSource.Lrclib -> "Synced lyrics from LRCLIB"
-        synced -> "Synced lyrics from Tauon"
-        else -> "Plain lyrics from Tauon"
-    }
-    return when (fallback) {
-        null -> base
-        LrclibFallback.NotFound -> "$base · not on LRCLIB"
-        LrclibFallback.Unavailable -> "$base · LRCLIB unavailable"
-    }
+internal enum class NoLyrics(val icon: String, val label: String) {
+    Instrumental("music", "Instrumental"),
+    NotFound("lyrics-off", "No lyrics found"),
+    NotInTauon("lyrics-off", "No lyrics in Tauon"),
+    NotOffline("lyrics-off", "No offline lyrics"),
 }
 
 internal sealed interface LiveLyricsView {
-    data class Synced(val lines: List<LyricLine>, val source: LyricsSource, val fallback: LrclibFallback? = null) : LiveLyricsView
-    data class Plain(val text: String, val fallback: LrclibFallback? = null) : LiveLyricsView
-    data class Message(val text: String) : LiveLyricsView
-    data class Error(val text: String) : LiveLyricsView
+    data class Synced(val lines: List<LyricLine>, val credit: LyricsCredit) : LiveLyricsView
+    data class Plain(val text: String, val credit: LyricsCredit) : LiveLyricsView
+    data class Missing(val why: NoLyrics) : LiveLyricsView
+    data class Error(val text: String, val source: LyricsSource) : LiveLyricsView
 }
 
 /**
  * Resolves lyrics for a live song: LRCLIB first when [online] is on, then Tauon (parsing LRC when
- * present), preserving why Tauon was used and reporting Instrumental or an LRCLIB failure instead
- * of claiming Tauon simply had no lyrics.
+ * present), reporting Instrumental or an LRCLIB failure instead of claiming Tauon simply had no lyrics.
  */
 internal suspend fun resolveLiveLyrics(
     online: Boolean,
@@ -124,7 +120,6 @@ internal suspend fun resolveLiveLyrics(
     tauon: suspend () -> String,
     tauonError: (Exception) -> String = ::friendlyError,
 ): LiveLyricsView {
-    var fallback: LrclibFallback? = null
     var lrclibInstrumental = false
     var lrclibFailure: Exception? = null
     if (online) {
@@ -132,24 +127,22 @@ internal suspend fun resolveLiveLyrics(
         catch (e: CancellationException) { throw e }
         catch (e: Exception) { lrclibFailure = e; null }
         (lookup as? SyncedLookup.Found)?.lrc?.let(::parseLrc)?.let {
-            return LiveLyricsView.Synced(it, LyricsSource.Lrclib)
+            return LiveLyricsView.Synced(it, LyricsCredit(LyricsSource.Lrclib))
         }
         lrclibInstrumental = lookup == SyncedLookup.Instrumental
-        fallback = if (lrclibFailure != null) LrclibFallback.Unavailable else LrclibFallback.NotFound
     }
     val text = try { tauon() }
     catch (e: CancellationException) { throw e }
-    catch (e: Exception) { return LiveLyricsView.Error(tauonError(e)) }
-    parseLrc(text)?.let { return LiveLyricsView.Synced(it, LyricsSource.Tauon, fallback) }
-    if (isInstrumentalLrc(text)) return LiveLyricsView.Message("Instrumental")
-    withoutFileTags(text).takeIf(String::isNotBlank)?.let { return LiveLyricsView.Plain(it, fallback) }
-    if (lrclibInstrumental) return LiveLyricsView.Message("Instrumental")
+    catch (e: Exception) { return LiveLyricsView.Error(tauonError(e), LyricsSource.Tauon) }
+    val credit = LyricsCredit(LyricsSource.Tauon, fallback = online)
+    parseLrc(text)?.let { return LiveLyricsView.Synced(it, credit) }
+    if (isInstrumentalLrc(text)) return LiveLyricsView.Missing(NoLyrics.Instrumental)
+    withoutFileTags(text).takeIf(String::isNotBlank)?.let { return LiveLyricsView.Plain(it, credit) }
+    if (lrclibInstrumental) return LiveLyricsView.Missing(NoLyrics.Instrumental)
     lrclibFailure?.let {
-        val message = if (it is LrclibBusy) "LRCLIB asked Muon to wait. No lyrics in Tauon."
-        else "Couldn't reach LRCLIB. No lyrics in Tauon."
-        return LiveLyricsView.Error(message)
+        return LiveLyricsView.Error(if (it is LrclibBusy) "LRCLIB is busy" else "Couldn't reach LRCLIB", LyricsSource.Lrclib)
     }
-    return LiveLyricsView.Message(if (online) "No lyrics found" else "No lyrics in Tauon")
+    return LiveLyricsView.Missing(if (online) NoLyrics.NotFound else NoLyrics.NotInTauon)
 }
 
 /**

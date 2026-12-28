@@ -222,7 +222,7 @@ internal fun QueueScreen(player: MediaController?, revision: () -> Int, sounding
         if (!reorderable || entry.index <= to || !queueEntryCurrent(p, snapshot.stamp, revision(), entry.index, entry.item)) return
         p.moveMediaItem(entry.index, to)
         scope.launch {
-            val undo = notices.show("“${entry.item.mediaMetadata.title ?: "Song"}” plays next", actionLabel = "Undo", duration = SnackbarDuration.Short)
+            val undo = notices.show("“${entry.item.mediaMetadata.title ?: "Song"}” will play next", actionLabel = "Undo", duration = SnackbarDuration.Short)
             // Anything may have happened to the queue since, so the song goes back only if it is still where this put it.
             if (undo == SnackbarResult.ActionPerformed && currentPlayer === p && !p.shuffleModeEnabled && p.currentMediaItemIndex == to - 1 &&
                 entry.index < p.mediaItemCount && p.getMediaItemAt(to) == entry.item) p.moveMediaItem(to, entry.index)
@@ -276,9 +276,8 @@ internal fun QueueScreen(player: MediaController?, revision: () -> Int, sounding
                     modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 8.dp))
             }
             if (snapshot.upNext.isEmpty()) item(key = "empty", contentType = "empty") {
-                Text(if (snapshot.repeatAll) "Repeats after this song"
-                    else "End of queue", color = colors.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 16.dp))
+                if (snapshot.repeatAll) EmptyScreen("repeat", "Repeats after this song", Modifier.padding(vertical = 48.dp))
+                else EmptyScreen("queue", "End of queue", Modifier.padding(vertical = 48.dp))
             }
             itemsIndexed(rows, key = { _, it -> "next:${it.key}" }, contentType = { _, _ -> "next" }) { position, entry ->
                 val state = rememberSwipeToDismissBoxState()

@@ -4,16 +4,16 @@ The mini player sits above the tabs with the current song, a play button and Nex
 
 ## Sub-features
 
-- `np-mini`: `desc=Mini-player, <title>, <artists>` with `desc=Play`/`Pause` and `desc=Next track`.
-- `np-open`: the player with `desc=Collapse the player`, `desc=Now Playing lab` (its own [page](./backdrop-lab.md)), `desc=More options for this song`, `desc=Album artwork, …`, title and artists.
-- `np-transport`: `Playback position` seek bar with elapsed and total time, `Shuffle` and `Repeat` toggles (`checked`/`unchecked`), `Previous`, `Play`/`Pause`, `Next track`.
+- `np-mini`: `desc=Mini player, <title>, <artists>` with `desc=Play`/`Pause` and `desc=Next track`.
+- `np-open`: the player with `desc=Close Now Playing`, `desc=Now Playing lab` (its own [page](./backdrop-lab.md)), `desc=More options for this song`, `desc=Album artwork, …`, title and artists.
+- `np-transport`: `Playback position` seek bar with elapsed and total time, `Shuffle` and `Repeat` toggles (`checked`/`unchecked`), `Previous track`, `Play`/`Pause`, `Next track`.
 - `np-volume`: `Media volume` slider (the phone's media volume).
 - `np-tray`: with timed lyrics, the tray shows the line being sung as `desc=Lyrics`, and its round button is `desc=Up next`. Without them it shows the next song as `desc=Up next`, and the button is `desc=Lyrics`.
 - `np-cover-lyrics`: with timed lyrics, a tap on the cover moves them onto it, and another tap moves them back. Upright this needs the first `Lyrics while closed` choice in the [lab](./backdrop-lab.md); sideways it works by default.
-- `np-lyrics`: `Lyrics` view. Timed lyrics are one tappable row per line, and a tap seeks there. Plain lyrics are one block of text under a line that names their source.
-- `np-menu`: upright on the cover, `desc=More options for this song` moves the cover into its corner and shows the album, each artist, `Play again next`, `Add to queue` and `Save a copy`. The cover, the button or Back closes it. Sideways, with large text and over Lyrics or Up next, it is the Library's song menu without `Play`.
+- `np-lyrics`: `Lyrics` view. Timed lyrics are one tappable row per line, and a tap seeks there. Plain lyrics are one block of text. The first line of either names the source: `desc=Lyrics from <source>`, with `(fallback)` after Tauon when LRCLIB was asked and had none. With nothing to show there is an icon in a cookie shape over `Instrumental`, `No lyrics found` or `No lyrics in Tauon`, or an error with `Retry`. An empty Up next reads `End of queue` the same way.
+- `np-menu`: upright on the cover, `desc=More options for this song` moves the cover into its corner and shows the album, each artist, `Play again next`, `Add to queue` and `Download`. The cover, the button or Back closes it. Sideways, with large text and over Lyrics or Up next, it is the Library's song menu without `Play`.
 - `np-up-next`: `Up next` view: `Next up`, `<n> songs, <h> hours <m> min`, rows with `More options for <title>`. A tap on a row plays it. Its ⋮ opens the song menu with `Play`, `Play next` (not with shuffle on, nor for the first song), `Remove from queue`, and the album and artists.
-- `np-close`: `Collapse the player`, or dragging the top bar down, returns to the mini player. Back does too: held, the player shrinks to a card of its cover, song and artist, which turns into the mini player when let go (sideways it slides down instead). But from Lyrics or Up next it returns to the cover first.
+- `np-close`: `Close Now Playing`, or dragging the top bar down, returns to the mini player. Back does too: held, the player shrinks to a card of its cover, song and artist, which turns into the mini player when let go (sideways it slides down instead). But from Lyrics or Up next it returns to the cover first.
 - `np-card-out`: a song saved on an SD card that is out. With Tauon there, `Streaming from Tauon` with `SD card isn't connected` under it for five seconds, and the song plays from Tauon. Without Tauon, a dashed `SD card isn't connected` with `Details`, which opens a dialog with `Got it`; the mini player says `SD card isn't connected` in place of the artist. Needs the card ejected and Muon reopened: ask first.
 
 ## How to get to it (user POV)
@@ -29,7 +29,7 @@ Preconditions:
 - Baseline state (README); a song is in the queue so the mini player shows.
 - Media is muted (your first phone command does it; `doctor` shows `muted=true`).
 
-- **Open the player.** Tap the mini player. Run `tap Mini-player`. `desc=Collapse the player`, the title, `Playback position`, `Shuffle`, `Previous`, `Play`, `Next track`, `Repeat`, `Media volume`, `Lyrics`, `Up next`.
+- **Open the player.** Tap the mini player. Run `tap "Mini player"`. `desc=Close Now Playing`, the title, `Playback position`, `Shuffle`, `Previous track`, `Play`, `Next track`, `Repeat`, `Media volume`, `Lyrics`, `Up next`.
 - **Lyrics.** Run `tap Lyrics --exact`. The title moves to the top and lyric lines fill a scroll area. Run `back` to return to the player.
 - **Up next.** Run `tap "Up next"`. `Next up` and a count line; the next songs with ⋮ buttons. Run `back`.
 - **Playback moves (muted).** Run `tap Play --exact`, then `ui --grep ":"` twice a few seconds apart. The elapsed time grows and the button reads `Pause`. Tap `Pause` to stop. When the button is not what you are proving, `phone.py play` and `pause` do the same. This moves the user's place in the song. Leave it paused as you found it.
@@ -45,4 +45,4 @@ Preconditions:
 - The `Media volume` slider is the phone's media volume. Don't drag it. The hooks mute media and restore the volume.
 - `phone.py swipe down` does not close the player, because only the top bar drags. Use `back`.
 - Repeat cycles Off, All, One. `ui` shows All and One both as `checked`, so take a screenshot to tell them apart.
-- In landscape a panel on the right replaces the mini player. It has no `Mini-player` label. Open the player with `tap "Album artwork"`. In the panel, `Lyrics` and `Up next` swap the cover for their view and back, and `Narrow the player` (its handle, which can also be dragged) turns it into a strip with `Widen the player`. It steps aside while a preview in Settings is open. In the open player, Lyrics and Up next move to the top bar.
+- In landscape a panel on the right replaces the mini player. It has no `Mini player` label. Open the player with `tap "Album artwork"`. In the panel, `Lyrics` and `Up next` swap the cover for their view and back, and `Collapse player panel` (its handle, which can also be dragged) turns it into a strip with `Expand player panel`. It steps aside while a preview in Settings is open. In the open player, Lyrics and Up next move to the top bar.

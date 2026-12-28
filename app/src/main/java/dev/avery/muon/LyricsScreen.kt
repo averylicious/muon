@@ -42,6 +42,7 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -55,6 +56,8 @@ import kotlinx.coroutines.withContext
 
 /** Below this much room for the words, a large header is taking space the song needs. */
 private const val LYRICS_MINIMUM_BODY = 200f
+
+private val ROOMY_LYRICS = 260.dp
 
 /** How tall the expanded header may be, or `null` when the window cannot afford one. */
 internal fun lyricsHeaderHeight(windowHeight: Float, fontScale: Float): Float? =
@@ -79,38 +82,42 @@ internal fun LyricsScreen(item: MediaItem?, embedded: Boolean = false, position:
 private fun Lyrics(item: MediaItem?, embedded: Boolean, position: () -> Long, playing: Boolean, seek: (Long) -> Unit,
     look: OpenLyrics, back: () -> Unit) {
     var lyrics by remember { mutableStateOf("Loading lyrics…") }
-    var failure by remember { mutableStateOf(false) }
+    var missing by remember { mutableStateOf<NoLyrics?>(null) }
+    var failure by remember { mutableStateOf<LiveLyricsView.Error?>(null) }
     // Real text rather than a placeholder, which is set smaller and carries no credit.
     var found by remember { mutableStateOf(false) }
     var attempt by remember { mutableIntStateOf(0) }
     val flight = LocalLyricFlight.current
     var synced by remember { mutableStateOf(flight?.lines) }
     var carried by remember { mutableStateOf(synced != null) }
-    var credit by remember { mutableStateOf<String?>(null) }
+    var credit by remember { mutableStateOf<LyricsCredit?>(null) }
     var loaded by remember { mutableStateOf(false) }
     val prefs = rememberLyricsPreferences()
     val context = LocalContext.current
     LaunchedEffect(attempt, prefs.online) {
-        failure = false; found = false; loaded = false
+        missing = null; failure = null; found = false; loaded = false
         // Lines that came with the view stay while the same ones load.
         if (carried) carried = false else { synced = null; credit = null }
         if (item == null) { lyrics = "Play a song to view lyrics"; return@LaunchedEffect }
         if (isSavedHandle(item.mediaId)) {
             when (val view = savedSongLyrics(context, item, prefs.online)) {
-                is SavedLyricsView.Synced -> { synced = view.lines; credit = lyricsCredit(synced = true, view.source) }
-                is SavedLyricsView.Plain -> { lyrics = view.text; credit = lyricsCredit(synced = false, LyricsSource.Tauon); found = true }
-                is SavedLyricsView.Message -> lyrics = view.text
+                is SavedLyricsView.Synced -> { synced = view.lines; credit = LyricsCredit(view.source) }
+                is SavedLyricsView.Plain -> { lyrics = view.text; credit = LyricsCredit(LyricsSource.Tauon); found = true }
+                is SavedLyricsView.Missing -> missing = view.why
             }
             return@LaunchedEffect
         }
         lyrics = "Loading lyrics…"
         when (val view = liveSongLyrics(context, item, prefs.online)) {
-            is LiveLyricsView.Synced -> { synced = view.lines; credit = lyricsCredit(synced = true, view.source, view.fallback); loaded = true }
-            is LiveLyricsView.Plain -> { lyrics = view.text; credit = lyricsCredit(synced = false, LyricsSource.Tauon, view.fallback); found = true; loaded = true }
-            is LiveLyricsView.Message -> { lyrics = view.text; loaded = true }
-            is LiveLyricsView.Error -> { lyrics = view.text; failure = true }
+            is LiveLyricsView.Synced -> { synced = view.lines; credit = view.credit; loaded = true }
+            is LiveLyricsView.Plain -> { lyrics = view.text; credit = view.credit; found = true; loaded = true }
+            is LiveLyricsView.Missing -> { missing = view.why; loaded = true }
+            is LiveLyricsView.Error -> failure = view
         }
     }
+    // The one place synced lyrics are offered: no dialog, and gone for good once closed or used.
+    val offersSynced = loaded && !prefs.online && !prefs.hintDismissed
+    val hint: @Composable () -> Unit = { SyncedLyricsHint(turnOn = { prefs.chooseOnline(true) }, close = prefs::dismissHint) }
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
     val colors = MaterialTheme.colorScheme
     val backButton: @Composable () -> Unit = {
@@ -145,18 +152,22 @@ private fun Lyrics(item: MediaItem?, embedded: Boolean, position: () -> Long, pl
                 windowInsets = WindowInsets(0, 0, 0, 0),
             )
             val lines = synced
-            if (lines != null) SyncedLines(lines, credit.orEmpty(), position, playing, seek, look, top = if (embedded) PLAYER_VIEW_EDGE else 0.dp, height = this@BoxWithConstraints.maxHeight)
+            if (lines != null) SyncedLines(lines, credit, position, playing, seek, look, top = if (embedded) PLAYER_VIEW_EDGE else 0.dp, height = this@BoxWithConstraints.maxHeight)
+            else if (missing != null || failure != null) Column(Modifier.fillMaxSize().padding(horizontal = 16.dp).padding(top = if (embedded) PLAYER_VIEW_EDGE else 0.dp)) {
+                if (offersSynced) hint()
+                val tight = this@BoxWithConstraints.maxHeight < ROOMY_LYRICS
+                Box(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()), contentAlignment = Alignment.Center) {
+                    missing?.let { EmptyScreen(it.icon, it.label, tight = tight) }
+                    failure?.let { EmptyScreen(if (it.source == LyricsSource.Lrclib) "globe-off" else "desktop-off", it.text, tight = tight, action = "Retry") { attempt++ } }
+                }
+            }
             // On the bar title's 16 dp keyline, so the words line up under the song's name.
             else Column(Modifier.verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp).padding(top = if (embedded) PLAYER_VIEW_EDGE else 0.dp, bottom = 32.dp),
                 verticalArrangement = Arrangement.spacedBy(20.dp)) {
-                // The one place synced lyrics are offered: no dialog, and gone for good once closed or used.
-                if (loaded && !prefs.online && !prefs.hintDismissed) SyncedLyricsHint(turnOn = { prefs.chooseOnline(true) }, close = prefs::dismissHint)
-                if (found) credit?.let {
-                    Text(it, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
-                }
-                if (failure) ErrorCard(lyrics, "Retry", modifier = Modifier) { attempt++ }
-                else if (!found) Text(lyrics, style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant)
+                if (offersSynced) hint()
+                if (found) SourceLine(credit)
+                if (!found) Text(lyrics, style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant)
                 // Selectable, so a line can be copied out.
                 else SelectionContainer {
                     Text(lyrics, style = MaterialTheme.typography.titleLarge,
@@ -263,7 +274,7 @@ private suspend fun LazyListState.glideToItem(item: Int, scrollOffset: Int) {
 }
 
 @Composable
-private fun SyncedLines(lines: List<LyricLine>, credit: String, position: () -> Long, playing: Boolean, seek: (Long) -> Unit,
+private fun SyncedLines(lines: List<LyricLine>, credit: LyricsCredit?, position: () -> Long, playing: Boolean, seek: (Long) -> Unit,
     look: OpenLyrics, top: Dp, height: Dp) {
     val clock = rememberLyricsClock(position, playing)
     // Paused, the exact position, so a tapped line is the one shown rather than its successor.
@@ -290,8 +301,7 @@ private fun SyncedLines(lines: List<LyricLine>, credit: String, position: () -> 
         distance.coerceIn(-SPREAD_LINES, SPREAD_LINES) * LyricSpread.toPx() * (1f - (flight?.way() ?: 1f))
     LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(top = top, bottom = 320.dp)) {
         item(key = "credit", contentType = "credit") {
-            Text(credit, style = MaterialTheme.typography.labelMedium, color = colors.primary,
-                modifier = Modifier.graphicsLayer { translationY = gather(-1 - now.coerceAtLeast(0)) }.padding(start = 16.dp, end = 16.dp, bottom = 12.dp))
+            SourceLine(credit, Modifier.graphicsLayer { translationY = gather(-1 - now.coerceAtLeast(0)) }.padding(start = 16.dp, end = 16.dp, bottom = 12.dp))
         }
         itemsIndexed(lines, key = { i, _ -> i }, contentType = { _, _ -> "line" }) { i, line ->
             // Before the first line starts, none is set apart, so none is hidden either.
@@ -362,6 +372,19 @@ private fun Modifier.cachedBlur(radius: Dp): Modifier = if (radius <= 0.dp) this
         }
     }
     .blur(radius, BlurredEdgeTreatment.Unbounded)
+
+// Keeps its height without a [credit], so nothing moves once the source of lines that came with the view is known.
+@Composable
+private fun SourceLine(credit: LyricsCredit?, modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
+    Row(modifier.heightIn(min = 20.dp).clearAndSetSemantics { if (credit != null) contentDescription = "Lyrics from ${credit.label}" },
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+        if (credit != null) CompositionLocalProvider(LocalContentColor provides colors.primary) {
+            MuonIcon(credit.source.icon, Modifier.size(18.dp))
+            Text(credit.label, style = MaterialTheme.typography.labelLarge)
+        }
+    }
+}
 
 @Composable
 private fun SyncedLyricsHint(turnOn: () -> Unit, close: () -> Unit) {
