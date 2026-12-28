@@ -124,6 +124,7 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
@@ -185,6 +186,7 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
         // split screen, large text, or when an error needs additional space.
         val scrollable = maxHeight < 600.dp * fontScale || narrow || errorBanner !is PlaybackBannerState.Hidden
         val sidewaysCoverSize = minOf(maxHeight - 24.dp, maxWidth * 0.45f).coerceAtLeast(0.dp)
+        val sidewaysCardWidth = minOf(sidewaysCoverSize * 1.44f, maxWidth * 0.55f)
         // Seekable, so a held Back gesture from a view scrubs the way back to the cover. Its parts are linear
         // (PLAYER_VIEW_MILLIS), so a fraction shows as that much of the change; the fraction carries the spring.
         val layouts = remember { SeekableTransitionState(view) }
@@ -222,6 +224,7 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
             }
             menu?.invoke(this)
         }
+        val shares = PlayerView.entries.associateWith { animateFloatAsState(if (it == view) CHOSEN_SHARE else 1f, motionSpatialFull(), label = "view share") }
         val places = remember { TrayPlaces() }
         val ground = remember { TrayRoot() }
         val flight = remember { LyricFlight({ layouts.lyricsWay() }, root = ground::at,
@@ -250,6 +253,40 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
                         label = "player view body") { v -> if (v == PlayerView.Lyrics) lyricsBody() else queueBody() }
                 }
                 when {
+                    sideways && lab.new -> Row(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
+                        val covered = shown == PlayerView.Cover
+                        // The card under the cover widens into the view's own ground as the cover leaves it.
+                        Box(Modifier.size(if (covered) sidewaysCoverSize else sidewaysCardWidth, sidewaysCoverSize)) {
+                            Surface(shape = SidewaysCard, color = trayColor(), contentColor = MaterialTheme.colorScheme.onSurface,
+                                // At rest it would show beside a cover that is being swiped away.
+                                modifier = sharedFold("card", shared, zIndex = -1f).fillMaxSize().graphicsLayer { alpha = if (covered && layouts.openness() == 0f) 0f else 1f }) {
+                                if (!covered) Box(Modifier.fillMaxSize().softEdges()) { body() }
+                            }
+                            if (covered) SwipeableArtwork(p, player, revision, sharedPart("cover", shared).fillMaxSize().then(morph?.placed(big = true) ?: Modifier),
+                                overlay = coverLyrics, tap = coverTap)
+                        }
+                        BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
+                            val tight = maxWidth < 360.dp
+                            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight),
+                                verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically)) {
+                                Row(sharedPart("bar", shared).fillMaxWidth().dismissDrag(dismiss, dragHeight) { away() }, verticalAlignment = Alignment.CenterVertically) {
+                                    CollapseButton(collapse, glass)
+                                    ViewSwitch(view, { shares.getValue(it).value }, lyricsAvailable, setView, Modifier.weight(1f).padding(horizontal = 6.dp))
+                                    menu?.invoke(this)
+                                }
+                                if (covered) PlayerTitles(p, shared, oneLine = true) else SongRow(p, Modifier, shared, morph)
+                                Column(Modifier.fillMaxWidth().backdropGroup(bottomGlass, GlassControlBlur, GLASS_CONTROL_SATURATION),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    PlayerControls(p, position, player, tight, toggles = covered, gap = 8.dp, shared = shared,
+                                        playing = playing, moving = moving,
+                                        errorBanner = errorBanner, canPlaySavedCopy = canPlaySavedCopy,
+                                        playSavedCopy = playSavedCopy, onRetryStream = onRetryStream, onRecoveryPlay = onRecoveryPlay,
+                                        glassGroup = bottomGlass, new = true)
+                                }
+                            }
+                        }
+                    }
                     sideways && shown == PlayerView.Cover -> Row(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.CenterVertically) {
                         SwipeableArtwork(p, player, revision, sharedPart("cover", shared).size(sidewaysCoverSize).then(morph?.placed(big = true) ?: Modifier),
@@ -270,18 +307,9 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
                                         playing = playing, moving = moving,
                                         errorBanner = errorBanner, canPlaySavedCopy = canPlaySavedCopy,
                                         playSavedCopy = playSavedCopy, onRetryStream = onRetryStream, onRecoveryPlay = onRecoveryPlay,
-                                        glassGroup = bottomGlass, new = lab.new)
+                                        glassGroup = bottomGlass)
                                 }
                             }
-                        }
-                    }
-                    sideways && lab.new && open == OpenLayout.Full -> Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        PlayerBar(dismiss, dragHeight, collapse, actions = menu, glass = glass, modifier = sharedPart("bar", shared)) { away() }
-                        Box(Modifier.weight(1f).fillMaxWidth().softEdges()) { body() }
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                            SongRow(p, Modifier.weight(0.4f), shared, morph)
-                            FullControls(p, position, player, view, setView, playing, moving, Modifier.weight(0.6f))
                         }
                     }
                     sideways -> Row(Modifier.fillMaxSize().padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -293,7 +321,7 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
                             Spacer(Modifier.weight(1f))
                             Column(Modifier.fillMaxWidth().backdropGroup(bottomGlass, GlassControlBlur, GLASS_CONTROL_SATURATION),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                PlayerControls(p, position, player, narrow = true, volume = lab.new && open == OpenLayout.Volume, toggles = false, gap = 8.dp, new = lab.new,
+                                PlayerControls(p, position, player, narrow = true, volume = false, toggles = false, gap = 8.dp,
                                     shared = shared, playing = playing, moving = moving,
                                     errorBanner = errorBanner, canPlaySavedCopy = canPlaySavedCopy,
                                     playSavedCopy = playSavedCopy, onRetryStream = onRetryStream, onRecoveryPlay = onRecoveryPlay,
@@ -561,7 +589,7 @@ private fun SeekableTransitionState<PlayerView>.openness(): Float {
 // it, so a blur would be drawn again on every frame.
 @Composable
 private fun TrayGround(places: TrayPlaces, layouts: SeekableTransitionState<PlayerView>) {
-    val color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)
+    val color = trayColor()
     val below = WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding()
     Box(Modifier.fillMaxSize().drawBehind {
         val top = places.top(layouts.openness())
@@ -570,6 +598,9 @@ private fun TrayGround(places: TrayPlaces, layouts: SeekableTransitionState<Play
         drawRoundRect(color, Offset(0f, top), Size(size.width, size.height - top + below.toPx() + corner), CornerRadius(corner))
     })
 }
+
+@Composable
+private fun trayColor() = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)
 
 // Whether the words are over, so the tray can turn to the next song.
 @Composable
@@ -752,14 +783,14 @@ private fun sharedText(key: String, shared: PlayerShared?, alignment: Alignment 
 
 // Between the closed player's volume bar and its button in full screen: neither is scaled, the bar is cut off towards its speaker.
 @Composable
-private fun sharedFold(key: String, shared: PlayerShared?): Modifier {
+private fun sharedFold(key: String, shared: PlayerShared?, zIndex: Float = 0f): Modifier {
     if (shared == null) return Modifier
     return with(shared.scope) {
         Modifier.sharedBounds(rememberSharedContentState(key), shared.visibility,
             enter = fadeIn(playerViewTween(PLAYER_VIEW_MILLIS / 2, PLAYER_VIEW_MILLIS / 4)),
             exit = fadeOut(playerViewTween(PLAYER_VIEW_MILLIS / 2)), boundsTransform = PlayerBounds,
             resizeMode = SharedTransitionScope.ResizeMode.scaleToBounds(ContentScale.None, Alignment.CenterStart),
-            clipInOverlayDuringTransition = OverlayClip(RoundedCornerShape(28.dp)))
+            zIndexInOverlay = zIndex, clipInOverlayDuringTransition = OverlayClip(RoundedCornerShape(28.dp)))
     }
 }
 
@@ -784,7 +815,6 @@ private fun PlayerBar(dismiss: PlayerSheet?, dragHeight: Float, collapse: () -> 
     actions: (@Composable RowScope.() -> Unit)? = null, glass: Boolean = false,
     modifier: Modifier = Modifier, handle: Boolean = true, away: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    val dark = colors.background.luminance() < 0.5f
     Box(modifier.fillMaxWidth().dismissDrag(dismiss, dragHeight) { away() },
         contentAlignment = Alignment.Center) {
         // Decorative, and centred on the player, not the space left beside the collapse button.
@@ -792,28 +822,69 @@ private fun PlayerBar(dismiss: PlayerSheet?, dragHeight: Float, collapse: () -> 
         // to land on and a touch target of its own.
         if (handle) Box(Modifier.size(width = 32.dp, height = 4.dp)
             .background(colors.onSurfaceVariant, RoundedCornerShape(50)))
-        if (glass) {
-            // Surface keeps the 40 dp glass fill and rim aligned while minimumInteractiveComponentSize keeps the 48 dp hit target.
-            Surface(onClick = collapse, shape = CircleShape,
-                color = colors.surfaceContainerHigh.copy(alpha = if (dark) 0.50f else 0.55f),
-                contentColor = colors.onSurface,
-                border = BorderStroke(0.75.dp, glassRimBrush(colors)),
-                modifier = Modifier.align(Alignment.CenterStart).minimumInteractiveComponentSize().size(40.dp)
-                    .backdropBlur(BlurRadiusSpec.uniform(GlassControlBlur), CircleShape, enabled = true,
-                        saturation = GLASS_CONTROL_SATURATION)
-                    .semantics { contentDescription = "Close Now Playing" }) {
-                Box(contentAlignment = Alignment.Center) { MuonIcon("collapse", Modifier.size(20.dp)) }
-            }
-        } else {
-            FilledTonalIconButton(onClick = collapse,
-                modifier = Modifier.align(Alignment.CenterStart)
-                    .semantics { contentDescription = "Close Now Playing" }) {
-                MuonIcon("collapse", Modifier.size(20.dp))
-            }
-        }
+        CollapseButton(collapse, glass, Modifier.align(Alignment.CenterStart))
         if (actions != null) Row(Modifier.align(Alignment.CenterEnd), content = actions)
     }
 }
+
+@Composable
+private fun CollapseButton(collapse: () -> Unit, glass: Boolean, modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
+    if (glass) {
+        // Surface keeps the 40 dp glass fill and rim aligned while minimumInteractiveComponentSize keeps the 48 dp hit target.
+        Surface(onClick = collapse, shape = CircleShape,
+            color = colors.surfaceContainerHigh.copy(alpha = if (colors.background.luminance() < 0.5f) 0.50f else 0.55f),
+            contentColor = colors.onSurface,
+            border = BorderStroke(0.75.dp, glassRimBrush(colors)),
+            modifier = modifier.minimumInteractiveComponentSize().size(40.dp)
+                .backdropBlur(BlurRadiusSpec.uniform(GlassControlBlur), CircleShape, enabled = true,
+                    saturation = GLASS_CONTROL_SATURATION)
+                .semantics { contentDescription = "Close Now Playing" }) {
+            Box(contentAlignment = Alignment.Center) { MuonIcon("collapse", Modifier.size(20.dp)) }
+        }
+    } else {
+        FilledTonalIconButton(onClick = collapse,
+            modifier = modifier
+                .semantics { contentDescription = "Close Now Playing" }) {
+            MuonIcon("collapse", Modifier.size(20.dp))
+        }
+    }
+}
+
+private val SidewaysCard = RoundedCornerShape(28.dp)
+// The view on show has this many times the width of another, for its name.
+private const val CHOSEN_SHARE = 2f
+
+// The player's three views, for a phone held sideways. [share] is each one's part of the width.
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun ViewSwitch(view: PlayerView, share: (PlayerView) -> Float, lyricsAvailable: Boolean, setView: (PlayerView) -> Unit, modifier: Modifier) =
+    Row(modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
+        PlayerView.entries.forEachIndexed { i, option ->
+            val chosen = option == view
+            val (icon, label) = when (option) {
+                PlayerView.Cover -> "album" to "Cover"
+                PlayerView.Lyrics -> "lyrics" to "Lyrics"
+                PlayerView.Queue -> "queue" to "Up next"
+            }
+            ToggleButton(checked = chosen, onCheckedChange = { setView(option) },
+                shapes = when (i) {
+                    0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                    PlayerView.entries.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                    else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                },
+                colors = ToggleButtonDefaults.colors(containerColor = MaterialTheme.colorScheme.secondaryContainer, contentColor = MaterialTheme.colorScheme.onSecondaryContainer),
+                contentPadding = PaddingValues(horizontal = 4.dp),
+                modifier = Modifier.weight(share(option)).height(44.dp).semantics {
+                    role = Role.RadioButton
+                    contentDescription = label
+                    if (option == PlayerView.Lyrics && lyricsAvailable && !chosen) stateDescription = "Lyrics available"
+                }) {
+                MuonIcon(icon, Modifier.size(20.dp))
+                if (chosen) Text(label, maxLines = 1, softWrap = false, modifier = Modifier.padding(start = 6.dp).clearAndSetSemantics {})
+            }
+        }
+    }
 
 @Composable
 internal fun PlayerTitles(p: PlaybackUi, shared: PlayerShared? = null, oneLine: Boolean = false, modifier: Modifier = Modifier.fillMaxWidth()) {

@@ -103,7 +103,7 @@ The page ends with a note about trusted networks.
 | --- | --- |
 | ![Library, landscape](screens/landscape-library.webp) | ![Now Playing, landscape](screens/landscape-now-playing.webp) |
 
-The tabs become a rail on the left. The mini player becomes a panel on the right, where `Lyrics` and `Up next` take the cover's place and a handle narrows it to a strip. Now Playing puts the cover on the left and the controls on the right, and moves `Lyrics` and `Up next` to the top bar.
+The tabs become a rail on the left. The mini player becomes a panel on the right, where `Lyrics` and `Up next` take the cover's place and a handle narrows it to a strip. Now Playing puts the cover on the left and the controls on the right, under three buttons: `Cover`, `Lyrics` and `Up next`. A view takes the cover's place in a wider card.
 
 ## Where it is crowded
 
