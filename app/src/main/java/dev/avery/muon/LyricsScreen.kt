@@ -134,6 +134,8 @@ private fun Lyrics(item: MediaItem?, embedded: Boolean, position: () -> Long, pl
         scrolledContainerColor = colors.surfaceContainer)
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // Embedded in Now Playing (its Lyrics view), the player's own header names the song.
+        // Under the soft edge ([softEdges]), so the first line is sharp.
+        val top = if (embedded) maxOf(PLAYER_VIEW_EDGE, maxHeight * SOFT_EDGE_BLUR_FRACTION) else 0.dp
         val header = if (embedded) null else lyricsHeaderHeight(maxHeight.value, LocalDensity.current.fontScale)
         Column(Modifier.fillMaxSize()
             .then(if (header != null) Modifier.nestedScroll(scrollBehavior.nestedScrollConnection) else Modifier)) {
@@ -152,8 +154,8 @@ private fun Lyrics(item: MediaItem?, embedded: Boolean, position: () -> Long, pl
                 windowInsets = WindowInsets(0, 0, 0, 0),
             )
             val lines = synced
-            if (lines != null) SyncedLines(lines, credit, position, playing, seek, look, top = if (embedded) PLAYER_VIEW_EDGE else 0.dp, height = this@BoxWithConstraints.maxHeight)
-            else if (missing != null || failure != null) Column(Modifier.fillMaxSize().padding(horizontal = 16.dp).padding(top = if (embedded) PLAYER_VIEW_EDGE else 0.dp)) {
+            if (lines != null) SyncedLines(lines, credit, position, playing, seek, look, top = top, height = this@BoxWithConstraints.maxHeight)
+            else if (missing != null || failure != null) Column(Modifier.fillMaxSize().padding(horizontal = 16.dp).padding(top = top)) {
                 if (offersSynced) hint()
                 val tight = this@BoxWithConstraints.maxHeight < ROOMY_LYRICS
                 Box(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()), contentAlignment = Alignment.Center) {
@@ -163,7 +165,7 @@ private fun Lyrics(item: MediaItem?, embedded: Boolean, position: () -> Long, pl
             }
             // On the bar title's 16 dp keyline, so the words line up under the song's name.
             else Column(Modifier.verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp).padding(top = if (embedded) PLAYER_VIEW_EDGE else 0.dp, bottom = 32.dp),
+                .padding(horizontal = 16.dp).padding(top = top, bottom = 32.dp),
                 verticalArrangement = Arrangement.spacedBy(20.dp)) {
                 if (offersSynced) hint()
                 if (found) SourceLine(credit)
