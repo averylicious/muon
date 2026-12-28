@@ -621,7 +621,6 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                             // mini player already wearing them; the navigation bar keeps the library's.
                             ArtworkTheme(song.item) {
                                 val miniColor = miniPlayerTint(MaterialTheme.colorScheme, appearance.vibrantMiniPlayer).copy(alpha = barTint)
-                                if (!floating) TopTab(far, miniColor, frost, systemBlur, Modifier.standingOn(end = MINI_PLAYER_CORNER, gap = 0.dp), toTop)
                                 MiniPlayer(song, position, player != null,
                                     active = connected && player != null && song.item != null && !overlayOpen,
                                     sheet = sheet,
@@ -670,7 +669,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                             }
                         }
                     }
-                    if (floating || !miniShown) TopButton(far, Modifier.standingOn(end = 20.dp, gap = 12.dp) { barsDrop.px }, toTop)
+                    TopButton(far, Modifier.aboveBars { barsDrop.px }, toTop)
                     CompositionLocalProvider(LocalLiquidGlass provides liquid) {
                     if (floating) FloatingStack({ tuck }, appearance.tuckIn, look.gapDp.dp, { joined }, barHeights, sides.windowInsetsPadding(if (typingSearch) WindowInsets.navigationBars.union(WindowInsets.ime) else WindowInsets.navigationBars)
                         .padding(start = FLOAT_MARGIN, end = FLOAT_MARGIN, bottom = look.edgeDp.dp)
