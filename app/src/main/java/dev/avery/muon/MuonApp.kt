@@ -997,7 +997,6 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                                                 TrackList(songs.orEmpty(), model.endpoint, activeIndex, player != null, listMoving, actions = { actionTrack = it; actionList = songs.orEmpty(); actionSourceKey = songsSource },
                                                                     emptyText = "No music yet. Add local music in Tauon, then refresh.",
                                                                     loading = model.busy || songs == null, state = songList,
-                                                                    // A–Z only: in Recently added there are no letters to jump to.
                                                                     sections = if (library.songOrder == SongOrder.Title) {
                                                                         { t: TauonTrack -> sectionLetter(t.title) }
                                                                     } else null) { track, index -> songs?.let { playbackActions.startQueue(it, track, songsSource, index) } }
@@ -1010,7 +1009,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                                                 }) {
                                                                     library.chooseAlbumOrder(it); albumList = LazyListState()
                                                                 }
-                                                                AlbumsView(sortedAlbums, model.busy, model.endpoint, albumList, library.albumKind) {
+                                                                AlbumsView(sortedAlbums, model.busy, model.endpoint, albumList, library.albumKind, library.albumOrder) {
                                                                     albumOrigin = origin; albumKey = it.key; albumTitle = it.title
                                                                 }
                                                             }

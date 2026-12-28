@@ -51,7 +51,7 @@ internal fun scrollThumb(firstIndex: Int, firstOffset: Int, averageItem: Float, 
 }
 
 /**
- * Takes no touches of its own (AlphabetScroller does, through [held] and [dragFraction]) and is invisible
+ * Takes no touches of its own ([PulledList] does, through [held] and [dragFraction]) and is invisible
  * to TalkBack, which has its own scroll position.
  */
 internal class ScrollIndicator(val state: LazyListState) {
@@ -61,15 +61,19 @@ internal class ScrollIndicator(val state: LazyListState) {
     /** Where a finger holds the thumb, 0 at the top to 1 at the bottom; overrides the estimate. */
     var dragFraction by mutableStateOf<Float?>(null)
 
-    /** In pixels, relative to a track inset by [margin] at each end of [height]. */
-    fun thumb(height: Float, margin: Float, minLength: Float): ScrollThumb? {
+    /** In pixels, with the space after it, over the items on screen. */
+    fun averageItem(): Float? {
         val info = state.layoutInfo
         val visible = info.visibleItemsInfo
-        if (visible.isEmpty()) return null
-        val average = visible.sumOf { it.size }.toFloat() / visible.size + info.mainAxisItemSpacing
+        return if (visible.isEmpty()) null else visible.sumOf { it.size }.toFloat() / visible.size + info.mainAxisItemSpacing
+    }
+
+    /** In pixels, relative to a track inset by [margin] at each end of [height]. */
+    fun thumb(height: Float, margin: Float, minLength: Float): ScrollThumb? {
+        val average = averageItem() ?: return null
         val track = height - 2 * margin
         val thumb = scrollThumb(state.firstVisibleItemIndex, state.firstVisibleItemScrollOffset, average,
-            info.totalItemsCount, track, minLength,
+            state.layoutInfo.totalItemsCount, track, minLength,
             atStart = !state.canScrollBackward, atEnd = !state.canScrollForward) ?: return null
         val held = dragFraction ?: return thumb
         return ScrollThumb(held.coerceIn(0f, 1f) * (track - thumb.length), thumb.length)

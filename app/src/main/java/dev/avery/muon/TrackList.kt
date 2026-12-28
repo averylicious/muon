@@ -44,26 +44,14 @@ internal fun TrackList(tracks: List<TauonTrack>, endpoint: ServerEndpoint?, curr
         val keys = remember(tracks) { trackKeys(tracks) }
         // Only the real list takes [state]: a moment of loading or emptiness must not clamp a
         // position the caller is keeping.
-        val indicator = rememberScrollIndicator(state)
-        val grabbable = sections != null
-        // Under see-through bars the list runs on behind them; its indicator and letter scroller stop above.
-        val under = LocalUnderBars.current
-        Box {
-            LazyColumn(Modifier.scrollIndicator(indicator, MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                width = if (grabbable) SCROLLER_WIDTH else INDICATOR_WIDTH,
-                minLength = if (grabbable) SCROLLER_MIN_LENGTH else INDICATOR_MIN_LENGTH, bottomInset = under),
-                state = state, contentPadding = PaddingValues(bottom = 12.dp + under)) {
+        PulledList(state, tracks.size, { i -> tracks.getOrNull(i)?.let { sections?.invoke(it) } ?: placeIn(i) }) { modifier ->
+            LazyColumn(modifier, state = state, contentPadding = PaddingValues(bottom = 12.dp + LocalUnderBars.current)) {
                 header?.invoke(this)
                 itemsIndexed(tracks, key = { i, _ -> keys[i] }, contentType = { _, _ -> "track" }) { i, t ->
                     val current = i == currentIndex
                     TrackRow(t, endpoint, current, if (current) playing() else false, ready,
                         Modifier.animateItem(placementSpec = motionSpatial()).then(arriving(state, i)), actions = actions?.let { { it(t) } },
                         place = groupPlace(i, tracks.size), beside = besidePlaying(i, currentIndex)) { play(t, i) }
-                }
-            }
-            if (sections != null) Box(Modifier.matchParentSize().padding(bottom = under)) {
-                AlphabetScroller(indicator, tracks.size) { i ->
-                    tracks.getOrNull(i)?.let(sections).orEmpty()
                 }
             }
         }

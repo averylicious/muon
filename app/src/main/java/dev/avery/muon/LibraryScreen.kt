@@ -396,7 +396,7 @@ internal fun ArtistsView(artists: List<LibraryArtist>?, loading: Boolean, state:
     endpoint: ServerEndpoint? = null, open: (LibraryArtist) -> Unit) {
     if (artists.isNullOrEmpty()) EmptyMessageList(
         if (loading || artists == null) "Loading artists…" else "No artists yet. Add music in Tauon, then refresh.")
-    else ArtistTiles(artists, { it.key }, { it.name }, { it.tracks.size }, state, podium = order == ArtistOrder.MostSongs,
+    else ArtistTiles(artists, { it.key }, { it.name }, { it.tracks.size }, state, podium = order == ArtistOrder.MostSongs, byLetter = order == ArtistOrder.Name,
         picture = { artist, side, mask -> ArtistAvatar(artist, side, endpoint, sharedPicture(artistPictureKey(artist.key)), mask.shape, covers = 1, mask) },
         open = open)
 }
@@ -427,7 +427,7 @@ internal fun rememberArtistMasks(side: Dp): List<ShapeMask> {
  */
 @Composable
 internal fun <A : Any> ArtistTiles(artists: List<A>, key: (A) -> String, name: (A) -> String, songs: (A) -> Int, state: LazyListState,
-    podium: Boolean, picture: @Composable (A, Dp, ShapeMask) -> Unit, leadItems: Int = 0, lead: LazyListScope.() -> Unit = {}, open: (A) -> Unit) {
+    podium: Boolean, byLetter: Boolean, picture: @Composable (A, Dp, ShapeMask) -> Unit, leadItems: Int = 0, lead: LazyListScope.() -> Unit = {}, open: (A) -> Unit) {
     val shapes = artistShapes()
     val density = LocalDensity.current
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -443,8 +443,7 @@ internal fun <A : Any> ArtistTiles(artists: List<A>, key: (A) -> String, name: (
                 shapes.map { ShapeMask(it, side) }
             }
         }
-        LazyColumn(Modifier.fillMaxSize().scrollIndicator(rememberScrollIndicator(state),
-            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f), bottomInset = LocalUnderBars.current), state = state,
+        PulledList(state, tiers.size, { i -> if (byLetter) sectionLetter(name(tiers[i].first())) else placeIn(starts[i]) }) { modifier -> LazyColumn(modifier.fillMaxSize(), state = state,
             contentPadding = PaddingValues(start = ARTIST_TILE_INSET, end = ARTIST_TILE_INSET, bottom = 12.dp + LocalUnderBars.current)) {
             lead()
             itemsIndexed(tiers, key = { _, tier -> "artists:" + key(tier.first()) },
@@ -461,7 +460,7 @@ internal fun <A : Any> ArtistTiles(artists: List<A>, key: (A) -> String, name: (
                     }
                 }
             }
-        }
+        } }
     }
 }
 

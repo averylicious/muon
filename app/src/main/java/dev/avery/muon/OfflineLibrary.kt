@@ -212,7 +212,8 @@ private fun SavedSongs(items: List<SavedEntry>, shown: List<SavedEntry>, settled
     cardUnavailable: Boolean, actions: SavedActions, refresh: () -> Unit,
     row: @Composable LazyItemScope.(SavedEntry, List<SavedEntry>, Int) -> Unit) {
     val order = settings.songOrder
-    LazyColumn(Modifier.fillMaxSize(), state = state, contentPadding = PaddingValues(bottom = 24.dp + LocalUnderBars.current)) {
+    PulledList(state, shown.size, { i -> if (order == SongOrder.Title) shown.getOrNull(i)?.let { sectionLetter(it.title()) }.orEmpty() else placeIn(i) }) { modifier ->
+    LazyColumn(modifier.fillMaxSize(), state = state, contentPadding = PaddingValues(bottom = 24.dp + LocalUnderBars.current)) {
         if (items.isNotEmpty()) item(key = "sort", contentType = "sort") {
             SortBar(null, SongOrder.entries, order, { it.label }, beside = {
                 ShuffleAllButton(ready && shown.any { it.complete }) { actions.playAll(shown, true) }
@@ -227,6 +228,7 @@ private fun SavedSongs(items: List<SavedEntry>, shown: List<SavedEntry>, settled
         // Not while the list is still being worked out for newly loaded copies.
         if (settled && shown.isEmpty()) item(key = "no-match") { SavedNoMatch { chooseOnly(null) } }
         else itemsIndexed(shown, key = { _, it -> it.ref.handle }, contentType = { _, _ -> "saved" }) { i, it -> row(it, shown, i) }
+    }
     }
 }
 
@@ -244,7 +246,7 @@ private fun SavedFilters(chosen: SavedFilter?, modifier: Modifier, choose: (Save
 
 @Composable
 private fun SavedAlbums(albums: List<SavedGroup>?, state: LazyListState, settings: LibrarySettings, note: OfflineNote?, open: (String) -> Unit) =
-    AlbumTiles(albums.orEmpty(), { it.key }, SavedGroup::albumFace, { it.copies.size }, state, leadItems = listOfNotNull(albums, note).size, lead = {
+    AlbumTiles(albums.orEmpty(), { it.key }, SavedGroup::albumFace, { it.copies.size }, state, byLetter = settings.albumOrder == AlbumOrder.Title, leadItems = listOfNotNull(albums, note).size, lead = {
         if (albums != null) item(key = "sort", contentType = "sort") {
             SortBar("${albums.size} ${if (albums.size == 1) "album" else "albums"}", AlbumOrder.entries, settings.albumOrder, { it.label }, ALBUM_TILE_INSET, short = { it.short }) {
                 settings.chooseAlbumOrder(it)
@@ -255,7 +257,7 @@ private fun SavedAlbums(albums: List<SavedGroup>?, state: LazyListState, setting
 
 @Composable
 private fun SavedArtists(artists: List<SavedGroup>?, state: LazyListState, settings: LibrarySettings, note: OfflineNote?, open: (String) -> Unit) =
-    ArtistTiles(artists.orEmpty(), { it.key }, { it.name }, { it.copies.size }, state, podium = settings.artistOrder == ArtistOrder.MostSongs,
+    ArtistTiles(artists.orEmpty(), { it.key }, { it.name }, { it.copies.size }, state, podium = settings.artistOrder == ArtistOrder.MostSongs, byLetter = settings.artistOrder == ArtistOrder.Name,
         picture = { artist, side, mask -> SavedArtistPicture(artist, side, mask.shape, mask) }, leadItems = listOfNotNull(artists, note).size, lead = {
         if (artists != null) item(key = "sort", contentType = "sort") {
             SortBar("${artists.size} ${if (artists.size == 1) "artist" else "artists"}", ArtistOrder.entries, settings.artistOrder, { it.label }, ARTIST_TILE_INSET, short = { it.short }) {

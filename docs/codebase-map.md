@@ -49,7 +49,7 @@ Each screen's controls, labels and drawing files are in the [verify feature map]
 | `JoinedGroup.kt`, `ExpressiveShapes.kt`, `WavySeek.kt`, `SwipeToQueue.kt`, `NowPlayingBars.kt` | Joined row groups with the current row as a pill, shape morphs, the wavy seek bar, swipe-to-queue, and the playing-bars indicator |
 | `RecentSearches.kt` | Search's recent searches (at most eight) |
 | `LibraryWords.kt`, `Arrival.kt` | The Library's views as words, and its rows sliding in after a change |
-| `AlphabetScroller.kt`, `ScrollIndicator.kt`, `ArtworkSwipe.kt`, `MediaVolumeSlider.kt` | The draggable A–Z scroller, the passive indicator, swipe-to-skip and the volume slider |
+| `PulledList.kt`, `ScrollIndicator.kt`, `ArtworkSwipe.kt`, `MediaVolumeSlider.kt` | The list with a thumb to pull, the thumb itself, swipe-to-skip and the volume slider |
 | `Appearance.kt`, `MuonTheme.kt`, `MuonTypography.kt`, `MuonIcons.kt` + `res/drawable/ic_*.xml`, `Motion.kt`, `WindowLayout.kt` | Palette, Pure black, navigation bar style and the **Blur** switch; colour schemes; type ([fonts](fonts.md)); icons ([generator](design/icons/README.md)); motion tokens; the sideways rail and two-pane layout |
 
 
