@@ -199,7 +199,12 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
         }
         val connected = reached && arrived
         val origin = model.endpoint?.origin
-        val browse = rememberLibraryBrowseState(model, library, song.item?.mediaId, query)
+        // Not saved: a sheet is a passing choice, and a rotation that closes it loses nothing.
+        var actionTrack by remember { mutableStateOf<TauonTrack?>(null) }
+        val needsGroups = tab == Tab.Search ||
+            library.view == LibraryView.Albums || library.view == LibraryView.Artists ||
+            artistKey != null || albumKey != null || actionTrack != null || playerOpen
+        val browse = rememberLibraryBrowseState(model, library, song.item?.mediaId, query, art, needsGroups)
         val all = browse.all
         val artists = browse.artists
         val albums = browse.albums
@@ -344,8 +349,6 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                 if (!recoveryOnShow) scope.launch { snackbar.showBackOnTauon() }
             }
         }
-        // Not saved: a sheet is a passing choice, and a rotation that closes it loses nothing.
-        var actionTrack by remember { mutableStateOf<TauonTrack?>(null) }
         // The list the panel's song was opened from, so its Play starts that list as a tap on the row does.
         var actionList by remember { mutableStateOf<List<TauonTrack>>(emptyList()) }
         var actionSourceKey by remember { mutableStateOf("") }
@@ -472,8 +475,8 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
             val onLibraryTop = tab == Tab.Library && !rail && openList == null && !artistPage && !albumPage && (!savedOnly || offlineGroup == null)
             val animate = remember(context) { systemAnimationsOn(context) }
             SideEffect {
-                if (!connected) art.holdConnect = !rail && animate
-                else if (rail || !animate) art.holdConnect = false
+                if (!connected) { art.holdConnect = !rail && animate; art.arriving = false }
+                else if (rail || !animate) { art.holdConnect = false; art.arriving = false }
                 art.placed = if (!connected) ArtAt.Connect else if ((onLibraryTop || onSearchTop) && art.headerFits) ArtAt.Library else ArtAt.Nowhere
                 art.fold = if (onSearchTop) searchFold else libraryFold
                 art.bounce = appearance.barLook.bounce
@@ -730,7 +733,11 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                 else if (tabPeek.active) { art.holdConnect = false; screenState.animatePreparedTo(screen) }
                                 else if (screenState.currentState == null && !rail && animate) {
                                     // Compose Library at fraction 0 before starting the page and cookie flight together.
-                                    try { screenState.seekTo(0f, screen) } finally { art.holdConnect = false }
+                                    try { screenState.seekTo(0f, screen) } finally {
+                                        // Set arriving before clearing holdConnect so deferred grouping does not wake in between.
+                                        if (art.placed == ArtAt.Library) art.arriving = true
+                                        art.holdConnect = false
+                                    }
                                     screenState.animateTo(screen)
                                 } else {
                                     art.holdConnect = false

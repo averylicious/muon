@@ -132,4 +132,15 @@ class LibraryProjectionsTest {
         assertNull(trackIdFromMediaId(null, "http://10.0.0.2:7814"))
         assertNull(trackIdFromMediaId("http://10.0.0.2:7814/42", null))
     }
+
+    @Test fun preSortedSongsApplyOnlyWhenOriginOrderAndLocaleMatch() {
+        val tracks = listOf(track(1, "Zulu"), track(2, "Alpha"))
+        val sorted = sortSongs(tracks, SongOrder.Added)
+        val snapshot = LibrarySnapshot(tracks, initialSongs = InitialSongs("http://a", SongOrder.Added, Locale.ROOT, sorted))
+        val matching = SongProjectionKey(snapshot, "http://a", SongOrder.Added, Locale.ROOT)
+        assertSame(sorted, preSortedSongs(snapshot, matching)?.value)
+        assertNull(preSortedSongs(snapshot, matching.copy(origin = "http://b")))
+        assertNull(preSortedSongs(snapshot, matching.copy(order = SongOrder.Title)))
+        assertNull(preSortedSongs(snapshot, matching.copy(locale = Locale.JAPANESE)))
+    }
 }

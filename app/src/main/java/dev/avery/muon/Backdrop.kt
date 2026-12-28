@@ -321,6 +321,8 @@ private class BackdropGroupNode(private var group: BackdropGroup, private var ra
 
     override fun onAttach() {
         group.host = this
+        // Compile the AGSL shader before the bars appear, so switching from Connect does not pay for it.
+        if (glass != null && lens == null) lens = LiquidLens()
     }
 
     override fun onDetach() {

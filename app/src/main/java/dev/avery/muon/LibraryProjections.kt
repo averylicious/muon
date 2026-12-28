@@ -9,12 +9,15 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalLocale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import java.util.Locale
 import kotlin.coroutines.CoroutineContext
@@ -42,6 +45,8 @@ internal fun rememberLibraryBrowseState(
     library: LibrarySettings,
     playingMediaId: String?,
     query: String,
+    art: GroundArt,
+    needsGroups: Boolean,
 ): LibraryBrowseState {
     // One object per library snapshot: the tracks everything lists, and the identity artist
     // grouping is keyed and checked on.
@@ -50,13 +55,15 @@ internal fun rememberLibraryBrowseState(
     // Which song each artwork address names, published before any of this library's artwork
     // loads, so a picture kept on disk is only ever shown for the song it was stored for.
     val identities = remember(snapshot, model.endpoint) {
-        model.endpoint?.let { artworkIdentities(it, all) } ?: emptyMap()
+        val ep = model.endpoint ?: return@remember emptyMap()
+        snapshot.identities.takeIf { it.isNotEmpty() || all.isEmpty() } ?: artworkIdentities(ep, all)
     }
     SideEffect { ArtworkIdentities.publish(identities) }
     val origin = model.endpoint?.origin
     // Grouped off the main thread, once per library snapshot. Keyed on the same snapshot identity that
     // decides whether the groups still apply, so every snapshot the guard would refuse starts its own
     // grouping, and a newer one cancels an unfinished one.
+    val groupsNeeded by rememberUpdatedState(needsGroups)
     var artistGroups by remember { mutableStateOf<ArtistGroups?>(null) }
     var albumGroups by remember { mutableStateOf<AlbumGroups?>(null) }
     var groupBrowse by remember { mutableStateOf<EmptyQueryBrowse?>(null) }
@@ -65,6 +72,8 @@ internal fun rememberLibraryBrowseState(
         // A new snapshot already hides the old groups. Drop their retained graph now, rather
         // than keeping it throughout replacement work. Superseded CPU loops must observe cancel.
         artistGroups = null; albumGroups = null; groupBrowse = null
+        // When the view on screen does not read groups, let the Connect-to-header flight finish before competing with it.
+        snapshotFlow { groupsNeeded || (!art.holdConnect && !art.arriving) }.first { it }
         val (grouped, albumsGrouped, browse) = withContext(Dispatchers.Default) {
             val job = currentCoroutineContext()
             val check = { job.ensureActive() }
@@ -88,9 +97,17 @@ internal fun rememberLibraryBrowseState(
     // drops it, and a newer request cancels an unfinished sort. Null is loading.
     val locale = LocalLocale.current.platformLocale
     val songKey = SongProjectionKey(snapshot, origin, library.songOrder, locale)
+    val preSorted = remember(songKey) { preSortedSongs(snapshot, songKey) }
     var songProjection by remember { mutableStateOf<Projection<SongProjectionKey, List<TauonTrack>>?>(null) }
-    LaunchedEffect(songKey) { songProjection = null; songProjection = projectSongs(songKey) }
-    val songs = songProjection.current(songKey)
+    LaunchedEffect(songKey) {
+        if (preSorted != null) {
+            if (songProjection != null) songProjection = null
+            return@LaunchedEffect
+        }
+        songProjection = null
+        songProjection = projectSongs(songKey)
+    }
+    val songs = (preSorted ?: songProjection).current(songKey)
     val artistOrderKey = artistSource?.let { ArtistProjectionKey(it, library.artistOrder, locale) }
     var artistProjection by remember { mutableStateOf<Projection<ArtistProjectionKey, List<LibraryArtist>>?>(null) }
     LaunchedEffect(artistOrderKey) {
@@ -162,6 +179,10 @@ internal fun trackIdFromMediaId(mediaId: String?, origin: String?): Long? {
 internal class Projection<K, T>(val owner: K, val value: T)
 
 internal fun <K, T> Projection<K, T>?.current(owner: K): T? = this?.takeIf { it.owner == owner }?.value
+
+internal fun preSortedSongs(snapshot: LibrarySnapshot, key: SongProjectionKey): Projection<SongProjectionKey, List<TauonTrack>>? =
+    snapshot.initialSongs?.takeIf { it.origin == key.origin && it.order == key.order && it.locale == key.locale }
+        ?.let { Projection(key, it.tracks) }
 
 /** [origin] keeps a server change from reusing one snapshot's order. */
 internal data class SongProjectionKey(val snapshot: LibrarySnapshot, val origin: String?,

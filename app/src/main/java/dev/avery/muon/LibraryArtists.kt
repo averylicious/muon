@@ -1,5 +1,7 @@
 package dev.avery.muon
 
+import java.util.Locale
+
 /**
  * No word is treated specially: "The Weeknd" is `TW`. Words split on the same whitespace as
  * [String.isBlank], so exactly the blank names give nothing. Each initial stays one code point: the
@@ -25,12 +27,18 @@ internal fun artistSongCount(count: Int): String = "$count ${if (count == 1) "so
 /** Primary, secondary or tertiary container. Pass the grouping key, which is stable across refreshes. */
 internal fun artistTone(key: String): Int = Math.floorMod(key.hashCode(), 3)
 
+internal class InitialSongs(val origin: String, val order: SongOrder, val locale: Locale, val tracks: List<TauonTrack>)
+
 /**
  * Compared by identity: this is both the key that restarts grouping and the test for whether finished
  * groups still apply, so the two can never disagree. Comparing contents would also cost a pass over the
  * whole library on every composition.
  */
-internal class LibrarySnapshot(val tracks: List<TauonTrack>) {
+internal class LibrarySnapshot(
+    val tracks: List<TauonTrack>,
+    val identities: Map<String, String> = emptyMap(),
+    val initialSongs: InitialSongs? = null,
+) {
     override fun equals(other: Any?): Boolean = other is LibrarySnapshot && other.tracks === tracks
     override fun hashCode(): Int = System.identityHashCode(tracks)
 }

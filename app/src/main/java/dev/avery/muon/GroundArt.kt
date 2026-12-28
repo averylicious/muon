@@ -196,6 +196,8 @@ internal class GroundArt {
     var uncovered by mutableStateOf(false)
     /** Connect stays on show while Library composes its first frame at fraction 0. */
     var holdConnect by mutableStateOf(false)
+    /** Connect-to-header flight is running or starting on the next frame. */
+    var arriving by mutableStateOf(false)
     val at: ArtAt get() = when {
         holdConnect && placed == ArtAt.Library -> ArtAt.Connect
         uncovered && placed == ArtAt.Nowhere && headerFits -> ArtAt.Library
@@ -243,6 +245,7 @@ private class ArtMotion {
     private var at = ArtAt.Connect
     // Seconds since the art left Connect for the header; null once it is there.
     private var arriving: Float? = null
+    val inFlight: Boolean get() = arriving != null
     private var leftPlace: ArtPlace? = null
     private var leftWave = 0f
     var size = Size.Zero
@@ -331,6 +334,7 @@ internal fun GroundArtLayer(art: GroundArt, modifier: Modifier = Modifier) {
             (art.at == ArtAt.Nowhere || art.covered || art.fold() >= 1f || power?.isPowerSaveMode == true ||
                 (!art.awake || art.away) && motion.energy == 0f)
         while (true) {
+            art.arriving = false
             snapshotFlow { resting() }.first { !it }
             var last = withFrameNanos { it }
             while (!resting()) {
@@ -338,6 +342,7 @@ internal fun GroundArtLayer(art: GroundArt, modifier: Modifier = Modifier) {
                 // At rest in the header it turns by a fraction of a pixel a frame, so half a fast screen's frames do.
                 if (art.at == ArtAt.Library && now - last < HEADER_FRAME_NANOS && motion.settled(art)) continue
                 if (motion.size != Size.Zero) motion.step(((now - last) / 1e9f).coerceAtMost(ART_MAX_FRAME_SEC), art)
+                art.arriving = motion.inFlight
                 last = now
                 art.doze(SystemClock.uptimeMillis())
                 motion.frame = now
@@ -358,7 +363,8 @@ internal fun GroundArtLayer(art: GroundArt, modifier: Modifier = Modifier) {
             if (ink > 0f && place.radius > 0f) {
                 val linesOpacity = ink * (1f - 0.55f * motion.hollow)
                 val targetRadius = if (motion.header > 0f) HEADER_RADIUS_SHARE * motion.unit else place.radius
-                val exact = motion.header >= 1f && folded == 0f
+                // Wait until the bounce settles before demanding a 1:1 mask, so the overshoot does not rebake every frame.
+                val exact = motion.header >= 1f && folded == 0f && !motion.inFlight
                 val strokePx = 1.5.dp.toPx()
                 if (linesOpacity > 0f) {
                     val drawLines: DrawScope.() -> Unit = {

@@ -1,17 +1,21 @@
 package dev.avery.muon
 
 import android.app.Application
+import android.content.Context
 import androidx.compose.runtime.*
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.InterruptedIOException
 import java.net.SocketException
 import java.net.UnknownHostException
+import java.util.Locale
 
 class LibraryModel(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("connection", 0)
@@ -102,18 +106,27 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
                 val load = combineLoad(lists, loaded, previous)
                 // Nothing to show counts as a failed connection.
                 if (lists.isNotEmpty() && load.tracks.isEmpty()) throw firstFailure ?: IllegalStateException("No playlists loaded")
-                val previousTracks = librarySnapshot.tracks.takeIf { endpoint?.origin == e.origin && !offline }
-                val merged = withContext(Dispatchers.Default) {
+                val currentSnapshot = librarySnapshot
+                val previousTracks = currentSnapshot.tracks.takeIf { endpoint?.origin == e.origin && !offline }
+                val locale = Locale.getDefault()
+                val songOrder = songOrderFrom(getApplication<Application>().getSharedPreferences("library", Context.MODE_PRIVATE).getString("songOrder", null))
+                val nextSnapshot = withContext(Dispatchers.Default) {
+                    val job = currentCoroutineContext()
                     val fresh = libraryTracks(load.tracks, load.playlists.asSequence().map { it.id }.asIterable())
-                    if (previousTracks != null && fresh == previousTracks) previousTracks else fresh
+                    if (previousTracks != null && fresh == previousTracks) currentSnapshot
+                    else {
+                        val identities = artworkIdentities(e, fresh)
+                        val sorted = sortSongs(fresh, songOrder, libraryCollator(locale)) { job.ensureActive() }
+                        LibrarySnapshot(fresh, identities, InitialSongs(e.origin, songOrder, locale, sorted))
+                    }
                 }
                 ensureCurrent()
                 endpoint = e; playlists = load.playlists; tracksByPlaylist = load.tracks
-                if (merged !== librarySnapshot.tracks) librarySnapshot = LibrarySnapshot(merged)
+                if (nextSnapshot !== librarySnapshot) librarySnapshot = nextSnapshot
                 offline = false; awaitedServer = null; OfflineStore.phoneOnlyView = false
                 address = e.origin; prefs.edit().putString("origin", e.origin).apply()
                 if (load.failed > 0) error = partialLoadMessage(load.failed, lists.size)
-                progress = "Connected · ${merged.size} ${if (merged.size == 1) "song" else "songs"}"
+                progress = "Connected · ${nextSnapshot.tracks.size} ${if (nextSnapshot.tracks.size == 1) "song" else "songs"}"
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
                 ensureCurrent()
