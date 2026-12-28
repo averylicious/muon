@@ -70,7 +70,7 @@ class PanelPlacesTest {
     }
 
     @Test fun aPressedButtonGrowsAndItsRowKeepsItsWidth() = each { name, _, _, _, places ->
-        for (part in listOf(PanelPart.Previous, PanelPart.Play, PanelPart.Lyrics)) {
+        for (part in listOf(PanelPart.Previous, PanelPart.Play, PanelPart.Lyrics)) if (places.getValue(part).shown > 0f) {
             val pressed = giveWay(places, part, 1f)
             val row = places.filterKeys { it != PanelPart.Art && it != PanelPart.Title && it != PanelPart.Seek }
                 .filterValues { it.shown > 0f && it.top == places.getValue(part).top }.keys

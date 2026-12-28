@@ -254,7 +254,8 @@ internal class PlayerMorph(private val sheet: PlayerSheet) {
         if (side() != null) {
             val from = root.localBoundingBoxOf(panelCover.live() ?: return null, clipBounds = false)
             val to = (body.live() ?: return null).localBoundingBoxOf(cover.live() ?: return null, clipBounds = false)
-            return MorphFrame(morphCoverRect(from, to, 0f, 1f - position), 1f - position, 0f, root.size.height.toFloat())
+            // In step with the edge, not ahead of it as upright: it would leave the player on the way.
+            return MorphFrame(lerp(from, to, 1f - position), 1f - position, 0f, root.size.height.toFloat())
         }
         val travel = travel() ?: return null
         val mini = mini.live() ?: return null

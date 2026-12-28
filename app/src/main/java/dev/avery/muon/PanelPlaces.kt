@@ -94,7 +94,7 @@ private val PANEL_BUTTONS = setOf(PanelPart.Lyrics, PanelPart.Queue, PanelPart.P
 
 /** The buttons beside [pressed] make room for it, and it gets rounder. [way] is 1 while it is held. */
 internal fun giveWay(places: Map<PanelPart, PanelPlace>, pressed: PanelPart, way: Float): Map<PanelPart, PanelPlace> {
-    val at = places[pressed] ?: return places
+    val at = places[pressed]?.takeIf { it.shown > 0f } ?: return places
     val row = places.filter { (part, place) -> part in PANEL_BUTTONS && place.shown > 0f && place.top == at.top }.entries.sortedBy { it.value.left }
     val others = row.filter { it.key != pressed }.sumOf { it.value.width.toDouble() }.toFloat()
     val extra = if (others > 0f) at.width * PRESSED_WIDER * way else 0f
