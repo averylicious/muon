@@ -141,7 +141,8 @@ internal fun hasSavedLyricsFile(handle: String): Boolean {
 internal fun listActiveDownloadProgress(): Map<String, ActiveDownloadProgress> {
     val store = OfflineStore.current() ?: return emptyMap()
     val progress = HashMap<String, ActiveDownloadProgress>()
-    for (shelf in availableShelves(store.shelves)) runCatching {
+    // currentDownloads is in memory; don't check SD card presence on main each second.
+    for (shelf in store.shelves) runCatching {
         for (download in shelf.manager.currentDownloads) if (download.state == Download.STATE_DOWNLOADING)
             progress[download.request.id] = ActiveDownloadProgress(download.percentDownloaded, download.bytesDownloaded)
     }

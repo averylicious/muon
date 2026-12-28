@@ -553,6 +553,12 @@ class SavedSongsOnceTest {
         } finally { source.close() }
     }
 
+    @Test fun activeDownloadProgressDoesNotCheckCardPresence() {
+        cardChecks.set(0)
+        assertTrue(OfflineStore.activeDownloadProgress().isEmpty())
+        assertEquals("Polling active progress must stay in memory on main", 0, cardChecks.get())
+    }
+
     private fun track(id: Long) =
         TauonTrack(id, "Song $id", "Artist", "Album", 120_000, playable = true, hasLyrics = false)
 
