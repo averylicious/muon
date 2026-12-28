@@ -30,7 +30,7 @@ With floating bars, the Search tab widens into a field. Tapped, it takes over th
 
 ## Playing
 
-- **Mini player:** it sits above the navigation bar. Swipe it sideways to skip, and tap it or swipe up to grow it into Now Playing. With the phone sideways, it becomes a panel beside the list instead: the cover, or **Lyrics** or **Up next** in its place, a seek bar and the buttons. Pull its handle, or tap it, to narrow the panel to a strip and give the list more room. Tap the cover to open Now Playing.
+- **Mini player:** it sits above the navigation bar. Swipe it sideways to skip, and tap it or swipe up to grow it into Now Playing. With the phone sideways, it becomes a panel beside the list instead: the cover, or **Lyrics** or **Up next** in its place, a seek bar and the buttons. Pull its handle towards the edge, or tap it, to narrow the panel to a strip and give the list more room. Pull it the other way, or tap the cover, to open Now Playing, and drag its top bar towards the edge to put it back.
 - **Now Playing:**
   - It takes its colours from the song's cover and, with **Blur** on, sits on a blurred copy of it.
   - Swipe the cover sideways to skip; drag the top down, or use Back, to put the player away. While you hold Back, the player shrinks to a card of its cover, song and artist.

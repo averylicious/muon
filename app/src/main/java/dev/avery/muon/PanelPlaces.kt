@@ -88,6 +88,27 @@ internal fun panelPlaces(look: PanelLook, width: Float, height: Float, title: Fl
     return places
 }
 
+private const val PRESSED_WIDER = 0.2f
+private const val PRESSED_CORNER = 26f
+private val PANEL_BUTTONS = setOf(PanelPart.Lyrics, PanelPart.Queue, PanelPart.Previous, PanelPart.Play, PanelPart.Next)
+
+/** The buttons beside [pressed] make room for it, and it gets rounder. [way] is 1 while it is held. */
+internal fun giveWay(places: Map<PanelPart, PanelPlace>, pressed: PanelPart, way: Float): Map<PanelPart, PanelPlace> {
+    val at = places[pressed] ?: return places
+    val row = places.filter { (part, place) -> part in PANEL_BUTTONS && place.shown > 0f && place.top == at.top }.entries.sortedBy { it.value.left }
+    val others = row.filter { it.key != pressed }.sumOf { it.value.width.toDouble() }.toFloat()
+    val extra = if (others > 0f) at.width * PRESSED_WIDER * way else 0f
+    val moved = HashMap(places)
+    var left = row.first().value.left
+    for ((part, place) in row) {
+        val width = if (part == pressed) place.width + extra else place.width * (1f - extra / others)
+        moved[part] = place.copy(left = left, width = width,
+            corners = if (part == pressed) place.corners.map { it + (maxOf(it, PRESSED_CORNER) - it) * way } else place.corners)
+        left += width + GAP
+    }
+    return moved
+}
+
 /** Where lyrics and Up next go in [PanelLook.List]. */
 internal fun panelListPlace(width: Float, height: Float): PanelPlace =
     PanelPlace(0f, LIST_TOP, width, (height - EDGE - 48f - 24f - 14f - LIST_TOP).coerceAtLeast(0f))

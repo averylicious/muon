@@ -107,4 +107,17 @@ class PlayerMorphTest {
         assertEquals(1062f, rect.right, 0f)
         assertEquals(16.5f, rect.bottomLeftCornerRadius.x, 0f)
     }
+
+    @Test fun sidewaysThePlayerGrowsFromThePanelToTheWholeScreen() {
+        val wide = Size(2400f, 1080f)
+        val panel = Rect(1650f, 90f, 2366f, 994f)
+        val shut = sideGrowRect(wide, panel, open = 0f, corner = 84f)
+        assertEquals(panel.left, shut.left, 0f)
+        assertEquals(84f, shut.topLeftCornerRadius.x, 0f)
+        // Halfway open, the edge has come half the way, as the finger has.
+        assertEquals(panel.left / 2f, sideGrowRect(wide, panel, open = 0.5f, corner = 84f).left, 0f)
+        val open = sideGrowRect(wide, panel, open = 1f, corner = 84f)
+        assertEquals(Rect(0f, 0f, 2400f, 1080f), Rect(open.left, open.top, open.right, open.bottom))
+        assertEquals(0f, open.topLeftCornerRadius.x, 0f)
+    }
 }

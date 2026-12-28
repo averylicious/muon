@@ -263,15 +263,15 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
                                 modifier = sharedFold("card", shared, zIndex = -1f).fillMaxSize().graphicsLayer { alpha = if (covered && layouts.openness() == 0f) 0f else 1f }) {
                                 if (!covered) Box(Modifier.fillMaxSize().softEdges()) { body() }
                             }
-                            if (covered) SwipeableArtwork(p, player, revision, sharedPart("cover", shared).fillMaxSize().then(morph?.placed(big = true) ?: Modifier),
+                            if (covered) SwipeableArtwork(p, player, revision, sharedPart("cover", shared).fillMaxSize().then(morph?.run { placed(big = true).then(coverModifier()) } ?: Modifier),
                                 overlay = coverLyrics, tap = coverTap)
                         }
                         BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
                             val tight = maxWidth < 360.dp
                             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight),
                                 verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically)) {
-                                Row(sharedPart("bar", shared).fillMaxWidth().dismissDrag(dismiss, dragHeight) { away() }, verticalAlignment = Alignment.CenterVertically) {
-                                    CollapseButton(collapse, glass)
+                                Row(sharedPart("bar", shared).fillMaxWidth().dismissDrag(dismiss, dragHeight, sideways = true) { away() }, verticalAlignment = Alignment.CenterVertically) {
+                                    CollapseButton(collapse, glass, icon = "forward")
                                     ViewSwitch(view, { shares.getValue(it).value }, lyricsAvailable, setView, Modifier.weight(1f).padding(horizontal = 6.dp))
                                     menu?.invoke(this)
                                 }
@@ -828,7 +828,7 @@ private fun PlayerBar(dismiss: PlayerSheet?, dragHeight: Float, collapse: () -> 
 }
 
 @Composable
-private fun CollapseButton(collapse: () -> Unit, glass: Boolean, modifier: Modifier = Modifier) {
+private fun CollapseButton(collapse: () -> Unit, glass: Boolean, modifier: Modifier = Modifier, icon: String = "collapse") {
     val colors = MaterialTheme.colorScheme
     if (glass) {
         // Surface keeps the 40 dp glass fill and rim aligned while minimumInteractiveComponentSize keeps the 48 dp hit target.
@@ -840,13 +840,13 @@ private fun CollapseButton(collapse: () -> Unit, glass: Boolean, modifier: Modif
                 .backdropBlur(BlurRadiusSpec.uniform(GlassControlBlur), CircleShape, enabled = true,
                     saturation = GLASS_CONTROL_SATURATION)
                 .semantics { contentDescription = "Close Now Playing" }) {
-            Box(contentAlignment = Alignment.Center) { MuonIcon("collapse", Modifier.size(20.dp)) }
+            Box(contentAlignment = Alignment.Center) { MuonIcon(icon, Modifier.size(20.dp)) }
         }
     } else {
         FilledTonalIconButton(onClick = collapse,
             modifier = modifier
                 .semantics { contentDescription = "Close Now Playing" }) {
-            MuonIcon("collapse", Modifier.size(20.dp))
+            MuonIcon(icon, Modifier.size(20.dp))
         }
     }
 }

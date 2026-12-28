@@ -68,4 +68,16 @@ class PanelPlacesTest {
         assertTrue(settlesSlim(150f, 0f))
         assertFalse(settlesSlim(200f, 100f))
     }
+
+    @Test fun aPressedButtonGrowsAndItsRowKeepsItsWidth() = each { name, _, _, _, places ->
+        for (part in listOf(PanelPart.Previous, PanelPart.Play, PanelPart.Lyrics)) {
+            val pressed = giveWay(places, part, 1f)
+            val row = places.filterKeys { it != PanelPart.Art && it != PanelPart.Title && it != PanelPart.Seek }
+                .filterValues { it.shown > 0f && it.top == places.getValue(part).top }.keys
+            fun width(of: Map<PanelPart, PanelPlace>) = row.sumOf { of.getValue(it).width.toDouble() }
+            assertEquals("$name $part", width(places), width(pressed), 0.01)
+            if (row.size > 1) assertTrue("$name $part", pressed.getValue(part).width > places.getValue(part).width)
+            assertEquals("$name $part", places, giveWay(places, part, 0f))
+        }
+    }
 }

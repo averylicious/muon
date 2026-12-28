@@ -18,6 +18,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.lerp
+import androidx.compose.ui.geometry.toRect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
@@ -89,14 +90,17 @@ internal fun morphTravel(miniTop: Float, topInset: Float): Float? = (miniTop - t
  * screen. There is never a second panel fading in over the first.
  *
  * [PlayerSheet.position] drives everything, so opening, closing and both drags all morph, and is read
- * outside composition, so following a finger recomposes nothing. Sideways, where the player is a panel
- * rather than a mini player, the player rises from below the screen.
+ * outside composition, so following a finger recomposes nothing. Sideways it grows out of the panel
+ * beside the list instead, over which its edge moves.
  */
 internal class PlayerMorph(private val sheet: PlayerSheet) {
     /** The app's root, which every position here is measured in. */
     var root: LayoutCoordinates? = null
     var mini: LayoutCoordinates? = null
     var miniCover: LayoutCoordinates? = null
+    /** What a phone held sideways has instead of the mini player. */
+    var panel: LayoutCoordinates? = null
+    private var panelCover: LayoutCoordinates? = null
     /** The player's content, placed before the top inset it gives back. */
     var body: LayoutCoordinates? = null
     var cover: LayoutCoordinates? = null
@@ -168,6 +172,21 @@ internal class PlayerMorph(private val sheet: PlayerSheet) {
         return morphTravel(root.localPositionOf(mini, Offset.Zero).y, topInset)
     }
 
+    /** The panel in the app's root; null upright. */
+    fun side(): Rect? {
+        val root = root.live() ?: return null
+        return root.localBoundingBoxOf(panel.live() ?: return null, clipBounds = false)
+    }
+
+    /** How far the player's edge moves from the panel's to the screen's. */
+    fun sideTravel(): Float? = side()?.let { if (rtl) (root?.size?.width ?: 0) - it.right else it.left }?.takeIf { it > 0f }
+
+    /** What still shows of the panel under the player that grows out of it. */
+    fun panelLeft(): Float = if (side() == null) 0f else growth()?.let(::morphFaceAlpha) ?: 0f
+
+    fun panelCoverModifier(): Modifier = Modifier.onGloballyPositioned { panelCover = it }
+        .graphicsLayer { alpha = if (frame() != null) 0f else 1f }
+
     /** In the app's root; null before the mini player is placed. */
     fun miniBox(): Rect? {
         val root = root.live() ?: return null
@@ -183,10 +202,12 @@ internal class PlayerMorph(private val sheet: PlayerSheet) {
         return lerp(root.localBoundingBoxOf(mini, clipBounds = false).bottom, root.size.height.toFloat(), open)
     }
 
+    private fun grows(): Boolean = travel() != null || side() != null
+
     /** How far open the player is, or null if it is fully open or rises from below. */
     private fun growth(): Float? {
         val position = sheet.position.value
-        if (position <= 0f || travel() == null) return null
+        if (position <= 0f || !grows()) return null
         return 1f - position
     }
 
@@ -200,23 +221,23 @@ internal class PlayerMorph(private val sheet: PlayerSheet) {
         return androidx.compose.ui.graphics.lerp(start, to, morphColorProgress(open))
     }
 
-    fun growing(): Boolean = growth() != null
+    fun growing(): Boolean = growth() != null && side() == null
 
-    fun faceAlpha(): Float = if (sheet.held.value > 0f) heldFaceAlpha(sheet.position.value) else growth()?.let(::morphFaceAlpha) ?: 0f
+    fun faceAlpha(): Float = if (side() != null) 0f else if (sheet.held.value > 0f) heldFaceAlpha(sheet.position.value) else growth()?.let(::morphFaceAlpha) ?: 0f
 
     /** The blurred cover behind Now Playing arrives with Now Playing's colour. */
     fun backdropAlpha(): Float = growth()?.let(::morphColorProgress) ?: 1f
 
     /** In proportion to growth, so a drag that has barely begun, or has come back down, dims nothing. */
     fun scrimFactor(): Float {
-        if (travel() == null) return 1f
+        if (!grows()) return 1f
         return 1f - libraryPosition(sheet.position.value, sheet.held.value)
     }
 
     fun contentAlpha(): Float {
         held()?.let { return it.controlsAlpha }
         val position = sheet.position.value
-        if (position <= 0f || travel() == null) return 1f
+        if (position <= 0f || !grows()) return 1f
         return morphContentAlpha(1f - position)
     }
 
@@ -229,8 +250,13 @@ internal class PlayerMorph(private val sheet: PlayerSheet) {
         if (position >= 1f) return null
         held()?.let { return MorphFrame(it.cover, 1f - position, it.panel.top, it.panel.bottom) }
         if (position <= 0f) return null
-        val travel = travel() ?: return null
         val root = root.live() ?: return null
+        if (side() != null) {
+            val from = root.localBoundingBoxOf(panelCover.live() ?: return null, clipBounds = false)
+            val to = (body.live() ?: return null).localBoundingBoxOf(cover.live() ?: return null, clipBounds = false)
+            return MorphFrame(morphCoverRect(from, to, 0f, 1f - position), 1f - position, 0f, root.size.height.toFloat())
+        }
+        val travel = travel() ?: return null
         val mini = mini.live() ?: return null
         val miniCover = miniCover.live() ?: return null
         val body = body.live() ?: return null
@@ -327,6 +353,12 @@ internal fun capsuleGrowRect(size: Size, box: Rect, open: Float, height: Float, 
     val low = CornerRadius(lerp(capsule, 0f, open).coerceIn(0f, bottom / 2f))
     return RoundRect(lerp(box.left, 0f, open), 0f, lerp(box.right, size.width, open), bottom,
         topLeftCornerRadius = top, topRightCornerRadius = top, bottomRightCornerRadius = low, bottomLeftCornerRadius = low)
+}
+
+/** From the [panel] beside the list to the whole of [size]. */
+internal fun sideGrowRect(size: Size, panel: Rect, open: Float, corner: Float): RoundRect {
+    val at = lerp(panel, size.toRect(), open)
+    return RoundRect(at, CornerRadius(lerp(corner, 0f, open)))
 }
 
 internal fun topRoundedRect(size: Size, corner: Float, height: Float): RoundRect {
