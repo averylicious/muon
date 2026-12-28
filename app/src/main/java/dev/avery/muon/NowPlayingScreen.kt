@@ -596,22 +596,25 @@ private fun FullControls(p: PlaybackUi, position: () -> Long, player: MediaContr
     val other = if (view == PlayerView.Lyrics) PlayerView.Queue else PlayerView.Lyrics
     Column(modifier) {
         SeekControls(item.mediaId, position, p.duration, p.seekable, p.buffering, player, moving, look = SeekLook.Slim)
-        Row(Modifier.fillMaxWidth().height(PlaySide), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (volumeShown) {
-                VolumeRow(Modifier.weight(1f))
-                FilledTonalIconButton(onClick = { volumeShown = false },
-                    modifier = Modifier.size(48.dp).semantics { contentDescription = "Hide volume" }) { MuonIcon("close", Modifier.size(20.dp)) }
-            } else {
-                val volume = rememberMediaVolumeController().state
-                FilledTonalIconButton(onClick = { volumeShown = true },
-                    modifier = Modifier.size(48.dp).semantics { contentDescription = "Media volume"; stateDescription = "${volume.percent} percent" }) {
-                    MuonIcon(volumeIcon(volume), Modifier.size(20.dp))
+        AnimatedContent(volumeShown, Modifier.fillMaxWidth().height(PlaySide), label = "volume",
+            transitionSpec = { fadeIn(motionMedium()) togetherWith fadeOut(motionShort()) using null }) { shown ->
+            Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (shown) {
+                    VolumeRow(Modifier.weight(1f))
+                    FilledTonalIconButton(onClick = { volumeShown = false },
+                        modifier = Modifier.size(48.dp).semantics { contentDescription = "Hide volume" }) { MuonIcon("close", Modifier.size(20.dp)) }
+                } else {
+                    val volume = rememberMediaVolumeController().state
+                    FilledTonalIconButton(onClick = { volumeShown = true },
+                        modifier = Modifier.size(48.dp).semantics { contentDescription = "Media volume"; stateDescription = "${volume.percent} percent" }) {
+                        MuonIcon(volumeIcon(volume), Modifier.size(20.dp))
+                    }
+                    Box(Modifier.weight(1f)) { ExpressiveTransport(p, player, toggles = false, playing = playing) }
+                    FilledTonalIconButton(onClick = { setView(other) }, modifier = Modifier.size(48.dp).semantics {
+                        contentDescription = if (other == PlayerView.Queue) "Up next" else "Lyrics"
+                    }) { MuonIcon(if (other == PlayerView.Queue) "queue" else "lyrics", Modifier.size(20.dp)) }
                 }
-                Box(Modifier.weight(1f)) { ExpressiveTransport(p, player, toggles = false, playing = playing) }
-                FilledTonalIconButton(onClick = { setView(other) }, modifier = Modifier.size(48.dp).semantics {
-                    contentDescription = if (other == PlayerView.Queue) "Up next" else "Lyrics"
-                }) { MuonIcon(if (other == PlayerView.Queue) "queue" else "lyrics", Modifier.size(20.dp)) }
             }
         }
     }
