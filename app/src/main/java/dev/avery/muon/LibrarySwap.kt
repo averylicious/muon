@@ -56,7 +56,7 @@ internal class LibrarySwap(private val scope: AnimatedVisibilityScope, val side:
 
     /** For words inside something [shared]: at once, as the old ones went with their page. */
     fun words(modifier: Modifier): Modifier = with(scope) {
-        modifier.animateEnterExit(fadeIn(tween(160)) + slideInVertically(tween(300, easing = SwapEasing)) { it / 3 }, ExitTransition.None)
+        modifier.animateEnterExit(fadeIn(tween(160), initialAlpha = 0.5f) + slideInVertically(tween(300, easing = SwapEasing)) { it / 3 }, ExitTransition.None)
     }
 
     /** For what only this page has. */
