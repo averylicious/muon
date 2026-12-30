@@ -54,6 +54,11 @@ internal class LibrarySwap(private val scope: AnimatedVisibilityScope, val side:
         modifier.animateEnterExit(fadeIn(swapIn(380)) + slideInVertically(swapIn(380)) { it / 3 }, fadeOut(swapOut()) + slideOutVertically(swapOut()) { -it / 4 })
     }
 
+    /** For words inside something [shared]: at once, as the old ones went with their page. */
+    fun words(modifier: Modifier): Modifier = with(scope) {
+        modifier.animateEnterExit(fadeIn(tween(160)) + slideInVertically(tween(300, easing = SwapEasing)) { it / 3 }, ExitTransition.None)
+    }
+
     /** For what only this page has. */
     fun own(modifier: Modifier): Modifier = with(scope) {
         modifier.animateEnterExit(fadeIn(swapIn(320)) + slideInHorizontally(swapIn(320)) { away(24f) }, fadeOut(swapOut()) + slideOutHorizontally(swapOut()) { away(16f) })
@@ -79,6 +84,7 @@ internal fun rememberLibrarySwap(scope: AnimatedVisibilityScope, offline: Boolea
 
 @Composable internal fun Modifier.swapShared(): Modifier = LocalLibrarySwap.current?.shared(this) ?: this
 @Composable internal fun Modifier.swapLine(): Modifier = LocalLibrarySwap.current?.line(this) ?: this
+@Composable internal fun Modifier.swapWords(): Modifier = LocalLibrarySwap.current?.words(this) ?: this
 @Composable internal fun Modifier.swapOwn(): Modifier = LocalLibrarySwap.current?.own(this) ?: this
 @Composable internal fun Modifier.swapPage(): Modifier = LocalLibrarySwap.current?.page(this) ?: this
 @Composable internal fun Modifier.swapLeavingList(): Modifier = LocalLibrarySwap.current?.leavingList(this) ?: this

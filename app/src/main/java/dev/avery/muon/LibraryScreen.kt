@@ -123,39 +123,37 @@ private fun SavedToggle(saved: SavedSwitch) {
 @Composable
 private fun SavedLine(saved: SavedSwitch, subtitle: String?) {
     val haptics = LocalHapticFeedback.current
+    val swap = LocalLibrarySwap.current
+    val from = remember { if (swap?.entering == true) saved.width.px else 0 }
+    val grown = remember { Animatable(if (from > 0) 0f else 1f) }
+    val widening by remember { derivedStateOf { grown.value != 1f } }
+    LaunchedEffect(grown) { grown.animateTo(1f, motionSpatial()) }
     CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
         FilledTonalButton(onClick = {
             haptics.performHapticFeedback(if (saved.on) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn)
             saved.flip()
-        }, contentPadding = PaddingValues(start = 12.dp, end = 10.dp), modifier = Modifier.swapShared().padding(top = 4.dp).heightIn(min = 34.dp).startingAsWideAs(saved.width).semantics {
+        }, contentPadding = PaddingValues(start = 12.dp, end = 10.dp), modifier = Modifier.swapShared().padding(top = 4.dp).heightIn(min = 34.dp).growing(from, saved.width) { grown.value }.semantics {
             contentDescription = SAVED_SWITCH_LABEL
             role = Role.Switch
             toggleableState = ToggleableState(saved.on)
         }) {
-            MuonIcon(if (saved.on) "download" else "desktop", Modifier.swapLine().size(18.dp))
-            Text(if (saved.on) subtitle.orEmpty() else "From Tauon", maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.swapLine().padding(start = 7.dp, end = 5.dp).weight(1f, fill = false))
+            MuonIcon(if (saved.on) "download" else "desktop", Modifier.swapWords().size(18.dp))
+            Text(if (saved.on) subtitle.orEmpty() else "From Tauon", maxLines = 1, softWrap = false, overflow = if (widening) TextOverflow.Clip else TextOverflow.Ellipsis,
+                modifier = Modifier.swapWords().padding(start = 7.dp, end = 5.dp).weight(1f, fill = false))
             MuonIcon("swap", Modifier.size(16.dp))
         }
     }
 }
 
-// From the width the button had on the page before to its own.
-@Composable
-private fun Modifier.startingAsWideAs(last: SwitchWidth): Modifier {
-    val swap = LocalLibrarySwap.current
-    val from = remember { if (swap?.entering == true) last.px else 0 }
-    val grown = remember { Animatable(if (from > 0) 0f else 1f) }
-    LaunchedEffect(grown) { grown.animateTo(1f, motionSpatial()) }
-    return layout { measurable, constraints ->
-        val share = grown.value
-        val placeable = measurable.measure(if (share == 1f) constraints else {
-            val width = lerp(from, measurable.maxIntrinsicWidth(constraints.maxHeight), share).coerceIn(0, constraints.maxWidth)
-            constraints.copy(minWidth = width, maxWidth = width)
-        })
-        if (share == 1f) last.px = placeable.width
-        layout(placeable.width, placeable.height) { placeable.place(0, 0) }
-    }
+// From the width the button had on the page before to its own, as [share] goes to 1.
+private fun Modifier.growing(from: Int, last: SwitchWidth, share: () -> Float): Modifier = layout { measurable, constraints ->
+    val now = share()
+    val placeable = measurable.measure(if (now == 1f) constraints else {
+        val width = lerp(from, measurable.maxIntrinsicWidth(constraints.maxHeight), now).coerceIn(0, constraints.maxWidth)
+        constraints.copy(minWidth = width, maxWidth = width)
+    })
+    if (now == 1f) last.px = placeable.width
+    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
 }
 
 /** Bold, because regular weight reads wrong on a two-line greeting. */

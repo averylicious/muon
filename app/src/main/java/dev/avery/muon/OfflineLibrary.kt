@@ -177,7 +177,7 @@ internal fun OfflineLibrary(library: SavedLibraryState, settings: LibrarySetting
                         LibraryView.Albums -> SavedAlbums(albums, places.albums, settings, note, choose)
                         LibraryView.Artists -> SavedArtists(artists, places.artists, settings, note, choose)
                         else -> SavedSongs(items, listed?.entries.orEmpty(), listed?.source === items && listed?.filter == only,
-                            only, { only = it }, library, places.songs, settings, note, ready, cardUnavailable, actions, refresh) { entry, shown, index -> row(entry, shown, index, arriving(places.songs, index + 1)) }
+                            only, { only = it }, library, places.songs, settings, note, ready, cardUnavailable, actions, refresh) { entry, shown, index -> row(entry, shown, index, arriving(places.songs, index)) }
                     }
                 }
             }
@@ -221,7 +221,7 @@ private fun SavedSongs(items: List<SavedEntry>, shown: List<SavedEntry>, settled
     LazyColumn(modifier.fillMaxSize(), state = state, contentPadding = PaddingValues(bottom = 24.dp + LocalUnderBars.current)) {
         if (items.isNotEmpty()) item(key = "sort", contentType = "sort") {
             SortBar(null, SongOrder.entries, order, { it.label }, beside = {
-                ShuffleAllButton(ready && shown.any { it.complete }) { actions.playAll(shown, true) }
+                ShuffleAllButton(ready && (if (settled) shown else items).any { it.complete }) { actions.playAll(shown, true) }
             }, short = { it.short }, filter = { room -> SavedFilters(only, room, chooseOnly) }) { settings.chooseSongOrder(it) }
         }
         noteItem(note)
