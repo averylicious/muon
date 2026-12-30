@@ -4,7 +4,7 @@ The Library can show only the songs kept on the phone: downloads and played song
 
 ## Sub-features
 
-- `saved-switch`: `desc=Offline songs only`, `checked` over offline songs. It is the button under the greeting, `From Tauon` or `<n> songs offline`. It folds away with the greeting, so scroll to the top to switch. In a short window without a greeting it is a round button, outlined or filled, in the bar or at the end of the views. It is gone while Tauon is away.
+- `saved-switch`: `desc=Offline songs only`, `checked` over offline songs. It is the button under the greeting, `From Tauon` or `<n> songs offline`. It folds away with the greeting, so scroll to the top to switch. In a short window without a greeting it is a button with a download icon, or a check while on, in the bar or at the end of the views. It is gone while Tauon is away.
 - `saved-top`: `Your music,` `with you.`, and `Songs`, `Albums` and `Artists` only.
 - `saved-filter`: in Songs, `Downloads` and `Cached`. A tap keeps that kind only, and a second tap shows every song again.
 - `saved-order`: the order button and `desc=Shuffle all`, as in the live Songs, with the order they share.

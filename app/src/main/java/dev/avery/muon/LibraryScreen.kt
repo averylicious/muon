@@ -9,7 +9,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -53,6 +52,7 @@ import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
@@ -109,17 +109,17 @@ private const val SAVED_SWITCH_LABEL = "Offline songs only"
 @Composable
 private fun SavedToggle(saved: SavedSwitch) {
     val colors = MaterialTheme.colorScheme
-    OutlinedIconToggleButton(checked = saved.on, onCheckedChange = { saved.flip() }, shapes = IconButtonDefaults.toggleableShapes(),
-        colors = IconButtonDefaults.outlinedIconToggleButtonColors(contentColor = colors.onSurface,
+    FilledTonalIconToggleButton(checked = saved.on, onCheckedChange = { saved.flip() }, shapes = IconButtonDefaults.toggleableShapes(),
+        colors = IconButtonDefaults.filledTonalIconToggleButtonColors(containerColor = colors.secondaryContainer, contentColor = colors.onSecondaryContainer,
             checkedContainerColor = colors.primary, checkedContentColor = colors.onPrimary),
-        border = if (saved.on) null else BorderStroke(2.dp, colors.onSurface),
-        modifier = Modifier.swapShared().semantics { contentDescription = SAVED_SWITCH_LABEL }) {
+        modifier = Modifier.swapShared().size(SideButton).semantics { contentDescription = SAVED_SWITCH_LABEL }) {
         MuonIcon(if (saved.on) "check" else "download", Modifier.size(20.dp))
     }
 }
 
 // Under the greeting: where the music comes from, and a tap for the other. The words below it leave no room for Material's
 // 48 dp around a button, which a touch still gets.
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun SavedLine(saved: SavedSwitch, subtitle: String?) {
     val haptics = LocalHapticFeedback.current
@@ -132,7 +132,7 @@ private fun SavedLine(saved: SavedSwitch, subtitle: String?) {
         FilledTonalButton(onClick = {
             haptics.performHapticFeedback(if (saved.on) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn)
             saved.flip()
-        }, contentPadding = PaddingValues(start = 12.dp, end = 10.dp), modifier = Modifier.swapShared().padding(top = 4.dp).heightIn(min = 34.dp).growing(from, saved.width) { grown.value }.semantics {
+        }, shapes = ButtonDefaults.shapes(), contentPadding = PaddingValues(start = 12.dp, end = 10.dp), modifier = Modifier.swapShared().padding(top = 4.dp).heightIn(min = 34.dp).growing(from, saved.width) { grown.value }.semantics {
             contentDescription = SAVED_SWITCH_LABEL
             role = Role.Switch
             toggleableState = ToggleableState(saved.on)
@@ -266,7 +266,8 @@ private fun LibraryViews(view: LibraryView, choose: (LibraryView) -> Unit, views
         LibraryWords(view, views, choose, Modifier.weight(1f))
         if (saved != null) {
             SavedToggle(saved)
-            Spacer(Modifier.width(16.dp))
+            // Over the shuffle button below it ([SortBar]).
+            Spacer(Modifier.width(12.dp))
         }
     }
 }
@@ -294,16 +295,20 @@ internal fun <T> SortBar(count: String?, options: List<T>, current: T, label: (T
     }
 }
 
+private val SideButton = DpSize(44.dp, 40.dp)
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun ShuffleAllButton(enabled: Boolean, shuffle: () -> Unit) =
-    FilledIconButton(onClick = shuffle, enabled = enabled, modifier = Modifier.size(width = 44.dp, height = 40.dp)
+    FilledIconButton(onClick = shuffle, enabled = enabled, shapes = IconButtonDefaults.shapes(), modifier = Modifier.size(SideButton)
         .semantics { contentDescription = "Shuffle all" }) { MuonIcon("shuffle", Modifier.size(20.dp)) }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun <T> OrderToggle(options: List<T>, current: T, label: (T) -> String, short: (T) -> String, choose: (T) -> Unit) {
     val at = options.indexOf(current)
     val next = options[(at + 1) % options.size]
-    FilledTonalButton(onClick = { choose(next) }, contentPadding = PaddingValues(start = 12.dp, end = 16.dp),
+    FilledTonalButton(onClick = { choose(next) }, shapes = ButtonDefaults.shapes(), contentPadding = PaddingValues(start = 12.dp, end = 16.dp),
         modifier = Modifier.semantics {
             contentDescription = "Sort: ${label(current)}"
             onClick("Sort by ${label(next)}", null)

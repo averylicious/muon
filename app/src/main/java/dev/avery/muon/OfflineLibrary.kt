@@ -52,11 +52,11 @@ internal class Worked<T>(private val from: List<Any?>, val value: T) {
 @Composable
 private fun <T> workedOut(kept: MutableState<Worked<T>?>, vararg from: Any?, work: (checkpoint: () -> Unit) -> T): T? {
     val these = from.asList()
-    remember(kept) { if (kept.value?.madeFrom(these) == false) kept.value = null }
+    val outdated = remember(kept) { kept.value?.takeUnless { it.madeFrom(these) } }
     LaunchedEffect(*from) {
         if (kept.value?.madeFrom(these) != true) kept.value = Worked(these, withContext(Dispatchers.Default) { val job = currentCoroutineContext(); work { job.ensureActive() } })
     }
-    return kept.value?.value
+    return kept.value?.takeIf { it !== outdated }?.value
 }
 
 @Composable
