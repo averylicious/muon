@@ -470,7 +470,9 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
             }
             val asking = model.busy || askedJustNow
             val askTauon = { asks++; model.connect() }
-            val savedSwitch = SavedSwitch(savedChosen) { savedChosen = !savedChosen; savedFrom = null }
+            val savedSwitchWidth = remember { SwitchWidth() }
+            // Each page keeps its own while it leaves, so its button still says what it did.
+            val savedSwitch = { on: Boolean -> SavedSwitch(on, savedSwitchWidth) { savedChosen = !on; savedFrom = null } }
             val libraryFold = remember(savedOnly) { { (if (savedOnly) savedPlaces.bar else libraryBar).collapsedFraction } }
             val searchFold = remember { { searchBar.collapsedFraction } }
             val onSearchTop = tab == Tab.Search && searchInBar && !searchOpen
@@ -836,10 +838,12 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                         }
                                     }
                                 }
+                                // Every part of the pages has its own motion ([LibrarySwap]).
                                 Tab.Library -> AnimatedContent(savedOnly, Modifier.fillMaxSize(), label = "saved only",
-                                    transitionSpec = { fadeIn(motionMedium()) togetherWith fadeOut(motionShort()) using null }) { saved -> if (saved) {
+                                    transitionSpec = { EnterTransition.None togetherWith ExitTransition.None using null }) { saved -> CompositionLocalProvider(LocalLibrarySwap provides rememberLibrarySwap(this, offline = saved)) {
+                                Box(Modifier.fillMaxSize().leaving(transition.targetState != EnterExitState.Visible)) { if (saved) {
                                     OfflineLibrary(savedLibrary, library, savedPlaces, art, titled = !rail,
-                                        offlineNote.takeIf { model.offline }, savedSwitch.takeIf { !model.offline }, song.item?.mediaId, listPlaying, player != null, savedCardUnavailable,
+                                        offlineNote.takeIf { model.offline }, savedSwitch(true).takeIf { !model.offline }, song.item?.mediaId, listPlaying, player != null, savedCardUnavailable,
                                         savedActions, model::refreshSaved, if (model.offline) askTauon else model::refreshSaved, offlineGroup, { if (it == null) closePage() else offlineGroup = it },
                                         backEnabled = target == BackTarget.Playlist && !sheet.previewing, rise = menuRise, fromSearch = openedFromSearch)
                                 } else {
@@ -933,7 +937,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                         // In flight the leaving page takes touches only where it still shows, so the page beneath can be used
                                         // around it, though not before it is let go of.
                                         val untouchable = leaving || flight.isUnder(shown) && !flight.landsOn(shown)
-                                        Box(Modifier.fillMaxSize().leaving(leaving && !flight.active)
+                                        Box((if (shown == LibraryPage.Top) Modifier else Modifier.swapPage()).fillMaxSize().leaving(leaving && !flight.active)
                                             .then(if (peek.active) Modifier.peekPage(peek, shown, entering, direction) else Modifier).flightPage(flight, flying)
                                             .leaving(flight.active && untouchable).padding(top = above)) {
                                             when (shown) {
@@ -992,7 +996,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                                 }
                                                 LibraryPage.Top ->
                                                     LibraryTop(all.size, library.view, library::choose,
-                                                        model.busy, { model.connect() }, libraryBar, titled = !rail, art = art, saved = savedSwitch, order = when (library.view) {
+                                                        model.busy, { model.connect() }, libraryBar, titled = !rail, art = art, saved = savedSwitch(false), order = when (library.view) {
                                                             LibraryView.Songs -> library.songOrder
                                                             LibraryView.Albums -> library.albumOrder to library.albumKind
                                                             LibraryView.Artists -> library.artistOrder
@@ -1080,7 +1084,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                     }
                                     Box(Modifier.fillMaxSize().reachingUp(above).onPlaced { flight.root = it }) { FlyingCard(flight) }
                                     }
-                                } }
+                                } } } }
                                 Tab.Search -> if (savedOnly) OfflineSearch(savedLibrary, query, { query = it }, searchOpen, { searchOpen = it }, recentSearches,
                                     searchInBar, searchBar, art, song.item?.mediaId, listPlaying, player != null, savedCardUnavailable, savedActions, offlineNote.takeIf { model.offline }, menuRise) { openFromOtherTab { offlineGroup = it } }
                                 else {

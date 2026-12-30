@@ -13,7 +13,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -22,7 +21,6 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -60,7 +58,8 @@ internal suspend fun pollSavedProgressWhileStarted(
 internal fun LazyListScope.savedNotices(library: SavedLibraryState, cardUnavailable: Boolean, items: List<SavedEntry>,
     actions: SavedActions, refresh: () -> Unit) {
     if (cardUnavailable) item(key = "card") {
-        Notice("sd-card", "SD card isn't connected", "Downloads on it are hidden until you put it back.")
+        Notice("sd-card", "SD card isn't connected", "Downloads on it are hidden until you put it back.",
+            Modifier.swapOwn().padding(horizontal = 16.dp, vertical = 4.dp))
     }
     if (library is SavedLibraryState.Failed) item(key = "error") {
         ErrorCard(library.message, "Retry", retry = refresh)
@@ -118,104 +117,53 @@ internal fun songSize(bytes: Long): String = when {
 
 /**
  * The ⋮ and a long press open the same details sheet; a tap plays, or opens the sheet for a copy that
- * can't play yet. [marked] says whether each is a download or a cached copy, where no filter does.
+ * can't play yet. The mark by the length says whether it is a download or a cached copy.
  */
 @Composable
-internal fun SavedRow(entry: SavedEntry, current: Boolean, playing: Boolean, ready: Boolean, place: GroupPlace,
+internal fun SavedRow(entry: SavedEntry, current: Boolean, playing: Boolean, ready: Boolean, place: GroupPlace, beside: Int,
     progress: ActiveDownloadProgress?, retryBlocked: String?, retry: (() -> Unit)?,
-    open: () -> Unit, play: () -> Unit, modifier: Modifier = Modifier, marked: Boolean = false) {
-    val colors = MaterialTheme.colorScheme
+    open: () -> Unit, play: () -> Unit, modifier: Modifier = Modifier) {
     val title = entry.title()
     val artist = entry.artistLine()
-    val state = if (current) playing else null
-    val status = entry.statusText(state, progress)
+    val album = entry.displaySong?.album.orEmpty()
+    val trouble = entry.saveTrouble(progress)
     val kept = entry.ref.source == SavedSource.Download
     val canRetry = retry != null && retryBlocked == null
     val duration = entry.displaySong?.durationMs?.takeIf { it > 0 }
     val playable = ready && entry.complete
     val tap = if (playable) play else open
-    val shape = groupShape(place, current)
-    val ground = rowGround(current, if (current) colors.secondaryContainer else colors.surfaceContainerLow)
-    val ink = if (current) colors.onSecondaryContainer else colors.onSurface
-    val quiet = if (current) colors.onSecondaryContainer.copy(alpha = 0.8f) else colors.onSurfaceVariant
-    val outer = if (place.startsGroup) modifier else modifier.padding(top = GROUP_GAP)
     // One accessibility node per row, as in TrackRow.
-    SegmentedListItem(onClick = tap, shapes = ListItemDefaults.shapes(shape = shape),
-        modifier = outer.fillMaxWidth().padding(horizontal = GROUP_INSET).clearAndSetSemantics {
-            contentDescription = listOfNotNull(title, artist, duration?.let(::formatTime),
-                if (!marked) null else if (kept) "Download" else "Cached").joinToString(", ")
-            status?.let { stateDescription = it }
-            onClick(if (playable) "Play" else "More options") { tap(); true }
-            onLongClick("More options") { open(); true }
-            // The row is one node, so its Retry button is reached as an action.
-            if (canRetry) customActions = listOf(CustomAccessibilityAction("Retry download") { retry?.invoke(); true })
-        },
-        onLongClick = open,
-        colors = ListItemDefaults.segmentedColors(containerColor = ground, contentColor = ink,
-            supportingContentColor = quiet, trailingContentColor = quiet),
-        contentPadding = PaddingValues(start = 12.dp, end = 0.dp, top = 8.dp, bottom = 8.dp),
-        leadingContent = { SavedCover(entry, Modifier.size(52.dp), current, playing, progress) },
-        supportingContent = {
-            Column {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (marked) MuonIcon(if (kept) "download" else "history", Modifier.padding(end = 4.dp).size(14.dp))
-                    Text(artist, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
-                }
-                status?.let { StatusLine(statusIcon(entry, state), it, strong = current || !entry.complete) }
-            }
-        },
-        trailingContent = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                // In the duration's 44 dp slot, so ⋮ stays in line with the other rows.
-                if (retry != null) Box(Modifier.width(44.dp), contentAlignment = Alignment.Center) {
-                    FilledTonalIconButton(onClick = retry, enabled = canRetry, modifier = Modifier.size(40.dp)
-                        .semantics { contentDescription = "Retry download" }) { MuonIcon("refresh", Modifier.size(20.dp)) }
-                }
-                else if (duration != null) Text(formatTime(duration), style = MaterialTheme.typography.labelSmall,
-                    textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.widthIn(min = 44.dp))
-                SongMenuButton(title, artist, quiet, open)
-            }
-        },
-        verticalAlignment = Alignment.CenterVertically) {
-        Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            fontWeight = if (current) FontWeight.SemiBold else FontWeight.Medium)
+    val heard = modifier.then(if (place.startsGroup) Modifier else Modifier.padding(top = GROUP_GAP)).clearAndSetSemantics {
+        contentDescription = listOfNotNull(title, artist, album.trim().ifBlank { null }, duration?.let(::formatTime),
+            if (kept) "Download" else "Cached").joinToString(", ")
+        entry.statusText(if (current) playing else null, progress)?.let { stateDescription = it }
+        onClick(if (playable) "Play" else "More options") { tap(); true }
+        onLongClick("More options") { open(); true }
+        // The row is one node, so its Retry button is reached as an action.
+        if (canRetry) customActions = listOf(CustomAccessibilityAction("Retry download") { retry?.invoke(); true })
     }
-}
-
-private fun statusIcon(entry: SavedEntry, playing: Boolean?): String = when {
-    !entry.complete || entry.stoppedAfterRestart -> if (entry.state != null && entry.complete) "info" else "download"
-    playing != null -> if (playing) "pause" else "play"
-    else -> "info"
-}
-
-/** In words with an icon beside them, never colour alone. */
-@Composable
-private fun StatusLine(icon: String, text: String, strong: Boolean) {
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
-        MuonIcon(icon, Modifier.size(14.dp))
-        Spacer(Modifier.width(4.dp))
-        Text(text, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            fontWeight = if (strong) FontWeight.Medium else FontWeight.Normal,
-            color = if (strong) LocalContentColor.current else MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
-@Composable
-private fun SavedCover(entry: SavedEntry, modifier: Modifier, current: Boolean = false, playing: Boolean = false,
-    progress: ActiveDownloadProgress? = null) {
-    Box(modifier.clip(RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
-        val cover = entry.coverUrl()
-        val seed = entry.displaySong?.coverSeed() ?: entry.ref.handle.hashCode()
-        if (cover != null) Artwork(cover, Modifier.fillMaxSize(), seed)
-        else CoverPlaceholder(Modifier.fillMaxSize(), seed)
-        if (current) {
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)))
-            NowPlayingBars(playing, color = Color.White)
-        } else if (entry.savingNow(progress)) {
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)))
-            SavingRing(progress)
+    SongRowFrame(title, artist, LocalSongLook.current.takeIf { it != SongLook.Today } ?: SongLook.Blend, current, playing, enabled = true, place, beside, heard, open, tap,
+        cover = { SavedCover(entry, saving = !current && entry.savingNow(progress), progress) },
+        beforeMenu = {
+            if (retry != null) FilledTonalIconButton(onClick = retry, enabled = canRetry, modifier = Modifier.padding(start = 8.dp).size(40.dp)
+                .semantics { contentDescription = "Retry download" }) { MuonIcon("refresh", Modifier.size(20.dp)) }
+        }) { soft ->
+        Text(trouble ?: trackSubtitle(artist, album, playable = true), color = soft, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).padding(end = if (retry == null) 12.dp else 0.dp))
+        // Retry takes their place.
+        if (retry == null) {
+            if (trouble == null) CompositionLocalProvider(LocalContentColor provides soft) { MuonIcon(if (kept) "download" else "history", Modifier.padding(end = 4.dp).size(15.dp)) }
+            if (duration != null) SongLength(duration, soft)
         }
     }
+}
+
+@Composable
+private fun SavedCover(entry: SavedEntry, saving: Boolean, progress: ActiveDownloadProgress?) {
+    val cover = entry.coverUrl()
+    val seed = entry.displaySong?.coverSeed() ?: entry.ref.handle.hashCode()
+    if (cover != null) Artwork(cover, Modifier.fillMaxSize(), seed) else CoverPlaceholder(Modifier.fillMaxSize(), seed)
+    if (saving) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)), contentAlignment = Alignment.Center) { SavingRing(progress) }
 }
 
 // 36 dp keeps the default wave at seven even bumps; a known length shows how far, an unknown one spins.
@@ -245,7 +193,7 @@ private fun Kept(entry: SavedEntry) {
 private fun RetryAllNotice(text: String, blocker: String?, retryAll: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Surface(shape = RoundedCornerShape(16.dp), color = colors.surfaceContainerHighest,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+        modifier = Modifier.swapOwn().fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
         Row(Modifier.padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 8.dp)) {
             MuonIcon("refresh", Modifier.size(20.dp))
             Spacer(Modifier.width(12.dp))
@@ -281,7 +229,7 @@ internal fun Notice(icon: String, title: String, body: String?, modifier: Modifi
 @Composable
 internal fun SavedEmpty(busy: Boolean, failed: Boolean, away: Boolean) {
     val colors = MaterialTheme.colorScheme
-    Column(Modifier.fillMaxWidth().padding(vertical = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.swapOwn().fillMaxWidth().padding(vertical = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         if (busy) { Text("Loading…", style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant); return@Column }
         if (failed) { Text("Couldn't load offline songs.", style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant); return@Column }
         EmptyScreen("download", "No offline songs yet",

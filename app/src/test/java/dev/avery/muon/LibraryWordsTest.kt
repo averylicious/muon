@@ -1,6 +1,7 @@
 package dev.avery.muon
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -27,6 +28,14 @@ class LibraryWordsTest {
         }
         assertTrue(arrived(150f, 0) > arrived(150f, 2))
         assertEquals("a row scrolled off the top comes in with the first", arrived(150f, 0), arrived(150f, -3), 0f)
+    }
+
+    @Test fun aPageTakingAnothersPlaceBringsItsRowsInFromItsOwnEnd() {
+        val offline = Arrival(LibraryView.Songs, null, from = 1f)
+        assertEquals(1f, offline.side, 0f)
+        assertFalse(offline.resting)
+        assertEquals("unseen until the old rows are nearly gone", 0f, arrived(offline.millis, 0), 0f)
+        assertTrue("a page shown from the start is in place", Arrival(LibraryView.Songs, null).resting)
     }
 
     @Test fun onlyTheRowsNextToTheOnePlayingRoundOff() {

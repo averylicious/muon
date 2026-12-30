@@ -49,13 +49,17 @@ internal fun rememberOfflinePlaces(): OfflinePlaces {
 /** [shown] is the list the copy stands in, which playing it queues. */
 @Composable
 internal fun LazyItemScope.OfflineRow(entry: SavedEntry, shown: List<SavedEntry>, index: Int, current: String?, playing: () -> Boolean, ready: Boolean,
-    progress: Map<String, ActiveDownloadProgress>, actions: SavedActions, open: () -> Unit) {
+    progress: Map<String, ActiveDownloadProgress>, actions: SavedActions, arriving: Modifier = Modifier, open: () -> Unit) {
+    fun plays(at: Int) = current != null && shown.getOrNull(at)?.ref?.handle == current
     val isCurrent = current == entry.ref.handle
-    SavedRow(entry, isCurrent, if (isCurrent) playing() else false, ready, groupPlace(index, shown.size),
+    val arrival = LocalArrival.current
+    // Its own fade on top of the arrival's would leave the list empty for longer.
+    val arrives = remember { arrival?.resting == false }
+    SavedRow(entry, isCurrent, if (isCurrent) playing() else false, ready, groupPlace(index, shown.size), beside = if (plays(index - 1)) 1 else if (plays(index + 1)) -1 else 0,
         progress = progress[entry.ref.requestId], retryBlocked = actions.retryBlocker(),
-        retry = if (entry.canRetry) ({ actions.retry(listOf(entry)) }) else null, marked = true,
+        retry = if (entry.canRetry) ({ actions.retry(listOf(entry)) }) else null,
         open = open, play = { actions.play(shown, entry) },
-        modifier = Modifier.animateItem(fadeInSpec = motionMedium(), placementSpec = motionSpatial(), fadeOutSpec = motionShort()))
+        modifier = Modifier.animateItem(fadeInSpec = if (arrives) null else motionMedium(), placementSpec = motionSpatial(), fadeOutSpec = motionShort()).then(arriving))
 }
 
 /** What the rows and pages do with copies; [play] queues the copies shown, from the one tapped. */
@@ -119,8 +123,8 @@ internal fun OfflineLibrary(library: SavedLibraryState, settings: LibrarySetting
         if (open != null && library is SavedLibraryState.Ready && groups != null && groups?.find(open) == null) choose(null)
     }
     @Composable
-    fun LazyItemScope.row(entry: SavedEntry, shown: List<SavedEntry>, index: Int) =
-        OfflineRow(entry, shown, index, current, playing, ready, progress, actions) { details = entry to shown }
+    fun LazyItemScope.row(entry: SavedEntry, shown: List<SavedEntry>, index: Int, arriving: Modifier = Modifier) =
+        OfflineRow(entry, shown, index, current, playing, ready, progress, actions, arriving) { details = entry to shown }
     val page = if (open == null) LibraryPage.Top else if (isArtistGroup(open)) LibraryPage.Artist(open) else LibraryPage.Album(open)
     val state = remember { SeekableTransitionState<LibraryPage>(page) }
     val peek = remember { BackPeek() }
@@ -154,7 +158,7 @@ internal fun OfflineLibrary(library: SavedLibraryState, settings: LibrarySetting
         val entering = !leaving && transition.currentState != transition.targetState
         // Not during a Back gesture, as in the online Library (BackPeek.active).
         CompositionLocalProvider(LocalSharedMotion provides if (peek.active) null else SharedMotion(shared, this)) {
-        Box(Modifier.fillMaxSize().leaving(leaving)
+        Box((if (shownPage == LibraryPage.Top) Modifier else Modifier.swapPage()).fillMaxSize().leaving(leaving)
             .then(if (peek.active) Modifier.peekPage(peek, shownPage, entering, direction) else Modifier).padding(top = above)) {
             if (shownPage != LibraryPage.Top) {
                 val group = keptWhileLeaving(leaving, groups?.find(shownPage.groupKey()))
@@ -166,13 +170,14 @@ internal fun OfflineLibrary(library: SavedLibraryState, settings: LibrarySetting
                     // The note shows the asking; the pull's own spinner would sit on top of it.
                     refreshing = false, refresh = reconnect, bar = places.bar, titled = titled,
                     subtitle = savedSubtitle(items.size, away = note != null, cardOut = cardUnavailable), offline = true, art = art, views = OFFLINE_VIEWS,
-                    order = when (view) { LibraryView.Albums -> settings.albumOrder; LibraryView.Artists -> settings.artistOrder; else -> settings.songOrder },
-                    saved = saved) {
+                    // Songs already on screen move to their new places instead.
+                    order = when (view) { LibraryView.Albums -> settings.albumOrder; LibraryView.Artists -> settings.artistOrder; else -> null },
+                    saved = saved, ready = library !is SavedLibraryState.Ready || when (view) { LibraryView.Albums -> albums != null; LibraryView.Artists -> artists != null; else -> listed?.source === items }) {
                     when (view) {
                         LibraryView.Albums -> SavedAlbums(albums, places.albums, settings, note, choose)
                         LibraryView.Artists -> SavedArtists(artists, places.artists, settings, note, choose)
                         else -> SavedSongs(items, listed?.entries.orEmpty(), listed?.source === items && listed?.filter == only,
-                            only, { only = it }, library, places.songs, settings, note, ready, cardUnavailable, actions, refresh) { entry, shown, index -> row(entry, shown, index) }
+                            only, { only = it }, library, places.songs, settings, note, ready, cardUnavailable, actions, refresh) { entry, shown, index -> row(entry, shown, index, arriving(places.songs, index + 1)) }
                     }
                 }
             }
@@ -201,7 +206,7 @@ private fun LibraryPage.groupKey(): String? = when (this) {
 
 // [inset]: room the container already leaves, as in [SortBar].
 private fun LazyListScope.noteItem(note: OfflineNote?, inset: Dp = 0.dp) {
-    if (note != null) item(key = "note", contentType = "note") { OfflineNoteRow(note, Modifier.padding(horizontal = 12.dp - inset, vertical = 6.dp)) }
+    if (note != null) item(key = "note", contentType = "note") { OfflineNoteRow(note, Modifier.swapOwn().padding(horizontal = 12.dp - inset, vertical = 6.dp)) }
 }
 
 private class SavedShown(val source: List<SavedEntry>, val filter: SavedFilter?, val entries: List<SavedEntry>)
@@ -246,9 +251,9 @@ private fun SavedFilters(chosen: SavedFilter?, modifier: Modifier, choose: (Save
 
 @Composable
 private fun SavedAlbums(albums: List<SavedGroup>?, state: LazyListState, settings: LibrarySettings, note: OfflineNote?, open: (String) -> Unit) =
-    AlbumTiles(albums.orEmpty(), { it.key }, SavedGroup::albumFace, { it.copies.size }, state, byLetter = settings.albumOrder == AlbumOrder.Title, leadItems = listOfNotNull(albums, note).size, lead = {
-        if (albums != null) item(key = "sort", contentType = "sort") {
-            SortBar("${albums.size} ${if (albums.size == 1) "album" else "albums"}", AlbumOrder.entries, settings.albumOrder, { it.label }, ALBUM_TILE_INSET, short = { it.short }) {
+    AlbumTiles(albums.orEmpty(), { it.key }, SavedGroup::albumFace, { it.copies.size }, state, byLetter = settings.albumOrder == AlbumOrder.Title, leadItems = 1 + listOfNotNull(note).size, lead = {
+        item(key = "sort", contentType = "sort") {
+            SortBar(albums?.let { "${it.size} ${if (it.size == 1) "album" else "albums"}" }, AlbumOrder.entries, settings.albumOrder, { it.label }, ALBUM_TILE_INSET, short = { it.short }) {
                 settings.chooseAlbumOrder(it)
             }
         }
@@ -258,9 +263,9 @@ private fun SavedAlbums(albums: List<SavedGroup>?, state: LazyListState, setting
 @Composable
 private fun SavedArtists(artists: List<SavedGroup>?, state: LazyListState, settings: LibrarySettings, note: OfflineNote?, open: (String) -> Unit) =
     ArtistTiles(artists.orEmpty(), { it.key }, { it.name }, { it.copies.size }, state, podium = settings.artistOrder == ArtistOrder.MostSongs, byLetter = settings.artistOrder == ArtistOrder.Name,
-        picture = { artist, side, mask -> SavedArtistPicture(artist, side, mask.shape, mask) }, leadItems = listOfNotNull(artists, note).size, lead = {
-        if (artists != null) item(key = "sort", contentType = "sort") {
-            SortBar("${artists.size} ${if (artists.size == 1) "artist" else "artists"}", ArtistOrder.entries, settings.artistOrder, { it.label }, ARTIST_TILE_INSET, short = { it.short }) {
+        picture = { artist, side, mask -> SavedArtistPicture(artist, side, mask.shape, mask) }, leadItems = 1 + listOfNotNull(note).size, lead = {
+        item(key = "sort", contentType = "sort") {
+            SortBar(artists?.let { "${it.size} ${if (it.size == 1) "artist" else "artists"}" }, ArtistOrder.entries, settings.artistOrder, { it.label }, ARTIST_TILE_INSET, short = { it.short }) {
                 settings.chooseArtistOrder(it)
             }
         }

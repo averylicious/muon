@@ -121,8 +121,9 @@ internal fun LibraryWords(view: LibraryView, views: List<LibraryView>, choose: (
         Box(Modifier.horizontalScroll(scroll, enabled = content > room).width(with(density) { content.toDp() }).height(WORD_HEIGHT).selectableGroup()) {
             views.forEachIndexed { i, choice ->
                 val shown = with(density) { (shownWidth(widths, i, chosen) + gap).toDp() }
-                WordButton(words[i], choice.name, selected = i == chosen, gap,
-                    Modifier.offset { IntOffset((inset + words[i].at.value - gap / 2).roundToInt(), 0) }.width(shown)) { choose(choice) }
+                // The offline songs have no playlists.
+                WordButton(words[i], choice.name, selected = i == chosen, gap, (if (choice == LibraryView.Playlists) Modifier.swapOwn() else Modifier.swapShared())
+                    .offset { IntOffset((inset + words[i].at.value - gap / 2).roundToInt(), 0) }.width(shown)) { choose(choice) }
             }
         }
     }
