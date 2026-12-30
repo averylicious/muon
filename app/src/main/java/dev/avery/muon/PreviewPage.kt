@@ -65,7 +65,8 @@ internal fun <T> PreviewTabs(pages: List<T>, page: T, label: (T) -> String, turn
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         Row(Modifier.widthIn(max = 480.dp).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             pages.forEach {
-                ToggleButton(checked = it == page, onCheckedChange = { _ -> turn(it) }, contentPadding = PaddingValues(horizontal = 6.dp),
+                ToggleButton(checked = it == page, onCheckedChange = { _ -> turn(it) }, shapes = ButtonGroupDefaults.connectedMiddleButtonShapes(),
+                    contentPadding = PaddingValues(horizontal = 6.dp),
                     colors = ToggleButtonDefaults.colors(containerColor = Color.Transparent, contentColor = colors.onSurfaceVariant,
                         checkedContainerColor = colors.secondaryContainer, checkedContentColor = colors.onSecondaryContainer),
                     modifier = Modifier.weight(1f).semantics { role = Role.Tab }) { FittedLabel(label(it), LocalTextStyle.current) }

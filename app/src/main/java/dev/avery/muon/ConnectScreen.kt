@@ -32,7 +32,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -291,8 +290,7 @@ private val ART_ROOM = 72.dp
 
 @Composable
 private fun Title(text: String, below: String?) {
-    // Bold, as Library's greeting is, where the app's other titles are medium.
-    Text(text, style = MaterialTheme.typography.screenTitle, fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() })
+    Text(text, style = MaterialTheme.typography.screenTitle, modifier = Modifier.semantics { heading() })
     if (below != null) Text(below, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(top = 8.dp))
 }
