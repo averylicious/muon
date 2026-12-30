@@ -142,8 +142,9 @@ private class PanelMove(look: PanelLook) {
 }
 
 private val PanelShape = RoundedCornerShape(28.dp)
-// The handle stands in the gap beside the list, and reaches a little over the panel.
-private val HandleReach = 22.dp
+private val PanelGap = 20.dp
+// The handle stands in the middle of the gap, and its touch reaches a little over the list and the panel.
+private val HandleReach = 26.dp
 private val HandleTouch = 32.dp
 private val PanelLyrics = OpenLyrics(LyricsLook.Spotlight, textSp = 17f, restScale = 0.9f, restAlpha = 0.5f, restBlurDp = 0f, clear = 0)
 
@@ -167,7 +168,8 @@ internal fun PlayerPanel(p: PlaybackUi, position: () -> Long, revision: () -> In
         val reach = HandleReach.roundToPx()
         val wide = state.width.dp.roundToPx()
         val placeable = measurable.measure(Constraints.fixed(wide + reach, constraints.maxHeight))
-        layout(wide, placeable.height) { placeable.placeRelative(-reach, 0) }
+        val gap = PanelGap.roundToPx()
+        layout(wide + gap, placeable.height) { placeable.placeRelative(gap - reach, 0) }
     }) {
         Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = PanelShape, modifier = Modifier.fillMaxSize().padding(start = HandleReach)
             .onGloballyPositioned { morph.panel = it }.clip(PanelShape).clickable(enabled = player != null, onClickLabel = "Open Now Playing", onClick = open)) {

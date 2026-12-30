@@ -337,7 +337,7 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
                         val scroll = rememberScrollState()
                         Column(Modifier.fillMaxSize()
                             .then(if (scrollable) Modifier.verticalScroll(scroll) else Modifier)
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                            .padding(start = 16.dp, end = 16.dp, top = PlayerTop, bottom = 12.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             PlayerBar(dismiss, dragHeight, collapse, actions = menu, glass = glass,
@@ -376,7 +376,7 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
                             }
                         }
                     }
-                    lab.new -> Column(Modifier.fillMaxSize().padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    lab.new -> Column(Modifier.fillMaxSize().padding(top = PlayerTop, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Box(Modifier.padding(horizontal = 16.dp)) {
                             PlayerBar(dismiss, dragHeight, collapse, actions = menu, glass = glass, modifier = sharedPart("bar", shared)) { away() }
                         }
@@ -405,7 +405,7 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
                         }
                     }
                     // The body runs edge to edge so the queue's rows keep their own insets; the rest keeps the player's.
-                    else -> Column(Modifier.fillMaxSize().padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    else -> Column(Modifier.fillMaxSize().padding(top = PlayerTop, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Box(Modifier.padding(horizontal = 16.dp)) {
                             PlayerBar(dismiss, dragHeight, collapse, actions = menu, glass = glass,
                                 modifier = sharedPart("bar", shared)) { away() }
@@ -813,6 +813,9 @@ private fun glassRimBrush(colors: ColorScheme): Brush {
  * A visible way out, so a gesture is never the only exit. The bar is also the one place the player can
  * be dragged away from, which leaves the content below it free to scroll, swipe and seek.
  */
+// Small, as the bar's buttons have room of their own: a taller one costs the cover the last of its width on a Pixel 8.
+private val PlayerTop = 2.dp
+
 @Composable
 private fun PlayerBar(dismiss: PlayerSheet?, dragHeight: Float, collapse: () -> Unit,
     actions: (@Composable RowScope.() -> Unit)? = null, glass: Boolean = false,
