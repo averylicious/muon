@@ -617,13 +617,15 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                         WindowInsets.systemBars.only(WindowInsetsSides.End + WindowInsetsSides.Bottom)) else Modifier
                     val tabsColor = colors.surfaceContainer.copy(alpha = barTint)
                     val barKeyboard = LocalSoftwareKeyboardController.current
+                    val behindTabs = with(navDensity) { if (floating) look.gapDp.dp.roundToPx() else 0 }
                     val miniBar: @Composable () -> Unit = {
                         // Sideways, the player is a panel beside the list instead. Kept while the player is open, which
                         // grows out of it and shrinks back into it (PlayerMorph).
                         AnimatedVisibility(visible = miniShown && !(rail && connected),
-                            enter = if (barsLent) EnterTransition.None else slideInVertically(motionSpatial()) { it } + fadeIn(motionShort()),
+                            enter = if (barsLent) EnterTransition.None else slideInVertically(motionSpatial()) { it + behindTabs } + fadeIn(motionShort()),
                             exit = if (barsLent) ExitTransition.None else if (miniPlayerExitAnimated(playback.snapHideMiniPlayer))
-                                slideOutVertically(motionSpatial()) { it } + fadeOut(motionShort())
+                                // Glass doesn't fade, so floating it is away as soon as what is on it has.
+                                slideOutVertically(if (floating) motionShort() else motionSpatial()) { it + behindTabs } + fadeOut(motionShort())
                             else ExitTransition.None) {
                             // In the song cover's colours, as Now Playing is, so the player grows out of a
                             // mini player already wearing them; the navigation bar keeps the library's.
