@@ -124,7 +124,9 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.unit.offset
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
@@ -276,7 +278,7 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
                                     ViewSwitch(view, { shares.getValue(it).value }, lyricsAvailable, setView, Modifier.weight(1f).padding(horizontal = 6.dp))
                                     menu?.invoke(this)
                                 }
-                                if (covered) PlayerTitles(p, shared, oneLine = true) else SongRow(p, Modifier, shared, morph)
+                                if (covered) PlayerTitles(p, shared) else SongRow(p, Modifier, shared, morph)
                                 Column(Modifier.fillMaxWidth().backdropGroup(bottomGlass, GlassControlBlur, GLASS_CONTROL_SATURATION),
                                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     PlayerControls(p, position, player, tight, toggles = covered, gap = 8.dp, shared = shared,
@@ -301,7 +303,7 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
                                 PlayerBar(dismiss, dragHeight, collapse, actions = sideActions, glass = glass,
                                     modifier = sharedPart("bar", shared)) { away() }
                                 // One line, scrolling when it is long: a second would push the volume row off the pane.
-                                PlayerTitles(p, shared, oneLine = true)
+                                PlayerTitles(p, shared)
                                 Column(Modifier.fillMaxWidth().backdropGroup(bottomGlass, GlassControlBlur, GLASS_CONTROL_SATURATION),
                                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     PlayerControls(p, position, player, tight, gap = 8.dp, shared = shared,
@@ -335,7 +337,7 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
                         val scroll = rememberScrollState()
                         Column(Modifier.fillMaxSize()
                             .then(if (scrollable) Modifier.verticalScroll(scroll) else Modifier)
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                            .padding(start = 16.dp, end = 16.dp, top = PlayerTop, bottom = 12.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             PlayerBar(dismiss, dragHeight, collapse, actions = menu, glass = glass,
@@ -374,7 +376,7 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
                             }
                         }
                     }
-                    lab.new -> Column(Modifier.fillMaxSize().padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    lab.new -> Column(Modifier.fillMaxSize().padding(top = PlayerTop, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Box(Modifier.padding(horizontal = 16.dp)) {
                             PlayerBar(dismiss, dragHeight, collapse, actions = menu, glass = glass, modifier = sharedPart("bar", shared)) { away() }
                         }
@@ -403,7 +405,7 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
                         }
                     }
                     // The body runs edge to edge so the queue's rows keep their own insets; the rest keeps the player's.
-                    else -> Column(Modifier.fillMaxSize().padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    else -> Column(Modifier.fillMaxSize().padding(top = PlayerTop, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Box(Modifier.padding(horizontal = 16.dp)) {
                             PlayerBar(dismiss, dragHeight, collapse, actions = menu, glass = glass,
                                 modifier = sharedPart("bar", shared)) { away() }
@@ -811,6 +813,9 @@ private fun glassRimBrush(colors: ColorScheme): Brush {
  * A visible way out, so a gesture is never the only exit. The bar is also the one place the player can
  * be dragged away from, which leaves the content below it free to scroll, swipe and seek.
  */
+// Small, as the bar's buttons have room of their own: a taller one costs the cover the last of its width on a Pixel 8.
+private val PlayerTop = 2.dp
+
 @Composable
 private fun PlayerBar(dismiss: PlayerSheet?, dragHeight: Float, collapse: () -> Unit,
     actions: (@Composable RowScope.() -> Unit)? = null, glass: Boolean = false,
@@ -887,24 +892,38 @@ private fun ViewSwitch(view: PlayerView, share: (PlayerView) -> Float, lyricsAva
         }
     }
 
+/** Always as tall, whatever the song is called: the cover has the room that is left, and would change size from song to song. */
 @Composable
-internal fun PlayerTitles(p: PlaybackUi, shared: PlayerShared? = null, oneLine: Boolean = false, modifier: Modifier = Modifier.fillMaxWidth()) {
+internal fun PlayerTitles(p: PlaybackUi, shared: PlayerShared? = null, modifier: Modifier = Modifier.fillMaxWidth()) {
     val item = p.item ?: return
+    val soft = MaterialTheme.colorScheme.onSurfaceVariant
     Column(modifier) {
-        Text(item.mediaMetadata.title?.toString().orEmpty(),
-            sharedText("title", shared).then(if (oneLine) Modifier.basicMarquee() else Modifier),
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
-            maxLines = if (oneLine) 1 else 2, overflow = if (oneLine) TextOverflow.Clip else TextOverflow.Ellipsis)
-        Text(item.mediaMetadata.artist?.toString().orEmpty(), sharedText("artist", shared),
-            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        // Left out for singles, whose album is usually the title again.
-        albumLine(item.mediaMetadata.title?.toString(), item.mediaMetadata.albumTitle?.toString())?.let {
-            Text(it, style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(item.mediaMetadata.title?.toString().orEmpty(), sharedText("title", shared).runningLine(),
+            style = MaterialTheme.typography.headlineSmall, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium, maxLines = 1, softWrap = false)
+        Row {
+            val artist = item.mediaMetadata.artist?.toString().orEmpty()
+            Text(artist, sharedText("artist", shared), color = soft, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // Left out for singles, whose album is usually the title again.
+            albumLine(item.mediaMetadata.title?.toString(), item.mediaMetadata.albumTitle?.toString())?.let { album ->
+                Text(if (artist.isBlank()) album else " · $album", Modifier.weight(1f, fill = false).semantics { contentDescription = album },
+                    color = soft, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
     }
 }
+
+private val RunningEdge = 12.dp
+
+// One line that waits, runs past a few times and rests if it is too long for its room. Its ends fade in the margin at either side.
+private fun Modifier.runningLine(): Modifier = layout { measurable, constraints ->
+    val edge = RunningEdge.roundToPx()
+    val line = measurable.measure(constraints.offset(horizontal = edge * 2).copy(minWidth = 0))
+    layout(line.width - edge * 2, line.height) { line.place(-edge, 0) }
+}.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
+    drawContent()
+    val edge = RunningEdge.toPx() / size.width
+    drawRect(Brush.horizontalGradient(0f to Color.Transparent, edge to Color.Black, 1f - edge to Color.Black, 1f to Color.Transparent), blendMode = BlendMode.DstIn)
+}.basicMarquee().padding(horizontal = RunningEdge)
 
 /** Everything under the titles, [gap] apart. Shuffle and repeat sit beside the transport, or under it when [narrow]. */
 @Composable
