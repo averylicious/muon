@@ -34,8 +34,30 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
-/** Where the lists were, kept by the caller so they outlive an open page, another tab and a look at the live Library. */
-internal class OfflinePlaces(val songs: LazyListState, val albums: LazyListState, val artists: LazyListState, val bar: TopAppBarState)
+/** What the lists show and where they were, kept by the caller so both outlive an open page, another tab and a look at the live Library. */
+internal class OfflinePlaces(val songs: LazyListState, val albums: LazyListState, val artists: LazyListState, val bar: TopAppBarState) {
+    val listed = mutableStateOf<Worked<SavedShown>?>(null)
+    val catalog = mutableStateOf<Worked<SavedCatalog>?>(null)
+    val albumGroups = mutableStateOf<Worked<List<SavedGroup>?>?>(null)
+    val artistGroups = mutableStateOf<Worked<List<SavedGroup>?>?>(null)
+}
+
+/** A [value] and the objects it was made [from]. */
+internal class Worked<T>(private val from: List<Any?>, val value: T) {
+    fun madeFrom(these: List<Any?>) = from.indices.all { from[it] === these[it] }
+}
+
+// Does [work] off the main thread, unless [kept] was made from the same objects. While a page shows, it keeps the last
+// value until the next is ready; a page that opens never starts from an outdated one.
+@Composable
+private fun <T> workedOut(kept: MutableState<Worked<T>?>, vararg from: Any?, work: (checkpoint: () -> Unit) -> T): T? {
+    val these = from.asList()
+    remember(kept) { if (kept.value?.madeFrom(these) == false) kept.value = null }
+    LaunchedEffect(*from) {
+        if (kept.value?.madeFrom(these) != true) kept.value = Worked(these, withContext(Dispatchers.Default) { val job = currentCoroutineContext(); work { job.ensureActive() } })
+    }
+    return kept.value?.value
+}
 
 @Composable
 internal fun rememberOfflinePlaces(): OfflinePlaces {
@@ -81,36 +103,12 @@ internal fun OfflineLibrary(library: SavedLibraryState, settings: LibrarySetting
     val locale = LocalLocale.current.platformLocale
     // Hoisted above the view switch so Songs, Albums and Artists survive switching without an empty frame.
     var only by rememberSaveable { mutableStateOf<SavedFilter?>(null) }
-    var listed by remember { mutableStateOf<SavedShown?>(null) }
-    LaunchedEffect(items, only, settings.songOrder, locale) {
-        listed = withContext(Dispatchers.Default) {
-            val job = currentCoroutineContext()
-            SavedShown(items, only, filterAndSortSaved(items, only, settings.songOrder, libraryCollator(locale)) { job.ensureActive() })
-        }
+    val listed = workedOut(places.listed, items, only, settings.songOrder, locale) { checkpoint ->
+        SavedShown(items, only, filterAndSortSaved(items, only, settings.songOrder, libraryCollator(locale), checkpoint))
     }
-    var catalog by remember { mutableStateOf<SavedCatalog?>(null) }
-    LaunchedEffect(items) {
-        catalog = withContext(Dispatchers.Default) {
-            val job = currentCoroutineContext()
-            savedCatalog(items) { job.ensureActive() }
-        }
-    }
-    var albums by remember { mutableStateOf<List<SavedGroup>?>(null) }
-    LaunchedEffect(catalog, settings.albumOrder, locale) {
-        val source = catalog ?: return@LaunchedEffect
-        albums = withContext(Dispatchers.Default) {
-            val job = currentCoroutineContext()
-            sortSavedAlbums(source, settings.albumOrder, libraryCollator(locale)) { job.ensureActive() }
-        }
-    }
-    var artists by remember { mutableStateOf<List<SavedGroup>?>(null) }
-    LaunchedEffect(catalog, settings.artistOrder, locale) {
-        val source = catalog ?: return@LaunchedEffect
-        artists = withContext(Dispatchers.Default) {
-            val job = currentCoroutineContext()
-            sortSavedArtists(source, settings.artistOrder, libraryCollator(locale)) { job.ensureActive() }
-        }
-    }
+    val catalog = workedOut(places.catalog, items) { savedCatalog(items, it) }
+    val albums = workedOut(places.albumGroups, catalog, settings.albumOrder, locale) { checkpoint -> catalog?.let { sortSavedAlbums(it, settings.albumOrder, libraryCollator(locale), checkpoint) } }
+    val artists = workedOut(places.artistGroups, catalog, settings.artistOrder, locale) { checkpoint -> catalog?.let { sortSavedArtists(it, settings.artistOrder, libraryCollator(locale), checkpoint) } }
     val groups = remember(albums, artists) {
         val albumList = albums
         val artistList = artists
@@ -172,7 +170,7 @@ internal fun OfflineLibrary(library: SavedLibraryState, settings: LibrarySetting
                     subtitle = savedSubtitle(items.size, away = note != null, cardOut = cardUnavailable), offline = true, art = art, views = OFFLINE_VIEWS,
                     // Songs already on screen move to their new places instead.
                     order = when (view) { LibraryView.Albums -> settings.albumOrder; LibraryView.Artists -> settings.artistOrder; else -> null },
-                    saved = saved, ready = library !is SavedLibraryState.Ready || when (view) { LibraryView.Albums -> albums != null; LibraryView.Artists -> artists != null; else -> listed?.source === items }) {
+                    saved = saved, ready = library !is SavedLibraryState.Ready || when (view) { LibraryView.Albums -> albums != null; LibraryView.Artists -> artists != null; else -> listed?.source === items && listed?.filter == only }) {
                     when (view) {
                         LibraryView.Albums -> SavedAlbums(albums, places.albums, settings, note, choose)
                         LibraryView.Artists -> SavedArtists(artists, places.artists, settings, note, choose)
@@ -209,7 +207,7 @@ private fun LazyListScope.noteItem(note: OfflineNote?, inset: Dp = 0.dp) {
     if (note != null) item(key = "note", contentType = "note") { OfflineNoteRow(note, Modifier.swapOwn().padding(horizontal = 12.dp - inset, vertical = 6.dp)) }
 }
 
-private class SavedShown(val source: List<SavedEntry>, val filter: SavedFilter?, val entries: List<SavedEntry>)
+internal class SavedShown(val source: List<SavedEntry>, val filter: SavedFilter?, val entries: List<SavedEntry>)
 
 @Composable
 private fun SavedSongs(items: List<SavedEntry>, shown: List<SavedEntry>, settled: Boolean, only: SavedFilter?, chooseOnly: (SavedFilter?) -> Unit,
