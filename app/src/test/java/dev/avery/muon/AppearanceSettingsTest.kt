@@ -26,10 +26,10 @@ class AppearanceSettingsTest {
         Expressive.blur = true
     }
 
-    @Test fun aFreshInstallShowsClearGlassInFloatingBars() {
+    @Test fun aFreshInstallShowsSoftGlassInFloatingBars() {
         val settings = AppearanceSettings(prefs)
         assertEquals(BarSurface.Liquid, settings.barSurface)
-        assertEquals(LiquidGlass.Clear, settings.liquid)
+        assertEquals(LiquidGlass.Soft, settings.liquid)
         assertEquals(NavBarStyle.Floating, settings.navBar)
         assertEquals(BarSurface.Liquid, effectiveBarSurface(settings.barSurface, Expressive.blur, 37, liquidAvailable(settings.navBar, backdrop = true)))
         assertEquals(BarSurface.Frosted, effectiveBarSurface(settings.barSurface, Expressive.blur, 34, liquidAvailable(settings.navBar, backdrop = false)))
@@ -294,10 +294,10 @@ class AppearanceSettingsTest {
 
     @Test fun liquidGlassIsKeptWithinItsBounds() {
         val settings = AppearanceSettings(prefs)
-        assertEquals(LiquidGlass.Clear, settings.liquid)
+        assertEquals(LiquidGlass.Soft, settings.liquid)
         settings.changeLiquid(LiquidGlass.Deep)
         assertEquals(LiquidGlass.Deep, AppearanceSettings(prefs).liquid)
         settings.changeLiquid(LiquidGlass(500f, -4f, Float.NaN, 2f))
-        assertEquals(LiquidGlass(LIQUID_BEND_DP.endInclusive, 0f, LiquidGlass.Clear.tint, 1f), AppearanceSettings(prefs).liquid)
+        assertEquals(LiquidGlass(LIQUID_BEND_DP.endInclusive, 0f, LiquidGlass.Soft.tint, 1f), AppearanceSettings(prefs).liquid)
     }
 }
