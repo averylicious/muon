@@ -137,6 +137,7 @@ open class PlaybackService : MediaSessionService() {
         // verified off the main thread so live playback never blocks on storage startup.
         queueStore.read()?.let { restored ->
             if (restored.items.none { isSavedHandle(it.mediaId) }) {
+                player.expectShuffled(restored)
                 player.setMediaItems(restored.items, restored.index, restored.positionMs)
             } else {
                 val handler = Handler(player.applicationLooper)
@@ -148,8 +149,10 @@ open class PlaybackService : MediaSessionService() {
                         if (session == null) return@post
                         awaitingRestore = false
                         val admitted = checked.getOrNull()
-                        if (admitted != null && player.mediaItemCount == 0)
+                        if (admitted != null && player.mediaItemCount == 0) {
+                            player.expectShuffled(admitted)
                             player.setMediaItems(admitted.items, admitted.index, admitted.positionMs)
+                        }
                     }
                 }
             }

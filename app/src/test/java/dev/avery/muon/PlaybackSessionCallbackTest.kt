@@ -1,6 +1,7 @@
 package dev.avery.muon
 
 import android.os.Bundle
+import android.os.Looper
 import android.os.Process
 import android.os.Parcel
 import androidx.media3.common.Format
@@ -454,6 +455,19 @@ class PlaybackSessionCallbackTest {
         assertEquals(listOf(live.mediaId, kept.mediaId), result.mediaItems.map { it.mediaId })
         assertEquals(1, result.startIndex)
         assertEquals(15_000L, result.startPositionMs)
+    }
+
+    @Test fun aResumedQueueKeepsItsShuffledOrder() {
+        val songs = (1..12).map(::item)
+        val order = songs.indices.shuffled(java.util.Random(3))
+        val places = songs.indices.map(order::indexOf)
+        val resumable = PlaybackSessionCallback(shufflePlayer = player,
+            restoreQueue = { PersistedQueue(songs, index = order[4], positionMs = 0L, places = places) })
+        val future = resumable.onPlaybackResumption(session, controller(packageName = "com.android.systemui"), true)
+        org.robolectric.Shadows.shadowOf(Looper.getMainLooper()).idle()
+        val resumed = future.get(1, TimeUnit.SECONDS)
+        player.setMediaItems(resumed.mediaItems, resumed.startIndex, resumed.startPositionMs)
+        assertEquals(order, queueShuffledOrder(player))
     }
 
     private fun item(id: Int) = MediaItem.Builder().setMediaId(id.toString())

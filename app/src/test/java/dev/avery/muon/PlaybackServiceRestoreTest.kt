@@ -66,6 +66,25 @@ class PlaybackServiceRestoreTest {
         assertEquals(listOf(card.mediaId), PersistedQueueStore(file).read()?.items?.map { it.mediaId })
     }
 
+    @Test fun aShuffledQueueComesBackInTheSameOrder() {
+        val songs = (1L..12L).map { track.copy(id = it).mediaItem(ServerEndpoint.parse("http://192.168.1.2:7814")) }
+        var before = emptyList<Int>()
+        withPlayer(StorageOpen::class.java) { player ->
+            player.setMediaItems(songs, 4, 0L)
+            player.shuffleModeEnabled = true
+            player.seekToNextMediaItem()
+            before = queueShuffledOrder(player)
+            assertEquals(12, before.size)
+        }
+        repeat(2) {
+            withPlayer(StorageOpen::class.java) { player ->
+                assertTrue(player.shuffleModeEnabled)
+                assertEquals(before, queueShuffledOrder(player))
+                assertEquals(before[1], player.currentMediaItemIndex)
+            }
+        }
+    }
+
     @Test fun nextPlaysOnAfterASongThatCouldNotPlay() = withPlayer(StorageOpen::class.java) { player ->
         player.setMediaItems(listOf(saved, live))
         player.prepare(); player.play()
