@@ -124,7 +124,9 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.unit.offset
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
@@ -276,7 +278,7 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
                                     ViewSwitch(view, { shares.getValue(it).value }, lyricsAvailable, setView, Modifier.weight(1f).padding(horizontal = 6.dp))
                                     menu?.invoke(this)
                                 }
-                                if (covered) PlayerTitles(p, shared, oneLine = true) else SongRow(p, Modifier, shared, morph)
+                                if (covered) PlayerTitles(p, shared) else SongRow(p, Modifier, shared, morph)
                                 Column(Modifier.fillMaxWidth().backdropGroup(bottomGlass, GlassControlBlur, GLASS_CONTROL_SATURATION),
                                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     PlayerControls(p, position, player, tight, toggles = covered, gap = 8.dp, shared = shared,
@@ -301,7 +303,7 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
                                 PlayerBar(dismiss, dragHeight, collapse, actions = sideActions, glass = glass,
                                     modifier = sharedPart("bar", shared)) { away() }
                                 // One line, scrolling when it is long: a second would push the volume row off the pane.
-                                PlayerTitles(p, shared, oneLine = true)
+                                PlayerTitles(p, shared)
                                 Column(Modifier.fillMaxWidth().backdropGroup(bottomGlass, GlassControlBlur, GLASS_CONTROL_SATURATION),
                                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     PlayerControls(p, position, player, tight, gap = 8.dp, shared = shared,
@@ -887,24 +889,38 @@ private fun ViewSwitch(view: PlayerView, share: (PlayerView) -> Float, lyricsAva
         }
     }
 
+/** Always as tall, whatever the song is called: the cover has the room that is left, and would change size from song to song. */
 @Composable
-internal fun PlayerTitles(p: PlaybackUi, shared: PlayerShared? = null, oneLine: Boolean = false, modifier: Modifier = Modifier.fillMaxWidth()) {
+internal fun PlayerTitles(p: PlaybackUi, shared: PlayerShared? = null, modifier: Modifier = Modifier.fillMaxWidth()) {
     val item = p.item ?: return
+    val soft = MaterialTheme.colorScheme.onSurfaceVariant
     Column(modifier) {
-        Text(item.mediaMetadata.title?.toString().orEmpty(),
-            sharedText("title", shared).then(if (oneLine) Modifier.basicMarquee() else Modifier),
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
-            maxLines = if (oneLine) 1 else 2, overflow = if (oneLine) TextOverflow.Clip else TextOverflow.Ellipsis)
-        Text(item.mediaMetadata.artist?.toString().orEmpty(), sharedText("artist", shared),
-            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        // Left out for singles, whose album is usually the title again.
-        albumLine(item.mediaMetadata.title?.toString(), item.mediaMetadata.albumTitle?.toString())?.let {
-            Text(it, style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(item.mediaMetadata.title?.toString().orEmpty(), sharedText("title", shared).runningLine(),
+            style = MaterialTheme.typography.headlineSmall, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium, maxLines = 1, softWrap = false)
+        Row {
+            val artist = item.mediaMetadata.artist?.toString().orEmpty()
+            Text(artist, sharedText("artist", shared), color = soft, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // Left out for singles, whose album is usually the title again.
+            albumLine(item.mediaMetadata.title?.toString(), item.mediaMetadata.albumTitle?.toString())?.let { album ->
+                Text(if (artist.isBlank()) album else " · $album", Modifier.weight(1f, fill = false).semantics { contentDescription = album },
+                    color = soft, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
     }
 }
+
+private val RunningEdge = 12.dp
+
+// One line that waits, runs past a few times and rests if it is too long for its room. Its ends fade in the margin at either side.
+private fun Modifier.runningLine(): Modifier = layout { measurable, constraints ->
+    val edge = RunningEdge.roundToPx()
+    val line = measurable.measure(constraints.offset(horizontal = edge * 2).copy(minWidth = 0))
+    layout(line.width - edge * 2, line.height) { line.place(-edge, 0) }
+}.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
+    drawContent()
+    val edge = RunningEdge.toPx() / size.width
+    drawRect(Brush.horizontalGradient(0f to Color.Transparent, edge to Color.Black, 1f - edge to Color.Black, 1f to Color.Transparent), blendMode = BlendMode.DstIn)
+}.basicMarquee().padding(horizontal = RunningEdge)
 
 /** Everything under the titles, [gap] apart. Shuffle and repeat sit beside the transport, or under it when [narrow]. */
 @Composable
