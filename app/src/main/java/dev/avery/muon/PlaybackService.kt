@@ -135,7 +135,8 @@ open class PlaybackService : MediaSessionService() {
         }
         // Restore paused before the session exists (no prepare/network until Play). Saved items are
         // verified off the main thread so live playback never blocks on storage startup.
-        queueStore.read()?.let { restored ->
+        val stored = queueStore.read()
+        stored?.let { restored ->
             if (restored.items.none { isSavedHandle(it.mediaId) }) {
                 player.expectShuffled(restored)
                 player.setMediaItems(restored.items, restored.index, restored.positionMs)
@@ -175,6 +176,8 @@ open class PlaybackService : MediaSessionService() {
                 if (playbackState == Player.STATE_IDLE || playbackState == Player.STATE_ENDED) persistQueueNow()
             }
         })
+        // Stored without its shuffled order, the queue just got a new one, which nothing else keeps until a song plays.
+        if (stored != null && stored.places == null && player.shuffleModeEnabled) persistQueueNow()
         session = MediaSession.Builder(this, player)
             .setBitmapLoader(CacheBitmapLoader(notificationBitmapLoader(this,
                 OkHttpDataSource.Factory(Transport.metadataClient))))
