@@ -169,8 +169,7 @@ private fun Greeting(subtitle: String?, offline: Boolean, saved: SavedSwitch?) {
             (fadeIn(motionMedium()) + slideInVertically(motionSpatial()) { it / 3 })
                 .togetherWith(fadeOut(motionShort()) + slideOutVertically(motionSpatial()) { -it / 3 })
         }, label = "greeting") { greeting ->
-            Text(greeting, style = MaterialTheme.typography.displaySmall,
-                fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(greeting, style = MaterialTheme.typography.screenTitle, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         // The count is left to each view's own bar.
         if (saved != null) SavedLine(saved, subtitle)

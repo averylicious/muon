@@ -264,7 +264,7 @@ internal fun QueueScreen(player: MediaController?, revision: () -> Int, sounding
             }
             item(key = "next-label", contentType = "label") {
                 val length = remember(snapshot) { queueLength(snapshot.upNext.map { it.item.mediaMetadata.durationMs }) }
-                Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 4.dp),
+                Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = if (embedded) 0.dp else 20.dp, bottom = 4.dp),
                     verticalAlignment = Alignment.Bottom) {
                     Text("Next up", style = MaterialTheme.typography.titleSmall, color = colors.primary,
                         modifier = Modifier.weight(1f))

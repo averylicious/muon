@@ -35,7 +35,7 @@ private fun TextStyle.onGoogleSansFlex(): TextStyle =
 /**
  * The sizes are Material's, measured against Android's Settings app: an expanded screen title is
  * `displaySmall` and a collapsed one `titleLarge`. Titles take the weight through [screenTitle] and
- * [barTitle]. Bold is a call-site exception, not a role.
+ * [barTitle].
  */
 internal val MuonTypography = Typography().run {
     copy(
@@ -57,8 +57,7 @@ internal val MuonTypography = Typography().run {
     )
 }
 
-/** Medium is the weight of Material's `displaySmallEmphasized`, and of the titles in Android's Settings app. */
-internal val Typography.screenTitle: TextStyle get() = displaySmall.copy(fontWeight = FontWeight.Medium)
+internal val Typography.screenTitle: TextStyle get() = displaySmall.copy(fontWeight = FontWeight.Bold)
 
 internal val Typography.barTitle: TextStyle get() = titleLarge.copy(fontWeight = FontWeight.Medium)
 

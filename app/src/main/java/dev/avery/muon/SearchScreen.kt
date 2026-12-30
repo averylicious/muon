@@ -9,6 +9,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -140,7 +141,7 @@ private fun SearchTop(counts: String?, bar: TopAppBarState, art: GroundArt?, con
             else LargeTopAppBar(title = {
                 if (inCollapsedBarSlot()) Text("Search", style = MaterialTheme.typography.barTitle, maxLines = 1)
                 else Column {
-                    Text("Search", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, maxLines = 1)
+                    Text("Search", style = MaterialTheme.typography.screenTitle, maxLines = 1)
                     if (counts != null) Text(counts, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
@@ -228,8 +229,7 @@ private fun SearchSuggestions(artists: List<LibraryArtist>, albums: List<Library
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp + LocalUnderBars.current)) {
         if (recent.isNotEmpty()) item(key = "recent", contentType = "recent") { RecentSearchChips(recent, again, clearRecent) }
         if (suggestions.isNotEmpty()) item(key = "label", contentType = "label") {
-            Text("From your library", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 4.dp))
+            SectionHeading("From your library")
         }
         items(suggestions, key = { it.fold({ a -> a.key }, { a -> a.key }) },
             contentType = { it.fold({ "artist" }, { "album" }) }) { suggestion ->
@@ -260,18 +260,24 @@ private fun SearchSuggestions(artists: List<LibraryArtist>, albums: List<Library
 
 @Composable
 private fun RecentSearchChips(recent: List<String>, again: (String) -> Unit, clear: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().animateContentSize(motionSpatial())) {
         Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Recent searches", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary,
+            Text("Recent searches", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium,
                 modifier = Modifier.weight(1f).semantics { heading() })
             TextButton(onClick = clear, modifier = Modifier.semantics { contentDescription = "Clear recent searches" }) { Text("Clear") }
         }
-        FlowRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
             recent.forEach { text ->
                 key(text) {
                     SuggestionChip(onClick = { again(text) }, label = { Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         icon = { MuonIcon("history", Modifier.size(SuggestionChipDefaults.IconSize)) },
-                        modifier = Modifier.semantics { contentDescription = "Search again for $text" })
+                        shape = CircleShape, border = null,
+                        colors = SuggestionChipDefaults.suggestionChipColors(containerColor = colors.secondaryContainer,
+                            labelColor = colors.onSecondaryContainer, iconContentColor = colors.onSecondaryContainer),
+                        // Without a height, each row keeps 48 dp for the finger and stands further from the next than the chips do.
+                        modifier = Modifier.height(40.dp).semantics { contentDescription = "Search again for $text" })
                 }
             }
         }

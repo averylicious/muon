@@ -37,8 +37,8 @@ import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -491,7 +491,8 @@ internal fun GroundArtLayer(art: GroundArt, modifier: Modifier = Modifier) {
                 if (motion.header > 0f) {
                     val top = (0.27f - 0.28f * folded) * motion.unit
                     val band = 0.29f * motion.unit
-                    translate(top = top) { drawRect(fade, size = Size(size.width, band), alpha = motion.header) }
+                    // A gradient fills the area it is drawn in, so the area is cut to the band.
+                    inset(0f, top, 0f, size.height - top - band) { drawRect(fade, alpha = motion.header) }
                     drawRect(ground, Offset(0f, top + band), Size(size.width, size.height - top - band), alpha = motion.header)
                 }
                 val lobes = artLobes(motion.seconds)
