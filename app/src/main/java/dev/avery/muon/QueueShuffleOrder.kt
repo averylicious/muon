@@ -17,7 +17,7 @@ import java.util.Random
  */
 @androidx.annotation.OptIn(UnstableApi::class)
 internal class QueueShuffleOrder private constructor(private val shuffled: IntArray, private val random: Random,
-    private val inserted: Insertion? = null) : ShuffleOrder {
+    private val inserted: Insertion? = null, private val waiting: List<Int>? = null) : ShuffleOrder {
     private class Insertion(val before: IntArray, val at: Int, val count: Int)
 
     private val placeInShuffle = IntArray(shuffled.size).also { place -> shuffled.forEachIndexed { at, index -> place[index] = at } }
@@ -34,7 +34,7 @@ internal class QueueShuffleOrder private constructor(private val shuffled: IntAr
     override fun getFirstIndex(): Int = if (shuffled.isEmpty()) C.INDEX_UNSET else shuffled.first()
 
     override fun cloneAndSet(insertionCount: Int, startIndex: Int): ShuffleOrder =
-        startingWith(insertionCount, startIndex, random)
+        if (waiting != null && waiting.size == insertionCount) restored(waiting) else startingWith(insertionCount, startIndex, random)
 
     override fun cloneAndInsert(insertionIndex: Int, insertionCount: Int): ShuffleOrder {
         if (shuffled.isEmpty()) return startingWith(insertionCount, C.INDEX_UNSET, random)
@@ -76,6 +76,9 @@ internal class QueueShuffleOrder private constructor(private val shuffled: IntAr
             require(order.toSet() == order.indices.toSet())
             return QueueShuffleOrder(order.toIntArray(), Random())
         }
+
+        /** For an empty player: the next queue set gets [order] instead of a fresh shuffle, if it is as long. */
+        fun waitingWith(order: List<Int>) = QueueShuffleOrder(IntArray(0), Random(), waiting = order)
 
         /** [startIndex] comes first; out of range leaves the shuffle unconstrained. */
         fun startingWith(length: Int, startIndex: Int, random: Random = Random()): QueueShuffleOrder {

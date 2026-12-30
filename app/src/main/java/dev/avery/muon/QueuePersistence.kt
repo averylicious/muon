@@ -5,6 +5,8 @@ import android.os.Bundle
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -23,7 +25,16 @@ internal data class PersistedQueue(
     val items: List<MediaItem>,
     val index: Int,
     val positionMs: Long,
+    /** Where each item comes in the shuffled order, with gaps where items were left out. Null while shuffle is off. */
+    val places: List<Int>? = null,
 )
+
+/** Sets the queue's own shuffled order aside for the [PersistedQueue.items] about to be set on this empty player. */
+@androidx.annotation.OptIn(UnstableApi::class)
+internal fun ExoPlayer.expectShuffled(queue: PersistedQueue) {
+    val places = queue.places ?: return
+    if (mediaItemCount == 0) setShuffleOrder(QueueShuffleOrder.waitingWith(queue.items.indices.sortedBy(places::get)))
+}
 
 internal data class QueueWindow(
     val start: Int,
@@ -46,7 +57,10 @@ internal fun capturePersistedQueue(player: Player): PersistedQueue? {
     val window = queueWindow(count, player.currentMediaItemIndex)
     if (window.count == 0) return null
     val windowed = List(window.count) { offset -> player.getMediaItemAt(window.start + offset) }
-    return PersistedQueue(windowed, window.index, player.currentPosition.coerceAtLeast(0L))
+    val order = if (player.shuffleModeEnabled) queueShuffledOrder(player) else emptyList()
+    val places = if (order.isEmpty()) null else IntArray(count).also { order.forEachIndexed { place, index -> it[index] = place } }
+        .slice(window.start until window.start + window.count)
+    return PersistedQueue(windowed, window.index, player.currentPosition.coerceAtLeast(0L), places)
 }
 
 /** Coalesces rapid queue snapshots on one worker so only the newest unsaved state hits disk. */
@@ -86,12 +100,14 @@ internal fun filterAdmittedQueue(queue: PersistedQueue, admitSaved: (Set<SavedRe
     val distinct = refs.filterNotNullTo(LinkedHashSet())
     val admitted = if (distinct.isEmpty()) emptySet() else admitSaved(distinct)
     val kept = ArrayList<MediaItem>(queue.items.size)
+    val keptAt = ArrayList<Int>(queue.items.size)
     var nextIndex = queue.index
     var droppedCurrent = false
     queue.items.forEachIndexed { i, item ->
         val keep = if (isSavedHandle(item.mediaId)) refs[i]?.let { it in admitted } == true else true
         if (keep) {
             kept += item
+            keptAt += i
         } else {
             if (i < queue.index) nextIndex--
             else if (i == queue.index) droppedCurrent = true
@@ -100,7 +116,7 @@ internal fun filterAdmittedQueue(queue: PersistedQueue, admitSaved: (Set<SavedRe
     if (kept.isEmpty()) return null
     val finalIndex = nextIndex.coerceIn(0, kept.lastIndex)
     val finalPos = if (droppedCurrent) 0L else queue.positionMs.coerceAtLeast(0L)
-    return PersistedQueue(kept, finalIndex, finalPos)
+    return PersistedQueue(kept, finalIndex, finalPos, queue.places?.slice(keptAt))
 }
 
 /**
@@ -143,9 +159,9 @@ internal class PersistedQueueStore(private val file: File) {
 
     private fun encode(queue: PersistedQueue): ByteArray? {
         val array = JSONArray()
-        for (item in queue.items) {
-            val uri = item.localConfiguration?.uri ?: continue
-            if (!isValidPersistedUri(item.mediaId, uri)) continue
+        queue.items.forEachIndexed { i, item ->
+            val uri = item.localConfiguration?.uri ?: return@forEachIndexed
+            if (!isValidPersistedUri(item.mediaId, uri)) return@forEachIndexed
             val meta = item.mediaMetadata
             val extras = meta.extras
             val obj = JSONObject()
@@ -158,6 +174,7 @@ internal class PersistedQueueStore(private val file: File) {
             meta.durationMs?.takeIf { it > 0 }?.let { obj.put("durationMs", it) }
             meta.artworkUri?.toString()?.let { obj.put("artworkUri", it) }
             queueOccurrenceKey(item)?.let { obj.put("occ", it) }
+            queue.places?.let { obj.put("place", it[i]) }
             extras?.getByteArray(SONG_EXTRA)?.let {
                 obj.put("song", Base64.getEncoder().encodeToString(it))
             }
@@ -182,6 +199,7 @@ internal class PersistedQueueStore(private val file: File) {
         val limit = minOf(array.length(), MAX_PERSISTED_QUEUE_ITEMS)
         val items = ArrayList<MediaItem>(limit)
         val seenKeys = HashSet<String>(limit)
+        val places = ArrayList<Int>(limit)
         for (i in 0 until limit) {
             val obj = array.optJSONObject(i) ?: continue
             val id = obj.optString("id", "").takeIf { it.isNotEmpty() } ?: continue
@@ -216,11 +234,12 @@ internal class PersistedQueueStore(private val file: File) {
             val keyed = queueOccurrenceWithKey(rawItem, storedKey)
             queueOccurrenceKey(keyed)?.let(seenKeys::add)
             items += keyed
+            if (obj.has("place")) places += obj.optInt("place")
         }
         if (items.isEmpty()) return null
         val index = root.optInt("index", 0).coerceIn(0, items.lastIndex)
         val positionMs = root.optLong("positionMs", 0L).coerceAtLeast(0L)
-        return PersistedQueue(items, index, positionMs)
+        return PersistedQueue(items, index, positionMs, places.takeIf { it.size == items.size })
     }
 
     private companion object {

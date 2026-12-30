@@ -122,6 +122,22 @@ class QueuePersistenceTest {
         assertNull(filterAdmittedQueue(PersistedQueue(listOf(gone), index = 0, positionMs = 0L)) { emptySet() })
     }
 
+    @Test fun shuffledPlacesAreSavedAndOutliveADroppedCopy() {
+        val store = PersistedQueueStore(File(folder.root, "playback-queue.json"))
+        val endpoint = ServerEndpoint.parse("http://192.168.1.10:7814")
+        val live = (1L..3L).map { TauonTrack(it, "Live $it", "A", "Al", 1000L, true, false).mediaItem(endpoint) }
+        val goneRef = requireNotNull(SavedRef.download(SavedShelf.Phone, "saved/gone", "saved/gone"))
+        val gone = MediaItem.Builder().setMediaId(goneRef.handle).setUri(goneRef.handle).build().let(::queueOccurrence)
+
+        store.write(PersistedQueue(listOf(live[0], gone, live[1], live[2]), index = 2, positionMs = 0L, places = listOf(3, 0, 1, 2)))
+        val stored = requireNotNull(store.read())
+        assertEquals(listOf(3, 0, 1, 2), stored.places)
+        assertEquals(listOf(3, 1, 2), requireNotNull(filterAdmittedQueue(stored) { emptySet() }).places)
+
+        store.write(PersistedQueue(live, index = 0, positionMs = 0L))
+        assertNull(requireNotNull(store.read()).places)
+    }
+
     @Test fun miniPlayerExitAnimationIsDisabledWhenControllerReconnectsEmpty() {
         assertTrue(miniPlayerExitAnimated(snapHideOnReconnect = false))
         assertFalse(miniPlayerExitAnimated(snapHideOnReconnect = true))

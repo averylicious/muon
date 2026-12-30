@@ -194,7 +194,13 @@ internal class PlaybackSessionCallback(
                     if (filtered == null) {
                         future.setException(UnsupportedOperationException("No persisted queue to resume"))
                     } else {
-                        future.set(MediaSession.MediaItemsWithStartPosition(filtered.items, filtered.index, filtered.positionMs))
+                        val resumed = MediaSession.MediaItemsWithStartPosition(filtered.items, filtered.index, filtered.positionMs)
+                        // Media3 sets the items itself once it has them, so the order must be waiting by then.
+                        if (shufflePlayer == null || !isForPlayback) future.set(resumed)
+                        else Handler(shufflePlayer.applicationLooper).post {
+                            shufflePlayer.expectShuffled(filtered)
+                            future.set(resumed)
+                        }
                     }
                 } catch (e: Exception) {
                     future.setException(e)
