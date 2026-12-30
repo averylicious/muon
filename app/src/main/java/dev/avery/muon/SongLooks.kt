@@ -8,6 +8,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -133,7 +134,23 @@ private data class CookieCover(private val top: Dp, private val bottom: Dp, priv
 /** A song of a joined list in one of the lab's looks. [modifier] carries what a screen reader hears. */
 @Composable
 internal fun LabTrackRow(t: TauonTrack, endpoint: ServerEndpoint?, look: SongLook, current: Boolean, playing: Boolean, ready: Boolean,
-    place: GroupPlace, beside: Int, modifier: Modifier, subtitle: String, actions: (() -> Unit)?, play: () -> Unit) {
+    place: GroupPlace, beside: Int, modifier: Modifier, subtitle: String, actions: (() -> Unit)?, play: () -> Unit) =
+    SongRowFrame(t.title.ifBlank { "Untitled" }, t.artist, look, current, playing, t.playable && ready, place, beside, modifier, actions, play,
+        cover = { Artwork(endpoint?.url("/api1/pic/medium/${t.id}"), Modifier.fillMaxSize(), t.coverSeed()) }) { soft ->
+        Text(subtitle, color = soft, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).padding(end = 12.dp))
+        SongLength(t.durationMs, soft)
+    }
+
+@Composable
+internal fun SongLength(durationMs: Long, ink: Color) = Text(formatTime(durationMs), color = ink,
+    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"), maxLines = 1, softWrap = false)
+
+/** The row of a song, of Tauon's or kept on the phone. [line] stands under the title, and [beforeMenu] beside both. */
+@Composable
+internal fun SongRowFrame(title: String, artist: String, look: SongLook, current: Boolean, playing: Boolean, enabled: Boolean,
+    place: GroupPlace, beside: Int, modifier: Modifier, actions: (() -> Unit)?, play: () -> Unit,
+    cover: @Composable () -> Unit, beforeMenu: @Composable () -> Unit = {}, line: @Composable RowScope.(soft: Color) -> Unit) {
     val colors = MaterialTheme.colorScheme
     val frame = remember(look) { songFrame(look) }
     val at = songShare(current)
@@ -153,7 +170,7 @@ internal fun LabTrackRow(t: TauonTrack, endpoint: ServerEndpoint?, look: SongLoo
             top = (if (place.startsGroup) 0.dp else frame.above * at).coerceAtLeast(0.dp), bottom = (frame.below * at).coerceAtLeast(0.dp))
         .heightIn(min = height).clip(shape)
         .background(if (frame.grounded) lerp(colors.surfaceContainerLow, colors.secondaryContainer, share) else Color.Transparent)
-        .combinedClickable(enabled = t.playable && ready, onLongClick = actions, onClick = play),
+        .combinedClickable(enabled = enabled, onLongClick = actions, onClick = play),
         verticalAlignment = Alignment.CenterVertically) {
         val coverShape = when (look) {
             SongLook.Room -> CoverMorph(share)
@@ -175,22 +192,18 @@ internal fun LabTrackRow(t: TauonTrack, endpoint: ServerEndpoint?, look: SongLoo
             this.shape = coverShape
             clip = true
         }, contentAlignment = Alignment.Center) {
-            Artwork(endpoint?.url("/api1/pic/medium/${t.id}"), Modifier.fillMaxSize(), t.coverSeed())
+            cover()
             if (share > 0f) Box(Modifier.fillMaxSize().graphicsLayer { alpha = share }.background(Color.Black.copy(alpha = 0.42f)),
                 contentAlignment = Alignment.Center) { NowPlayingBars(playing, color = Color.White) }
         }
         // The shift is padding on the other side as well, so the length stays clear of the menu button.
         val shift = (frame.textShift * at).coerceAtLeast(0.dp)
         Column(Modifier.weight(1f).padding(start = 15.dp + shift, end = if (actions == null) 16.dp else 0.dp, top = 8.dp, bottom = 8.dp)) {
-            Text(t.title.ifBlank { "Untitled" }, color = ink, fontSize = 18.sp, lineHeight = 24.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            Text(title, color = ink, fontSize = 18.sp, lineHeight = 24.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 fontWeight = if (current) FontWeight.Bold else FontWeight.SemiBold)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(subtitle, color = soft, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f).padding(end = 12.dp))
-                Text(formatTime(t.durationMs), color = soft, style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                    maxLines = 1, softWrap = false)
-            }
+            Row(verticalAlignment = Alignment.CenterVertically) { line(soft) }
         }
-        actions?.let { SongMenuButton(t.title, t.artist, soft, it) }
+        beforeMenu()
+        actions?.let { SongMenuButton(title, artist, soft, it) }
     }
 }

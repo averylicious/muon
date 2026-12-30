@@ -28,8 +28,8 @@ internal val LIQUID_SHINE = 0f..1f
  * how much of the bar's own colour lies over the glass, and [shine] the light on its rim.
  */
 data class LiquidGlass(val bendDp: Float, val blurDp: Float, val tint: Float, val shine: Float) {
-    fun bounded() = LiquidGlass(bendDp.within(LIQUID_BEND_DP, Clear.bendDp), blurDp.within(LIQUID_BLUR_DP, Clear.blurDp),
-        tint.within(LIQUID_TINT, Clear.tint), shine.within(LIQUID_SHINE, Clear.shine))
+    fun bounded() = LiquidGlass(bendDp.within(LIQUID_BEND_DP, Soft.bendDp), blurDp.within(LIQUID_BLUR_DP, Soft.blurDp),
+        tint.within(LIQUID_TINT, Soft.tint), shine.within(LIQUID_SHINE, Soft.shine))
 
     companion object {
         val Clear = LiquidGlass(bendDp = 34f, blurDp = 1f, tint = 0.14f, shine = 0.9f)
@@ -40,9 +40,9 @@ data class LiquidGlass(val bendDp: Float, val blurDp: Float, val tint: Float, va
 
 private fun Float.within(range: ClosedFloatingPointRange<Float>, otherwise: Float) = if (isNaN()) otherwise else coerceIn(range)
 
-internal fun SharedPreferences.liquidGlass(): LiquidGlass = LiquidGlass(getFloat("liquid_bend", LiquidGlass.Clear.bendDp),
-    getFloat("liquid_blur", LiquidGlass.Clear.blurDp), getFloat("liquid_tint", LiquidGlass.Clear.tint),
-    getFloat("liquid_shine", LiquidGlass.Clear.shine)).bounded()
+internal fun SharedPreferences.liquidGlass(): LiquidGlass = LiquidGlass(getFloat("liquid_bend", LiquidGlass.Soft.bendDp),
+    getFloat("liquid_blur", LiquidGlass.Soft.blurDp), getFloat("liquid_tint", LiquidGlass.Soft.tint),
+    getFloat("liquid_shine", LiquidGlass.Soft.shine)).bounded()
 
 internal fun SharedPreferences.saveLiquidGlass(glass: LiquidGlass) = edit().putFloat("liquid_bend", glass.bendDp)
     .putFloat("liquid_blur", glass.blurDp).putFloat("liquid_tint", glass.tint).putFloat("liquid_shine", glass.shine).apply()

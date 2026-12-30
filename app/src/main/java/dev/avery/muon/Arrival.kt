@@ -12,6 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
@@ -32,14 +33,16 @@ private val ArrivalEasing = CubicBezierEasing(0.2f, 1.1f, 0.3f, 1f)
 internal fun arrived(millis: Float, row: Int): Float =
     ArrivalEasing.transform(((millis - row.coerceIn(0, ARRIVAL_ROWS) * ARRIVAL_STAGGER_MILLIS) / ARRIVAL_ROW_MILLIS).coerceIn(0f, 1f))
 
-/** Rows coming in after the Library shows another view or order. */
+/** Rows coming in after the Library shows another view or order, or with its page from the end [from]. */
 @Stable
-internal class Arrival(private var view: LibraryView, private var order: Any?) {
+internal class Arrival(private var view: LibraryView, private var order: Any?, from: Float? = null) {
     /** Milliseconds since the change; at rest from [ARRIVAL_MILLIS] on. */
-    var millis by mutableFloatStateOf(ARRIVAL_MILLIS)
+    var millis by mutableFloatStateOf(if (from == null) ARRIVAL_MILLIS else -SWAP_ROWS_WAIT_MILLIS)
         private set
+    /** Read without being told of a change: for a row's first composition. */
+    val resting: Boolean get() = Snapshot.withoutReadObservation { millis >= ARRIVAL_MILLIS }
     /** The end the rows come in from, 1 or -1, as the views were moved along; 0 is from below. */
-    var side = 0f
+    var side = from ?: 0f
         private set
 
     /** Called while composing the change, so the new rows are never drawn in place before they come in. */
@@ -52,18 +55,21 @@ internal class Arrival(private var view: LibraryView, private var order: Any?) {
     }
 
     suspend fun play() {
-        if (millis < ARRIVAL_MILLIS) animate(0f, ARRIVAL_MILLIS, animationSpec = tween(ARRIVAL_MILLIS.toInt(), easing = LinearEasing)) { now, _ -> millis = now }
+        val from = millis
+        if (from < ARRIVAL_MILLIS) animate(from, ARRIVAL_MILLIS, animationSpec = tween((ARRIVAL_MILLIS - from).toInt(), easing = LinearEasing)) { now, _ -> millis = now }
     }
 }
 
 /** Null outside the Library's own lists, whose rows then stay put. */
 internal val LocalArrival = staticCompositionLocalOf<Arrival?> { null }
 
+/** The rows wait, unseen, until the list is [ready]. */
 @Composable
-internal fun rememberArrival(view: LibraryView, order: Any?): Arrival {
-    val arrival = remember { Arrival(view, order) }
+internal fun rememberArrival(view: LibraryView, order: Any?, ready: Boolean = true): Arrival {
+    val swap = LocalLibrarySwap.current
+    val arrival = remember { Arrival(view, order, swap?.takeIf { it.entering }?.side) }
     arrival.show(view, order)
-    LaunchedEffect(view, order) { arrival.play() }
+    LaunchedEffect(view, order, ready) { if (ready) arrival.play() }
     return arrival
 }
 

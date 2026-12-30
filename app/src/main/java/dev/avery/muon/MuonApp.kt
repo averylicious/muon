@@ -459,6 +459,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
             val barTint = if (seeThrough) barTint(surface, appearance.liquid) else 1f
             var connectGone by remember { mutableStateOf(connected) }
             LaunchedEffect(connected) { if (connected) delay(CONNECT_LEAVES_MS); connectGone = connected }
+            if (connectGone && !savedOnly) PrepareOfflineSongs(savedLibrary, library, savedPlaces)
             // A computer that is on without Tauon refuses at once, which would make Retry look like it did nothing.
             var asks by remember { mutableIntStateOf(0) }
             var askedJustNow by remember { mutableStateOf(false) }
@@ -470,7 +471,9 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
             }
             val asking = model.busy || askedJustNow
             val askTauon = { asks++; model.connect() }
-            val savedSwitch = SavedSwitch(savedChosen) { savedChosen = !savedChosen; savedFrom = null }
+            val savedSwitchWidth = remember { SwitchWidth() }
+            // Each page keeps its own while it leaves, so its button still says what it did.
+            val savedSwitch = { on: Boolean -> SavedSwitch(on, savedSwitchWidth) { savedChosen = !on; savedFrom = null } }
             val libraryFold = remember(savedOnly) { { (if (savedOnly) savedPlaces.bar else libraryBar).collapsedFraction } }
             val searchFold = remember { { searchBar.collapsedFraction } }
             val onSearchTop = tab == Tab.Search && searchInBar && !searchOpen
@@ -615,13 +618,15 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                         WindowInsets.systemBars.only(WindowInsetsSides.End + WindowInsetsSides.Bottom)) else Modifier
                     val tabsColor = colors.surfaceContainer.copy(alpha = barTint)
                     val barKeyboard = LocalSoftwareKeyboardController.current
+                    val behindTabs = with(navDensity) { if (floating) look.gapDp.dp.roundToPx() else 0 }
                     val miniBar: @Composable () -> Unit = {
                         // Sideways, the player is a panel beside the list instead. Kept while the player is open, which
                         // grows out of it and shrinks back into it (PlayerMorph).
                         AnimatedVisibility(visible = miniShown && !(rail && connected),
-                            enter = if (barsLent) EnterTransition.None else slideInVertically(motionSpatial()) { it } + fadeIn(motionShort()),
+                            enter = if (barsLent) EnterTransition.None else slideInVertically(motionSpatial()) { it + behindTabs } + fadeIn(motionShort()),
                             exit = if (barsLent) ExitTransition.None else if (miniPlayerExitAnimated(playback.snapHideMiniPlayer))
-                                slideOutVertically(motionSpatial()) { it } + fadeOut(motionShort())
+                                // Glass doesn't fade, so floating it is away as soon as what is on it has.
+                                slideOutVertically(if (floating) motionShort() else motionSpatial()) { it + behindTabs } + fadeOut(motionShort())
                             else ExitTransition.None) {
                             // In the song cover's colours, as Now Playing is, so the player grows out of a
                             // mini player already wearing them; the navigation bar keeps the library's.
@@ -836,10 +841,12 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                         }
                                     }
                                 }
+                                // Every part of the pages has its own motion ([LibrarySwap]).
                                 Tab.Library -> AnimatedContent(savedOnly, Modifier.fillMaxSize(), label = "saved only",
-                                    transitionSpec = { fadeIn(motionMedium()) togetherWith fadeOut(motionShort()) using null }) { saved -> if (saved) {
+                                    transitionSpec = { EnterTransition.None togetherWith ExitTransition.None using null }) { saved -> CompositionLocalProvider(LocalLibrarySwap provides rememberLibrarySwap(this, offline = saved)) {
+                                Box(Modifier.fillMaxSize().leaving(transition.targetState != EnterExitState.Visible)) { if (saved) {
                                     OfflineLibrary(savedLibrary, library, savedPlaces, art, titled = !rail,
-                                        offlineNote.takeIf { model.offline }, savedSwitch.takeIf { !model.offline }, song.item?.mediaId, listPlaying, player != null, savedCardUnavailable,
+                                        offlineNote.takeIf { model.offline }, savedSwitch(true).takeIf { !model.offline }, song.item?.mediaId, listPlaying, player != null, savedCardUnavailable,
                                         savedActions, model::refreshSaved, if (model.offline) askTauon else model::refreshSaved, offlineGroup, { if (it == null) closePage() else offlineGroup = it },
                                         backEnabled = target == BackTarget.Playlist && !sheet.previewing, rise = menuRise, fromSearch = openedFromSearch)
                                 } else {
@@ -933,7 +940,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                         // In flight the leaving page takes touches only where it still shows, so the page beneath can be used
                                         // around it, though not before it is let go of.
                                         val untouchable = leaving || flight.isUnder(shown) && !flight.landsOn(shown)
-                                        Box(Modifier.fillMaxSize().leaving(leaving && !flight.active)
+                                        Box((if (shown == LibraryPage.Top) Modifier else Modifier.swapPage()).fillMaxSize().leaving(leaving && !flight.active)
                                             .then(if (peek.active) Modifier.peekPage(peek, shown, entering, direction) else Modifier).flightPage(flight, flying)
                                             .leaving(flight.active && untouchable).padding(top = above)) {
                                             when (shown) {
@@ -992,7 +999,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                                 }
                                                 LibraryPage.Top ->
                                                     LibraryTop(all.size, library.view, library::choose,
-                                                        model.busy, { model.connect() }, libraryBar, titled = !rail, art = art, saved = savedSwitch, order = when (library.view) {
+                                                        model.busy, { model.connect() }, libraryBar, titled = !rail, art = art, saved = savedSwitch(false), order = when (library.view) {
                                                             LibraryView.Songs -> library.songOrder
                                                             LibraryView.Albums -> library.albumOrder to library.albumKind
                                                             LibraryView.Artists -> library.artistOrder
@@ -1080,7 +1087,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                     }
                                     Box(Modifier.fillMaxSize().reachingUp(above).onPlaced { flight.root = it }) { FlyingCard(flight) }
                                     }
-                                } }
+                                } } } }
                                 Tab.Search -> if (savedOnly) OfflineSearch(savedLibrary, query, { query = it }, searchOpen, { searchOpen = it }, recentSearches,
                                     searchInBar, searchBar, art, song.item?.mediaId, listPlaying, player != null, savedCardUnavailable, savedActions, offlineNote.takeIf { model.offline }, menuRise) { openFromOtherTab { offlineGroup = it } }
                                 else {

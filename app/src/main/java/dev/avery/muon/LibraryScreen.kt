@@ -2,13 +2,13 @@ package dev.avery.muon
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
@@ -51,8 +52,10 @@ import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
 import java.time.Duration
 import java.time.LocalTime
 import java.time.temporal.ChronoUnit
@@ -77,7 +80,7 @@ private fun LibraryHeader(subtitle: String?, expandedHeight: Float?, titled: Boo
         // Beside a rail, whose selected Library already names the screen, a bar saying so again
         // would spend a short window's height on nothing: the chips start at the top instead.
         if (!titled) return
-        TopAppBar(title = { Text("Library", style = MaterialTheme.typography.barTitle) },
+        TopAppBar(title = { Text("Library", Modifier.swapShared(), style = MaterialTheme.typography.barTitle) },
             actions = { if (saved != null) SavedToggle(saved) },
             colors = colors, windowInsets = insets)
     } else {
@@ -92,7 +95,10 @@ private fun LibraryHeader(subtitle: String?, expandedHeight: Float?, titled: Boo
 }
 
 /** Whether the Library shows saved songs only, and the way to the other. */
-internal class SavedSwitch(val on: Boolean, val flip: () -> Unit)
+internal class SavedSwitch(val on: Boolean, val width: SwitchWidth, val flip: () -> Unit)
+
+/** The button's width on the page last shown, which the other page's starts from. Plain, as it is only read while laying out. */
+internal class SwitchWidth { var px = 0 }
 
 internal const val ADD_MUSIC = "Add music in Tauon, then pull down to refresh"
 
@@ -103,35 +109,51 @@ private const val SAVED_SWITCH_LABEL = "Offline songs only"
 @Composable
 private fun SavedToggle(saved: SavedSwitch) {
     val colors = MaterialTheme.colorScheme
-    OutlinedIconToggleButton(checked = saved.on, onCheckedChange = { saved.flip() }, shapes = IconButtonDefaults.toggleableShapes(),
-        colors = IconButtonDefaults.outlinedIconToggleButtonColors(contentColor = colors.onSurface,
+    FilledTonalIconToggleButton(checked = saved.on, onCheckedChange = { saved.flip() }, shapes = IconButtonDefaults.toggleableShapes(),
+        colors = IconButtonDefaults.filledTonalIconToggleButtonColors(containerColor = colors.secondaryContainer, contentColor = colors.onSecondaryContainer,
             checkedContainerColor = colors.primary, checkedContentColor = colors.onPrimary),
-        border = if (saved.on) null else BorderStroke(2.dp, colors.onSurface),
-        modifier = Modifier.semantics { contentDescription = SAVED_SWITCH_LABEL }) {
+        modifier = Modifier.swapShared().size(SideButton).semantics { contentDescription = SAVED_SWITCH_LABEL }) {
         MuonIcon(if (saved.on) "check" else "download", Modifier.size(20.dp))
     }
 }
 
 // Under the greeting: where the music comes from, and a tap for the other. The words below it leave no room for Material's
 // 48 dp around a button, which a touch still gets.
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun SavedLine(saved: SavedSwitch, subtitle: String?) {
     val haptics = LocalHapticFeedback.current
+    val swap = LocalLibrarySwap.current
+    val from = remember { if (swap?.entering == true) saved.width.px else 0 }
+    val grown = remember { Animatable(if (from > 0) 0f else 1f) }
+    val widening by remember { derivedStateOf { grown.value != 1f } }
+    LaunchedEffect(grown) { grown.animateTo(1f, motionSpatial()) }
     CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
         FilledTonalButton(onClick = {
             haptics.performHapticFeedback(if (saved.on) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn)
             saved.flip()
-        }, contentPadding = PaddingValues(start = 12.dp, end = 10.dp), modifier = Modifier.padding(top = 4.dp).heightIn(min = 34.dp).semantics {
+        }, shapes = ButtonDefaults.shapes(), contentPadding = PaddingValues(start = 12.dp, end = 10.dp), modifier = Modifier.swapShared().padding(top = 4.dp).heightIn(min = 34.dp).growing(from, saved.width) { grown.value }.semantics {
             contentDescription = SAVED_SWITCH_LABEL
             role = Role.Switch
             toggleableState = ToggleableState(saved.on)
         }) {
-            MuonIcon(if (saved.on) "download" else "desktop", Modifier.size(18.dp))
-            Text(if (saved.on) subtitle.orEmpty() else "From Tauon", maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(start = 7.dp, end = 5.dp).weight(1f, fill = false))
+            MuonIcon(if (saved.on) "download" else "desktop", Modifier.swapWords().size(18.dp))
+            Text(if (saved.on) subtitle.orEmpty() else "From Tauon", maxLines = 1, softWrap = false, overflow = if (widening) TextOverflow.Clip else TextOverflow.Ellipsis,
+                modifier = Modifier.swapWords().padding(start = 7.dp, end = 5.dp).weight(1f, fill = false))
             MuonIcon("swap", Modifier.size(16.dp))
         }
     }
+}
+
+// From the width the button had on the page before to its own, as [share] goes to 1.
+private fun Modifier.growing(from: Int, last: SwitchWidth, share: () -> Float): Modifier = layout { measurable, constraints ->
+    val now = share()
+    val placeable = measurable.measure(if (now == 1f) constraints else {
+        val width = lerp(from, measurable.maxIntrinsicWidth(constraints.maxHeight), now).coerceIn(0, constraints.maxWidth)
+        constraints.copy(minWidth = width, maxWidth = width)
+    })
+    if (now == 1f) last.px = placeable.width
+    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
 }
 
 /** Bold, because regular weight reads wrong on a two-line greeting. */
@@ -139,11 +161,11 @@ private fun SavedLine(saved: SavedSwitch, subtitle: String?) {
 private fun Greeting(subtitle: String?, offline: Boolean, saved: SavedSwitch?) {
     val collapsed = inCollapsedBarSlot()
     if (collapsed) {
-        Text("Library", style = MaterialTheme.typography.barTitle,
+        Text("Library", Modifier.swapShared(), style = MaterialTheme.typography.barTitle,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
     } else Column(Modifier.padding(bottom = if (subtitle == null && saved == null) 10.dp else 0.dp)) {
         val hour by rememberHourOfDay()
-        AnimatedContent(greetingFor(hour, offline), transitionSpec = {
+        AnimatedContent(greetingFor(hour, offline), Modifier.swapLine(), transitionSpec = {
             (fadeIn(motionMedium()) + slideInVertically(motionSpatial()) { it / 3 })
                 .togetherWith(fadeOut(motionShort()) + slideOutVertically(motionSpatial()) { -it / 3 })
         }, label = "greeting") { greeting ->
@@ -152,7 +174,7 @@ private fun Greeting(subtitle: String?, offline: Boolean, saved: SavedSwitch?) {
         }
         // The count is left to each view's own bar.
         if (saved != null) SavedLine(saved, subtitle)
-        else if (subtitle != null) Text(subtitle,
+        else if (subtitle != null) Text(subtitle, Modifier.swapLine(),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -195,18 +217,18 @@ private fun rememberHourOfDay(): State<Int> = produceState(LocalTime.now().hour)
 internal fun LibraryTop(tracks: Int, view: LibraryView, choose: (LibraryView) -> Unit,
     refreshing: Boolean, refresh: () -> Unit, bar: TopAppBarState = rememberTopAppBarState(),
     titled: Boolean = true, subtitle: String? = null, offline: Boolean = false, art: GroundArt? = null, order: Any? = null,
-    views: List<LibraryView> = LibraryView.entries, saved: SavedSwitch? = null, content: @Composable BoxScope.() -> Unit) {
+    views: List<LibraryView> = LibraryView.entries, saved: SavedSwitch? = null, ready: Boolean = true, content: @Composable BoxScope.() -> Unit) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val expanded = libraryHeaderHeight(maxHeight.value, LocalDensity.current.fontScale)
         SideEffect { art?.headerFits = expanded != null }
         val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(bar)
-        val arrival = rememberArrival(view, order)
+        val arrival = rememberArrival(view, order, ready)
         Column(Modifier.fillMaxSize()) {
             LibraryHeader(subtitle.takeIf { tracks > 0 || saved != null }, expanded, titled, offline, scrollBehavior, saved)
             // Beside a rail a short window has neither greeting nor bar to hold the switch.
             LibraryViews(view, choose, views, saved.takeIf { expanded == null && !titled })
             LibraryPane(refreshing, refresh) {
-                Box(Modifier.fillMaxSize().then(
+                Box(Modifier.fillMaxSize().swapLeavingList().then(
                     if (expanded != null) Modifier.nestedScroll(scrollBehavior.nestedScrollConnection)
                     else Modifier)) {
                     CompositionLocalProvider(LocalArrival provides arrival) { content() }
@@ -244,7 +266,8 @@ private fun LibraryViews(view: LibraryView, choose: (LibraryView) -> Unit, views
         LibraryWords(view, views, choose, Modifier.weight(1f))
         if (saved != null) {
             SavedToggle(saved)
-            Spacer(Modifier.width(16.dp))
+            // Over the shuffle button below it ([SortBar]).
+            Spacer(Modifier.width(12.dp))
         }
     }
 }
@@ -259,27 +282,33 @@ internal fun <T> SortBar(count: String?, options: List<T>, current: T, label: (T
     // [inset]: room the container already leaves, as the album grid's padding does.
     Row(Modifier.fillMaxWidth().padding(start = (if (filter != null) 12.dp else 18.dp) - inset, end = (12.dp - inset).coerceAtLeast(0.dp), bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        if (filter != null) filter(Modifier.weight(1f))
+        if (filter != null) filter(Modifier.weight(1f).swapOwn())
         else if (count != null) Text(count, style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).swapOwn())
         else Spacer(Modifier.weight(1f))
-        if (short != null) OrderToggle(options, current, label, short, choose)
-        else OrderButton(options, current, label, choose = choose)
-        if (beside != null) { Spacer(Modifier.width(8.dp)); beside() }
+        Row(Modifier.swapShared(), verticalAlignment = Alignment.CenterVertically) {
+            if (short != null) OrderToggle(options, current, label, short, choose)
+            else OrderButton(options, current, label, choose = choose)
+            if (beside != null) { Spacer(Modifier.width(8.dp)); beside() }
+        }
     }
 }
 
+private val SideButton = DpSize(44.dp, 40.dp)
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun ShuffleAllButton(enabled: Boolean, shuffle: () -> Unit) =
-    FilledIconButton(onClick = shuffle, enabled = enabled, modifier = Modifier.size(width = 44.dp, height = 40.dp)
+    FilledIconButton(onClick = shuffle, enabled = enabled, shapes = IconButtonDefaults.shapes(), modifier = Modifier.size(SideButton)
         .semantics { contentDescription = "Shuffle all" }) { MuonIcon("shuffle", Modifier.size(20.dp)) }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun <T> OrderToggle(options: List<T>, current: T, label: (T) -> String, short: (T) -> String, choose: (T) -> Unit) {
     val at = options.indexOf(current)
     val next = options[(at + 1) % options.size]
-    FilledTonalButton(onClick = { choose(next) }, contentPadding = PaddingValues(start = 12.dp, end = 16.dp),
+    FilledTonalButton(onClick = { choose(next) }, shapes = ButtonDefaults.shapes(), contentPadding = PaddingValues(start = 12.dp, end = 16.dp),
         modifier = Modifier.semantics {
             contentDescription = "Sort: ${label(current)}"
             onClick("Sort by ${label(next)}", null)
