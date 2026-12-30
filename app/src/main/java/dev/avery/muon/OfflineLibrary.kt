@@ -28,6 +28,7 @@ import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import java.util.Locale
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -57,6 +58,18 @@ private fun <T> workedOut(kept: MutableState<Worked<T>?>, vararg from: Any?, wor
         if (kept.value?.madeFrom(these) != true) kept.value = Worked(these, withContext(Dispatchers.Default) { val job = currentCoroutineContext(); work { job.ensureActive() } })
     }
     return kept.value?.takeIf { it !== outdated }?.value
+}
+
+@Composable
+private fun listedSongs(places: OfflinePlaces, items: List<SavedEntry>, only: SavedFilter?, settings: LibrarySettings, locale: Locale): SavedShown? =
+    workedOut(places.listed, items, only, settings.songOrder, locale) { checkpoint ->
+        SavedShown(items, only, filterAndSortSaved(items, only, settings.songOrder, libraryCollator(locale), checkpoint))
+    }
+
+/** Has the songs in order before [OfflineLibrary] opens, which on a slow phone would otherwise stand still halfway into the switch. */
+@Composable
+internal fun PrepareOfflineSongs(library: SavedLibraryState, settings: LibrarySettings, places: OfflinePlaces) {
+    listedSongs(places, (library as? SavedLibraryState.Ready)?.items.orEmpty(), only = null, settings, LocalLocale.current.platformLocale)
 }
 
 @Composable
@@ -103,9 +116,7 @@ internal fun OfflineLibrary(library: SavedLibraryState, settings: LibrarySetting
     val locale = LocalLocale.current.platformLocale
     // Hoisted above the view switch so Songs, Albums and Artists survive switching without an empty frame.
     var only by rememberSaveable { mutableStateOf<SavedFilter?>(null) }
-    val listed = workedOut(places.listed, items, only, settings.songOrder, locale) { checkpoint ->
-        SavedShown(items, only, filterAndSortSaved(items, only, settings.songOrder, libraryCollator(locale), checkpoint))
-    }
+    val listed = listedSongs(places, items, only, settings, locale)
     val catalog = workedOut(places.catalog, items) { savedCatalog(items, it) }
     val albums = workedOut(places.albumGroups, catalog, settings.albumOrder, locale) { checkpoint -> catalog?.let { sortSavedAlbums(it, settings.albumOrder, libraryCollator(locale), checkpoint) } }
     val artists = workedOut(places.artistGroups, catalog, settings.artistOrder, locale) { checkpoint -> catalog?.let { sortSavedArtists(it, settings.artistOrder, libraryCollator(locale), checkpoint) } }

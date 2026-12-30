@@ -459,6 +459,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
             val barTint = if (seeThrough) barTint(surface, appearance.liquid) else 1f
             var connectGone by remember { mutableStateOf(connected) }
             LaunchedEffect(connected) { if (connected) delay(CONNECT_LEAVES_MS); connectGone = connected }
+            if (connectGone && !savedOnly) PrepareOfflineSongs(savedLibrary, library, savedPlaces)
             // A computer that is on without Tauon refuses at once, which would make Retry look like it did nothing.
             var asks by remember { mutableIntStateOf(0) }
             var askedJustNow by remember { mutableStateOf(false) }
