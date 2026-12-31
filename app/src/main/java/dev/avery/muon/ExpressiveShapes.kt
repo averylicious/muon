@@ -57,9 +57,9 @@ internal class MorphShape(private val morph: Morph, private val progress: () -> 
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun playButtonShape(playing: Boolean, press: InteractionSource): Shape {
+internal fun playButtonShape(playing: Boolean, press: InteractionSource? = null): Shape {
     val morph = remember { Morph(MaterialShapes.Cookie9Sided, MaterialShapes.Square) }
-    val held by press.collectIsPressedAsState()
+    val held = press?.collectIsPressedAsState()?.value == true
     val rest = if (playing) 1f else 0f
     // The spring overshoots, and Morph accepts progress a little outside 0 to 1. Read in
     // createOutline (draw/layer phase) so the 60-frame morph never recomposes its caller.
