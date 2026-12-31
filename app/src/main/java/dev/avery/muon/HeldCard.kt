@@ -57,7 +57,9 @@ internal fun heldCard(places: HoldPlaces, held: Float, closed: Float, side: Int,
     val h = maxOf(lerp(places.root.height, height, (held * HELD_HEIGHT_LEAD).coerceAtMost(1f)),
         heldTitles.y + places.titles.height * shown + below)
     val x = places.root.width / 2f + side * 18f * dp * held
-    val y = places.root.height / 2f + (24f * dp + drift.coerceIn(-160f * dp, 160f * dp) * 0.4f) * held
+    // A phone held sideways leaves little height to follow the finger in.
+    val free = ((places.root.height - h) / 2f - 8f * dp * held).coerceAtLeast(0f)
+    val y = places.root.height / 2f + ((24f * dp + drift.coerceIn(-160f * dp, 160f * dp) * 0.4f) * held).coerceIn(-free, free)
     val card = Rect(x - w / 2f, y - h / 2f, x + w / 2f, y + h / 2f)
     val panel = lerp(card, places.home, closed)
     val cover = lerp(heldCover, places.homeCover.translate(-places.home.topLeft), closed)
@@ -70,6 +72,8 @@ internal fun heldCard(places: HoldPlaces, held: Float, closed: Float, side: Int,
         cover.translate(panel.topLeft), if (places.cover == null) maxOf(arriving, closed) else 1f,
         titles + panel.topLeft, shown, leaving * if (places.titlesAt == null) arriving else 1f,
         left = lerp(0f, -20f * dp, held) * (1f - closed),
-        scale = lerp(lerp(1f, HELD_CONTENT, held), places.home.width / places.root.width, closed),
+        // Never shorter or narrower than the panel, or the backdrop ends inside it.
+        scale = lerp(maxOf(lerp(1f, HELD_CONTENT, held), h / places.root.height),
+            maxOf(places.home.width / places.root.width, places.home.height / places.root.height), closed),
         controlsAlpha = (1f - held * HELD_CONTROLS_FADE).coerceIn(0f, 1f) * leaving)
 }

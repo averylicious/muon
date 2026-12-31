@@ -24,17 +24,19 @@ import androidx.compose.ui.zIndex
 internal fun PreviewPage(title: String, changed: Boolean, close: () -> Unit, apply: () -> Unit, stage: @Composable (Modifier) -> Unit, controls: @Composable (Modifier) -> Unit) {
     // Not LocalUnderBars, which goes with the bars.
     val under = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    Column(Modifier.fillMaxSize().padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = under + 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        PreviewHeader(title, changed, close, apply)
-        BoxWithConstraints(Modifier.weight(1f)) {
-            if (maxWidth > maxHeight) Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                stage(Modifier.weight(1f).fillMaxHeight())
-                controls(Modifier.weight(1f).align(Alignment.CenterVertically))
-            } else Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                // Over the controls, which the bars cross on their way.
-                stage(Modifier.weight(1f).fillMaxWidth().zIndex(1f))
-                controls(Modifier.fillMaxWidth())
+    val header = @Composable { PreviewHeader(title, changed, close, apply) }
+    BoxWithConstraints(Modifier.fillMaxSize().padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = under + 12.dp)) {
+        if (maxWidth > maxHeight) Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            stage(Modifier.weight(1f).fillMaxHeight())
+            Column(Modifier.weight(1f).fillMaxHeight()) {
+                header()
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { controls(Modifier.fillMaxWidth()) }
             }
+        } else Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            header()
+            // Over the controls, which the bars cross on their way.
+            stage(Modifier.weight(1f).fillMaxWidth().zIndex(1f))
+            controls(Modifier.fillMaxWidth())
         }
     }
 }

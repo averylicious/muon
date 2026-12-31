@@ -432,8 +432,9 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
         BoxWithConstraints(Modifier.fillMaxSize().onSizeChanged { sheet.height = it.height.toFloat() }
             .onGloballyPositioned { morph.root = it }) {
             val rail = sidewaysLayout(maxWidth.value, maxHeight.value)
-            // The previews need its room.
-            val panelShown = rail && connected && song.item != null && !(tab == Tab.Settings && (settingsPage == SettingsPage.Bars || settingsPage == SettingsPage.Player))
+            // The previews need the room of both.
+            val railShown = rail && connected && !(tab == Tab.Settings && settingsPage != null)
+            val panelShown = railShown && song.item != null
             // The library and the side panel soften under the rising player and behind the song menu. Draw
             // phase only (BlurBehind.kt).
             val menuRise = remember { MenuRise() }
@@ -580,9 +581,10 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
             // Paints the theme's background too, under the scaffold and the side panel alike.
             GroundArtLayer(art, Modifier.fillMaxSize())
             Row(Modifier.fillMaxSize().then(if (overlayOpen || sheet.previewing) Modifier.clearAndSetSemantics {} else Modifier)) {
-                AnimatedVisibility(visible = connected && rail,
-                    enter = slideInHorizontally(motionSpatial()) { -it } + fadeIn(motionShort()),
-                    exit = slideOutHorizontally(motionSpatial()) { -it } + fadeOut(motionShort())) {
+                AnimatedVisibility(visible = railShown,
+                    // Beside a preview it makes room as the panel does. From Connect that would squash the page.
+                    enter = (if (tab == Tab.Settings) expandHorizontally(motionSpatialFull(), Alignment.Start, clip = false) else slideInHorizontally(motionSpatial()) { -it }) + fadeIn(motionShort()),
+                    exit = (if (tab == Tab.Settings) shrinkHorizontally(motionSpatialFull(), Alignment.Start, clip = false) else slideOutHorizontally(motionSpatial()) { -it }) + fadeOut(motionShort())) {
                     WideNavigationRail(
                         colors = WideNavigationRailDefaults.colors(containerColor = colors.background),
                         // Centred, where a thumb holding the phone sideways reaches them.
@@ -608,7 +610,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                     SnackbarHost(snackbar) { data -> SurfaceSnackbar(queueNotices.observeAction(data), surface) }
                 } },
                     // The player panel, when it is there, takes the end inset in the same way.
-                    contentWindowInsets = if (rail && connected) ScaffoldDefaults.contentWindowInsets
+                    contentWindowInsets = if (railShown) ScaffoldDefaults.contentWindowInsets
                         .only(if (panelShown) WindowInsetsSides.Top + WindowInsetsSides.Bottom
                             else WindowInsetsSides.Top + WindowInsetsSides.End + WindowInsetsSides.Bottom)
                         else ScaffoldDefaults.contentWindowInsets, bottomBar = {
@@ -1354,6 +1356,7 @@ private fun PlayerHost(sheet: PlayerSheet, open: Boolean, backdrop: @Composable 
             if (side == null) return@drawBehind drawRect(morph.panelColor(miniColor, ground, blurred = frost != null))
             // The panel itself is behind this, and goes as the player grows.
             val color = morph.panelColor(colors.surfaceVariant, ground, blurred = false)
+            morph.cardGround()?.let { return@drawBehind drawRect(color, alpha = it) }
             clipRect(side.left, side.top, side.right, side.bottom, ClipOp.Difference) { drawRect(color) }
             drawRect(color, side.topLeft, side.size, alpha = 1f - morph.panelLeft())
         },

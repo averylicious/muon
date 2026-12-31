@@ -276,7 +276,7 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
                                     ViewSwitch(view, { shares.getValue(it).value }, lyricsAvailable, setView, Modifier.weight(1f).padding(horizontal = 6.dp))
                                     menu?.invoke(this)
                                 }
-                                if (covered) PlayerTitles(p, shared) else SongRow(p, Modifier, shared, morph)
+                                if (covered) PlayerTitles(p, shared, modifier = (morph?.titlesModifier() ?: Modifier).fillMaxWidth()) else SongRow(p, Modifier, shared, morph)
                                 Column(Modifier.fillMaxWidth().backdropGroup(bottomGlass, GlassControlBlur, GLASS_CONTROL_SATURATION),
                                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     PlayerControls(p, position, player, tight, toggles = covered, gap = 8.dp, shared = shared,
