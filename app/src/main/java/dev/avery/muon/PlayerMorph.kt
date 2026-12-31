@@ -39,6 +39,7 @@ import androidx.compose.ui.util.lerp
 
 internal val MINI_PLAYER_CORNER: Dp = 16.dp
 internal val MINI_COVER_CORNER: Dp = 10.dp
+internal val SIDE_PANEL_CORNER: Dp = 28.dp
 internal val NOW_PLAYING_COVER_CORNER: Dp = 24.dp
 
 /** Like the others here, a fraction of the way open. */
@@ -100,6 +101,8 @@ internal class PlayerMorph(private val sheet: PlayerSheet) {
     var miniCover: LayoutCoordinates? = null
     /** What a phone held sideways has instead of the mini player. */
     var panel: LayoutCoordinates? = null
+    /** The same panel, moved as [panelInHand] moves it. */
+    var panelFace: LayoutCoordinates? = null
     private var panelCover: LayoutCoordinates? = null
     /** The player's content, placed before the top inset it gives back. */
     var body: LayoutCoordinates? = null
@@ -123,21 +126,42 @@ internal class PlayerMorph(private val sheet: PlayerSheet) {
 
     // Null unless everything Back carries is on screen, and somewhere to carry it to.
     private fun holdPlaces(): HoldPlaces? {
-        if (travel() == null || titlesSize == IntSize.Zero) return null
+        if (titlesSize == IntSize.Zero) return null
         val root = root.live() ?: return null
-        val mini = miniBox() ?: return null
-        val miniCover = miniCover.live() ?: return null
+        val side = side()
+        val home = side ?: miniBox()?.takeIf { travel() != null } ?: return null
+        val homeCover = if (side != null) panelCoverBox(side) else miniCover.live()?.let { root.localBoundingBoxOf(it, clipBounds = false) }
         val body = body.live() ?: return null
         val cover = cover.live() ?: return null
         val titles = body.localBoundingBoxOf(titles.live() ?: return null, clipBounds = false)
         val width = titlesSize.width.toFloat()
         val left = if (rtl) titles.right - width else titles.left
         val big = body.localBoundingBoxOf(cover, clipBounds = false)
-        return HoldPlaces(Size(root.size.width.toFloat(), root.size.height.toFloat()), mini, root.localBoundingBoxOf(miniCover, clipBounds = false),
+        val round = barRadius(home.height, floatRound, LEAST_BAR_CORNER.value * dp)
+        return HoldPlaces(Size(root.size.width.toFloat(), root.size.height.toFloat()), home, homeCover ?: return null,
             big, Offset(left, titles.top), Size(width, titlesSize.height.toFloat()), cardCover = big.width * HELD_COVER, cardTitles = HELD_TITLES,
-            homeTop = if (floating) barRadius(mini.height, floatRound, LEAST_BAR_CORNER.value * dp) else MINI_PLAYER_CORNER.value * dp,
-            homeBottom = if (floating) barRadius(mini.height, floatRound, LEAST_BAR_CORNER.value * dp) else 0f, dp = dp, rtl = rtl)
+            homeTop = if (side != null) SIDE_PANEL_CORNER.value * dp else if (floating) round else MINI_PLAYER_CORNER.value * dp,
+            homeBottom = if (side != null) SIDE_PANEL_CORNER.value * dp else if (floating) round else 0f, dp = dp, rtl = rtl)
     }
+
+    // Where the cover is once the panel is back in its place, [side].
+    private fun panelCoverBox(side: Rect): Rect? {
+        val face = panelFace.live() ?: return null
+        return face.localBoundingBoxOf(panelCover.live() ?: return null, clipBounds = false).translate(side.topLeft)
+    }
+
+    /** The panel beside the list, which Back's card turns into: gone while the card is in hand, then drawn where the card is. */
+    fun GraphicsLayerScope.panelInHand(moves: Boolean = true) {
+        val held = held() ?: return
+        // Ahead of the card's ground going, or the list shows through both.
+        alpha = (heldFaceAlpha(sheet.position.value) * 4f).coerceAtMost(1f)
+        val home = side()?.takeIf { moves } ?: return
+        translationX = held.panel.left - home.left
+        translationY = held.panel.top - home.top
+    }
+
+    /** How much of the card's own ground still covers [panelInHand]. */
+    fun cardGround(): Float? = held()?.let { 1f - heldFaceAlpha(sheet.position.value) }
 
     fun canHold(): Boolean = sheet.position.value == 0f && holdPlaces() != null
 
@@ -325,7 +349,7 @@ internal fun MorphingCover(morph: PlayerMorph, url: String?, seed: Int) {
                 translationY = frame.cover.top
                 scaleX = scale
                 scaleY = frame.cover.height / laidOut.height
-                val corner = lerp(MINI_COVER_CORNER.toPx(), NOW_PLAYING_COVER_CORNER.toPx(), frame.open)
+                val corner = lerp((if (morph.side() != null) NOW_PLAYING_COVER_CORNER else MINI_COVER_CORNER).toPx(), NOW_PLAYING_COVER_CORNER.toPx(), frame.open)
                 shape = RoundedCornerShape(corner / scale.coerceAtLeast(0.01f))
                 clip = true
             }, seed)

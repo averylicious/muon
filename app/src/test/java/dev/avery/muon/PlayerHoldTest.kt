@@ -65,6 +65,44 @@ class PlayerHoldTest {
         assertEquals(held(1f, drift = 160f).panel, held(1f, drift = 900f).panel)
     }
 
+    private val panel = Rect(629f, 36f, 899f, 380f)
+    private val panelCover = Rect(641f, 48f, 807f, 214f)
+    private val beside = HoldPlaces(Size(914f, 412f), panel, panelCover, Rect(Offset(70f, 40f), Size(334f, 334f)), Offset(426f, 90f), Size(300f, 56f),
+        homeTop = 28f, homeBottom = 28f, dp = 1f, cardCover = 334f * HELD_COVER, cardTitles = HELD_TITLES)
+
+    @Test fun sidewaysTheCardStaysOnTheScreenAndFull() {
+        for (step in 0..20) for (drift in listOf(-300f, 0f, 300f)) {
+            val card = held(step / 20f, drift = drift, places = beside)
+            assertTrue("at $step, $drift", card.panel.top >= -0.01f && card.panel.bottom <= 412.01f)
+            assertTrue("at $step, $drift", 412f * card.scale >= card.panel.height - 0.01f && 914f * card.scale + card.left >= card.panel.width)
+        }
+    }
+
+    @Test fun sidewaysTheTitlesNeverCrossTheCover() {
+        val start = held(0f, places = beside)
+        assertEquals(Offset(426f, 90f), start.titles)
+        assertEquals(1f, start.titleScale, 0f)
+        assertEquals(1f, start.titleAlpha, 0f)
+        for (step in 0..40) {
+            val card = held(step / 40f, places = beside)
+            if (card.titleAlpha == 0f) continue
+            assertTrue("at $step", card.titles.x >= card.cover.right || card.titles.y >= card.cover.bottom)
+            assertTrue("at $step", card.titles.y + 56f * card.titleScale <= card.panel.bottom + 0.01f)
+        }
+        assertEquals(1f, held(1f, places = beside).titleAlpha, 0f)
+    }
+
+    @Test fun sidewaysItLandsAsThePanelBesideTheList() {
+        for (share in listOf(0.2f, 1f)) {
+            val end = held(share, closed = 1f, drift = 90f, places = beside)
+            assertEquals(panel.left, end.panel.left, 0.01f)
+            assertEquals(panel.bottom, end.panel.bottom, 0.01f)
+            assertEquals(panelCover.left, end.cover.left, 0.01f)
+            assertEquals(panelCover.bottom, end.cover.bottom, 0.01f)
+            for (step in 0..20) held(share, closed = step / 20f, places = beside).let { assertTrue("at $step", 412f * it.scale >= it.panel.height - 0.01f) }
+        }
+    }
+
     @Test fun whatWasScrolledAwayComesInOnTheCard() {
         val scrolled = HoldPlaces(Size(412f, 915f), mini, miniCover, cover = null, titlesAt = null, titles.size, homeTop = 20f, homeBottom = 20f,
             dp = 1f, cardCover = 250f, cardTitles = 0.62f)

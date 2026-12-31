@@ -19,7 +19,7 @@ Settings shows the version, the theme, then six rows that open in place, one at 
 - `editor-glass`: the tab `Effect`, which only a style with something to adjust has. With `Glass`, `Clear`/`Soft`/`Deep`, then tiles `Bend`, `Blur`, `Opacity` and `Shine` with one slider.
 - `editor-blur`: the same tab for blurred bars, with `Blur made by` `Android`/`Muon`. Without Android 17 QPR2, `Android` is off and a note says why.
 - `editor-behavior`: with `Floating`, `Tab labels` `All`/`Current`/`None`, the switch `Shrink on scroll`, and `Bounce`. The bars act it out: the highlight walks along the tabs, then they tuck.
-- `settings-player-preview`: `Preview` in `Now Playing` opens a small player over the real backdrop, under `Cancel`, `Now Playing` and `Apply`, with tabs `Backdrop` and `Lyrics` for the same pictures as in the row. It has the playing song's cover and Muon's own lyrics; only the cover (`Album artwork`, with `Tap cover`) can be tapped. The app's bars leave while it is open, and nothing is stored before `Apply`.
+- `settings-player-preview`: `Preview` in `Now Playing` opens a small player over the real backdrop, under `Cancel`, `Now Playing` and `Apply`, with tabs `Backdrop` and `Lyrics` for the same pictures as in the row. It has the playing song's cover and Muon's own lyrics; only the cover (`Album artwork`, with `Tap cover`) can be tapped. The app's bars leave while it is open, and sideways the tabs and the panel do, as for the bars. Nothing is stored before `Apply`.
 - `settings-about`: `Open-source licenses` opens a sheet with a line about Tauon and LRCLIB, then `Third-party notices` and one row a license. A tap opens or closes its text in place, and its state reads `Open` or `Closed`.
 
 ## How to get to it (user POV)

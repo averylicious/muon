@@ -141,7 +141,7 @@ private class PanelMove(look: PanelLook) {
     }
 }
 
-private val PanelShape = RoundedCornerShape(28.dp)
+private val PanelShape = RoundedCornerShape(SIDE_PANEL_CORNER)
 private val PanelGap = 20.dp
 // The handle stands in the middle of the gap, and its touch reaches a little over the list and the panel.
 private val HandleReach = 26.dp
@@ -171,8 +171,9 @@ internal fun PlayerPanel(p: PlaybackUi, position: () -> Long, revision: () -> In
         val gap = PanelGap.roundToPx()
         layout(wide + gap, placeable.height) { placeable.placeRelative(gap - reach, 0) }
     }) {
+        Box(Modifier.fillMaxSize().padding(start = HandleReach).onGloballyPositioned { morph.panel = it })
         Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = PanelShape, modifier = Modifier.fillMaxSize().padding(start = HandleReach)
-            .onGloballyPositioned { morph.panel = it }.clip(PanelShape).clickable(enabled = player != null, onClickLabel = "Open Now Playing", onClick = open)) {
+            .graphicsLayer { with(morph) { panelInHand() } }.onGloballyPositioned { morph.panelFace = it }.clip(PanelShape).clickable(enabled = player != null, onClickLabel = "Open Now Playing", onClick = open)) {
             PanelLayout(move) {
                 Box(Modifier.layoutId(PanelPart.Art).then(morph.panelCoverModifier())) {
                     SwipeableArtwork(p, player, revision, Modifier.fillMaxSize())
@@ -199,7 +200,7 @@ internal fun PlayerPanel(p: PlaybackUi, position: () -> Long, revision: () -> In
                 PanelToggle(move, PanelPart.Queue, "queue", "Up next", !state.slim && state.view == PanelView.Queue) { state.toggle(PanelView.Queue) }
             }
         }
-        PanelHandle(state, sheet, player != null, open, Modifier.align(Alignment.CenterStart))
+        PanelHandle(state, sheet, player != null, open, Modifier.align(Alignment.CenterStart).graphicsLayer { with(morph) { panelInHand(moves = false) } })
     }
 }
 
