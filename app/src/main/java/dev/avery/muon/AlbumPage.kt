@@ -248,7 +248,6 @@ private fun AlbumRings(state: LazyListState, cover: Dp, sideways: Boolean) {
 internal val PAGE_BAR_HEIGHT = 60.dp
 
 /** Over a page's list. Back stays; the [cover], [name] and Play join it once the list's first item has scrolled [after]. */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun BoxScope.PageBar(state: LazyListState, after: Dp, name: String, playable: Boolean, backLabel: String, back: () -> Unit,
     cover: @Composable () -> Unit = {}, play: () -> Unit) {
@@ -267,10 +266,9 @@ internal fun BoxScope.PageBar(state: LazyListState, after: Dp, name: String, pla
             cover()
             Text(name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f).padding(horizontal = 12.dp))
-            FilledIconButton(onClick = play, enabled = playable, shape = MaterialShapes.Cookie9Sided.toShape(),
-                modifier = Modifier.size(48.dp).semantics { contentDescription = "Play" }) { MuonIcon("play", Modifier.size(20.dp)) }
+            CookiePlay("Play", playable, Modifier.size(48.dp), play = play)
         }
-        FilledTonalIconButton(onClick = back, modifier = Modifier.align(Alignment.CenterStart).padding(start = 10.dp).size(48.dp)
+        FilledTonalIconButton(onClick = back, shapes = IconButtonDefaults.shapes(), modifier = Modifier.align(Alignment.CenterStart).padding(start = 10.dp).size(48.dp)
             .semantics { contentDescription = backLabel }) { MuonIcon("back") }
     }
 }

@@ -90,16 +90,16 @@ internal fun BoxScope.PageToolbar(state: LazyListState, actionsIndex: Int, enabl
             trailingContent = {
                 // The primary colour every other Play button in Muon wears; Material's vibrant button is
                 // tertiary.
-                FilledIconButton(onClick = { playAll(false) }, shape = RoundedCornerShape(16.dp),
+                FilledIconButton(onClick = { playAll(false) }, shapes = IconButtonDefaults.shapes(shape = RoundedCornerShape(16.dp)),
                     colors = IconButtonDefaults.filledIconButtonColors(containerColor = colors.primary, contentColor = colors.onPrimary),
                     modifier = Modifier.padding(start = 4.dp).size(48.dp).semantics { contentDescription = "Play" }) { MuonIcon("play") }
             }) {
-            IconButton(onClick = back, modifier = Modifier.semantics { contentDescription = backLabel }) { MuonIcon("back") }
-            IconButton(onClick = { scope.launch { state.animateScrollToItem(0) } },
+            IconButton(onClick = back, shapes = IconButtonDefaults.shapes(), modifier = Modifier.semantics { contentDescription = backLabel }) { MuonIcon("back") }
+            IconButton(onClick = { scope.launch { state.animateScrollToItem(0) } }, shapes = IconButtonDefaults.shapes(),
                 modifier = Modifier.semantics { contentDescription = "Back to top" }) {
                 MuonIcon("collapse", Modifier.rotate(180f))
             }
-            IconButton(onClick = { playAll(true) }, modifier = Modifier.semantics { contentDescription = "Shuffle" }) {
+            IconButton(onClick = { playAll(true) }, shapes = IconButtonDefaults.shapes(), modifier = Modifier.semantics { contentDescription = "Shuffle" }) {
                 MuonIcon("shuffle")
             }
         }

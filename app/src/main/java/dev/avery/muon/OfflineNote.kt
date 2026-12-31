@@ -56,7 +56,7 @@ internal fun OfflineNoteRow(note: OfflineNote, modifier: Modifier = Modifier) {
                 OfflineStep.Away -> Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = 16.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     MuonIcon("desktop-off", Modifier.size(22.dp))
                     Text(shown.text, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 8.dp).announced())
-                    TextButton(onClick = shown.act) { Text("Retry", maxLines = 1, softWrap = false) }
+                    TextButton(onClick = shown.act, shapes = ButtonDefaults.shapes(), contentPadding = ButtonDefaults.TextButtonContentPadding) { Text("Retry", maxLines = 1, softWrap = false) }
                 }
                 OfflineStep.Asking -> Row(horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
                     Row(Modifier.background(colors.surfaceContainerHigh, RoundedCornerShape(topStart = 24.dp, bottomStart = 24.dp, topEnd = 8.dp, bottomEnd = 8.dp))
@@ -65,7 +65,7 @@ internal fun OfflineNoteRow(note: OfflineNote, modifier: Modifier = Modifier) {
                         Text("Reconnecting…", style = MaterialTheme.typography.titleSmall, maxLines = 1, modifier = Modifier.padding(start = 10.dp).announced())
                     }
                     Button(onClick = shown.act, modifier = Modifier.heightIn(min = 48.dp), contentPadding = PaddingValues(start = 16.dp, end = 18.dp),
-                        shape = RoundedCornerShape(topStart = 8.dp, bottomStart = 8.dp, topEnd = 24.dp, bottomEnd = 24.dp)) { Text("Stop", maxLines = 1, softWrap = false) }
+                        shapes = ButtonDefaults.shapes(RoundedCornerShape(topStart = 8.dp, bottomStart = 8.dp, topEnd = 24.dp, bottomEnd = 24.dp), RoundedCornerShape(8.dp))) { Text("Stop", maxLines = 1, softWrap = false) }
                 }
                 OfflineStep.NoAccess -> Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     NetworkBadge()
@@ -73,7 +73,7 @@ internal fun OfflineNoteRow(note: OfflineNote, modifier: Modifier = Modifier) {
                         Text("Allow local network access", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                         Text("Needed to reach Tauon", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                     }
-                    Button(onClick = shown.act, contentPadding = PaddingValues(horizontal = 16.dp)) { Text("Allow", maxLines = 1, softWrap = false) }
+                    Button(onClick = shown.act, shapes = ButtonDefaults.shapes(), contentPadding = PaddingValues(horizontal = 16.dp)) { Text("Allow", maxLines = 1, softWrap = false) }
                 }
             }
         }

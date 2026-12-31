@@ -3,13 +3,12 @@ package dev.avery.muon
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -97,12 +96,12 @@ internal fun SearchScreen(query: String, onQuery: (String) -> Unit, expanded: Bo
                     onSearch = { keyboard?.hide(); submit(it) }, expanded = expanded, onExpandedChange = onExpanded,
                     placeholder = { Text(hint, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     leadingIcon = {
-                        if (expanded) IconButton(onClick = { onExpanded(false) },
+                        if (expanded) IconButton(onClick = { onExpanded(false) }, shapes = IconButtonDefaults.shapes(),
                             modifier = Modifier.semantics { contentDescription = "Back" }) { MuonIcon("back") }
                         else MuonIcon("search")
                     },
                     trailingIcon = {
-                        if (query.isNotEmpty()) IconButton(onClick = { onQuery("") },
+                        if (query.isNotEmpty()) IconButton(onClick = { onQuery("") }, shapes = IconButtonDefaults.shapes(),
                             modifier = Modifier.semantics { contentDescription = "Clear search" }) { MuonIcon("close") }
                     })
             },
@@ -170,8 +169,7 @@ private fun ArtistAvatarRow(artists: List<LibraryArtist>, pictures: CoverSource?
     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items(artists, key = { it.key }, contentType = { "artist" }) { artist ->
             val mask = masks.ofArtist(artist.key)
-            Column(Modifier.width(96.dp).clip(RoundedCornerShape(16.dp))
-                .clickable(onClickLabel = "Open artist") { openArtist(artist) }.padding(vertical = 4.dp),
+            Column(Modifier.width(96.dp).then(springyClick("Open artist", RoundedCornerShape(16.dp)) { openArtist(artist) }).padding(vertical = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
                 ArtistAvatar(artist, side = 80.dp, pictures = pictures, shape = mask.shape, covers = 1, mask = mask)
                 Text(artistLabel(artist.name), style = MaterialTheme.typography.labelLarge, maxLines = 1,
@@ -265,15 +263,16 @@ private fun RecentSearchChips(recent: List<String>, again: (String) -> Unit, cle
         Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Recent searches", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium,
                 modifier = Modifier.weight(1f).semantics { heading() })
-            TextButton(onClick = clear, modifier = Modifier.semantics { contentDescription = "Clear recent searches" }) { Text("Clear") }
+            TextButton(onClick = clear, shapes = ButtonDefaults.shapes(), contentPadding = ButtonDefaults.TextButtonContentPadding, modifier = Modifier.semantics { contentDescription = "Clear recent searches" }) { Text("Clear") }
         }
         FlowRow(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             recent.forEach { text ->
                 key(text) {
+                    val press = remember { MutableInteractionSource() }
                     SuggestionChip(onClick = { again(text) }, label = { Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         icon = { MuonIcon("history", Modifier.size(SuggestionChipDefaults.IconSize)) },
-                        shape = CircleShape, border = null,
+                        shape = heldShape(press), interactionSource = press, border = null,
                         colors = SuggestionChipDefaults.suggestionChipColors(containerColor = colors.secondaryContainer,
                             labelColor = colors.onSecondaryContainer, iconContentColor = colors.onSecondaryContainer),
                         // Without a height, each row keeps 48 dp for the finger and stands further from the next than the chips do.

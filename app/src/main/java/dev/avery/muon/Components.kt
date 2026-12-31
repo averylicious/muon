@@ -37,7 +37,7 @@ internal fun ErrorCard(message: String, action: String? = null,
         Row(Modifier.padding(start = 20.dp, end = if (action != null) 8.dp else 20.dp, top = 14.dp, bottom = 14.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Text(message, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-            if (action != null) Button(onClick = retry, colors = ButtonDefaults.buttonColors(containerColor = content, contentColor = colors.errorContainer),
+            if (action != null) Button(onClick = retry, shapes = ButtonDefaults.shapes(), colors = ButtonDefaults.buttonColors(containerColor = content, contentColor = colors.errorContainer),
                 contentPadding = PaddingValues(horizontal = 16.dp), modifier = Modifier.padding(start = 8.dp)) { Text(action) }
         }
     }
@@ -104,7 +104,7 @@ internal fun EmptyScreen(icon: String, title: String, modifier: Modifier = Modif
         Text(title, style = if (tight) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
         if (below != null) Text(below, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant,
             textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
-        if (action != null) FilledTonalButton(onClick = act, modifier = Modifier.padding(top = if (tight) 4.dp else 16.dp)) { Text(action) }
+        if (action != null) FilledTonalButton(onClick = act, shapes = ButtonDefaults.shapes(), contentPadding = ButtonDefaults.ContentPadding, modifier = Modifier.padding(top = if (tight) 4.dp else 16.dp)) { Text(action) }
     }
 }
 

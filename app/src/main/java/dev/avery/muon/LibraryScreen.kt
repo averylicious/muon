@@ -3,7 +3,6 @@ package dev.avery.muon
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -53,7 +52,6 @@ import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import java.time.Duration
@@ -316,18 +314,15 @@ private fun <T> OrderToggle(options: List<T>, current: T, label: (T) -> String, 
         Spacer(Modifier.width(7.dp))
         AnimatedContent(at, Modifier.clearAndSetSemantics {}, transitionSpec = {
             val way = if (targetState > initialState) 1 else -1
-            (slideInVertically(WordRoll) { it * way } + fadeIn(motionMedium()))
-                .togetherWith(slideOutVertically(WordRoll) { -it * way } + fadeOut(motionShort()))
-                .using(SizeTransform { _, _ -> spring(dampingRatio = 0.7f, stiffness = 380f) })
+            (slideInVertically(motionSpatial()) { it * way } + fadeIn(motionMedium()))
+                .togetherWith(slideOutVertically(motionSpatial()) { -it * way } + fadeOut(motionShort()))
+                .using(SizeTransform { _, _ -> motionSpatial() })
         }, label = "order") { Text(short(options[it]), maxLines = 1, softWrap = false) }
     }
 }
 
-private val WordRoll = spring<IntOffset>(dampingRatio = 0.7f, stiffness = 380f)
-
 @Composable
-internal fun <T> OrderButton(options: List<T>, current: T, label: (T) -> String, modifier: Modifier = Modifier,
-    shape: Shape = ButtonDefaults.filledTonalShape, choose: (T) -> Unit) {
+internal fun <T> OrderButton(options: List<T>, current: T, label: (T) -> String, choose: (T) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         // Without the chevron the order reads as a label.
@@ -336,8 +331,7 @@ internal fun <T> OrderButton(options: List<T>, current: T, label: (T) -> String,
             Spacer(Modifier.width(4.dp))
             MuonIcon("collapse", Modifier.size(18.dp))
         }
-        val described = modifier.semantics { contentDescription = "Sort: ${label(current)}" }
-        FilledTonalButton(onClick = { open = true }, modifier = described, shape = shape,
+        FilledTonalButton(onClick = { open = true }, shapes = ButtonDefaults.shapes(), modifier = Modifier.semantics { contentDescription = "Sort: ${label(current)}" },
             contentPadding = PaddingValues(start = 16.dp, end = 12.dp), content = order)
         DropdownMenuPopup(expanded = open, onDismissRequest = { open = false }) {
             DropdownMenuGroup(shapes = MenuDefaults.groupShape(0, 1)) {
@@ -403,9 +397,7 @@ private fun PlaylistTile(playlist: TauonPlaylist, songs: List<TauonTrack>, endpo
         Box(Modifier.fillMaxWidth().aspectRatio(1f)) {
             val shape = sharedPicture(playlistPictureKey(playlist.id), PLAYLIST_TILE_CORNER).fillMaxSize().clip(RoundedCornerShape(PLAYLIST_TILE_CORNER)).clearAndSetSemantics {}
             if (covers.isEmpty()) CoverPlaceholder(shape, coverSeed(playlist.name, "")) else CoverMosaic(covers, shape)
-            FilledIconButton(onClick = play, enabled = canPlay, shape = MaterialShapes.Cookie9Sided.toShape(),
-                modifier = words.align(Alignment.BottomEnd).padding(10.dp).size(52.dp)
-                    .semantics { contentDescription = "Play ${playlist.name}" }) { MuonIcon("play", Modifier.size(22.dp)) }
+            CookiePlay("Play ${playlist.name}", canPlay, words.align(Alignment.BottomEnd).padding(10.dp).size(52.dp), icon = 22.dp, play = play)
         }
         Text(playlist.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1,
             overflow = TextOverflow.Ellipsis, modifier = words.padding(start = 6.dp, top = 8.dp))
@@ -568,7 +560,7 @@ internal fun PlaylistBar(name: String, count: Int?, backLabel: String = "Back to
         title = { Text(name, style = MaterialTheme.typography.barTitle,
             maxLines = 1, overflow = TextOverflow.Ellipsis) },
         navigationIcon = {
-            IconButton(onClick = back,
+            IconButton(onClick = back, shapes = IconButtonDefaults.shapes(),
                 modifier = Modifier.semantics { contentDescription = backLabel }) {
                 MuonIcon("back")
             }

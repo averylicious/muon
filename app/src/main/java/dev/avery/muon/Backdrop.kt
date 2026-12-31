@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.Surface
@@ -520,9 +521,9 @@ internal fun SurfaceSnackbar(data: SnackbarData, surface: BarSurface) {
             Text(data.visuals.message, style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.weight(1f).padding(vertical = 12.dp))
             data.visuals.actionLabel?.let { label ->
-                TextButton(onClick = data::performAction, colors = ButtonDefaults.textButtonColors(contentColor = colors.primary)) { Text(label) }
+                TextButton(onClick = data::performAction, shapes = ButtonDefaults.shapes(), contentPadding = ButtonDefaults.TextButtonContentPadding, colors = ButtonDefaults.textButtonColors(contentColor = colors.primary)) { Text(label) }
             }
-            if (data.visuals.withDismissAction) IconButton(onClick = data::dismiss,
+            if (data.visuals.withDismissAction) IconButton(onClick = data::dismiss, shapes = IconButtonDefaults.shapes(),
                 modifier = Modifier.semantics { contentDescription = "Dismiss" }) { MuonIcon("close") }
         }
     }

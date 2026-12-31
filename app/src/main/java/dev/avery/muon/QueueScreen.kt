@@ -238,7 +238,7 @@ internal fun QueueScreen(player: MediaController?, revision: () -> Int, sounding
         topBar = {
             if (embedded) return@Scaffold
             val backButton: @Composable () -> Unit = {
-                IconButton(onClick = back, modifier = Modifier.semantics { contentDescription = "Back to Now Playing" }) {
+                IconButton(onClick = back, shapes = IconButtonDefaults.shapes(), modifier = Modifier.semantics { contentDescription = "Back to Now Playing" }) {
                     MuonIcon("back")
                 }
             }
@@ -292,7 +292,7 @@ internal fun QueueScreen(player: MediaController?, revision: () -> Int, sounding
                     modifier = (if (held) Modifier.zIndex(1f).graphicsLayer {
                         // The list item lifts itself, inside its inset (UpNextQueueRow).
                         translationY = dragOffset
-                    } else Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)).then(gap),
+                    } else Modifier.animateItem(fadeInSpec = null, placementSpec = motionSpatial(), fadeOutSpec = null)).then(gap),
                     gesturesEnabled = editable && dragKey == null,
                     // A refused removal (the queue changed under the finger) puts the row back.
                     enableDismissFromStartToEnd = !swipePlaysNext || reorderable,
@@ -343,7 +343,7 @@ internal fun QueueScreen(player: MediaController?, revision: () -> Int, sounding
             }
             val hidden = snapshot.upNext.size - shown.size
             if (hidden > 0) item(key = "show-all", contentType = "more") {
-                TextButton(onClick = { showAll = true }, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                TextButton(onClick = { showAll = true }, shapes = ButtonDefaults.shapes(), contentPadding = ButtonDefaults.TextButtonContentPadding, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
                     Text("Show all ${snapshot.upNext.size} songs")
                 }
             }
@@ -488,7 +488,7 @@ internal fun UpNextList(player: MediaController?, revision: () -> Int, modifier:
             val meta = entry.item.mediaMetadata
             Surface(onClick = {
                 if (player != null && queueEntryCurrent(player, snapshot.stamp, revision(), entry.index, entry.item)) { player.seekToDefaultPosition(entry.index); player.play() }
-            }, shape = groupShape(groupPlace(i, rows.size), current = false), color = ground, contentColor = colors.onSurface, modifier = Modifier.animateItem()) {
+            }, shape = groupShape(groupPlace(i, rows.size), current = false), color = ground, contentColor = colors.onSurface, modifier = Modifier.animateItem(motionMedium(), motionSpatial(), motionShort())) {
                 Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = 6.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     QueueCover(meta.artworkUri?.toString(), entry.item.coverSeed(), playing = false, sounding = false, side = 40.dp)
                     Column(Modifier.weight(1f)) {

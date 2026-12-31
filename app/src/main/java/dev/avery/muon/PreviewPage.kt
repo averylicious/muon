@@ -43,9 +43,9 @@ internal fun PreviewPage(title: String, changed: Boolean, close: () -> Unit, app
 @Composable
 private fun PreviewHeader(title: String, changed: Boolean, close: () -> Unit, apply: () -> Unit) =
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        FilledTonalIconButton(onClick = close, modifier = Modifier.semantics { contentDescription = "Cancel" }) { MuonIcon("close") }
+        FilledTonalIconButton(onClick = close, shapes = IconButtonDefaults.shapes(), modifier = Modifier.semantics { contentDescription = "Cancel" }) { MuonIcon("close") }
         Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).padding(horizontal = 14.dp).semantics { heading() })
-        Button(onClick = apply, enabled = changed) { Text("Apply", maxLines = 1, softWrap = false) }
+        Button(onClick = apply, shapes = ButtonDefaults.shapes(), contentPadding = ButtonDefaults.ContentPadding, enabled = changed) { Text("Apply", maxLines = 1, softWrap = false) }
     }
 
 @Composable

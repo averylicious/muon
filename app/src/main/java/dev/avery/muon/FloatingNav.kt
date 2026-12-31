@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -301,7 +302,7 @@ private fun SearchField(search: SearchTab, open: Float, tapped: MutableState<Boo
                     overflow = TextOverflow.Ellipsis)
                 return@Row
             }
-            IconButton(onClick = { search.setOpen(false) }, modifier = Modifier.semantics { contentDescription = "Back" }) { MuonIcon("back") }
+            IconButton(onClick = { search.setOpen(false) }, shapes = IconButtonDefaults.shapes(), modifier = Modifier.semantics { contentDescription = "Back" }) { MuonIcon("back") }
             // Reopened with words in it, the cursor stands after them.
             var typed by remember { mutableStateOf(TextFieldValue(search.query, TextRange(search.query.length))) }
             if (typed.text != search.query) typed = TextFieldValue(search.query, TextRange(search.query.length))
@@ -315,7 +316,7 @@ private fun SearchField(search: SearchTab, open: Float, tapped: MutableState<Boo
                         field()
                     }
                 })
-            if (search.query.isNotEmpty()) IconButton(onClick = { search.onQuery("") },
+            if (search.query.isNotEmpty()) IconButton(onClick = { search.onQuery("") }, shapes = IconButtonDefaults.shapes(),
                 modifier = Modifier.semantics { contentDescription = "Clear search" }) { MuonIcon("close") }
         }
     }

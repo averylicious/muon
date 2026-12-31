@@ -9,6 +9,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitVerticalDragOrCancellation
 import androidx.compose.foundation.gestures.awaitVerticalTouchSlopOrCancellation
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -274,7 +275,8 @@ private fun MiniPlayButton(playing: () -> Boolean, frozen: () -> Boolean, ready:
         }
     }
     // Filled in the primary colour, so it does not blend into the mini player's tonal surface.
-    FilledIconButton(onClick = toggle, enabled = ready, shape = playButtonShape(shownPlaying),
+    val press = remember { MutableInteractionSource() }
+    FilledIconButton(onClick = toggle, enabled = ready, shape = playButtonShape(shownPlaying, press), interactionSource = press,
         modifier = Modifier.semantics { contentDescription = if (shownPlaying) "Pause" else "Play" }) {
         Crossfade(shownPlaying, animationSpec = motionShort(), label = "mini play/pause") { isPlaying ->
             MuonIcon(if (isPlaying) "pause" else "play", Modifier.size(20.dp))
