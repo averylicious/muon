@@ -46,14 +46,13 @@ internal class MorphShape(private val morph: Morph, private val progress: () -> 
         val value = progress()
         val angle = rotation()
         val path = morph.toPath(value, Path())
+        // Turned before it is stretched, or a button that has grown wider turns taller.
+        if (angle != 0f) {
+            path.translate(-path.getBounds().center)
+            path.transform(Matrix().apply { rotateZ(angle) })
+        }
         path.transform(Matrix().apply { scale(size.width, size.height) })
         path.translate(size.center - path.getBounds().center)
-        if (angle != 0f) {
-            val c = size.center
-            path.translate(-c)
-            path.transform(Matrix().apply { rotateZ(angle) })
-            path.translate(c)
-        }
         return Outline.Generic(path)
     }
 }
