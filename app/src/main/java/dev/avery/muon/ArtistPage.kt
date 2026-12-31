@@ -114,7 +114,7 @@ internal fun ArtistFrame(name: String, summary: String?, playable: Boolean, stat
         LazyColumn(Modifier.fillMaxSize(), state = state,
             contentPadding = PaddingValues(bottom = 16.dp + LocalUnderBars.current + PAGE_TOOLBAR_ROOM)) {
             item(key = "back", contentType = "back") {
-                IconButton(onClick = back, shapes = IconButtonDefaults.shapes(), modifier = Modifier.height(BACK_ROW).padding(start = 8.dp)
+                FilledTonalIconButton(onClick = back, shapes = IconButtonDefaults.shapes(), modifier = Modifier.padding(start = 10.dp).size(BACK_ROW)
                     .semantics { contentDescription = backLabel }) { MuonIcon("back") }
             }
             item(key = "header", contentType = "header") {

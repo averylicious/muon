@@ -188,7 +188,7 @@ internal fun BarsEditor(appearance: AppearanceSettings, labels: List<String>, ic
             here = loan == null || loan.taken, home = (loan?.tab ?: 0).takeIf { grounded || leaving }, { flight.value }, it, icon)
     }
     val controls: @Composable (Modifier) -> Unit = { BarsControls(draft, { draft = it }, page, { page = it }, dial, { dial = it }, it) }
-    PreviewPage("Bottom bars", changed = draft != stored && !leaving, { leave(keep = false) }, { leave(keep = true) }, stage, controls)
+    PreviewPage("Bottom bars", changed = draft != stored && !leaving, { leave(keep = false) }, { leave(keep = true) }, stage, controls = controls)
 }
 
 @Composable

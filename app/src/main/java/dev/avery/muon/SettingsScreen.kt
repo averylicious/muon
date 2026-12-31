@@ -31,6 +31,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.collectLatest
@@ -53,12 +54,17 @@ internal fun SettingsScreen(model: LibraryModel, appearance: AppearanceSettings,
     // The installed APK's own flag, not a build setting, so the banner cannot disagree with the app.
     val debuggable = remember(context) { (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0 }
     RevealFolds(place)
-    Column(Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection)) {
-        LargeFlexibleTopAppBar(
+    val sideways = windowIsSideways()
+    val version = @Composable { Text(appVersion(context), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+    val barColors = TopAppBarDefaults.topAppBarColors(containerColor = colors.background, scrolledContainerColor = colors.background)
+    Column(Modifier.fillMaxSize().then(if (sideways) Modifier else Modifier.nestedScroll(scrollBehavior.nestedScrollConnection))) {
+        // The tall bar keeps an empty row over its title, which a short window has no room for.
+        if (sideways) TopAppBar(title = { Text("Settings", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold) }, subtitle = version,
+            expandedHeight = TopAppBarDefaults.TopAppBarExpandedHeight * fontScale, colors = barColors, windowInsets = WindowInsets(0, 0, 0, 0))
+        else LargeFlexibleTopAppBar(
             title = { CollapsingTitle("Settings") },
-            subtitle = { Text(appVersion(context), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.background,
-                scrolledContainerColor = colors.background),
+            subtitle = version,
+            colors = barColors,
             expandedHeight = TopAppBarDefaults.LargeFlexibleAppBarWithSubtitleExpandedHeight * fontScale,
             // The scaffold already applied the status bar inset to this content.
             windowInsets = WindowInsets(0, 0, 0, 0),

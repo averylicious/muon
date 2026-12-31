@@ -1,5 +1,9 @@
 package dev.avery.muon
 
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
+
 /** In dp: Material's compact height class ends here. */
 internal const val SHORT_WINDOW_HEIGHT = 480f
 
@@ -10,3 +14,9 @@ internal const val SHORT_WINDOW_HEIGHT = 480f
  */
 internal fun sidewaysLayout(widthDp: Float, heightDp: Float): Boolean =
     heightDp < SHORT_WINDOW_HEIGHT && widthDp > heightDp
+
+@Composable
+internal fun windowIsSideways(): Boolean {
+    val window = LocalWindowInfo.current.containerSize
+    return with(LocalDensity.current) { sidewaysLayout(window.width.toDp().value, window.height.toDp().value) }
+}
