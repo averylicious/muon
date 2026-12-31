@@ -30,7 +30,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
+import androidx.graphics.shapes.CornerRounding
 import androidx.graphics.shapes.Morph
+import androidx.graphics.shapes.RoundedPolygon
+import androidx.graphics.shapes.rectangle
 
 /**
  * [morph]'s polygons must be normalized (a unit square): the path is scaled to the size asked for.
@@ -59,18 +62,28 @@ internal class MorphShape(private val morph: Morph, private val progress: () -> 
 @Composable
 internal fun playButtonShape(playing: Boolean, press: InteractionSource? = null): Shape {
     val morph = remember { Morph(MaterialShapes.Cookie9Sided, MaterialShapes.Square) }
+    val tighter = remember { Morph(MaterialShapes.Square, HeldSquare) }
     val held = press?.collectIsPressedAsState()?.value == true
     val rest = if (playing) 1f else 0f
     // The spring overshoots, and Morph accepts progress a little outside 0 to 1. Read in
     // createOutline (draw/layer phase) so the 60-frame morph never recomposes its caller.
     val bounce = spring<Float>(dampingRatio = 0.6f, stiffness = 800f)
-    val progress = animateFloatAsState(if (held) lerp(rest, 1f - rest, PLAY_HELD) else rest, bounce, label = "play morph")
+    val progress = animateFloatAsState(if (held) 2f else rest, bounce, label = "play morph")
     val turn = animateFloatAsState(rest * PLAY_MORPH_TURN_DEGREES, bounce, label = "play turn")
-    return remember(morph, progress, turn) { MorphShape(morph, { progress.value }, { turn.value }) }
+    // From 1 on it is the square whose corners tighten.
+    return remember(morph, progress, turn) {
+        val toSquare = MorphShape(morph, { progress.value }, { turn.value })
+        val toHeld = MorphShape(tighter, { progress.value - 1f }, { turn.value })
+        PickedShape { if (progress.value <= 1f) toSquare else toHeld }
+    }
 }
 
-// Held, the button is this far on its way to the shape a tap gives it.
-private const val PLAY_HELD = 0.6f
+private val HeldSquare by lazy { RoundedPolygon.rectangle(1f, 1f, CornerRounding(0.15f), centerX = 0.5f, centerY = 0.5f) }
+
+private class PickedShape(private val pick: () -> Shape) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline =
+        pick().createOutline(size, layoutDirection, density)
+}
 
 /** Anything but a multiple of 90 leaves the square tilted. */
 private const val PLAY_MORPH_TURN_DEGREES = 90f
