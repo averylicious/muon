@@ -10,11 +10,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalLocale
+import androidx.media3.common.Player
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.withContext
 import java.util.Locale
 import kotlin.coroutines.CoroutineContext
@@ -42,6 +45,8 @@ internal fun rememberLibraryBrowseState(
     library: LibrarySettings,
     playingMediaId: String?,
     query: String,
+    player: Player?,
+    revision: () -> Int,
 ): LibraryBrowseState {
     // One object per library snapshot: the tracks everything lists, and the identity artist
     // grouping is keyed and checked on.
@@ -52,7 +57,15 @@ internal fun rememberLibraryBrowseState(
     val identities = remember(snapshot, model.endpoint) {
         model.endpoint?.let { artworkIdentities(it, all) } ?: emptyMap()
     }
-    SideEffect { ArtworkIdentities.publish(identities) }
+    // Without Tauon there is no library to ask, but the queue still shows its covers.
+    val queued by produceState(emptyMap<String, String>(), player, identities.isEmpty()) {
+        value = emptyMap()
+        if (player != null && identities.isEmpty()) snapshotFlow(revision).collectLatest {
+            val items = List(player.mediaItemCount, player::getMediaItemAt)
+            value = withContext(Dispatchers.Default) { artworkIdentities(items) }
+        }
+    }
+    SideEffect { ArtworkIdentities.publish(identities.ifEmpty { queued }) }
     val origin = model.endpoint?.origin
     // Grouped off the main thread, once per library snapshot. Keyed on the same snapshot identity that
     // decides whether the groups still apply, so every snapshot the guard would refuse starts its own
