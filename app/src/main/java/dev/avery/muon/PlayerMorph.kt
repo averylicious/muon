@@ -349,7 +349,7 @@ internal fun MorphingCover(morph: PlayerMorph, url: String?, seed: Int) {
                 translationY = frame.cover.top
                 scaleX = scale
                 scaleY = frame.cover.height / laidOut.height
-                val corner = lerp(MINI_COVER_CORNER.toPx(), NOW_PLAYING_COVER_CORNER.toPx(), frame.open)
+                val corner = lerp((if (morph.side() != null) NOW_PLAYING_COVER_CORNER else MINI_COVER_CORNER).toPx(), NOW_PLAYING_COVER_CORNER.toPx(), frame.open)
                 shape = RoundedCornerShape(corner / scale.coerceAtLeast(0.01f))
                 clip = true
             }, seed)

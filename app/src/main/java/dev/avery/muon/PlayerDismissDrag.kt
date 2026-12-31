@@ -351,7 +351,8 @@ internal fun Modifier.playerSheet(state: PlayerSheet, insets: WindowInsets, edge
                 translationY = held.panel.top
                 shape = RoundRectClip { held.outline() }
                 clip = true
-                shadowElevation = PLAYER_HELD_ELEVATION.toPx() * (1f - state.position.value)
+                // Under see-through ground the shadow would show.
+                shadowElevation = PLAYER_HELD_ELEVATION.toPx() * (1f - state.position.value) * if (morph.side() != null) morph.cardGround() ?: 1f else 1f
                 return@graphicsLayer
             }
             val side = morph?.side()
