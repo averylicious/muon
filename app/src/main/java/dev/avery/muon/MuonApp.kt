@@ -205,7 +205,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
         }
         val connected = reached && arrived
         val origin = model.endpoint?.origin
-        val browse = rememberLibraryBrowseState(model, library, song.item?.mediaId, query)
+        val browse = rememberLibraryBrowseState(model, library, song.item?.mediaId, query, player, revision)
         val all = browse.all
         val artists = browse.artists
         val albums = browse.albums

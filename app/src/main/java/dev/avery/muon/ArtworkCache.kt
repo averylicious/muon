@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import android.content.Context
+import androidx.media3.common.MediaItem
 import java.io.File
 import java.nio.ByteBuffer
 import java.security.MessageDigest
@@ -37,6 +38,15 @@ internal fun artworkIdentities(endpoint: ServerEndpoint, tracks: List<TauonTrack
     val identities = HashMap<String, String>(tracks.size)
     for (track in tracks) identities[endpoint.url("/api1/pic/medium/${track.id}")] = artworkIdentity(track)
     return identities
+}
+
+/** The same from queued songs, which carry their own records. */
+internal fun artworkIdentities(queued: List<MediaItem>): Map<String, String> = buildMap {
+    for (item in queued) {
+        val url = item.mediaMetadata.artworkUri?.toString() ?: continue
+        val track = item.mediaMetadata.extras?.getByteArray(SONG_EXTRA)?.let(::decodeSong) ?: continue
+        put(canonicalArtworkUrl(url), artworkIdentity(track))
+    }
 }
 
 internal fun artworkIdentity(track: TauonTrack): String = buildString {

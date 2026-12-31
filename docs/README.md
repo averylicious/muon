@@ -10,7 +10,7 @@
 ## Contributing
 
 - [Build instructions](building.md)
-- [Codebase map](codebase-map.md) and [UI microcopy](microcopy.md)
+- [Codebase map](codebase-map.md), [UI microcopy](microcopy.md), and [motion and touch](motion.md)
 - [Contributor instructions](../AGENTS.md) and [agent workflow](agent-workflow.md)
 - [Roadmap](roadmap.md); for where things stand now, run `python3 tools/status.py`
 - [Version naming](release-naming.md) and [CI/signing](ci.md)

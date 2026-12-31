@@ -502,7 +502,6 @@ internal fun PrivacyNote() {
     HorizontalDivider()
     Text("Trusted networks only", style = MaterialTheme.typography.titleMedium)
     Text("Tauon uses unencrypted HTTP with no login. Never expose port 7814 to the Internet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-    Text("Streams original audio · Downloads use Opus\nPlayback is separate from desktop", style = MaterialTheme.typography.bodySmall)
 }
 
 private fun appVersion(context: android.content.Context): String =

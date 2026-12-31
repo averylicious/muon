@@ -20,7 +20,7 @@ For every coding agent in this repository. The user's explicit instructions for 
 - Preserve package IDs, signing identities and the Stable/Canary update paths unless explicitly asked ([CI](docs/ci.md), [Obtainium](docs/obtainium.md)).
 - Use the **1Password MCP server** for 1Password developer Environments; if it is unavailable, say so rather than switching methods. Never print or commit secrets or upload signing material.
 - Design generations are named `Gen N` / `Gen N - <descriptor>`: [release naming](docs/release-naming.md).
-- Keep user-facing UI text concise and consistent by following [UI microcopy](docs/microcopy.md).
+- Keep user-facing UI text concise and consistent by following [UI microcopy](docs/microcopy.md), and movement, touch and Back by following [motion and touch](docs/motion.md).
 
 ## Rules and what enforces them
 
@@ -31,6 +31,7 @@ When the user corrects a repeated mistake, fix it here: enforce it with a tool, 
 | Load-bearing comments only (no SHAs, issue numbers or dates) | `tools/check_comments.py`: Claude Code hooks, opt-in pre-push hook, CI |
 | No code the app doesn't use, no second place that opens saved-song storage, no overflow arithmetic | `tools/check_overbuilding.py`: CI, opt-in pre-push hook |
 | No line in the app that explains what a name, picture or animation already shows ([why a line may stay](docs/microcopy.md#supporting-text)) | A settings row takes a `Caption`, which has only four reasons to exist; `tools/check_overbuilding.py` fails on a sentence for each option of a choice |
+| New movement uses the shared springs ([which one](docs/motion.md#springs)) | `tools/test_ci_motion.py` in CI fails on a `spring(` or `tween(` in a file that has no reason for its own |
 | A button with a background changes shape while it is held | `tools/test_ci_press_shapes.py` in CI; its message names the shape to pass |
 | A PR that adds three or more guards names the real case for them | `tools/check_pr_body.py` in the branch-policy workflow |
 | PRs target the right track | `tools/check_branch_policy.py` preflight and the branch-policy workflow |

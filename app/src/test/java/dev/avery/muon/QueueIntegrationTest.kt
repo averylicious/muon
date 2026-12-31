@@ -39,6 +39,11 @@ class QueueIntegrationTest {
         assertEquals(1, player.mediaItemCount)
     }
 
+    @Test fun aQueuedSongFindsItsOwnCoverWithoutTheLibrary() {
+        val tracks = listOf(song(1), song(2))
+        assertEquals(artworkIdentities(endpoint, tracks), artworkIdentities(tracks.map { it.mediaItem(endpoint) }))
+    }
+
     @Test fun movedInsertedDuplicateUndoPreservesEveryOtherOccurrence() {
         val originals = listOf(1, 2, 2, 3).map { song(it).mediaItem(endpoint) }
         player.setMediaItems(originals)
