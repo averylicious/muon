@@ -153,7 +153,8 @@ internal class PlayerMorph(private val sheet: PlayerSheet) {
     /** The panel beside the list, which Back's card turns into: gone while the card is in hand, then drawn where the card is. */
     fun GraphicsLayerScope.panelInHand(moves: Boolean = true) {
         val held = held() ?: return
-        alpha = heldFaceAlpha(sheet.position.value)
+        // Ahead of the card's ground going, or the list shows through both.
+        alpha = (heldFaceAlpha(sheet.position.value) * 4f).coerceAtMost(1f)
         val home = side()?.takeIf { moves } ?: return
         translationX = held.panel.left - home.left
         translationY = held.panel.top - home.top
