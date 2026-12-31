@@ -35,7 +35,6 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -66,7 +65,7 @@ internal fun PlayerPreview(appearance: AppearanceSettings, item: MediaItem?, clo
     var closed by rememberSaveable { mutableStateOf(lab.closed) }
     var half by rememberSaveable { mutableStateOf(PlayerPage.Backdrop) }
     val window = LocalWindowInfo.current.containerSize
-    val sideways = with(LocalDensity.current) { sidewaysLayout(window.width.toDp().value, window.height.toDp().value) }
+    val sideways = windowIsSideways()
     var cover by remember { mutableStateOf<Rect?>(null) }
     val page: @Composable () -> Unit = { PreviewPage("Now Playing", changed = style != appearance.backdropStyle || closed != lab.closed, close, apply = {
         appearance.chooseBackdropStyle(style)
