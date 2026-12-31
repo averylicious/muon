@@ -78,6 +78,20 @@ class PlayerHoldTest {
         }
     }
 
+    @Test fun sidewaysTheTitlesNeverCrossTheCover() {
+        val start = held(0f, places = beside)
+        assertEquals(Offset(426f, 90f), start.titles)
+        assertEquals(1f, start.titleScale, 0f)
+        assertEquals(1f, start.titleAlpha, 0f)
+        for (step in 0..40) {
+            val card = held(step / 40f, places = beside)
+            if (card.titleAlpha == 0f) continue
+            assertTrue("at $step", card.titles.x >= card.cover.right || card.titles.y >= card.cover.bottom)
+            assertTrue("at $step", card.titles.y + 56f * card.titleScale <= card.panel.bottom + 0.01f)
+        }
+        assertEquals(1f, held(1f, places = beside).titleAlpha, 0f)
+    }
+
     @Test fun sidewaysItLandsAsThePanelBesideTheList() {
         for (share in listOf(0.2f, 1f)) {
             val end = held(share, closed = 1f, drift = 90f, places = beside)
