@@ -19,12 +19,14 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 
-/** Choices tried out before they are kept: the [stage] shows them, over their [controls] or, sideways, beside them. */
+/** Choices tried out before they are kept: the [stage] shows them, over their [controls] or, sideways, beside them. [behind] is under all of it. */
 @Composable
-internal fun PreviewPage(title: String, changed: Boolean, close: () -> Unit, apply: () -> Unit, stage: @Composable (Modifier) -> Unit, controls: @Composable (Modifier) -> Unit) {
+internal fun PreviewPage(title: String, changed: Boolean, close: () -> Unit, apply: () -> Unit, stage: @Composable (Modifier) -> Unit,
+    behind: @Composable () -> Unit = {}, controls: @Composable (Modifier) -> Unit) {
     // Not LocalUnderBars, which goes with the bars.
     val under = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val header = @Composable { PreviewHeader(title, changed, close, apply) }
+    behind()
     BoxWithConstraints(Modifier.fillMaxSize().padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = under + 12.dp)) {
         if (maxWidth > maxHeight) Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             stage(Modifier.weight(1f).fillMaxHeight())

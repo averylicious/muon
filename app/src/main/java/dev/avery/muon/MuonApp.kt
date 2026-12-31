@@ -31,6 +31,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -805,7 +806,8 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                         }
                                     }
                                     stepTransition.AnimatedContent(transitionSpec = {
-                                        if (stepPeek.active) peekStepTransform(forward = targetState != null) else stepTransform(forward = targetState != null, shift)
+                                        // Unclipped: a preview draws to the window's edges.
+                                        (if (stepPeek.active) peekStepTransform(forward = targetState != null) else stepTransform(forward = targetState != null, shift)) using SizeTransform(clip = false)
                                     }) { open ->
                                         val leaving = transition.targetState != EnterExitState.Visible
                                         val entering = !leaving && transition.currentState != transition.targetState
