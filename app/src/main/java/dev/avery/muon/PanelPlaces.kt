@@ -89,10 +89,10 @@ internal fun panelPlaces(look: PanelLook, width: Float, height: Float, title: Fl
 }
 
 private const val PRESSED_WIDER = 0.2f
-private const val PRESSED_CORNER = 26f
+private const val PRESSED_CORNER = 6f
 private val PANEL_BUTTONS = setOf(PanelPart.Lyrics, PanelPart.Queue, PanelPart.Previous, PanelPart.Play, PanelPart.Next)
 
-/** The buttons beside [pressed] make room for it, and it gets rounder. [way] is 1 while it is held. */
+/** The buttons beside [pressed] make room for it, and its corners tighten. [way] is 1 while it is held. */
 internal fun giveWay(places: Map<PanelPart, PanelPlace>, pressed: PanelPart, way: Float): Map<PanelPart, PanelPlace> {
     val at = places[pressed]?.takeIf { it.shown > 0f } ?: return places
     val row = places.filter { (part, place) -> part in PANEL_BUTTONS && place.shown > 0f && place.top == at.top }.entries.sortedBy { it.value.left }
@@ -103,7 +103,7 @@ internal fun giveWay(places: Map<PanelPart, PanelPlace>, pressed: PanelPart, way
     for ((part, place) in row) {
         val width = if (part == pressed) place.width + extra else place.width * (1f - extra / others)
         moved[part] = place.copy(left = left, width = width,
-            corners = if (part == pressed) place.corners.map { it + (maxOf(it, PRESSED_CORNER) - it) * way } else place.corners)
+            corners = if (part == pressed) place.corners.map { it + (minOf(it, PRESSED_CORNER) - it) * way } else place.corners)
         left += width + GAP
     }
     return moved

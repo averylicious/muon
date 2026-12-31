@@ -122,7 +122,7 @@ private fun TauonFold(place: SettingsPlace, model: LibraryModel, disconnect: () 
 @Composable
 internal fun FoldButton(label: String, modifier: Modifier = Modifier, enabled: Boolean = true,
     color: Color = MaterialTheme.colorScheme.onSurface, ground: Color = MaterialTheme.colorScheme.surface, icon: String? = null, onClick: () -> Unit) =
-    Button(onClick, modifier.heightIn(min = 48.dp), enabled = enabled, contentPadding = PaddingValues(horizontal = 12.dp),
+    Button(onClick, shapes = ButtonDefaults.shapes(), modifier.heightIn(min = 48.dp), enabled = enabled, contentPadding = PaddingValues(horizontal = 12.dp),
         colors = ButtonDefaults.buttonColors(containerColor = ground, contentColor = color)) {
         if (icon != null) MuonIcon(icon, Modifier.padding(end = 8.dp).size(20.dp))
         Text(label, maxLines = 1, softWrap = false)

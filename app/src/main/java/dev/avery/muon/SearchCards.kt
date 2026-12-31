@@ -8,9 +8,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.onClick
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -62,7 +59,6 @@ private inline fun <T> List<T>.closest(query: String, title: (T) -> String): T? 
 }
 
 /** In its cover's colours, with the cover running off the end. */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun BestMatchCard(match: SearchMatch, pictures: CoverSource?, canPlay: Boolean, play: () -> Unit, open: () -> Unit) {
     val (title, kind, key) = when (match) {
@@ -83,8 +79,9 @@ internal fun BestMatchCard(match: SearchMatch, pictures: CoverSource?, canPlay: 
     CoverTheme(cover) {
         val colors = MaterialTheme.colorScheme
         val mask = rememberArtistMasks(128.dp).ofArtist(key)
-        Surface(onClick = open, shape = RoundedCornerShape(30.dp), color = colors.primaryContainer, contentColor = colors.onPrimaryContainer,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).semantics { onClick(label = opens) { open(); true } }) {
+        val shape = RoundedCornerShape(30.dp)
+        Surface(shape = shape, color = colors.primaryContainer, contentColor = colors.onPrimaryContainer,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).then(springyClick(opens, shape, open))) {
             Box(Modifier.heightIn(min = 92.dp)) {
                 Artwork(cover, Modifier.align(Alignment.CenterEnd).requiredSize(128.dp).offset(x = 22.dp).clearAndSetSemantics {}, mask = mask)
                 Row(Modifier.fillMaxWidth().align(Alignment.CenterStart).padding(start = 18.dp, end = 116.dp, top = 12.dp, bottom = 12.dp),
@@ -93,8 +90,7 @@ internal fun BestMatchCard(match: SearchMatch, pictures: CoverSource?, canPlay: 
                         Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Text(kind, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    FilledIconButton(onClick = play, enabled = canPlay, shape = MaterialShapes.Cookie9Sided.toShape(),
-                        modifier = Modifier.size(48.dp).semantics { contentDescription = "Play $title" }) { MuonIcon("play", Modifier.size(20.dp)) }
+                    CookiePlay("Play $title", canPlay, Modifier.size(48.dp), play = play)
                 }
             }
         }
@@ -122,7 +118,8 @@ internal fun SearchShortcuts(shortcuts: List<SearchShortcut>) {
 @Composable
 private fun ShortcutCard(shortcut: SearchShortcut, masks: List<ShapeMask>, modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
-    Surface(onClick = shortcut.go, shape = RoundedCornerShape(28.dp), color = colors.surfaceContainerHigh, modifier = modifier) {
+    val shape = RoundedCornerShape(28.dp)
+    Surface(shape = shape, color = colors.surfaceContainerHigh, modifier = modifier.then(springyClick("Open", shape, shortcut.go))) {
         Box(Modifier.heightIn(min = 118.dp)) {
             // From the front one, at the end, backwards.
             Box(Modifier.align(Alignment.BottomEnd).padding(end = 8.dp).offset(y = 8.dp).clearAndSetSemantics {}) {

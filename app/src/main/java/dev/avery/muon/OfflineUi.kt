@@ -56,7 +56,7 @@ internal fun SavingPill(visible: Boolean, batch: ActiveSaveBatch?, modifier: Mod
                 Spacer(Modifier.width(10.dp))
                 Text(batch?.let { "Downloading ${it.doneCount} of ${it.totalCount}" } ?: "Downloading",
                     style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                TextButton(onClick = view, colors = ButtonDefaults.textButtonColors(contentColor = colors.inversePrimary)) {
+                TextButton(onClick = view, shapes = ButtonDefaults.shapes(), contentPadding = ButtonDefaults.TextButtonContentPadding, colors = ButtonDefaults.textButtonColors(contentColor = colors.inversePrimary)) {
                     Text("View")
                 }
             }

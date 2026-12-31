@@ -121,7 +121,7 @@ private fun Lyrics(item: MediaItem?, embedded: Boolean, position: () -> Long, pl
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
     val colors = MaterialTheme.colorScheme
     val backButton: @Composable () -> Unit = {
-        IconButton(onClick = back,
+        IconButton(onClick = back, shapes = IconButtonDefaults.shapes(),
             modifier = Modifier.semantics { contentDescription = "Back to Now Playing" }) {
             MuonIcon("back")
         }
@@ -397,8 +397,8 @@ private fun SyncedLyricsHint(turnOn: () -> Unit, close: () -> Unit) {
                 Text("Lyrics aren't synced", style = MaterialTheme.typography.titleSmall, color = colors.onSecondaryContainer)
                 Text("Sends title, artist, album, and length to LRCLIB", style = MaterialTheme.typography.bodySmall, color = colors.onSecondaryContainer)
             }
-            Button(onClick = turnOn) { Text("Turn on") }
-            IconButton(onClick = close, modifier = Modifier.semantics { contentDescription = "Close" }) { MuonIcon("close") }
+            Button(onClick = turnOn, shapes = ButtonDefaults.shapes(), contentPadding = ButtonDefaults.ContentPadding) { Text("Turn on") }
+            IconButton(onClick = close, shapes = IconButtonDefaults.shapes(), modifier = Modifier.semantics { contentDescription = "Close" }) { MuonIcon("close") }
         }
     }
 }

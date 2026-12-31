@@ -63,7 +63,7 @@ private val AsideMotion = spring<Float>(dampingRatio = 0.68f, stiffness = 260f)
 internal fun PlayerMenuButton(open: Boolean, toggle: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val turn by animateFloatAsState(if (open) 90f else 0f, AsideMotion, label = "menu dots")
-    IconToggleButton(checked = open, onCheckedChange = { toggle() },
+    IconToggleButton(checked = open, onCheckedChange = { toggle() }, shapes = IconButtonDefaults.toggleableShapes(),
         colors = IconButtonDefaults.iconToggleButtonColors(checkedContainerColor = colors.primary, checkedContentColor = colors.onPrimary),
         modifier = Modifier.semantics { contentDescription = "More options for this song" }) {
         MuonIcon("more", Modifier.size(20.dp).graphicsLayer { rotationZ = turn })

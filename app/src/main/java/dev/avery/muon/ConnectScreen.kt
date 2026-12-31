@@ -169,7 +169,7 @@ internal fun ConnectScreen(model: LibraryModel, art: GroundArt, sideways: Boolea
         (fadeIn(motionMedium()) + slideInVertically(motionSpatial()) { it / 24 }).togetherWith(fadeOut(motionShort()))
     }, label = "connect step") { shown ->
         ConnectPage(sideways, under[0], onTitlePlaced = { if (shown == step) art.titleTop = it }, title = {
-            if (shown == ConnectStep.AnotherServer) IconButton(onClick = { model.reconnect() },
+            if (shown == ConnectStep.AnotherServer) IconButton(onClick = { model.reconnect() }, shapes = IconButtonDefaults.shapes(),
                 modifier = Modifier.padding(bottom = 4.dp).offset(x = (-12).dp)
                     .semantics { contentDescription = "Back to reconnecting" }) { MuonIcon("back") }
             when (shown) {
@@ -193,7 +193,7 @@ internal fun ConnectScreen(model: LibraryModel, art: GroundArt, sideways: Boolea
                         autoTried = true // The only server found may be the one being left.
                         model.chooseServer()
                         model.address = "" // Back brings the saved one again.
-                    }, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Use another server") }
+                    }, shapes = ButtonDefaults.shapes(), contentPadding = ButtonDefaults.TextButtonContentPadding, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Use another server") }
                 }
                 ConnectStep.Connecting -> {
                     Status(model.address.removePrefix("http://"), model.progress) { ConnectLoader() }
@@ -202,7 +202,7 @@ internal fun ConnectScreen(model: LibraryModel, art: GroundArt, sideways: Boolea
                     FilledTonalButton(onClick = {
                         autoTried = true // A discovery result must not immediately restart a cancelled load.
                         model.cancelLoad()
-                    }, enabled = !leaving, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Cancel") }
+                    }, shapes = ButtonDefaults.shapes(), enabled = !leaving, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Cancel") }
                 }
                 // Android 17 asks before apps reach devices on the local network; say why before it does.
                 ConnectStep.Allow -> {
@@ -213,22 +213,22 @@ internal fun ConnectScreen(model: LibraryModel, art: GroundArt, sideways: Boolea
                 }
                 ConnectStep.Looking -> {
                     Status("Looking for Tauon…", "On this Wi-Fi") { ConnectLoader() }
-                    TextButton(onClick = { typing = true }, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Enter address") }
+                    TextButton(onClick = { typing = true }, shapes = ButtonDefaults.shapes(), contentPadding = ButtonDefaults.TextButtonContentPadding, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Enter address") }
                 }
                 ConnectStep.Found -> {
                     ServerRows(scan.servers, searching, ::connect, ::rescan)
-                    TextButton(onClick = { typing = true }, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Enter address") }
+                    TextButton(onClick = { typing = true }, shapes = ButtonDefaults.shapes(), contentPadding = ButtonDefaults.TextButtonContentPadding, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Enter address") }
                 }
                 ConnectStep.NotFound -> {
                     Status("No server found", "Make sure Tauon's remote control is on, or enter its address.") { MuonIcon("info", Modifier.size(32.dp)) }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilledTonalButton(onClick = ::rescan, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text("Scan again") }
-                        FilledTonalButton(onClick = { typing = true }, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text("Enter address") }
+                        FilledTonalButton(onClick = ::rescan, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text("Scan again") }
+                        FilledTonalButton(onClick = { typing = true }, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text("Enter address") }
                     }
                 }
                 ConnectStep.Address -> {
                     AddressForm(model, focused = true)
-                    TextButton(onClick = ::rescan, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Scan again") }
+                    TextButton(onClick = ::rescan, shapes = ButtonDefaults.shapes(), contentPadding = ButtonDefaults.TextButtonContentPadding, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Scan again") }
                 }
                 ConnectStep.AnotherServer -> {
                     ServerRows(scan.servers, searching, ::connect, ::rescan)
@@ -315,7 +315,7 @@ private fun Status(text: String, below: String, hint: String? = null, leading: @
 
 @Composable
 private fun WideButton(text: String, enabled: Boolean = true, onClick: () -> Unit) =
-    Button(onClick = onClick, enabled = enabled, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+    Button(onClick = onClick, shapes = ButtonDefaults.shapes(), enabled = enabled, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
         Text(text, style = MaterialTheme.typography.titleMedium)
     }
 
@@ -375,7 +375,7 @@ private fun PlaySavedButton(saved: SavedLibraryState, copies: Long, play: () -> 
             .distinct().take(SAVED_COVERS).toList()
     }
     val colors = MaterialTheme.colorScheme
-    Button(onClick = play, modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
+    Button(onClick = play, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
         contentPadding = PaddingValues(start = 14.dp, end = 20.dp, top = 8.dp, bottom = 8.dp)) {
         if (covers.isNotEmpty()) Row(Modifier.padding(end = 14.dp).clearAndSetSemantics {}, horizontalArrangement = Arrangement.spacedBy((-24).dp)) {
             covers.forEach { Artwork(it, Modifier.size(40.dp).border(2.dp, colors.primary, COVER_SHAPE).padding(2.dp).clip(COVER_SHAPE)) }

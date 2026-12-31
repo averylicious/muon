@@ -77,6 +77,7 @@ class PanelPlacesTest {
             fun width(of: Map<PanelPart, PanelPlace>) = row.sumOf { of.getValue(it).width.toDouble() }
             assertEquals("$name $part", width(places), width(pressed), 0.01)
             if (row.size > 1) assertTrue("$name $part", pressed.getValue(part).width > places.getValue(part).width)
+            pressed.getValue(part).corners.zip(places.getValue(part).corners) { held, rest -> assertTrue("$name $part", held <= rest) }
             assertEquals("$name $part", places, giveWay(places, part, 0f))
         }
     }

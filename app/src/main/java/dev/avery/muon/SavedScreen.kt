@@ -104,7 +104,7 @@ internal fun SavedNoMatch(clear: () -> Unit) {
         Text("No matching songs", style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(8.dp))
-        TextButton(onClick = clear) { Text("Show all") }
+        TextButton(onClick = clear, shapes = ButtonDefaults.shapes(), contentPadding = ButtonDefaults.TextButtonContentPadding) { Text("Show all") }
     }
 }
 
@@ -145,7 +145,7 @@ internal fun SavedRow(entry: SavedEntry, current: Boolean, playing: Boolean, rea
     SongRowFrame(title, artist, LocalSongLook.current.takeIf { it != SongLook.Today } ?: SongLook.Blend, current, playing, enabled = true, place, beside, heard, open, tap,
         cover = { SavedCover(entry, saving = !current && entry.savingNow(progress), progress) },
         beforeMenu = {
-            if (retry != null) FilledTonalIconButton(onClick = retry, enabled = canRetry, modifier = Modifier.padding(start = 8.dp).size(40.dp)
+            if (retry != null) FilledTonalIconButton(onClick = retry, shapes = IconButtonDefaults.shapes(), enabled = canRetry, modifier = Modifier.padding(start = 8.dp).size(40.dp)
                 .semantics { contentDescription = "Retry download" }) { MuonIcon("refresh", Modifier.size(20.dp)) }
         }) { soft ->
         Text(trouble ?: trackSubtitle(artist, album, playable = true), color = soft, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -201,7 +201,7 @@ private fun RetryAllNotice(text: String, blocker: String?, retryAll: () -> Unit)
                 Text(text, style = MaterialTheme.typography.bodyMedium)
                 Text(blocker ?: "Starts each download over from Tauon.", style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
-                FilledTonalButton(onClick = retryAll, enabled = blocker == null, modifier = Modifier.padding(top = 8.dp)) {
+                FilledTonalButton(onClick = retryAll, shapes = ButtonDefaults.shapes(), contentPadding = ButtonDefaults.ContentPadding, enabled = blocker == null, modifier = Modifier.padding(top = 8.dp)) {
                     Text("Retry all")
                 }
             }

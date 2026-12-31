@@ -6,9 +6,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SmallFloatingActionButton
@@ -57,7 +57,8 @@ internal fun TopButton(shown: () -> Boolean, modifier: Modifier, up: () -> Unit)
     val colors = MaterialTheme.colorScheme
     AnimatedVisibility(shown(), modifier, enter = fadeIn(motionShort()) + scaleIn(motionSpatial(), 0.6f),
         exit = fadeOut(motionShort()) + scaleOut(motionShort(), 0.6f), label = "back to top") {
-        SmallFloatingActionButton(up, Modifier.size(48.dp).semantics { contentDescription = "Back to top" }, shape = CircleShape,
+        val press = remember { MutableInteractionSource() }
+        SmallFloatingActionButton(up, Modifier.size(48.dp).semantics { contentDescription = "Back to top" }, shape = heldShape(press), interactionSource = press,
             containerColor = colors.primaryContainer, contentColor = colors.onPrimaryContainer) { MuonIcon("back", Modifier.rotate(90f)) }
     }
 }

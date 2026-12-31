@@ -16,9 +16,11 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Slider
@@ -68,11 +70,11 @@ internal fun NowPlayingLabSheet(appearance: AppearanceSettings, playing: Boolean
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Now Playing lab", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                FilledTonalIconButton(onClick = togglePlay,
+                FilledTonalIconButton(onClick = togglePlay, shapes = IconButtonDefaults.shapes(),
                     modifier = Modifier.semantics { contentDescription = if (playing) "Pause" else "Play" }) {
                     MuonIcon(if (playing) "pause" else "play", Modifier.size(20.dp))
                 }
-                TextButton(onClick = { if (page == LabPage.Backdrop) appearance.resetBackdrop() else { appearance.changePlayerLab(PlayerLab()); appearance.chooseSongLook(SongLook.Blend) } }) { Text("Reset") }
+                TextButton(onClick = { if (page == LabPage.Backdrop) appearance.resetBackdrop() else { appearance.changePlayerLab(PlayerLab()); appearance.chooseSongLook(SongLook.Blend) } }, shapes = ButtonDefaults.shapes(), contentPadding = ButtonDefaults.TextButtonContentPadding) { Text("Reset") }
             }
             LabChoice("Tune", LabPage.entries, page, { it.label }) { page = it }
             when (page) {

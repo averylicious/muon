@@ -91,8 +91,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.foundation.BorderStroke
@@ -170,7 +168,7 @@ internal fun NowPlayingOverlay(p: PlaybackUi, position: () -> Long, revision: ()
     var asideHere by remember { mutableStateOf(false) }
     LaunchedEffect(view, dismiss == null, asideHere, songMenu == null) { if (view != PlayerView.Cover || dismiss == null || !asideHere || songMenu == null) asideOpen = false }
     val menu: (@Composable RowScope.() -> Unit)? = if (more != null || tune != null) ({
-        if (tune != null) IconButton(onClick = tune, modifier = Modifier.semantics { contentDescription = "Now Playing lab" }) {
+        if (tune != null) IconButton(onClick = tune, shapes = IconButtonDefaults.shapes(), modifier = Modifier.semantics { contentDescription = "Now Playing lab" }) {
             MuonIcon("tune", Modifier.size(20.dp))
         }
         if (more != null) PlayerMenuButton(asideOpen) { if (asideHere && songMenu != null && view == PlayerView.Cover) asideOpen = !asideOpen else more() }
@@ -650,7 +648,7 @@ private fun PlayerTray(p: PlaybackUi, position: () -> Long, player: MediaControl
                             (slideOutVertically(motionSpatialFull()) { -it / 2 } + fadeOut(motionMedium())) using null
                     }, contentKey = { it?.mediaId }, label = "next song") { song -> NextSong(song, repeats = p.repeatMode != Player.REPEAT_MODE_OFF) }
                 }
-                FilledTonalIconButton(onClick = { setView(if (lyric != null) PlayerView.Queue else PlayerView.Lyrics) },
+                FilledTonalIconButton(onClick = { setView(if (lyric != null) PlayerView.Queue else PlayerView.Lyrics) }, shapes = IconButtonDefaults.shapes(),
                     modifier = Modifier.size(48.dp).semantics { contentDescription = if (lyric != null) "Up next" else "Lyrics" }) {
                     MuonIcon(if (lyric != null) "queue" else "lyrics", Modifier.size(20.dp))
                 }
@@ -750,7 +748,7 @@ private fun Modifier.unfolding(share: () -> Float, folded: () -> Int): Modifier 
 @Composable
 private fun ViewToggle(icon: String, label: String, chosen: Boolean, state: String?, choose: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    IconToggleButton(checked = chosen, onCheckedChange = { choose() },
+    IconToggleButton(checked = chosen, onCheckedChange = { choose() }, shapes = IconButtonDefaults.toggleableShapes(),
         colors = IconButtonDefaults.iconToggleButtonColors(checkedContainerColor = colors.secondaryContainer,
             checkedContentColor = colors.onSecondaryContainer),
         modifier = Modifier.semantics { contentDescription = label; if (state != null && !chosen) stateDescription = state }) {
@@ -838,18 +836,20 @@ private fun CollapseButton(collapse: () -> Unit, glass: Boolean, modifier: Modif
     val colors = MaterialTheme.colorScheme
     if (glass) {
         // Surface keeps the 40 dp glass fill and rim aligned while minimumInteractiveComponentSize keeps the 48 dp hit target.
-        Surface(onClick = collapse, shape = CircleShape,
+        val press = remember { MutableInteractionSource() }
+        val shape = heldShape(press)
+        Surface(onClick = collapse, shape = shape, interactionSource = press,
             color = colors.surfaceContainerHigh.copy(alpha = if (colors.background.luminance() < 0.5f) 0.50f else 0.55f),
             contentColor = colors.onSurface,
             border = BorderStroke(0.75.dp, glassRimBrush(colors)),
             modifier = modifier.minimumInteractiveComponentSize().size(40.dp)
-                .backdropBlur(BlurRadiusSpec.uniform(GlassControlBlur), CircleShape, enabled = true,
+                .backdropBlur(BlurRadiusSpec.uniform(GlassControlBlur), shape, enabled = true,
                     saturation = GLASS_CONTROL_SATURATION)
                 .semantics { contentDescription = "Close Now Playing" }) {
             Box(contentAlignment = Alignment.Center) { MuonIcon(icon, Modifier.size(20.dp)) }
         }
     } else {
-        FilledTonalIconButton(onClick = collapse,
+        FilledTonalIconButton(onClick = collapse, shapes = IconButtonDefaults.shapes(),
             modifier = modifier
                 .semantics { contentDescription = "Close Now Playing" }) {
             MuonIcon(icon, Modifier.size(20.dp))
@@ -965,13 +965,13 @@ private fun PlaybackNote(banner: PlaybackBannerState, canPlaySaved: Boolean, ret
             val info = banner.info
             val away = info.kind == PlaybackErrorKind.Network || info.kind == PlaybackErrorKind.CardOut
             NoteRow(errorIcon(info), info.title.removeSuffix("."), dashed = away, details = { details = info }) {
-                if (canPlaySaved) Button(onClick = playSaved) { Text("Play offline", maxLines = 1, softWrap = false) }
+                if (canPlaySaved) Button(onClick = playSaved, shapes = ButtonDefaults.shapes(), contentPadding = ButtonDefaults.ContentPadding) { Text("Play offline", maxLines = 1, softWrap = false) }
                 // An unreadable file fails again the same way.
-                else if (info.kind != PlaybackErrorKind.Unreadable && info.kind != PlaybackErrorKind.CardOut) TextButton(onClick = retry) { Text("Retry", maxLines = 1, softWrap = false) }
+                else if (info.kind != PlaybackErrorKind.Unreadable && info.kind != PlaybackErrorKind.CardOut) TextButton(onClick = retry, shapes = ButtonDefaults.shapes(), contentPadding = ButtonDefaults.TextButtonContentPadding) { Text("Retry", maxLines = 1, softWrap = false) }
             }
         }
         is PlaybackBannerState.Recovered -> NoteRow("check", BACK_ON_TAUON, dashed = false, details = null) {
-            Button(onClick = playRecovered) { Text("Play", maxLines = 1, softWrap = false) }
+            Button(onClick = playRecovered, shapes = ButtonDefaults.shapes(), contentPadding = ButtonDefaults.ContentPadding) { Text("Play", maxLines = 1, softWrap = false) }
         }
         is PlaybackBannerState.Streaming -> NoteRow("sd-card", STREAMING_INSTEAD, dashed = false, details = null, line = CARD_OUT) {}
         PlaybackBannerState.Hidden -> Unit
@@ -1283,9 +1283,6 @@ private val SwipeMinimum = 48.dp
 /** How long a committed card takes to leave, and how long it waits off-screen for the player. */
 private const val STACK_DEAL_MS = 180
 private const val STACK_RETURN_MS = 700L
-private val SwipeSpring = spring<Float>(dampingRatio = Spring.DampingRatioLowBouncy,
-    stiffness = Spring.StiffnessMediumLow)
-
 /**
  * The neighbour indices come from the player rather than from arithmetic, so shuffle is already
  * accounted for and Repeat One is ignored exactly as it is for the buttons.
@@ -1407,7 +1404,7 @@ private fun ArtworkGesture(p: PlaybackUi, player: MediaController?, shown: Int,
             // from resuming on top of the gesture that interrupted it.
             var moving: Job? = null
             fun move(to: Float) { moving?.cancel(); moving = scope.launch { offset.snapTo(to) } }
-            fun recentre() { moving?.cancel(); moving = scope.launch { offset.animateTo(0f, SwipeSpring) } }
+            fun recentre() { moving?.cancel(); moving = scope.launch { offset.animateTo(0f, motionSpatial()) } }
             fun release() { drag = 0f; began = null; startedOn = null }
             detectHorizontalDragGestures(
                 onDragStart = {
@@ -1450,7 +1447,7 @@ private fun ArtworkGesture(p: PlaybackUi, player: MediaController?, shown: Int,
                             }
                             // Only if the player never answers does the card come back.
                             delay(STACK_RETURN_MS)
-                            offset.animateTo(0f, SwipeSpring)
+                            offset.animateTo(0f, motionSpatial())
                         }
                     } else recentre()
                 },
@@ -1522,7 +1519,7 @@ private fun ExpressiveTransport(p: PlaybackUi, player: MediaController?, toggles
         val side = if (new) Modifier.weight(1f, fill = false).width(56.dp).height(TransportHeight) else Modifier
         if (toggles) ShuffleControl(p, player, side, filled = new)
         ButtonGroup(
-            overflowIndicator = { menu -> TextButton(onClick = { menu.show() }) { Text("More") } },
+            overflowIndicator = { menu -> TextButton(onClick = { menu.show() }, shapes = ButtonDefaults.shapes(), contentPadding = ButtonDefaults.TextButtonContentPadding) { Text("More") } },
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -1538,12 +1535,12 @@ private fun ButtonGroupScope.transportItems(p: PlaybackUi, player: MediaControll
     glassGroup: BackdropGroup? = null, rim: Brush? = null, sideColors: IconButtonColors? = null) {
     customItem({
         val press = remember { MutableInteractionSource() }
+        val glass = heldShape(press)
         val mod = Modifier.animateWidth(press).then(sides)
-            .backdropMember(glassGroup, CircleShape)
-            .then(if (rim != null) Modifier.border(0.75.dp, rim, CircleShape) else Modifier)
+            .backdropMember(glassGroup, glass)
+            .then(if (rim != null) Modifier.border(0.75.dp, rim, glass) else Modifier)
             .semantics { contentDescription = "Previous track" }
-        // Fixed CircleShape under glass keeps pressed corners aligned with the backdrop clip.
-        if (sideColors != null) FilledTonalIconButton(onClick = { player?.seekToPrevious() }, shape = CircleShape,
+        if (sideColors != null) FilledTonalIconButton(onClick = { player?.seekToPrevious() }, shape = glass,
             colors = sideColors, enabled = p.previousOrRestart && player != null, interactionSource = press,
             modifier = mod) { MuonIcon("previous") }
         else FilledTonalIconButton(onClick = { player?.seekToPrevious() }, shapes = IconButtonDefaults.shapes(),
@@ -1563,11 +1560,12 @@ private fun ButtonGroupScope.transportItems(p: PlaybackUi, player: MediaControll
     })
     customItem({
         val press = remember { MutableInteractionSource() }
+        val glass = heldShape(press)
         val mod = Modifier.animateWidth(press).then(sides)
-            .backdropMember(glassGroup, CircleShape)
-            .then(if (rim != null) Modifier.border(0.75.dp, rim, CircleShape) else Modifier)
+            .backdropMember(glassGroup, glass)
+            .then(if (rim != null) Modifier.border(0.75.dp, rim, glass) else Modifier)
             .semantics { contentDescription = "Next track" }
-        if (sideColors != null) FilledTonalIconButton(onClick = { player?.seekToNextMediaItem() }, shape = CircleShape,
+        if (sideColors != null) FilledTonalIconButton(onClick = { player?.seekToNextMediaItem() }, shape = glass,
             colors = sideColors, enabled = p.next && player != null, interactionSource = press,
             modifier = mod) { MuonIcon("next") }
         else FilledTonalIconButton(onClick = { player?.seekToNextMediaItem() }, shapes = IconButtonDefaults.shapes(),
@@ -1583,7 +1581,7 @@ private fun ButtonGroupScope.transportItems(p: PlaybackUi, player: MediaControll
 private fun PlayPauseButton(playing: () -> Boolean, player: MediaController?,
     press: MutableInteractionSource, modifier: Modifier, glassGroup: BackdropGroup? = null, rim: Brush? = null) {
     val isPlaying = playing()
-    val shape = playButtonShape(isPlaying)
+    val shape = playButtonShape(isPlaying, press)
     val colors = MaterialTheme.colorScheme
     val buttonColors = if (glassGroup != null) IconButtonDefaults.filledIconButtonColors(
         containerColor = colors.primary.copy(alpha = 0.72f),
