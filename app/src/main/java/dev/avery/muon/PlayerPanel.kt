@@ -141,7 +141,7 @@ private class PanelMove(look: PanelLook) {
     }
 }
 
-private val PanelShape = RoundedCornerShape(PANEL_CORNER)
+private val PanelShape = RoundedCornerShape(SIDE_PANEL_CORNER)
 private val PanelGap = 20.dp
 // The handle stands in the middle of the gap, and its touch reaches a little over the list and the panel.
 private val HandleReach = 26.dp

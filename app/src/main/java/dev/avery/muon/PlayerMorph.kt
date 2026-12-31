@@ -39,7 +39,7 @@ import androidx.compose.ui.util.lerp
 
 internal val MINI_PLAYER_CORNER: Dp = 16.dp
 internal val MINI_COVER_CORNER: Dp = 10.dp
-internal val PANEL_CORNER: Dp = 28.dp
+internal val SIDE_PANEL_CORNER: Dp = 28.dp
 internal val NOW_PLAYING_COVER_CORNER: Dp = 24.dp
 
 /** Like the others here, a fraction of the way open. */
@@ -140,8 +140,8 @@ internal class PlayerMorph(private val sheet: PlayerSheet) {
         val round = barRadius(home.height, floatRound, LEAST_BAR_CORNER.value * dp)
         return HoldPlaces(Size(root.size.width.toFloat(), root.size.height.toFloat()), home, homeCover ?: return null,
             big, Offset(left, titles.top), Size(width, titlesSize.height.toFloat()), cardCover = big.width * HELD_COVER, cardTitles = HELD_TITLES,
-            homeTop = if (side != null) PANEL_CORNER.value * dp else if (floating) round else MINI_PLAYER_CORNER.value * dp,
-            homeBottom = if (side != null) PANEL_CORNER.value * dp else if (floating) round else 0f, dp = dp, rtl = rtl)
+            homeTop = if (side != null) SIDE_PANEL_CORNER.value * dp else if (floating) round else MINI_PLAYER_CORNER.value * dp,
+            homeBottom = if (side != null) SIDE_PANEL_CORNER.value * dp else if (floating) round else 0f, dp = dp, rtl = rtl)
     }
 
     // Where the cover is once the panel is back in its place, [side].
