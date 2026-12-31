@@ -91,10 +91,11 @@ internal fun PlayerPreview(appearance: AppearanceSettings, item: MediaItem?, clo
 @Composable
 private fun WindowBackdrop(appearance: AppearanceSettings, item: MediaItem?, style: BackdropStyle, window: IntSize, cover: () -> Rect?) {
     val insets = ScaffoldDefaults.contentWindowInsets
+    val above = LocalAbovePage.current
     Box(Modifier.layout { measurable, constraints ->
         val placeable = measurable.measure(Constraints.fixed(window.width, window.height))
         val left = insets.getLeft(this, layoutDirection)
-        val top = insets.getTop(this)
+        val top = above.roundToPx()
         layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(-left, -top) }
     }.background(MaterialTheme.colorScheme.background)) { PreviewedBackdrop(appearance, item, style, cover) }
 }
