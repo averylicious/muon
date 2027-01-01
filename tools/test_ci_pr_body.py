@@ -47,6 +47,25 @@ class PrBodyTest(unittest.TestCase):
                 '-    require(count > 0)\n-    throw failure\n+    require(count > 0)\n')
         self.assertEqual(check_pr_body.added_guards(diff), -1)
 
+    def test_a_new_look_says_where_else_it_belongs_and_how_it_is_sideways(self):
+        switch = ('diff --git a/app/src/main/java/A.kt b/app/src/main/java/A.kt\n+++ b/app/src/main/java/A.kt\n'
+                  + '+    Icon(download, Modifier.size(20.dp))\n' * check_pr_body.MUCH_DRAWN)
+        drawn = check_pr_body.drawn_lines(switch)
+        self.assertEqual(drawn, check_pr_body.MUCH_DRAWN)
+        body = WHO + '- Review: Self-review by Opus: read the diff.\n'
+        self.assertEqual(check_pr_body.problems(body, drawn=drawn - 1), [])
+        for missing in ('', '- Elsewhere: nowhere\n', '- Elsewhere: <!-- other screens; sideways -->\n'):
+            with self.subTest(missing):
+                self.assertIn('the same kind of piece', ' '.join(check_pr_body.problems(body + missing, drawn=drawn)))
+        self.assertEqual(check_pr_body.problems(
+            body + '- Elsewhere: the shuffle button under it has the same size; sideways: both in one column\n', drawn=drawn), [])
+
+    def test_code_that_draws_nothing_needs_no_such_line(self):
+        diff = ('diff --git a/app/src/main/java/A.kt b/app/src/main/java/A.kt\n' + '+    val songs = saved.checked()\n' * 40
+                + '-    Icon(download, Modifier.size(20.dp))\n' * 40
+                + 'diff --git a/app/src/test/java/B.kt b/app/src/test/java/B.kt\n' + '+    Text("Hi", Modifier.padding(4.dp))\n' * 40)
+        self.assertEqual(check_pr_body.drawn_lines(diff), 0)
+
 
 if __name__ == '__main__':
     unittest.main()

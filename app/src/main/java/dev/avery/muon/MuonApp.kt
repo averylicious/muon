@@ -446,7 +446,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                 liquidAvailable(appearance.navBar, backdropOnThisPhone))
             // Capsules over the list, which runs on under and around them whatever their surface. Connect's mini player
             // is one already, so arriving brings the tabs in under it instead of swapping one bar for another.
-            val floating = !rail && appearance.navBar == NavBarStyle.Floating
+            val floating = !(rail && connected) && appearance.navBar == NavBarStyle.Floating
             // The floating tabs hold the search field themselves; elsewhere it is a bar of its own on the page.
             val searchInBar = floating
             BackHandler(searchInBar && searchOpen && tab == Tab.Search && !overlayOpen) { searchOpen = false }
@@ -594,7 +594,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                         Tab.entries.forEach { destination ->
                             WideNavigationRailItem(selected = tab == destination,
                                 onClick = { tab = destination; openedFromSearch = false },
-                                icon = { TabIcon(destination) }, label = { Text(destination.name) },
+                                icon = { TabIcon(destination) }, label = { FittedLabel(destination.name, LocalTextStyle.current) },
                                 railExpanded = false)
                         }
                     }

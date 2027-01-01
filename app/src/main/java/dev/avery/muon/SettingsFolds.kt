@@ -128,6 +128,8 @@ internal fun FoldCard(icon: String, title: String, supporting: String, open: Boo
     val ground by animateColorAsState(if (lit) colors.secondaryContainer else colors.surfaceContainerHigh, motionMedium(), label = "fold ground")
     val ink = if (lit) colors.onSecondaryContainer else colors.onSurface
     val soft = if (lit) colors.onSecondaryContainer else colors.onSurfaceVariant
+    // Beside a badge, large text leaves the title too little room for its words.
+    val crowded = LocalDensity.current.fontScale > 1.3f
     Surface(modifier.fillMaxWidth().padding(vertical = gap), shape = remember(top, bottom) { CardCorners(top, bottom) }, color = ground, contentColor = ink) {
         Column {
             Row(Modifier.onPlaced { spot?.header = it }.height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
@@ -138,9 +140,10 @@ internal fun FoldCard(icon: String, title: String, supporting: String, open: Boo
                     Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
                         Text(title, style = MaterialTheme.typography.titleMedium)
                         Text(supporting, style = MaterialTheme.typography.bodyMedium, color = soft)
+                        if (badge != null && crowded) Box(Modifier.padding(top = 4.dp)) { badge() }
                     }
-                    if (badge != null) badge()
-                    else if (control == null) {
+                    if (badge != null && !crowded) badge()
+                    else if (badge == null && control == null) {
                         val turn by animateFloatAsState(if (open) 180f else 0f, motionSpatial(), label = "fold arrow")
                         MuonIcon("collapse", Modifier.graphicsLayer { rotationZ = turn })
                     }

@@ -2,8 +2,10 @@ package dev.avery.muon
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -32,7 +34,10 @@ internal fun PreviewPage(title: String, changed: Boolean, close: () -> Unit, app
             stage(Modifier.weight(1f).fillMaxHeight())
             Column(Modifier.weight(1f).fillMaxHeight()) {
                 header()
-                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { controls(Modifier.fillMaxWidth()) }
+                // Large text can need more than the height there is.
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Box(Modifier.verticalScroll(rememberScrollState())) { controls(Modifier.fillMaxWidth()) }
+                }
             }
         } else Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             header()

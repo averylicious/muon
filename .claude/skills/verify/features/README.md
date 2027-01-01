@@ -2,6 +2,12 @@
 
 This map lists what a user can see and do in Muon, and how to drive it on a phone with `tools/phone.py`. Read this index, then the feature file for the screen you are proving. Each file also names the Compose files that draw the screen. Look a control up here before you read the source for it.
 
+To see what exists before drawing or changing a screen, no phone is needed: `ScreensTest` draws every screen upright, sideways, with large text and right to left, and each Android APKs run keeps the pictures in its `reports-<SHA>` download, under `reports/screens`. Lyrics and Up next are missing there, as their soft edges can't be drawn without a phone:
+
+```sh
+gh run download <run id> -R averylicious/muon -n reports-<full SHA> -D <scratch dir>
+```
+
 ## Baseline preconditions
 
 - The user authorized phone access in this task, and `python3 tools/phone.py -s $S doctor` exits 0.

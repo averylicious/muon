@@ -203,13 +203,15 @@ internal fun PlayAllButtons(enabled: Boolean, playAll: (shuffle: Boolean) -> Uni
     val shapes = ButtonDefaults.shapes(CircleShape, RoundedCornerShape(16.dp))
     val height = Modifier.heightIn(min = 56.dp)
     BoxWithConstraints(Modifier.fillMaxWidth().padding(padding)) {
-        // Beside a cover, with the phone sideways, Play needs the room more than the size does.
-        val narrow = maxWidth < 320.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
+        // Beside a cover, with the phone sideways, the download's size gives way first, then the word Play.
+        val text = LocalDensity.current.fontScale.coerceAtLeast(1f)
+        val narrow = maxWidth < 320.dp * text
+        val named = maxWidth - 64.dp * (if (canSave) 2 else 1) >= 52.dp + 36.dp * text
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = { playAll(false) }, enabled = enabled, shapes = shapes, contentPadding = PaddingValues(horizontal = 12.dp),
-                modifier = Modifier.weight(1f).then(height)) {
-                MuonIcon("play", Modifier.size(20.dp)); Spacer(Modifier.width(8.dp))
-                Text("Play", style = MaterialTheme.typography.titleMedium, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                modifier = Modifier.weight(1f).then(height).then(if (named) Modifier else Modifier.semantics { contentDescription = "Play" })) {
+                MuonIcon("play", Modifier.size(if (named) 20.dp else 24.dp))
+                if (named) Text("Play", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.titleMedium, maxLines = 1, softWrap = false)
             }
             FilledTonalButton(onClick = { playAll(true) }, enabled = enabled, shapes = shapes, contentPadding = PaddingValues(0.dp),
                 modifier = Modifier.width(if (narrow) 56.dp else 72.dp).then(height).semantics { contentDescription = "Shuffle" }) { MuonIcon("shuffle", Modifier.size(22.dp)) }

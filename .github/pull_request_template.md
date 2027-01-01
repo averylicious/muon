@@ -8,6 +8,7 @@
 
 <!-- Behaviour first. Mention a rejected alternative only if a reviewer would ask about it. -->
 
+- Elsewhere: <!-- The other screens with the same kind of piece, and what each got or why it stays; sideways: what you saw there. Delete if nothing looks different. -->
 - New guards: <!-- What went wrong without them, seen in an issue, a test, on a phone or in a library's source. Delete if the app gains none. -->
 
 ## Who did what
