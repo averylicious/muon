@@ -23,9 +23,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -36,6 +39,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
@@ -168,14 +172,12 @@ internal fun ConnectScreen(model: LibraryModel, art: GroundArt, sideways: Boolea
     AnimatedContent(step, Modifier.fillMaxSize(), transitionSpec = {
         (fadeIn(motionMedium()) + slideInVertically(motionSpatial()) { it / 24 }).togetherWith(fadeOut(motionShort()))
     }, label = "connect step") { shown ->
-        ConnectPage(sideways, under[0], onTitlePlaced = { if (shown == step) art.titleTop = it }, title = {
-            if (shown == ConnectStep.AnotherServer) IconButton(onClick = { model.reconnect() }, shapes = IconButtonDefaults.shapes(),
-                modifier = Modifier.padding(bottom = 4.dp).offset(x = (-12).dp)
-                    .semantics { contentDescription = "Back to reconnecting" }) { MuonIcon("back") }
+        ConnectPage(sideways, under[0], onTitlePlaced = { if (shown == step) art.pastTitle = it }, title = {
             when (shown) {
                 ConnectStep.Reconnecting -> Title("Reconnecting…", "Offline songs still play.".takeIf { downloaded > 0 })
-                ConnectStep.AnotherServer -> Title("Another server", null)
-                else -> Title("Bring your\nlibrary along.", "Stream Tauon on your local network.")
+                ConnectStep.AnotherServer -> BackAndTitle(sideways, { model.reconnect() }) { Title("Another server", null) }
+                // Sideways, a page with more on it needs the height of the second line.
+                else -> Title(if (sideways && !shown.waiting) "Bring your library along." else "Bring your\nlibrary along.", "Stream Tauon on your local network.")
             }
         }) {
             when (storage) {
@@ -188,12 +190,15 @@ internal fun ConnectScreen(model: LibraryModel, art: GroundArt, sideways: Boolea
                 ConnectStep.Reconnecting -> {
                     Status(model.address.removePrefix("http://"), model.progress,
                         "Using a VPN? Allow local network access".takeIf { model.progress == NOT_ANSWERING }) { ConnectLoader() }
-                    if (downloaded > 0) PlaySavedButton(saved, downloaded, ::playSaved)
-                    TextButton(onClick = {
-                        autoTried = true // The only server found may be the one being left.
-                        model.chooseServer()
-                        model.address = "" // Back brings the saved one again.
-                    }, shapes = ButtonDefaults.shapes(), contentPadding = ButtonDefaults.TextButtonContentPadding, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Use another server") }
+                    val another: @Composable (Modifier) -> Unit = { modifier ->
+                        QuietButton("Use another server", modifier) {
+                            autoTried = true // The only server found may be the one being left.
+                            model.chooseServer()
+                            model.address = "" // Back brings the saved one again.
+                        }
+                    }
+                    if (downloaded > 0) Beside({ PlaySavedButton(saved, downloaded, it, ::playSaved) }, second = another)
+                    else another(Modifier.align(Alignment.CenterHorizontally))
                 }
                 ConnectStep.Connecting -> {
                     Status(model.address.removePrefix("http://"), model.progress) { ConnectLoader() }
@@ -212,12 +217,13 @@ internal fun ConnectScreen(model: LibraryModel, art: GroundArt, sideways: Boolea
                     WideButton(if (LocalNetworkState.denied) "Open settings" else "Allow", onClick = allowLocalNetwork)
                 }
                 ConnectStep.Looking -> {
-                    Status("Looking for Tauon…", "On this Wi-Fi") { ConnectLoader() }
-                    TextButton(onClick = { typing = true }, shapes = ButtonDefaults.shapes(), contentPadding = ButtonDefaults.TextButtonContentPadding, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Enter address") }
+                    Beside({ Status("Looking for Tauon…", "On this Wi-Fi", modifier = it) { ConnectLoader() } }) {
+                        QuietButton("Enter address", it) { typing = true }
+                    }
                 }
                 ConnectStep.Found -> {
                     ServerRows(scan.servers, searching, ::connect, ::rescan)
-                    TextButton(onClick = { typing = true }, shapes = ButtonDefaults.shapes(), contentPadding = ButtonDefaults.TextButtonContentPadding, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Enter address") }
+                    QuietButton("Enter address", Modifier.align(Alignment.CenterHorizontally)) { typing = true }
                 }
                 ConnectStep.NotFound -> {
                     Status("No server found", "Make sure Tauon's remote control is on, or enter its address.") { MuonIcon("info", Modifier.size(32.dp)) }
@@ -228,7 +234,7 @@ internal fun ConnectScreen(model: LibraryModel, art: GroundArt, sideways: Boolea
                 }
                 ConnectStep.Address -> {
                     AddressForm(model, focused = true)
-                    TextButton(onClick = ::rescan, shapes = ButtonDefaults.shapes(), contentPadding = ButtonDefaults.TextButtonContentPadding, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Scan again") }
+                    QuietButton("Scan again", Modifier.align(Alignment.CenterHorizontally), ::rescan)
                 }
                 ConnectStep.AnotherServer -> {
                     ServerRows(scan.servers, searching, ::connect, ::rescan)
@@ -250,43 +256,69 @@ internal fun ConnectScreen(model: LibraryModel, art: GroundArt, sideways: Boolea
     }
 }
 
-// The title over the art and the panel under it, both resting on the bottom of the screen where a thumb is,
-// or side by side when [sideways]. [onTitlePlaced] takes the title's top in the root, in pixels.
+// The title over the art and the panel under it, both resting on the bottom of the screen where a thumb is. [sideways] they stand at
+// the start, and the panel is a card as the player's beside it is. [onTitlePlaced] takes [GroundArt.pastTitle].
 @Composable
 private fun ConnectPage(sideways: Boolean, under: Dp, onTitlePlaced: (Float) -> Unit, title: @Composable ColumnScope.() -> Unit,
     panel: @Composable ColumnScope.() -> Unit) {
-    val colors = MaterialTheme.colorScheme
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     // The keyboard covers the bars, so only what it adds to them counts.
-    val keyboard = Modifier.windowInsetsPadding(WindowInsets.ime.exclude(WindowInsets(bottom = under)))
-    val heading = Modifier.onGloballyPositioned { onTitlePlaced(it.positionInRoot().y) }
-    val inPanel: @Composable (Modifier) -> Unit = { modifier ->
-        Column(modifier.widthIn(max = PANEL_CONTENT_WIDTH).padding(start = 18.dp, end = 18.dp, top = 22.dp, bottom = 22.dp + under),
-            verticalArrangement = Arrangement.spacedBy(12.dp), content = panel)
-    }
-    if (sideways) Row(keyboard.fillMaxSize()) {
-        Column(Modifier.weight(0.45f).fillMaxHeight().verticalScroll(rememberScrollState(), reverseScrolling = true)
-            .padding(start = 24.dp, end = 16.dp, top = 24.dp, bottom = 24.dp + under), verticalArrangement = Arrangement.Bottom) {
-            Column(heading, content = title)
-        }
-        Surface(Modifier.weight(0.55f).fillMaxHeight(), RoundedCornerShape(topStart = PANEL_CORNER, bottomStart = PANEL_CORNER), colors.surfaceContainerHigh) {
-            Box(Modifier.verticalScroll(rememberScrollState()), contentAlignment = Alignment.TopCenter) { inPanel(Modifier.fillMaxWidth()) }
-        }
-    } else BoxWithConstraints(keyboard.fillMaxSize()) {
+    BoxWithConstraints(Modifier.windowInsetsPadding(WindowInsets.ime.exclude(WindowInsets(bottom = under))).fillMaxSize()) {
         val screen = maxHeight
-        Column(Modifier.verticalScroll(rememberScrollState()).heightIn(min = screen), verticalArrangement = Arrangement.Bottom) {
-            Column(Modifier.padding(start = 24.dp, end = 24.dp, top = ART_ROOM, bottom = 22.dp).then(heading), content = title)
-            Surface(Modifier.fillMaxWidth(), RoundedCornerShape(topStart = PANEL_CORNER, topEnd = PANEL_CORNER), colors.surfaceContainerHigh) {
-                Box(contentAlignment = Alignment.TopCenter) { inPanel(Modifier.fillMaxWidth()) }
+        Column((if (sideways) Modifier.widthIn(max = SIDEWAYS_WIDTH) else Modifier).verticalScroll(rememberScrollState()).heightIn(min = screen)
+            .padding(if (sideways) PaddingValues(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 8.dp + under) else PaddingValues()),
+            verticalArrangement = Arrangement.Bottom) {
+            Column(Modifier.padding(if (sideways) PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp)
+                    else PaddingValues(start = 24.dp, end = 24.dp, top = ART_ROOM, bottom = 22.dp))
+                .onGloballyPositioned {
+                    val at = it.positionInRoot()
+                    onTitlePlaced(if (!sideways) at.y else if (rtl) at.x else it.findRootCoordinates().size.width - at.x - it.size.width)
+                }, content = title)
+            Surface(Modifier.fillMaxWidth(), if (sideways) RoundedCornerShape(SIDE_PANEL_CORNER) else RoundedCornerShape(topStart = PANEL_CORNER, topEnd = PANEL_CORNER),
+                MaterialTheme.colorScheme.surfaceContainerHigh) {
+                Box(contentAlignment = Alignment.TopCenter) {
+                    Column(Modifier.widthIn(max = PANEL_CONTENT_WIDTH).fillMaxWidth()
+                        .padding(if (sideways) PaddingValues(16.dp) else PaddingValues(start = 18.dp, end = 18.dp, top = 22.dp, bottom = 22.dp + under)),
+                        verticalArrangement = Arrangement.spacedBy(12.dp), content = panel)
+                }
             }
         }
     }
 }
 
+// What the player's card leaves of a phone held sideways, kept without it too, so the page stays put as the card comes in.
+private val SIDEWAYS_WIDTH = 562.dp
 private val PANEL_CORNER = 32.dp
 private val PANEL_CONTENT_WIDTH = 560.dp
 
 // Kept for the art above the title when the text is too large for the screen and the page scrolls.
 private val ART_ROOM = 72.dp
+
+@Composable
+private fun BackAndTitle(sideways: Boolean, back: () -> Unit, title: @Composable () -> Unit) {
+    val button: @Composable (Modifier) -> Unit = { modifier ->
+        IconButton(onClick = back, shapes = IconButtonDefaults.shapes(), modifier = modifier.offset(x = (-12).dp)
+            .semantics { contentDescription = "Back to reconnecting" }) { MuonIcon("back") }
+    }
+    if (sideways) Row(verticalAlignment = Alignment.CenterVertically) { button(Modifier); title() }
+    else Column { button(Modifier.padding(bottom = 4.dp)); title() }
+}
+
+// [second] stands beside [first] where there is room for both, and otherwise under it, as wide as [first] if it [fills].
+@Composable
+private fun Beside(first: @Composable (Modifier) -> Unit, fills: Boolean = false, second: @Composable (Modifier) -> Unit) = BoxWithConstraints {
+    // What “Play offline songs” with its covers and “Use another server” need.
+    if (maxWidth >= 170.dp + 285.dp * LocalDensity.current.fontScale)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) { first(Modifier.weight(1f)); second(Modifier) }
+    else Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        first(Modifier.fillMaxWidth())
+        second(if (fills) Modifier.fillMaxWidth() else Modifier.align(Alignment.CenterHorizontally))
+    }
+}
+
+@Composable
+private fun QuietButton(text: String, modifier: Modifier, onClick: () -> Unit) =
+    TextButton(onClick = onClick, shapes = ButtonDefaults.shapes(), contentPadding = ButtonDefaults.TextButtonContentPadding, modifier = modifier) { Text(text) }
 
 @Composable
 private fun Title(text: String, below: String?) {
@@ -299,9 +331,9 @@ private fun Title(text: String, below: String?) {
 private fun Note(text: String) = Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 6.dp))
 
 @Composable
-private fun Status(text: String, below: String, hint: String? = null, leading: @Composable () -> Unit) {
+private fun Status(text: String, below: String, hint: String? = null, modifier: Modifier = Modifier, leading: @Composable () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp).heightIn(min = 56.dp).semantics(mergeDescendants = true) {
+    Row(modifier.fillMaxWidth().padding(horizontal = 6.dp).heightIn(min = 56.dp).semantics(mergeDescendants = true) {
         liveRegion = LiveRegionMode.Polite
     }, verticalAlignment = Alignment.CenterVertically) {
         CompositionLocalProvider(LocalContentColor provides colors.primary) { leading() }
@@ -314,8 +346,8 @@ private fun Status(text: String, below: String, hint: String? = null, leading: @
 }
 
 @Composable
-private fun WideButton(text: String, enabled: Boolean = true, onClick: () -> Unit) =
-    Button(onClick = onClick, shapes = ButtonDefaults.shapes(), enabled = enabled, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+private fun WideButton(text: String, modifier: Modifier = Modifier.fillMaxWidth(), enabled: Boolean = true, onClick: () -> Unit) =
+    Button(onClick = onClick, shapes = ButtonDefaults.shapes(), enabled = enabled, modifier = modifier.heightIn(min = 56.dp)) {
         Text(text, style = MaterialTheme.typography.titleMedium)
     }
 
@@ -323,15 +355,16 @@ private fun WideButton(text: String, enabled: Boolean = true, onClick: () -> Uni
 @Composable
 private fun AddressForm(model: LibraryModel, focused: Boolean) {
     val focus = remember { FocusRequester() }
-    if (focused) LaunchedEffect(Unit) { focus.requestFocus() }
     val ready = model.address.isNotBlank()
     Text("Server address", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(horizontal = 6.dp))
-    OutlinedTextField(model.address, { model.address = it }, placeholder = { Text("192.168.1.10:7814") }, singleLine = true,
-        shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth().focusRequester(focus),
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
-        keyboardActions = KeyboardActions(onGo = { if (ready) model.connect() }))
-    WideButton("Connect", enabled = ready) { model.connect() }
+    Beside({ modifier ->
+        if (focused) LaunchedEffect(Unit) { focus.requestFocus() }
+        OutlinedTextField(model.address, { model.address = it }, placeholder = { Text("192.168.1.10:7814") }, singleLine = true,
+            shape = RoundedCornerShape(18.dp), modifier = modifier.focusRequester(focus),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
+            keyboardActions = KeyboardActions(onGo = { if (ready) model.connect() }))
+    }, fills = true) { WideButton("Connect", it, enabled = ready) { model.connect() } }
 }
 
 // Choosing a server connects to it: there is nothing left to confirm.
@@ -369,13 +402,13 @@ private fun ServerRows(servers: List<DiscoveredServer>, searching: Boolean, choo
 private const val SAVED_COVERS = 3
 
 @Composable
-private fun PlaySavedButton(saved: SavedLibraryState, copies: Long, play: () -> Unit) {
+private fun PlaySavedButton(saved: SavedLibraryState, copies: Long, modifier: Modifier, play: () -> Unit) {
     val covers = remember(saved) {
         (saved as? SavedLibraryState.Ready)?.items.orEmpty().asSequence().filter { it.complete }.mapNotNull { it.coverUrl() }
             .distinct().take(SAVED_COVERS).toList()
     }
     val colors = MaterialTheme.colorScheme
-    Button(onClick = play, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
+    Button(onClick = play, shapes = ButtonDefaults.shapes(), modifier = modifier.heightIn(min = 64.dp),
         contentPadding = PaddingValues(start = 14.dp, end = 20.dp, top = 8.dp, bottom = 8.dp)) {
         if (covers.isNotEmpty()) Row(Modifier.padding(end = 14.dp).clearAndSetSemantics {}, horizontalArrangement = Arrangement.spacedBy((-24).dp)) {
             covers.forEach { Artwork(it, Modifier.size(40.dp).border(2.dp, colors.primary, COVER_SHAPE).padding(2.dp).clip(COVER_SHAPE)) }

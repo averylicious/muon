@@ -151,12 +151,12 @@ private val PanelLyrics = OpenLyrics(LyricsLook.Spotlight, textSp = 17f, restSca
 /**
  * The mini player for a phone held sideways: beside the list rather than under it, so the list keeps the
  * whole height. It shows the cover, lyrics or Up next. Its handle narrows it to a strip one way and opens the
- * player the other.
+ * player the other. Without [open], on Connect, it has no handle and only plays.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun PlayerPanel(p: PlaybackUi, position: () -> Long, revision: () -> Int, player: MediaController?, state: PlayerPanelState,
-    sheet: PlayerSheet, morph: PlayerMorph, open: () -> Unit, modifier: Modifier = Modifier) {
+    sheet: PlayerSheet, morph: PlayerMorph, open: (() -> Unit)?, modifier: Modifier = Modifier) {
     val item = p.item ?: return
     val look = if (state.slim) PanelLook.Slim else if (state.view == PanelView.Cover) PanelLook.Cover else PanelLook.List
     val move = remember { PanelMove(look) }
@@ -173,12 +173,12 @@ internal fun PlayerPanel(p: PlaybackUi, position: () -> Long, revision: () -> In
     }) {
         Box(Modifier.fillMaxSize().padding(start = HandleReach).onGloballyPositioned { morph.panel = it })
         Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = PanelShape, modifier = Modifier.fillMaxSize().padding(start = HandleReach)
-            .graphicsLayer { with(morph) { panelInHand() } }.onGloballyPositioned { morph.panelFace = it }.clip(PanelShape).clickable(enabled = player != null, onClickLabel = "Open Now Playing", onClick = open)) {
+            .graphicsLayer { with(morph) { panelInHand() } }.onGloballyPositioned { morph.panelFace = it }.clip(PanelShape).clickable(enabled = player != null && open != null, onClickLabel = "Open Now Playing", onClick = { open?.invoke() })) {
             PanelLayout(move) {
                 Box(Modifier.layoutId(PanelPart.Art).then(morph.panelCoverModifier())) {
                     SwipeableArtwork(p, player, revision, Modifier.fillMaxSize())
-                    AnimatedVisibility(look == PanelLook.Cover, Modifier.align(Alignment.BottomEnd), enter = fadeIn(motionMedium()), exit = fadeOut(motionShort())) {
-                        FilledIconButton(onClick = open, enabled = player != null, shapes = IconButtonDefaults.shapes(), modifier = Modifier.size(48.dp).padding(6.dp).semantics { contentDescription = "Open Now Playing" },
+                    AnimatedVisibility(look == PanelLook.Cover && open != null, Modifier.align(Alignment.BottomEnd), enter = fadeIn(motionMedium()), exit = fadeOut(motionShort())) {
+                        FilledIconButton(onClick = { open?.invoke() }, enabled = player != null, shapes = IconButtonDefaults.shapes(), modifier = Modifier.size(48.dp).padding(6.dp).semantics { contentDescription = "Open Now Playing" },
                             colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color.Black.copy(alpha = 0.55f), contentColor = Color.White)) { MuonIcon("expand", Modifier.size(18.dp)) }
                     }
                 }
@@ -200,7 +200,9 @@ internal fun PlayerPanel(p: PlaybackUi, position: () -> Long, revision: () -> In
                 PanelToggle(move, PanelPart.Queue, "queue", "Up next", !state.slim && state.view == PanelView.Queue) { state.toggle(PanelView.Queue) }
             }
         }
-        PanelHandle(state, sheet, player != null, open, Modifier.align(Alignment.CenterStart).graphicsLayer { with(morph) { panelInHand(moves = false) } })
+        AnimatedVisibility(open != null, Modifier.align(Alignment.CenterStart), enter = fadeIn(motionMedium()), exit = fadeOut(motionShort())) {
+            PanelHandle(state, sheet, player != null, { open?.invoke() }, Modifier.graphicsLayer { with(morph) { panelInHand(moves = false) } })
+        }
     }
 }
 

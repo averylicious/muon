@@ -26,9 +26,13 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
@@ -36,6 +40,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
@@ -45,6 +50,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import androidx.graphics.shapes.Morph
@@ -88,15 +94,17 @@ internal const val LINE_CLEAR = 0.8f
 /** The shape's centre and outer radius, in pixels. */
 internal data class ArtPlace(val x: Float, val y: Float, val radius: Float)
 
-/** [loaded] is the share of the library loaded, 0 to 1, or null before the server has answered. */
-internal fun artPlace(step: ConnectStep, loaded: Float?, width: Float, height: Float, sideways: Boolean): ArtPlace {
+/**
+ * [loaded] is the share of the library loaded, 0 to 1, or null before the server has answered. Sideways the title stands at the
+ * left, and the shape past it: whole on its own, and out from behind the player's card when that is there ([besidePlayer]).
+ */
+internal fun artPlace(step: ConnectStep, loaded: Float?, width: Float, height: Float, sideways: Boolean, besidePlayer: Boolean = false): ArtPlace {
     // Coming back to a server, the shape waits where it is and closes over the screen from there ([Curtain]).
     val loaded = loaded.takeUnless { step == ConnectStep.Reconnecting }
-    // Sideways, the art keeps to the half the panel leaves free.
     if (sideways) return when {
-        loaded != null -> ArtPlace(0.22f * width, 0.40f * height, (0.20f + 0.14f * loaded) * height)
-        step.waiting -> ArtPlace(0.10f * width, 0.30f * height, 0.42f * height)
-        else -> ArtPlace(0.08f * width, 0.22f * height, 0.38f * height)
+        !besidePlayer -> ArtPlace(0.82f * width, 0.43f * height, (0.20f + 0.145f * (loaded ?: 1f)) * height)
+        step.waiting -> ArtPlace(0.71f * width, 0.155f * height, (0.29f + 0.14f * (loaded ?: 1f)) * height)
+        else -> ArtPlace(0.78f * width, 0.155f * height, 0.38f * height)
     }
     return when {
         loaded != null -> ArtPlace(0.5f * width, 0.61f * width, (0.295f + 0.195f * loaded) * width)
@@ -195,6 +203,9 @@ internal fun artZoom(from: ArtPlace, to: ArtPlace, way: Float): ArtPlace {
 private const val HEADER_RADIUS_SHARE = 0.34f
 internal const val MAX_ART_MASK_SIDE = 2048
 
+/** Sideways nothing of it stays: it shrinks to this on its way behind the player's card, or out of sight where there is none. */
+internal fun vanishingPlace(width: Float, height: Float): ArtPlace = ArtPlace(0.71f * width, 0.14f * height, 0.06f * height)
+
 /** In Library's top right corner. [unit] is the width it is drawn for, which stops growing on wide windows. */
 internal fun headerPlace(width: Float, unit: Float): ArtPlace = ArtPlace(width - 0.067f * unit, 0.103f * unit, HEADER_RADIUS_SHARE * unit)
 
@@ -232,8 +243,10 @@ internal class GroundArt {
     var step by mutableStateOf(ConnectStep.Looking)
     var loaded by mutableStateOf<Float?>(null)
     var sideways by mutableStateOf(false)
-    /** The title's top in the root, in pixels, for the wave behind it; NaN until it is placed. */
-    var titleTop by mutableFloatStateOf(Float.NaN)
+    /** The player's card is on the page too. */
+    var besidePlayer by mutableStateOf(false)
+    /** How much of the window is left above the title, or past its end [sideways], in pixels, for the wave behind it; NaN until it is placed. */
+    var pastTitle by mutableFloatStateOf(Float.NaN)
     /** Whether Library's window is tall enough for its greeting, which the art sits beside. */
     var headerFits by mutableStateOf(true)
     /** How far Library's bar is folded, 0 to 1. */
@@ -245,7 +258,7 @@ internal class GroundArt {
     /** [BarLook.bounce], for the way from Connect into the header, which moves as the tabs' droplet does. */
     var bounce by mutableFloatStateOf(BarLook().bounce)
     var curtain by mutableStateOf(Curtain.Open)
-    /** The page the curtain would open on has the shape in its corner. */
+    /** The page the curtain would open on has the shape in its corner, or [sideways] has no need to. */
     var lands by mutableStateOf(false)
     internal val motion = ArtMotion()
 
@@ -298,17 +311,20 @@ internal class ArtMotion {
     private var leftWave = 0f
     var size = Size.Zero
     var unit = 0f
+    var rtl = false
 
     private fun target(art: GroundArt): ArtPlace? = when (art.at) {
-        ArtAt.Connect -> artPlace(art.step, art.loaded, size.width, size.height, art.sideways)
+        ArtAt.Connect -> artPlace(art.step, art.loaded, size.width, size.height, art.sideways, art.besidePlayer).let { if (art.sideways) mirrored(it) else it }
         ArtAt.Library -> headerPlace(size.width, unit)
         ArtAt.Nowhere -> place
     }
 
+    private fun mirrored(place: ArtPlace) = if (rtl) place.copy(x = size.width - place.x) else place
+
     private fun hollowTarget(art: GroundArt) = if (art.away && art.at != ArtAt.Connect) 1f else 0f
 
-    // Off Connect, down past the bottom edge.
-    private fun waveTarget(art: GroundArt) = if (art.at == ArtAt.Connect) art.titleTop else size.height * 1.1f
+    // Off Connect, out past the edge.
+    private fun waveTarget(art: GroundArt) = if (art.at == ArtAt.Connect) art.pastTitle else (if (art.sideways) size.width else size.height) * 1.1f
 
     /** Of the shape above the page. */
     fun curtainAlpha(art: GroundArt): Float = when (art.curtain) {
@@ -319,7 +335,7 @@ internal class ArtMotion {
 
     private fun stepCurtain(dt: Float, art: GroundArt) {
         val full = curtainPlace(size.width, size.height)
-        val home = headerPlace(size.width, unit)
+        val home = if (art.sideways) mirrored(vanishingPlace(size.width, size.height)) else headerPlace(size.width, unit)
         when (art.curtain) {
             Curtain.Closing -> {
                 val from = closesFrom ?: (place ?: return).also { closesFrom = it; curtainSeconds = 0f; closed = 0f; opened = 0f }
@@ -332,13 +348,13 @@ internal class ArtMotion {
                 place = full
                 if (art.at == ArtAt.Connect) return
                 at = art.at
-                lines = 0f; header = 1f; shown = 1f; wave = waveTarget(art)
+                lines = 0f; header = 1f; shown = if (art.sideways) 0f else 1f; wave = waveTarget(art)
                 if (curtainMayOpen(shutFrames++, dt)) { art.curtain = Curtain.Opening; curtainSeconds = 0f }
             }
             Curtain.Opening -> {
                 curtainSeconds += dt.coerceAtMost(ARRIVAL_MAX_STEP_SEC)
                 val e = curtainOpens(curtainSeconds)
-                val there = e > 0.9995f || art.at != ArtAt.Library
+                val there = e > 0.9995f || art.at != ArtAt.Library && !art.sideways
                 opened = if (there) 1f else e
                 place = if (there) home else artZoom(full, home, e)
                 if (there) art.curtain = Curtain.Open
@@ -378,7 +394,7 @@ internal class ArtMotion {
         place = ArtPlace(artGlide(from.x, to.x, dt), artGlide(from.y, to.y, dt), artGlide(from.radius, to.radius, dt))
         if (art.at != ArtAt.Nowhere) header = artGlide(header, if (art.at == ArtAt.Library) 1f else 0f, dt, near = 0.001f)
         shown = artGlide(shown, if (art.at == ArtAt.Nowhere) 0f else 1f, dt * ART_FADE_SPEED, near = 0.004f)
-        wave = if (wave.isNaN()) art.titleTop else artGlide(wave, waveTarget(art), dt).takeUnless(Float::isNaN) ?: wave
+        wave = if (wave.isNaN()) art.pastTitle else artGlide(wave, waveTarget(art), dt).takeUnless(Float::isNaN) ?: wave
     }
 
     fun settle(art: GroundArt) {
@@ -441,6 +457,7 @@ internal fun GroundArtLayer(art: GroundArt, modifier: Modifier = Modifier) {
             motion.frame
             motion.size = size
             motion.unit = minOf(size.width, HEADER_ART_WIDTH.toPx())
+            motion.rtl = layoutDirection == LayoutDirection.Rtl
             if (!animate || motion.place == null) motion.settle(art)
             val folded = motion.header * art.fold().coerceIn(0f, 1f)
             val ink = motion.shown * (1f - folded)
@@ -525,14 +542,17 @@ internal fun GroundArtLayer(art: GroundArt, modifier: Modifier = Modifier) {
                 }
             }
             if (!motion.wave.isNaN())
-                drawWave(drawn.wave, motion.wave - WAVE_ABOVE_TITLE.toPx(), motion.seconds, colors.surfaceContainerLow)
+                drawWave(drawn.wave, motion.wave - (if (art.sideways) WAVE_PAST_TITLE else WAVE_ABOVE_TITLE).toPx(), motion.seconds, colors.surfaceContainerLow, art.sideways)
         })
     }
 }
 
-/** The shape above the page, while it covers it. Its picture is drawn once, off the main thread, and only scaled from then on. */
+/**
+ * The shape above the page, while it covers it. Its picture is drawn once, off the main thread, and only scaled from then on.
+ * [stays] is the player's card, which is on both pages and stays on top of it.
+ */
 @Composable
-internal fun GroundCurtain(art: GroundArt, modifier: Modifier = Modifier) {
+internal fun GroundCurtain(art: GroundArt, stays: () -> Rect?, modifier: Modifier = Modifier) {
     val wanted = art.curtain != Curtain.Open || art.at == ArtAt.Connect && art.step == ConnectStep.Reconnecting
     if (!wanted) return
     val colors = MaterialTheme.colorScheme
@@ -540,18 +560,23 @@ internal fun GroundCurtain(art: GroundArt, modifier: Modifier = Modifier) {
     val masks = remember { ArtMasks() }
     val shapes = remember { ArtShapes() }
     val mask by produceState<ArtMask?>(null) { value = withContext(Dispatchers.Default) { curtainMask() } }
+    val card = remember { Path() }
     Spacer(modifier.graphicsLayer {}.drawBehind {
         art.motion.frame
         val place = art.motion.place ?: return@drawBehind
         val alpha = art.motion.curtainAlpha(art)
         if (alpha <= 0f) return@drawBehind
         val angle = art.motion.seconds * SHAPE_TURN_DEG_PER_SEC + art.motion.turned
-        val drawn = mask ?: return@drawBehind placed(place, 2f * place.radius, angle) { drawPath(shapes.shape(1f), fill, alpha = alpha) }
-        val half = drawn.worldDiameter * 0.5f * (place.radius / drawn.radius)
-        masks.dst.set(place.x - half, place.y - half, place.x + half, place.y + half)
-        masks.paint.color = fill.copy(alpha = alpha).toArgb()
-        withTransform({ rotate(angle, Offset(place.x, place.y)) }) {
-            drawIntoCanvas { it.nativeCanvas.drawBitmap(drawn.bitmap, null, masks.dst, masks.paint) }
+        card.rewind()
+        stays()?.let { card.addRoundRect(RoundRect(it, CornerRadius(SIDE_PANEL_CORNER.toPx()))) }
+        clipPath(card, ClipOp.Difference) {
+            val drawn = mask ?: return@clipPath placed(place, 2f * place.radius, angle) { drawPath(shapes.shape(1f), fill, alpha = alpha) }
+            val half = drawn.worldDiameter * 0.5f * (place.radius / drawn.radius)
+            masks.dst.set(place.x - half, place.y - half, place.x + half, place.y + half)
+            masks.paint.color = fill.copy(alpha = alpha).toArgb()
+            withTransform({ rotate(angle, Offset(place.x, place.y)) }) {
+                drawIntoCanvas { it.nativeCanvas.drawBitmap(drawn.bitmap, null, masks.dst, masks.paint) }
+            }
         }
     })
 }
@@ -576,17 +601,30 @@ private inline fun DrawScope.placed(at: ArtPlace, across: Float, degrees: Float,
     }) { draw() }
 
 private val WAVE_ABOVE_TITLE = 34.dp
+private val WAVE_PAST_TITLE = 56.dp
 private val WAVE_RISE = 16.dp
 
-private fun DrawScope.drawWave(path: Path, top: Float, seconds: Float, color: Color) {
-    if (top >= size.height) return
+// Leaves [free] pixels above it, or [sideways] past its end, where its edge runs down the window.
+private fun DrawScope.drawWave(path: Path, free: Float, seconds: Float, color: Color, sideways: Boolean) {
+    val along = if (sideways) size.height else size.width
+    val deep = if (sideways) size.width else size.height
+    if (free >= deep) return
     val rise = WAVE_RISE.toPx()
-    // Two waves side by side in one unit each: a whole wave's shift looks the same as none.
+    val rtl = layoutDirection == LayoutDirection.Rtl
     withTransform({
-        translate(-(seconds / WAVE_CROSS_SEC).mod(1f) * size.width, top)
-        scale(size.width, rise, Offset.Zero)
-    }) { drawPath(path, color) }
-    drawRect(color, Offset(0f, top + rise - 1f), Size(size.width, size.height - top - rise + 1f))
+        if (sideways) {
+            if (rtl) scale(-1f, 1f)
+            translate(deep, 0f)
+            rotate(90f, Offset.Zero)
+        }
+    }) {
+        // Two waves side by side in one unit each: a whole wave's shift looks the same as none.
+        withTransform({
+            translate(-(seconds / WAVE_CROSS_SEC).mod(1f) * along, free)
+            scale(along, rise, Offset.Zero)
+        }) { drawPath(path, color) }
+        drawRect(color, Offset(0f, free + rise - 1f), Size(along, deep - free - rise + 1f))
+    }
 }
 
 // Material's own shapes, in the unit box. Paths are kept, as building one from a morph is the costly part.
