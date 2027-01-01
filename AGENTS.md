@@ -44,6 +44,7 @@ When the user corrects a repeated mistake, fix it here: enforce it with a tool, 
 | New movement uses the shared springs ([which one](docs/motion.md#springs)) | `tools/test_ci_motion.py` in CI fails on a `spring(` or `tween(` in a file that has no reason for its own |
 | A PR that changes how something looks says which other screens have the same piece, and how it is sideways | `tools/check_pr_body.py` in the branch-policy workflow asks for its `Elsewhere` line |
 | A button with a background changes shape while it is held | `tools/test_ci_press_shapes.py` in CI; its message names the shape to pass |
+| Every screen holds together upright, sideways, with the largest text and right to left: nothing cut off, on top of something else, a few dp out of line, or words that don't fit | `ScreensTest.kt` in CI opens the whole app, goes through its screens and names the screen and what is wrong there; its pictures are in the run's `reports-<SHA>` download. `tools/test_ci_screens.py` fails for a screen it doesn't go to |
 | A PR that adds three or more guards names the real case for them | `tools/check_pr_body.py` in the branch-policy workflow |
 | PRs target the right track | `tools/check_branch_policy.py` preflight and the branch-policy workflow |
 | A PR names its author, and the review that happened | `tools/check_pr_body.py` in the branch-policy workflow |
@@ -84,7 +85,7 @@ git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push ht
 - Assume no local Android build: CI is normally the first compile. Say so rather than implying code was compiled or run.
 - Pinned versions live in `build.gradle.kts`, `app/build.gradle.kts` and the Compose BOM they name; do not copy them into docs.
 - Check library APIs against the pinned version's published sources (AndroidX `-sources.jar` on Google's Maven), not memory. Record what was checked and what remains unverified.
-- JVM unit tests cover pure logic; there are no Compose UI tests. Say which behaviour relies on CI compile, source reading and manual QA.
+- JVM unit tests cover pure logic, and `ScreensTest` lays out and draws every screen at rest. Motion, touch, blur and real devices it does not cover: say which behaviour relies on CI compile, source reading and manual QA.
 
 ## Manual QA and test builds
 

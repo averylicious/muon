@@ -32,7 +32,7 @@ Canary is built non-debuggable on purpose, so phone testing sees real performanc
 
 ## Tests
 
-- **Unit tests** (`app/src/test`, JVM) cover the pure logic: sorting, grouping, ReplayGain, the colour scheme's contrast, offline bookkeeping and gesture maths. There are no Compose UI tests; the user does the phone QA.
+- **Unit tests** (`app/src/test`, JVM) cover the pure logic: sorting, grouping, ReplayGain, the colour scheme's contrast, offline bookkeeping and gesture maths. `ScreensTest` (`app/src/testDebug`) lays out and draws every screen in seven shapes and looks for what is cut off, overlapping, crooked or too narrow for its words. Motion and feel are for the phone QA, which the user does.
 - **Tauon probe:** `python3 tools/probe_tauon.py http://<tauon>:7814` finds a downloadable FLAC in Tauon's playlists and checks that range requests return the original bytes. It keeps what it fetches in the ignored `proof-private/`.
 - **Device playback test:** `tools/device-proof.sh <adb-serial> http://<tauon>:7814 <track-id>` installs the debug and androidTest APKs and runs `DirectPlaybackTest` through the real MediaSession. It checks progress, seek, pause/resume, next/previous and the notification. It plays audio briefly, and it needs the user's go-ahead for device access.
 - **Tauon's range handling:** `python3 tools/test_tauon_ranges.py` tests the installed Tauon's `send_file` on its own.

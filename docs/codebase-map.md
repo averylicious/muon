@@ -93,10 +93,11 @@ These files carry ownership, journal and cancellation contracts in their doc com
 
 ## What tests cover
 
-Unit tests are JVM JUnit under `app/src/test`; there are no Compose UI tests, and `DirectPlaybackTest` (instrumentation) does not run in CI.
+Unit tests are JVM JUnit under `app/src/test`; `ScreensTest` in `app/src/testDebug` opens every screen, and `DirectPlaybackTest` (instrumentation) does not run in CI.
 
 - **Covered:** endpoint validation, discovery bookkeeping, library loads and projections, queue construction and undo, play modes, volume normalization, search, track identity, palette and theme gates, motion/blur helpers, artwork sizing and caches, and the offline storage journals and ownership contracts.
-- **Not covered:** layouts, animations, Compose effect lifetimes, insets, font scales, and all playback on a real device.
+- **Covered at rest only:** the layout of every screen, upright, sideways, with large text, right to left, and around the system bars (`ScreensTest`).
+- **Not covered:** animations, touch, blur, Compose effect lifetimes, and all playback on a real device.
 - **Consequence:** CI proves the app compiles, its pure logic holds and its APKs are signed and identifiable. It proves nothing about how the app looks or feels. Say so in PR descriptions.
 
 ## Suggested order for a deeper audit
