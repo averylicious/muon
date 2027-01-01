@@ -25,6 +25,12 @@ class LibraryHeaderTest {
         assertNull(libraryHeaderHeight(windowHeight = 391f, fontScale = 1f))
     }
 
+    /** Sideways the biggest phones are about 480 dp tall, and the greeting left them one row of music. */
+    @Test fun aPhoneHeldSidewaysNeverGreets() {
+        for (height in listOf(360f, 392f, 430f, 480f)) assertNull(libraryHeaderHeight(height, fontScale = 1f, rail = true))
+        assertEquals(152f, libraryHeaderHeight(windowHeight = 800f, fontScale = 1f, rail = true)!!, 0.01f)
+    }
+
     @Test fun anExtremeTextSizeFallsBackEvenInATallWindow() {
         assertNull(libraryHeaderHeight(windowHeight = 900f, fontScale = 3f))
     }

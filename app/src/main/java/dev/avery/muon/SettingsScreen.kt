@@ -118,9 +118,9 @@ private fun TauonFold(place: SettingsPlace, model: LibraryModel, disconnect: () 
             else "$trackCount ${if (trackCount == 1) "song" else "songs"}",
         badge = { ConnectedBadge(model.offline) }) {
         Text(model.address.removePrefix("http://"), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 4.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FoldButton("Refresh library", Modifier.weight(1f), enabled = !model.busy) { model.connect() }
-            ErrorFoldButton("Disconnect", Modifier.weight(1f), onClick = disconnect)
+        FoldPair {
+            FoldButton("Refresh library", it, enabled = !model.busy) { model.connect() }
+            ErrorFoldButton("Disconnect", it, onClick = disconnect)
         }
     }
 }
@@ -133,6 +133,13 @@ internal fun FoldButton(label: String, modifier: Modifier = Modifier, enabled: B
         if (icon != null) MuonIcon(icon, Modifier.padding(end = 8.dp).size(20.dp))
         Text(label, maxLines = 1, softWrap = false)
     }
+
+// Side by side while half the width holds “Refresh library”, and one above the other with larger text.
+@Composable
+private fun FoldPair(buttons: @Composable (Modifier) -> Unit) = BoxWithConstraints {
+    if (maxWidth >= 56.dp + 216.dp * LocalDensity.current.fontScale) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { buttons(Modifier.weight(1f)) }
+    else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { buttons(Modifier.fillMaxWidth()) }
+}
 
 // Error-colored words are hard to read on the dark scheme's surface; on the light one a filled button is too loud.
 @Composable
@@ -352,9 +359,9 @@ private fun StorageGroup(model: LibraryModel, clearPlayed: () -> Unit, clear: ()
                 toggled = onCard, onToggle = { onCard = it; OfflineStore.setStoreOnCard(context, it) })
         }
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FoldButton("Clear cache", Modifier.weight(1f), enabled = used > 0, onClick = clearPlayed)
-        ErrorFoldButton("Clear data", Modifier.weight(1f), enabled = DownloadMarks.countsKnown && DownloadMarks.done > 0, icon = "delete", onClick = clear)
+    FoldPair {
+        FoldButton("Clear cache", it, enabled = used > 0, onClick = clearPlayed)
+        ErrorFoldButton("Clear data", it, enabled = DownloadMarks.countsKnown && DownloadMarks.done > 0, icon = "delete", onClick = clear)
     }
     if (card != null && onCard) Text("Existing downloads stay where they are.",
         style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,

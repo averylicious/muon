@@ -62,9 +62,12 @@ import kotlinx.coroutines.delay
 /** Below this much room for the list, a greeting is taking space the music needs. */
 private const val LIBRARY_MINIMUM_LIST = 240f
 
+// Beside a rail, which already names the page, only a window as tall as a tablet's has room to spare.
+private const val LIBRARY_MINIMUM_LIST_BY_RAIL = 480f
+
 /** How tall the greeting may be, or `null` when the window cannot afford one. */
-internal fun libraryHeaderHeight(windowHeight: Float, fontScale: Float): Float? =
-    largeBarHeight(windowHeight, fontScale, LIBRARY_MINIMUM_LIST)
+internal fun libraryHeaderHeight(windowHeight: Float, fontScale: Float, rail: Boolean = false): Float? =
+    largeBarHeight(windowHeight, fontScale, if (rail) LIBRARY_MINIMUM_LIST_BY_RAIL else LIBRARY_MINIMUM_LIST)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -216,7 +219,7 @@ internal fun LibraryTop(tracks: Int, view: LibraryView, choose: (LibraryView) ->
     titled: Boolean = true, subtitle: String? = null, offline: Boolean = false, art: GroundArt? = null, order: Any? = null,
     views: List<LibraryView> = LibraryView.entries, saved: SavedSwitch? = null, ready: Boolean = true, content: @Composable BoxScope.() -> Unit) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val expanded = libraryHeaderHeight(maxHeight.value, LocalDensity.current.fontScale)
+        val expanded = libraryHeaderHeight(maxHeight.value, LocalDensity.current.fontScale, rail = !titled)
         SideEffect { art?.headerFits = expanded != null }
         val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(bar)
         val arrival = rememberArrival(view, order, ready)

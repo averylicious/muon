@@ -90,6 +90,8 @@ private fun ArtistChips(artists: List<LibraryArtist>, endpoint: ServerEndpoint?,
 private val COVER_CORNER = 38.dp
 private val PAGE_TOP = 4.dp
 private const val COVER_SHARE = 0.63f
+// What “minutes” needs beside the cover.
+private val FACTS_WIDTH = 60.dp
 private const val RINGS = 7
 
 /**
@@ -101,7 +103,7 @@ internal fun AlbumFrame(face: AlbumFace?, title: String, facts: List<String>, pl
     playAll: (shuffle: Boolean) -> Unit, credits: (@Composable () -> Unit)? = null, buttons: @Composable (PaddingValues) -> Unit,
     songs: LazyListScope.() -> Unit) = BoxWithConstraints(Modifier.fillMaxSize()) {
     val sideways = sidewaysLayout(maxWidth.value, maxHeight.value)
-    val cover = if (sideways) (maxHeight * 0.42f).coerceIn(96.dp, 176.dp) else (maxWidth * COVER_SHARE).coerceAtMost(320.dp)
+    val cover = if (sideways) (maxHeight * 0.42f).coerceIn(96.dp, 176.dp) else minOf(maxWidth * COVER_SHARE, 320.dp, maxWidth - 48.dp - FACTS_WIDTH * LocalDensity.current.fontScale)
     // Between the tabs and the player a ground of its own would end in hard edges.
     CoverTheme(face?.cover, ground = MaterialTheme.colorScheme.background.takeIf { sideways }) {
         val colors = MaterialTheme.colorScheme

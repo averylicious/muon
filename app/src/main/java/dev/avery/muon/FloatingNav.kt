@@ -51,6 +51,7 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.layoutId
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -96,6 +97,8 @@ internal val FLOAT_PROGRESS_INSET: Dp = 36.dp
 private val TABS_PADDING = 6.dp
 
 private val TUCK_SHRINK = 8.dp
+// Any larger, and “Settings” is wider than its third of a narrow phone.
+private val TAB_LABEL_MOST = 20.dp
 
 private fun tuckedTabHeight(tab: Dp): Dp = maxOf(tab - TUCK_SHRINK, FLOAT_TAB_HEIGHT_MIN_DP.dp)
 
@@ -264,7 +267,9 @@ internal fun FloatingTabs(labels: List<String>, selected: Int, select: (Int) -> 
                         val ink = if (chosen || LocalLiquidGlass.current != null) colors.onSurface else colors.onSurfaceVariant
                         CompositionLocalProvider(LocalContentColor provides ink) {
                             icon(index)
-                            Text(label, style = MaterialTheme.typography.labelMedium.overGlass(), maxLines = 1, softWrap = false,
+                            val style = MaterialTheme.typography.labelMedium
+                            val size = with(LocalDensity.current) { minOf(style.fontSize.toDp(), TAB_LABEL_MOST).toSp() }
+                            Text(label, style = style.copy(fontSize = size).overGlass(), maxLines = 1, softWrap = false,
                                 modifier = (if (named) Modifier else Modifier.clearAndSetSemantics {})
                                     .graphicsLayer { alpha = (1f - tuck()) * shown * (1f - rest()) }.layout { measurable, constraints ->
                                     val placeable = measurable.measure(constraints)
