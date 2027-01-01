@@ -434,8 +434,9 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
             .onGloballyPositioned { morph.root = it }) {
             val rail = sidewaysLayout(maxWidth.value, maxHeight.value)
             // The previews need the room of both.
-            val railShown = rail && connected && !(tab == Tab.Settings && settingsPage != null)
-            val panelShown = railShown && song.item != null
+            val previewing = connected && tab == Tab.Settings && settingsPage != null
+            val railShown = rail && connected && !previewing
+            val panelShown = rail && !previewing && song.item != null
             // The library and the side panel soften under the rising player and behind the song menu. Draw
             // phase only (BlurBehind.kt).
             val menuRise = remember { MenuRise() }
@@ -446,7 +447,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                 liquidAvailable(appearance.navBar, backdropOnThisPhone))
             // Capsules over the list, which runs on under and around them whatever their surface. Connect's mini player
             // is one already, so arriving brings the tabs in under it instead of swapping one bar for another.
-            val floating = !(rail && connected) && appearance.navBar == NavBarStyle.Floating
+            val floating = !rail && appearance.navBar == NavBarStyle.Floating
             // The floating tabs hold the search field themselves; elsewhere it is a bar of its own on the page.
             val searchInBar = floating
             BackHandler(searchInBar && searchOpen && tab == Tab.Search && !overlayOpen) { searchOpen = false }
@@ -481,12 +482,13 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
             val onSearchTop = tab == Tab.Search && searchInBar && !searchOpen
             val onLibraryTop = tab == Tab.Library && !rail && openList == null && !artistPage && !albumPage && (!savedOnly || offlineGroup == null)
             SideEffect {
-                art.lands = (onLibraryTop || onSearchTop) && art.headerFits && !overlayOpen
+                art.lands = (rail || (onLibraryTop || onSearchTop) && art.headerFits) && !overlayOpen
                 art.placed = if (!connected) ArtAt.Connect else if ((onLibraryTop || onSearchTop) && art.headerFits) ArtAt.Library else ArtAt.Nowhere
                 art.fold = if (onSearchTop) searchFold else libraryFold
                 art.bounce = appearance.barLook.bounce
                 art.away = model.offline && !asking
                 art.covered = overlayOpen
+                art.besidePlayer = panelShown
             }
             // Connect's panel runs on under the gesture area, and stays put as the bars come in over it.
             // Always in Settings, whose bars editor takes the bars away and must not be resized by it.
@@ -599,7 +601,6 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                         }
                     }
                 }
-                // The rail takes the start inset itself, so the content leaves it out.
                 Scaffold(Modifier.weight(1f), containerColor = Color.Transparent, contentColor = colors.onBackground, snackbarHost = { if (!playerShown) Column(
                     // Down with the floating bars as they tuck, as the page toolbar does.
                     Modifier.offset { IntOffset(0, barsDrop.px) }, horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
@@ -611,22 +612,22 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                     }
                     SnackbarHost(snackbar) { data -> SurfaceSnackbar(queueNotices.observeAction(data), surface) }
                 } },
-                    // The player panel, when it is there, takes the end inset in the same way.
-                    contentWindowInsets = if (railShown) ScaffoldDefaults.contentWindowInsets
-                        .only(if (panelShown) WindowInsetsSides.Top + WindowInsetsSides.Bottom
-                            else WindowInsetsSides.Top + WindowInsetsSides.End + WindowInsetsSides.Bottom)
-                        else ScaffoldDefaults.contentWindowInsets, bottomBar = {
-                    // Without the navigation bar under it, the mini player keeps clear of the system
-                    // bars itself; the bottom one, and the end one where three-button navigation sits.
-                    val sides = if (rail) Modifier.windowInsetsPadding(
-                        WindowInsets.systemBars.only(WindowInsetsSides.End + WindowInsetsSides.Bottom)) else Modifier
+                    // The rail takes the start inset itself, and the player panel the end one.
+                    contentWindowInsets = ScaffoldDefaults.contentWindowInsets.only(when {
+                        railShown && panelShown -> WindowInsetsSides.Vertical
+                        railShown -> WindowInsetsSides.Vertical + WindowInsetsSides.End
+                        panelShown -> WindowInsetsSides.Vertical + WindowInsetsSides.Start
+                        else -> WindowInsetsSides.Vertical + WindowInsetsSides.Horizontal
+                    }), bottomBar = {
+                    // Sideways nothing stands here but the gesture area, which the lists end clear of.
+                    val sides = if (rail) Modifier.windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Bottom)) else Modifier
                     val tabsColor = colors.surfaceContainer.copy(alpha = barTint)
                     val barKeyboard = LocalSoftwareKeyboardController.current
                     val behindTabs = with(navDensity) { if (floating) look.gapDp.dp.roundToPx() else 0 }
                     val miniBar: @Composable () -> Unit = {
                         // Sideways, the player is a panel beside the list instead. Kept while the player is open, which
                         // grows out of it and shrinks back into it (PlayerMorph).
-                        AnimatedVisibility(visible = miniShown && !(rail && connected),
+                        AnimatedVisibility(visible = miniShown && !rail,
                             enter = if (barsLent) EnterTransition.None else slideInVertically(motionSpatial()) { it + behindTabs } + fadeIn(motionShort()),
                             exit = if (barsLent) ExitTransition.None else if (miniPlayerExitAnimated(playback.snapHideMiniPlayer))
                                 // Glass doesn't fade, so floating it is away as soon as what is on it has.
@@ -761,7 +762,8 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                         }
                         val above = LocalAbovePage.current
                         screenTransition.AnimatedContent(Modifier.reachingUp(above).behindCurtain(art), transitionSpec = {
-                            if (art.curtain != Curtain.Open && initialState == null) EnterTransition.None togetherWith ExitTransition.None
+                            // Every screen fills its place. A size on its way from one to the next, as the rail comes in, would push the new one aside.
+                            (if (art.curtain != Curtain.Open && initialState == null) EnterTransition.None togetherWith ExitTransition.None
                             else if (tabPeek.active) peekStepTransform(forward = targetState != Tab.Library)
                             // From Connect, the page comes up around the shape on its way to the header.
                             else if (initialState == null) (fadeIn(motionMedium()) +
@@ -769,7 +771,7 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                                 // Sideways the rail and the player take their room at once, which would squash it.
                                 .togetherWith(if (rail) fadeOut(snap()) else fadeOut(motionShort()))
                             else (fadeIn(motionMedium()) + slideInVertically(motionSpatial()) { it / 24 })
-                                .togetherWith(fadeOut(motionShort()))
+                                .togetherWith(fadeOut(motionShort()))) using null
                         }) { shown ->
                             val tabLeaving = transition.targetState != EnterExitState.Visible
                             val tabEntering = !tabLeaving && transition.currentState != transition.targetState
@@ -1160,14 +1162,14 @@ fun MuonApp(player: MediaController?, controllerError: String?, model: LibraryMo
                     exit = shrinkHorizontally(motionSpatialFull(), Alignment.Start, clip = false) + fadeOut(motionShort())) {
                     ArtworkTheme(song.item) {
                     PlayerPanel(playback.ui, position, revision, player, panel, sheet, morph,
-                        open = { if (!overlayOpen && player != null && playback.ui.item != null) playerOpen = true },
+                        open = if (connected) ({ if (!overlayOpen && player != null && playback.ui.item != null) playerOpen = true }) else null,
                         modifier = Modifier.windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout)
                             .only(WindowInsetsSides.Top + WindowInsetsSides.End + WindowInsetsSides.Bottom))
                             .padding(top = 8.dp, end = 12.dp, bottom = 8.dp))
                     }
                 }
             }
-            GroundCurtain(art, Modifier.fillMaxSize())
+            GroundCurtain(art, { morph.side() }, Modifier.fillMaxSize())
             }
             actionTrack?.let { track ->
                 // Read now: the panel is dismissed before its chosen action runs.

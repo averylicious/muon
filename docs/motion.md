@@ -46,6 +46,8 @@ Leaving is quicker than arriving, and what leaves takes no touches.
 
 The same as upright, with other places: the tabs are a rail, and the panel beside the list is the mini player's home. Lists run on under the gesture bar, titles start at the top, and a full-screen preview takes the whole screen.
 
+What two pages both have stays where it is as one gives way to the other. The player's card is on Connect and beside the Library, so the curtain closes and opens behind it.
+
 ## Before calling it done
 
 Film it on a phone and look at the frames, held halfway, given up and let go, in both directions the phone can be held. Android's **Remove animations** must still leave everything reachable.

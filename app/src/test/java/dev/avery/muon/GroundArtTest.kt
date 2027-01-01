@@ -2,6 +2,7 @@ package dev.avery.muon
 
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialShapes
+import androidx.compose.ui.geometry.Size
 import androidx.graphics.shapes.Cubic
 import androidx.graphics.shapes.Morph
 import org.junit.Assert.assertEquals
@@ -68,10 +69,21 @@ class GroundArtTest {
     }
 
     @Test fun theShapeGrowsAsTheLibraryLoads() {
-        for (sideways in listOf(false, true)) {
-            val sizes = listOf(0f, 0.5f, 1f).map { artPlace(ConnectStep.Connecting, it, 1080f, 2400f, sideways).radius }
+        for (sideways in listOf(false, true)) for (besidePlayer in listOf(false, true)) {
+            val sizes = listOf(0f, 0.5f, 1f).map { artPlace(ConnectStep.Connecting, it, 1080f, 2400f, sideways, besidePlayer).radius }
             assertEquals(sizes.sorted(), sizes)
             assertTrue(sizes.last() > sizes.first())
+        }
+    }
+
+    @Test fun sidewaysTheShapeKeepsClearOfTheTitleAndShowsBesideThePlayer() {
+        val (width, height) = 914f to 411f
+        for (step in ConnectStep.entries) {
+            val alone = artPlace(step, null, width, height, sideways = true)
+            assertTrue("$step", alone.x - alone.radius > 0.62f * width && alone.x + alone.radius < width && alone.y - alone.radius > 0f)
+            val beside = artPlace(step, null, width, height, sideways = true, besidePlayer = true)
+            // “Reconnecting…” ends at 0.37 of the width, “Bring your library along.” at 0.55, and the card starts at 0.69.
+            assertTrue("$step", beside.x - beside.radius in (if (step.waiting) 0.47f else 0.58f) * width..0.64f * width)
         }
     }
 
@@ -128,6 +140,25 @@ class GroundArtTest {
         assertEquals(to.x, there.x, 0.5f)
         assertEquals(to.y, there.y, 0.5f)
         assertEquals(to.radius, there.radius, 0.5f)
+    }
+
+    @Test fun sidewaysTheCurtainLeavesNothingOfTheShape() {
+        val art = GroundArt().apply { step = ConnectStep.Reconnecting; sideways = true; pastTitle = 500f }
+        val motion = art.motion.apply { size = Size(914f, 411f); unit = 411f; settle(art) }
+        art.curtain = Curtain.Closing
+        repeat(30) { motion.step(1f / 60f, art) }
+        assertEquals(Curtain.Shut, art.curtain)
+        art.placed = ArtAt.Nowhere
+        var last = motion.place!!.radius
+        repeat(240) {
+            motion.step(1f / 60f, art)
+            val radius = motion.place!!.radius
+            assertTrue("$radius after $last", radius <= last + 0.01f)
+            last = radius
+        }
+        assertEquals(Curtain.Open, art.curtain)
+        assertEquals(0f, motion.shown, 0f)
+        assertTrue(motion.settled(art))
     }
 
     @Test fun theCurtainClosesAndOpensWithoutTurningBack() {
