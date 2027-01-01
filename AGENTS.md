@@ -2,6 +2,16 @@
 
 For every coding agent in this repository. The user's explicit instructions for the current task take precedence. For where things stand (track heads and CI, releases, open PRs and issues), run `python3 tools/status.py`.
 
+## Goals
+
+What the user wants Muon to be, mostly in their words. Plan, report status and say what is left from this list, goal by goal, not from a chat's summary. When the user states or changes one, edit it here in the same turn. Where each stands: the checklist in issue #984.
+
+1. **Buttons "should 'do' something when pressed."** Any with a background, or where Material has native ones, visibly react while held: "attention to detail and care enough", as in Material 3 Expressive.
+2. **"Does every element have consistent design language? motion? transition? layout padding/margins, are they too close to one another?"** A new piece with "much better animations/design work" than older screens have goes to those screens too, in the mockup and in the app, without the user asking for each screen.
+3. **Sideways from the first idea.** "I wonder if this looks good or is smart too in landscape" is a question for the first mockup, not for the user to raise afterward.
+4. **Know the app first.** Never "assume that a screen doesn't exist yet": read the code and the [feature map](.claude/skills/verify/features/README.md) before drawing or changing one, and keep "the inner coherence of the app".
+5. **Regressions are caught by tests,** not by the user, from Muon's own changes and from library updates alike.
+
 ## Standing permissions
 
 - **Blocker-free self-merge, 2026-09-27.** The user's words: "You are authorized to merge PRs without any blockers without asking for permission in future sessions". Merge at the CI-verified head with the expected-head SHA, after recording a self-review on the PR.
@@ -32,6 +42,7 @@ When the user corrects a repeated mistake, fix it here: enforce it with a tool, 
 | No code the app doesn't use, no second place that opens saved-song storage, no overflow arithmetic | `tools/check_overbuilding.py`: CI, opt-in pre-push hook |
 | No line in the app that explains what a name, picture or animation already shows ([why a line may stay](docs/microcopy.md#supporting-text)) | A settings row takes a `Caption`, which has only four reasons to exist; `tools/check_overbuilding.py` fails on a sentence for each option of a choice |
 | New movement uses the shared springs ([which one](docs/motion.md#springs)) | `tools/test_ci_motion.py` in CI fails on a `spring(` or `tween(` in a file that has no reason for its own |
+| A PR that changes how something looks says which other screens have the same piece, and how it is sideways | `tools/check_pr_body.py` in the branch-policy workflow asks for its `Elsewhere` line |
 | A button with a background changes shape while it is held | `tools/test_ci_press_shapes.py` in CI; its message names the shape to pass |
 | A PR that adds three or more guards names the real case for them | `tools/check_pr_body.py` in the branch-policy workflow |
 | PRs target the right track | `tools/check_branch_policy.py` preflight and the branch-policy workflow |
