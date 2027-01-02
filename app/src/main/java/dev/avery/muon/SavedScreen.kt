@@ -142,7 +142,7 @@ internal fun SavedRow(entry: SavedEntry, current: Boolean, playing: Boolean, rea
         // The row is one node, so its Retry button is reached as an action.
         if (canRetry) customActions = listOf(CustomAccessibilityAction("Retry download") { retry?.invoke(); true })
     }
-    SongRowFrame(title, artist, LocalSongLook.current.takeIf { it != SongLook.Today } ?: SongLook.Blend, current, playing, enabled = true, place, beside, heard, open, tap,
+    SongRowFrame(title, artist, current, playing, enabled = true, place, beside, heard, open, tap,
         cover = { SavedCover(entry, saving = !current && entry.savingNow(progress), progress) },
         beforeMenu = {
             if (retry != null) FilledTonalIconButton(onClick = retry, shapes = IconButtonDefaults.shapes(), enabled = canRetry, modifier = Modifier.padding(start = 8.dp).size(40.dp)

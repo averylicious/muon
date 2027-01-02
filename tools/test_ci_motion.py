@@ -15,7 +15,7 @@ PICKED = 'the user picked this movement from a mockup'
 TIMED = 'keeps time with lyrics, the beat or a staged arrival'
 ALLOWED = {
     'Motion.kt': SHARED, 'PageBackPeek.kt': SHARED, 'LibraryPages.kt': SHARED, 'SharedMotion.kt': SHARED, 'ExpressiveShapes.kt': SHARED,
-    'LibraryWords.kt': PICKED, 'SongLooks.kt': PICKED, 'PlayerAside.kt': PICKED,
+    'LibraryWords.kt': PICKED, 'SongRow.kt': PICKED, 'PlayerAside.kt': PICKED,
     'LibrarySwap.kt': TIMED, 'Arrival.kt': TIMED, 'LyricStack.kt': TIMED, 'LyricsScreen.kt': TIMED, 'NowPlayingBars.kt': TIMED,
     'NowPlayingScreen.kt': TIMED, 'PlayerPanel.kt': TIMED,
 }

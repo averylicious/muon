@@ -200,9 +200,8 @@ internal class ShapeField(val bodies: Array<BumpingBody>) {
         solve(FIELD_SPAWN_PASSES, bounce = false)
     }
 
-    /** [dtSec] is clamped to 0.1 s; [speedReactive] paces motion by [macro], [activity] and [punch]. */
-    fun step(dtSec: Float, energy: Float, macro: Float = 0f, punch: Float = 0f, speedReactive: Boolean = false,
-        activity: Float = 1f) {
+    /** [dtSec] is clamped to 0.1 s; [macro], [activity] and [punch] pace the motion. */
+    fun step(dtSec: Float, energy: Float, macro: Float = 0f, punch: Float = 0f, activity: Float = 1f) {
         if (width == 0f) return
         val real = dtSec.coerceIn(0f, 0.1f)
         val glowKeep = exp(-real / FIELD_GLOW_SEC)
@@ -211,8 +210,8 @@ internal class ShapeField(val bodies: Array<BumpingBody>) {
         val p = punch.coerceIn(0f, 1f)
         val a = activity.coerceIn(0f, 1f)
         val drive = m.pow(1.4f) * (0.50f + 0.50f * a) + 0.15f * a * a
-        val pace = if (speedReactive) FIELD_SPEED_CRUISE + FIELD_SPEED_MACRO * drive + FIELD_SPEED_PUNCH * p else 1f
-        val spinTargetScale = if (speedReactive) 0.6f + 0.8f * m else 1f
+        val pace = FIELD_SPEED_CRUISE + FIELD_SPEED_MACRO * drive + FIELD_SPEED_PUNCH * p
+        val spinTargetScale = 0.6f + 0.8f * m
         val dt = real * energy.coerceIn(0f, 1f) * pace
         if (dt <= 0f) return
         val speedEase = 1f - exp(-dt / FIELD_SPEED_SETTLE_SEC)

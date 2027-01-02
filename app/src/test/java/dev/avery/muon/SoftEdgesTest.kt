@@ -45,11 +45,4 @@ class SoftEdgesTest {
         assertEquals(40, tight.bottomBand)
         assertTrue(tight.blurFraction in 0.15f..0.17f)
     }
-
-    @Test fun blurBleedCoversThreeSigmaAndStaysZeroWhenUnblurred() {
-        assertEquals(0, blurBleedPx(0f))
-        assertEquals(0, blurBleedPx(-2f))
-        assertEquals(7, blurBleedPx(2.2f))
-        assertEquals(66, blurBleedPx(22f))
-    }
 }

@@ -8,7 +8,7 @@ import kotlin.math.hypot
 import kotlin.math.sin
 import kotlin.math.cos
 
-class SongLooksTest {
+class SongRowTest {
     private val turns = List(360) { (it * PI / 180).toFloat() }
 
     @Test fun aSongAtRestKeepsItsRowsCorners() {

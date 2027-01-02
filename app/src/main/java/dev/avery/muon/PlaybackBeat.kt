@@ -234,9 +234,6 @@ internal class BassBeatTracker(private val slots: Int = 256) {
 
     val started get() = startUs != C.TIME_UNSET
 
-    /** Off, every sharp rise counts as it did before the ear. Any thread. */
-    @Volatile var tellDrums = true
-
     fun setGainOffsetDb(db: Float) {
         gainOffsetDb = if (db.isFinite()) db.coerceIn(-24f, 24f) else 0f
     }
@@ -366,11 +363,7 @@ internal class BassBeatTracker(private val slots: Int = 256) {
         val frameBytes = size * channels
         val start = buffer.position()
         val count = (buffer.limit() - start) / frameBytes
-        val listen = tellDrums
-        if (!listen) {
-            earRate = 0
-            drumsHeard = 0f
-        } else if (earRate != rate) {
+        if (earRate != rate) {
             ear.configure(rate)
             earRate = rate
         }
@@ -403,7 +396,7 @@ internal class BassBeatTracker(private val slots: Int = 256) {
             fullSum += mono * mono
             frames++
             if (++windowCount == windowFrames) endWindow(startUs + (frames - windowFrames / 2) * 1_000_000L / rate)
-            if (listen && ear.hear(mono)) settleDrums()
+            if (ear.hear(mono)) settleDrums()
         }
     }
 
@@ -733,9 +726,6 @@ internal object PlaybackBeat {
             heardAtNanos = nowNanos
         }
     }
-
-    /** Whether drums count for more than other notes. */
-    var tellDrums by tracker::tellDrums
 
     /** Each call needs one [release]. */
     fun observe() {

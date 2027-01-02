@@ -6,6 +6,7 @@ Authorized by the user on 2026-09-28. Main and the experiment proceed independen
 | --- | --- | --- | --- |
 | Main audit | `main` | Astra | Correctness, security, privacy, reliability and CI fixes in any component |
 | Gen 5 - Living Surfaces | `gen-5-living-surfaces` | User and their design session | Living surfaces, backdrops, reconnect & visual explorations; branch APKs only |
+| Now Playing lab | `lab/now-playing`, never merged into the others | User | The sheet that tunes the player while a song plays, and the looks nobody picked. Its APK replaces Canary |
 | Forward integration | `gen-5-living-surfaces` via a `sync/main-into-gen-5-<topic>` PR | One named integrator | Bring reviewed main fixes into Gen 5 |
 
 ## Working without shared checkouts

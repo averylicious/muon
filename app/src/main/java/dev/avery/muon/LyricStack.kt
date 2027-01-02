@@ -27,8 +27,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.draw.BlurredEdgeTreatment
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -45,7 +43,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private val LyricEasing = CubicBezierEasing(0.2f, 0.8f, 0.2f, 1f)
@@ -85,9 +82,6 @@ internal fun wrappedText(full: Float, least: Float, room: Float, rowHeight: (Flo
     return if (2 * rowHeight(least) <= room) WrappedText(least, 2) else WrappedText(full, 1)
 }
 
-/** Lyrics on the cover are gone by the distance that commits a swipe, so what is left never belongs to another song. */
-internal fun coverLyricsAlpha(swiped: Float): Float = (1f - abs(swiped) / SWIPE_FRACTION).coerceIn(0f, 1f)
-
 /**
  * The line being sung with the next ones under it, [count] in all, resting on the bottom unless [centred].
  * A change of line is one move: the next grows into the current one's place while the old one leaves above.
@@ -95,7 +89,7 @@ internal fun coverLyricsAlpha(swiped: Float): Float = (1f - abs(swiped) / SWIPE_
  */
 @Composable
 internal fun LyricStack(lines: List<LyricLine>, now: Int, count: Int, style: TextStyle, nextScale: Float, gap: Dp,
-    color: Color, nextColor: Color, modifier: Modifier = Modifier, maxLines: Int = Int.MAX_VALUE, restBlur: Dp = 0.dp,
+    color: Color, nextColor: Color, modifier: Modifier = Modifier, maxLines: Int = Int.MAX_VALUE,
     halo: Shadow? = null, centred: Boolean = false, wrapInPlace: Boolean = false,
     flight: LyricFlight? = null) {
     val heights = remember(lines) { mutableStateMapOf<Int, Int>() }
@@ -149,7 +143,7 @@ internal fun LyricStack(lines: List<LyricLine>, now: Int, count: Int, style: Tex
                     translationY = -rise + if (i == now) 0f else flight?.trayShift(now) ?: 0f
                     scaleX = size; scaleY = size
                     alpha = if (i == now && flight?.carries(i) == true) 0f else visible
-                }.then(carried ?: Modifier).then(if (i != now && restBlur > 0.dp && Expressive.blur) Modifier.blur(restBlur, BlurredEdgeTreatment.Unbounded) else Modifier)) {
+                }.then(carried ?: Modifier)) {
                 if (rows != null) {
                     val whole by animateFloatAsState(if (i <= now) 1f else 0f, tween(LYRIC_FADE_MILLIS), label = "lyric second row")
                     WrappedLyric(rows, ink, style.sized(rows.sp)) { whole }
@@ -194,21 +188,18 @@ private fun WrappedLyric(rows: LyricRows, color: Color, style: TextStyle, whole:
     }
 }
 
-/** Fills the cover's card. [offset] is how far the card has been dragged, in pixels. */
+/** Fills the cover's card, [scale] times its usual size. */
 @Composable
-internal fun CoverLyrics(lines: List<LyricLine>, now: Int, lab: PlayerLab, offset: () -> Float) {
+internal fun CoverLyrics(lines: List<LyricLine>, now: Int, scale: Float = 1f) {
     // The card is rebuilt for every song, so this also brings a new song's lyrics in after its cover has landed.
     val arrival = remember { Animatable(0f) }
     LaunchedEffect(Unit) { arrival.animateTo(1f, tween(LYRIC_FADE_MILLIS)) }
     val dp = with(LocalDensity.current) { 1.dp.toPx() }
-    // Never opaque: Android then takes the text's own alpha for the shadow, and the halo's text is transparent.
-    val ink = Color.Black.copy(alpha = lab.coverShadow.coerceAtMost(0.99f))
-    LyricStack(lines, now, lab.coverLines, nextScale = lab.coverNextScale, gap = 6.dp,
-        style = MaterialTheme.typography.titleLarge.copy(fontSize = lab.coverTextSp.sp, lineHeight = (lab.coverTextSp * 1.22f).sp,
+    val ink = Color.Black.copy(alpha = 0.6f)
+    LyricStack(lines, now, count = 2, nextScale = 0.76f, gap = 6.dp,
+        style = MaterialTheme.typography.titleLarge.copy(fontSize = (22f * scale).sp, lineHeight = (22f * scale * 1.22f).sp,
             fontWeight = FontWeight.Bold, shadow = Shadow(ink, Offset(0f, dp), 3 * dp)),
-        halo = Shadow(ink, Offset(0f, 2 * dp), 14 * dp), restBlur = lab.coverRestBlurDp.dp,
-        color = Color.White, nextColor = Color.White.copy(alpha = lab.coverRestAlpha),
-        modifier = Modifier.fillMaxSize()
-            .graphicsLayer { alpha = arrival.value * if (lab.coverSwipe == CoverSwipe.Fade) coverLyricsAlpha(offset() / size.width) else 1f }
-            .padding(start = 18.dp, end = 18.dp, bottom = lab.coverGapDp.dp))
+        halo = Shadow(ink, Offset(0f, 2 * dp), 14 * dp), color = Color.White, nextColor = Color.White.copy(alpha = 0.82f),
+        modifier = Modifier.fillMaxSize().graphicsLayer { alpha = arrival.value }
+            .padding(start = 18.dp, end = 18.dp, bottom = (18f * scale).dp))
 }

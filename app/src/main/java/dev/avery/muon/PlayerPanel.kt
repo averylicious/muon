@@ -146,7 +146,7 @@ private val PanelGap = 20.dp
 // The handle stands in the middle of the gap, and its touch reaches a little over the list and the panel.
 private val HandleReach = 26.dp
 private val HandleTouch = 32.dp
-private val PanelLyrics = OpenLyrics(LyricsLook.Spotlight, textSp = 17f, restScale = 0.9f, restAlpha = 0.5f, restBlurDp = 0f, clear = 0)
+private val PanelLyrics = OpenLyrics(textSp = 17f, restScale = 0.9f, restAlpha = 0.5f, centred = false)
 
 /**
  * The mini player for a phone held sideways: beside the list rather than under it, so the list keeps the
@@ -190,7 +190,7 @@ internal fun PlayerPanel(p: PlaybackUi, position: () -> Long, revision: () -> In
                 }
                 PanelList(p, position, revision, player, state.view.takeUnless { state.slim })
                 Box(Modifier.layoutId(PanelPart.Seek)) {
-                    SeekControls(item.mediaId, position, p.duration, p.seekable, p.buffering, player, { p.moving }, SeekLook.Panel,
+                    SeekControls(item.mediaId, position, p.duration, p.seekable, p.buffering, player, SeekLook.Panel,
                         SliderDefaults.colors(inactiveTrackColor = panelTonal()))
                 }
                 PanelButton(move, PanelPart.Previous, "previous", "Previous track", p.previousOrRestart && player != null) { player?.seekToPrevious() }

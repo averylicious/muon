@@ -101,18 +101,16 @@ internal fun Modifier.backdropBlur(blur: BlurRadiusSpec, shape: Shape, enabled: 
     }
 
 /**
- * Uniform backdrop blur faded out downwards by [searchFadeStops], or upwards [fromBottom], keeping Skia's
+ * Uniform backdrop blur faded out downwards by [searchFadeStops], keeping Skia's
  * downsampled blur where [BlurRadiusSpec.verticalGradient] runs full-resolution shader passes. Crossfades
  * over the sharp page rather than narrowing the blur radius.
  */
-internal fun Modifier.fadedBackdropBlur(radius: Dp, holdUntil: Float, enabled: Boolean = true,
-    fromBottom: Boolean = false): Modifier =
+internal fun Modifier.fadedBackdropBlur(radius: Dp, holdUntil: Float, enabled: Boolean = true): Modifier =
     if (!enabled || !backdropOnThisPhone) this else drawWithCache {
         val px = radius.toPx()
         if (px <= 0f || size.width <= 0f || size.height <= 0f) return@drawWithCache onDrawBehind {}
         val (colors, positions) = searchFadeStops(holdUntil)
-        val (start, end) = if (fromBottom) size.height to 0f else 0f to size.height
-        val fade = RenderEffect.createShaderEffect(LinearGradient(0f, start, 0f, end, colors, positions, Shader.TileMode.CLAMP))
+        val fade = RenderEffect.createShaderEffect(LinearGradient(0f, 0f, 0f, size.height, colors, positions, Shader.TileMode.CLAMP))
         // DST_IN keeps the blur (dst) where the gradient (src) is opaque.
         val backdrop = Backdrop(RenderEffect.createBlendModeEffect(
             RenderEffect.createBlurEffect(px, px, Shader.TileMode.CLAMP), fade, BlendMode.DST_IN), 1f)

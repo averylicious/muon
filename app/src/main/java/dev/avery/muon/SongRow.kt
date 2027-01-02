@@ -1,5 +1,3 @@
-@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
-
 package dev.avery.muon
 
 import androidx.compose.animation.core.spring
@@ -15,20 +13,14 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.toPath
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.compositionLocalOf
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
@@ -44,7 +36,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
-import androidx.graphics.shapes.Morph
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -52,46 +43,19 @@ import kotlin.math.max
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-/** How the songs of a list are drawn, tried out in the lab. */
-enum class SongLook { Today, Room, Ribbon, Blend }
-
-internal fun songLookLabel(choice: SongLook) = when (choice) {
-    SongLook.Today -> "Today"
-    SongLook.Room -> "Room"
-    SongLook.Ribbon -> "Ribbon"
-    SongLook.Blend -> "Blend"
-}
-
-internal val LocalSongLook = compositionLocalOf { SongLook.Today }
-
 /** Where a row stands from the one playing: the row just above it is -1, and just below is 1. Anything else is 0. */
 internal fun besidePlaying(index: Int, playing: Int): Int = if (playing < 0) 0 else (index - playing).takeIf { it == 1 || it == -1 } ?: 0
 
-// [end] rounds off a group's end or a side the playing row has moved away from; [join] is between rows.
-private class SongFrame(val height: Dp, val playing: Dp, val above: Dp, val below: Dp, val cover: Dp, val start: Dp, val end: Dp, val join: Dp,
-    val coverShift: Dp, val textShift: Dp, val coverGrowth: Float, val grounded: Boolean)
-
-private fun songFrame(look: SongLook): SongFrame = when (look) {
-    SongLook.Room -> SongFrame(70.dp, 82.dp, 6.dp, 8.dp, cover = 56.dp, start = 9.dp, end = 24.dp, join = 7.dp, 5.dp, 12.dp, 1.14f, grounded = true)
-    SongLook.Ribbon -> SongFrame(73.dp, 73.dp, 0.dp, 0.dp, cover = 72.dp, start = 0.dp, end = 28.dp, join = 8.dp, 14.dp, 16.dp, 1f, grounded = false)
-    else -> SongFrame(72.dp, 84.dp, 5.dp, 7.dp, cover = 72.dp, start = 0.dp, end = 26.dp, join = 7.dp, 6.dp, 8.dp, 1f, grounded = true)
-}
+private val RowHeight = 72.dp
+private val PlayingRowHeight = 84.dp
+// Rounds off a group's end, or a side the playing row has moved away from. RowJoin is between rows.
+private val RowEnd = 26.dp
+private val RowJoin = 7.dp
 
 private val SongMotion = spring<Float>(dampingRatio = 0.62f, stiffness = 340f)
 
 @Composable
 private fun songShare(on: Boolean): Float = settledFloat(if (on) 1f else 0f, SongMotion)
-
-// A rounded square on its way to a cookie, for the cover of the song that plays.
-private data class CoverMorph(private val share: Float) : Shape {
-    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
-        val path = SquareToCookie.toPath(share)
-        path.transform(Matrix().apply { scale(size.width, size.height) })
-        return Outline.Generic(path)
-    }
-}
-
-private val SquareToCookie by lazy { Morph(MaterialShapes.Square, MaterialShapes.Cookie9Sided) }
 
 private const val COOKIE_LOBES = 9
 private const val COOKIE_POINTS = 180
@@ -131,11 +95,11 @@ private data class CookieCover(private val top: Dp, private val bottom: Dp, priv
     }
 }
 
-/** A song of a joined list in one of the lab's looks. [modifier] carries what a screen reader hears. */
+/** A song of a joined list. [modifier] carries what a screen reader hears. */
 @Composable
-internal fun LabTrackRow(t: TauonTrack, endpoint: ServerEndpoint?, look: SongLook, current: Boolean, playing: Boolean, ready: Boolean,
+internal fun JoinedTrackRow(t: TauonTrack, endpoint: ServerEndpoint?, current: Boolean, playing: Boolean, ready: Boolean,
     place: GroupPlace, beside: Int, modifier: Modifier, subtitle: String, actions: (() -> Unit)?, play: () -> Unit) =
-    SongRowFrame(t.title.ifBlank { "Untitled" }, t.artist, look, current, playing, t.playable && ready, place, beside, modifier, actions, play,
+    SongRowFrame(t.title.ifBlank { "Untitled" }, t.artist, current, playing, t.playable && ready, place, beside, modifier, actions, play,
         cover = { Artwork(endpoint?.url("/api1/pic/medium/${t.id}"), Modifier.fillMaxSize(), t.coverSeed()) }) { soft ->
         Text(subtitle, color = soft, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f).padding(end = 12.dp))
@@ -148,47 +112,34 @@ internal fun SongLength(durationMs: Long, ink: Color) = Text(formatTime(duration
 
 /** The row of a song, of Tauon's or kept on the phone. [line] stands under the title, and [beforeMenu] beside both. */
 @Composable
-internal fun SongRowFrame(title: String, artist: String, look: SongLook, current: Boolean, playing: Boolean, enabled: Boolean,
+internal fun SongRowFrame(title: String, artist: String, current: Boolean, playing: Boolean, enabled: Boolean,
     place: GroupPlace, beside: Int, modifier: Modifier, actions: (() -> Unit)?, play: () -> Unit,
     cover: @Composable () -> Unit, beforeMenu: @Composable () -> Unit = {}, line: @Composable RowScope.(soft: Color) -> Unit) {
     val colors = MaterialTheme.colorScheme
-    val frame = remember(look) { songFrame(look) }
     val at = songShare(current)
     val top = songShare(place.startsGroup || beside == 1)
     val bottom = songShare(place.endsGroup || beside == -1)
     val share = at.coerceIn(0f, 1f)
-    val height = lerp(frame.height, frame.playing, at)
+    val height = lerp(RowHeight, PlayingRowHeight, at)
     val pill = height / 2
-    fun corner(ends: Float) = lerp(lerp(frame.join, frame.end, ends), pill, share).coerceAtLeast(0.dp)
+    fun corner(ends: Float) = lerp(lerp(RowJoin, RowEnd, ends), pill, share).coerceAtLeast(0.dp)
     val upper = corner(top)
     val lower = corner(bottom)
     val rtl = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
-    val ink = if (!frame.grounded) lerp(colors.onSurface, colors.primary, share) else lerp(colors.onSurface, colors.onSecondaryContainer, share)
-    val soft = if (!frame.grounded) colors.onSurfaceVariant else lerp(colors.onSurfaceVariant, colors.onSecondaryContainer.copy(alpha = 0.8f), share)
+    val ink = lerp(colors.onSurface, colors.onSecondaryContainer, share)
+    val soft = lerp(colors.onSurfaceVariant, colors.onSecondaryContainer.copy(alpha = 0.8f), share)
     val shape = RoundedCornerShape(upper, upper, lower, lower)
     Row(modifier.fillMaxWidth().padding(start = GROUP_INSET, end = GROUP_INSET,
-            top = (if (place.startsGroup) 0.dp else frame.above * at).coerceAtLeast(0.dp), bottom = (frame.below * at).coerceAtLeast(0.dp))
+            top = (if (place.startsGroup) 0.dp else 5.dp * at).coerceAtLeast(0.dp), bottom = (7.dp * at).coerceAtLeast(0.dp))
         .heightIn(min = height).clip(shape)
-        .background(if (frame.grounded) lerp(colors.surfaceContainerLow, colors.secondaryContainer, share) else Color.Transparent)
+        .background(lerp(colors.surfaceContainerLow, colors.secondaryContainer, share))
         .combinedClickable(enabled = enabled, onLongClick = actions, onClick = play),
         verticalAlignment = Alignment.CenterVertically) {
-        val coverShape = when (look) {
-            SongLook.Room -> CoverMorph(share)
-            // At rest it keeps a plain rounded shape, which costs less to clip for every row of the list.
-            SongLook.Blend if at != 0f -> CookieCover(lerp(frame.join, frame.end, top), lerp(frame.join, frame.end, bottom), frame.join, at)
-            else -> {
-                val round = frame.cover / 2
-                // The ribbon's covers are joined to each other, the others only to their row's edge.
-                val inner = if (look == SongLook.Ribbon) null else lerp(frame.join, round, share).coerceAtLeast(0.dp)
-                val first = if (look == SongLook.Ribbon) lerp(lerp(frame.join, frame.end, top), round, share).coerceAtLeast(0.dp) else upper.coerceAtMost(round)
-                val last = if (look == SongLook.Ribbon) lerp(lerp(frame.join, frame.end, bottom), round, share).coerceAtLeast(0.dp) else lower.coerceAtMost(round)
-                RoundedCornerShape(first, inner ?: first, inner ?: last, last)
-            }
-        }
-        Box(Modifier.padding(start = frame.start).size(frame.cover).graphicsLayer {
-            translationX = frame.coverShift.toPx() * at * rtl
-            scaleX = 1f + (frame.coverGrowth - 1f) * at
-            scaleY = scaleX
+        // At rest it keeps a plain rounded shape, which costs less to clip for every row of the list.
+        val coverShape = if (at != 0f) CookieCover(lerp(RowJoin, RowEnd, top), lerp(RowJoin, RowEnd, bottom), RowJoin, at)
+            else RoundedCornerShape(upper.coerceAtMost(RowHeight / 2), RowJoin, RowJoin, lower.coerceAtMost(RowHeight / 2))
+        Box(Modifier.size(RowHeight).graphicsLayer {
+            translationX = 6.dp.toPx() * at * rtl
             this.shape = coverShape
             clip = true
         }, contentAlignment = Alignment.Center) {
@@ -197,7 +148,7 @@ internal fun SongRowFrame(title: String, artist: String, look: SongLook, current
                 contentAlignment = Alignment.Center) { NowPlayingBars(playing, color = Color.White) }
         }
         // The shift is padding on the other side as well, so the length stays clear of the menu button.
-        val shift = (frame.textShift * at).coerceAtLeast(0.dp)
+        val shift = (8.dp * at).coerceAtLeast(0.dp)
         Column(Modifier.weight(1f).padding(start = 15.dp + shift, end = if (actions == null) 16.dp else 0.dp, top = 8.dp, bottom = 8.dp)) {
             Text(title, color = ink, fontSize = 18.sp, lineHeight = 24.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 fontWeight = if (current) FontWeight.Bold else FontWeight.SemiBold)
