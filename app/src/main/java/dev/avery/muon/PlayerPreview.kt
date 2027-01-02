@@ -34,7 +34,6 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -46,7 +45,6 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.unit.toSize
 import androidx.media3.common.MediaItem
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
@@ -60,23 +58,20 @@ internal enum class PlayerPage(val label: String) { Backdrop("Backdrop"), Lyrics
  */
 @Composable
 internal fun PlayerPreview(appearance: AppearanceSettings, item: MediaItem?, close: () -> Unit) {
-    val lab = appearance.playerLab
     var style by rememberSaveable { mutableStateOf(appearance.backdropStyle) }
-    var closed by rememberSaveable { mutableStateOf(lab.closed) }
+    var closed by rememberSaveable { mutableStateOf(appearance.closedLyrics) }
     var half by rememberSaveable { mutableStateOf(PlayerPage.Backdrop) }
     val window = LocalWindowInfo.current.containerSize
     val sideways = windowIsSideways()
-    var cover by remember { mutableStateOf<Rect?>(null) }
-    val page: @Composable () -> Unit = { PreviewPage("Now Playing", changed = style != appearance.backdropStyle || closed != lab.closed, close, apply = {
+    val page: @Composable () -> Unit = { PreviewPage("Now Playing", changed = style != appearance.backdropStyle || closed != appearance.closedLyrics, close, apply = {
         appearance.chooseBackdropStyle(style)
-        appearance.changePlayerLab(lab.copy(closed = closed))
+        appearance.chooseClosedLyrics(closed)
         close()
     }, stage = {
-        if (sideways) StackStage(item, lab.copy(closed = closed), it) { at -> cover = Rect(at.positionInWindow(), at.size.toSize()) }
-        else PlayerStage(appearance, item, style, lab.copy(closed = closed), it)
-    }, behind = { if (sideways) WindowBackdrop(appearance, item, style, window) { cover } }) { modifier ->
+        if (sideways) StackStage(item, closed, it) else PlayerStage(appearance, item, style, closed, it)
+    }, behind = { if (sideways) WindowBackdrop(appearance, item, style, window) }) { modifier ->
         PreviewCard(modifier) {
-            if (lab.new) PreviewTabs(PlayerPage.entries, half, { it.label }) { half = it }
+            PreviewTabs(PlayerPage.entries, half, { it.label }) { half = it }
             // Pictures of one height, so the player above stays the same size from page to page.
             when (half) {
                 PlayerPage.Backdrop -> BackdropPictures(style, CLOSED_LYRICS_PICTURE) { style = it }
@@ -89,7 +84,7 @@ internal fun PlayerPreview(appearance: AppearanceSettings, item: MediaItem?, clo
 
 // From edge to edge of the [window], which the page itself keeps clear of the system's bars and the camera.
 @Composable
-private fun WindowBackdrop(appearance: AppearanceSettings, item: MediaItem?, style: BackdropStyle, window: IntSize, cover: () -> Rect?) {
+private fun WindowBackdrop(appearance: AppearanceSettings, item: MediaItem?, style: BackdropStyle, window: IntSize) {
     val insets = ScaffoldDefaults.contentWindowInsets
     val above = LocalAbovePage.current
     Box(Modifier.layout { measurable, constraints ->
@@ -97,29 +92,28 @@ private fun WindowBackdrop(appearance: AppearanceSettings, item: MediaItem?, sty
         val left = insets.getLeft(this, layoutDirection)
         val top = above.roundToPx()
         layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(-left, -top) }
-    }.background(MaterialTheme.colorScheme.background)) { PreviewedBackdrop(appearance, item, style, cover) }
+    }.background(MaterialTheme.colorScheme.background)) { PreviewedBackdrop(appearance, item, style) }
 }
 
 @Composable
-private fun PreviewedBackdrop(appearance: AppearanceSettings, item: MediaItem?, style: BackdropStyle, cover: () -> Rect?) =
+private fun PreviewedBackdrop(appearance: AppearanceSettings, item: MediaItem?, style: BackdropStyle) =
     Crossfade(style, animationSpec = motionMedium(), label = "previewed backdrop") { shown ->
-        // As if a song were on, or a paused one would leave little to see. Without its lower blur, which
-        // the system draws from the screen and not from a page that fades and scales.
-        PlayerBackdrop(appearance, item?.mediaMetadata?.artworkUri?.toString(), playing = true, style = shown, lowerBlur = false, coverPlace = cover)
+        // As if a song were on, or a paused one would leave little to see.
+        NowPlayingBackdrop(item?.mediaMetadata?.artworkUri?.toString(), shown, appearance.smootherBackdrop, playing = true)
     }
 
 // The tray in front of the cover, a little to its side. It steps down while the lyrics are on the cover, which it would hide.
 @Composable
-private fun StackStage(item: MediaItem?, lab: PlayerLab, modifier: Modifier, coverPlaced: (LayoutCoordinates) -> Unit) = BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
-    val sung = rememberSampleLyrics(lab)
+private fun StackStage(item: MediaItem?, closed: ClosedLyrics, modifier: Modifier) = BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
+    val sung = rememberSampleLyrics(closed)
     val side = (maxHeight - TrayTall + TrayLap).coerceIn(0.dp, 320.dp)
     val shrunk = side / maxHeight
-    val lap by animateDpAsState(if (lab.lyricsOnCover(sung.tapped)) TrayLap else TrayLapWide, motionSpatial(), label = "tray step")
+    val lap by animateDpAsState(if (closed.onCover(sung.tapped)) TrayLap else TrayLapWide, motionSpatial(), label = "tray step")
     Box(Modifier.size(minOf(TrayAside + TrayWide, maxWidth), side - TrayLap + TrayTall)) {
-        CoverStandIn(item, lab.copy(coverTextSp = lab.coverTextSp * shrunk, coverGapDp = lab.coverGapDp * shrunk), sung, Modifier.size(side).onGloballyPositioned(coverPlaced))
+        CoverStandIn(item, closed, sung, Modifier.size(side), scale = shrunk)
         Surface(Modifier.padding(start = TrayAside).fillMaxWidth().height(TrayTall).offset { IntOffset(0, (side - lap).roundToPx()) }, RoundedCornerShape(28.dp),
             MaterialTheme.colorScheme.surface, shadowElevation = 8.dp) {
-            Box(Modifier.padding(start = 16.dp, end = 16.dp)) { TrayStandIn(lab, sung, Modifier.fillMaxWidth()) }
+            Box(Modifier.padding(start = 16.dp, end = 16.dp)) { TrayStandIn(closed, sung, Modifier.fillMaxWidth()) }
         }
     }
 }
@@ -137,14 +131,13 @@ internal fun upright(window: IntSize): IntSize = IntSize(minOf(window.width, win
 internal fun fitting(whole: IntSize, room: IntSize): Float = minOf(room.width.toFloat() / whole.width, room.height.toFloat() / whole.height)
 
 @Composable
-private fun PlayerStage(appearance: AppearanceSettings, item: MediaItem?, style: BackdropStyle, lab: PlayerLab, modifier: Modifier) {
+private fun PlayerStage(appearance: AppearanceSettings, item: MediaItem?, style: BackdropStyle, closed: ClosedLyrics, modifier: Modifier) {
     val phone = upright(LocalWindowInfo.current.containerSize)
     val edge = MaterialTheme.colorScheme.outlineVariant
     Box(modifier, contentAlignment = Alignment.Center) {
         ArtworkTheme(item) {
             val colors = MaterialTheme.colorScheme
             var whole by remember { mutableStateOf<LayoutCoordinates?>(null) }
-            var cover by remember { mutableStateOf<Rect?>(null) }
             var tray by remember { mutableFloatStateOf(Float.NaN) }
             fun LayoutCoordinates.here(): Rect? = whole?.takeIf { it.isAttached }?.localBoundingBoxOf(this, clipBounds = false)
             Box(Modifier.layout { measurable, constraints ->
@@ -160,14 +153,14 @@ private fun PlayerStage(appearance: AppearanceSettings, item: MediaItem?, style:
                     }
                 }
             }.onGloballyPositioned { whole = it }.background(colors.background).border(2.5.dp, edge, PhoneShape)) {
-                PreviewedBackdrop(appearance, item, style) { cover }
+                PreviewedBackdrop(appearance, item, style)
                 Box(Modifier.fillMaxSize().drawBehind {
                     if (tray.isNaN()) return@drawBehind
                     val corner = CornerRadius(28.dp.toPx())
                     drawRoundRect(colors.surface.copy(alpha = 0.88f), Offset(0f, tray), Size(size.width, size.height - tray + corner.y), corner)
                 })
                 CompositionLocalProvider(LocalContentColor provides colors.onBackground) {
-                    PlayerStandIn(item, lab, coverPlaced = { cover = it.here() }, trayPlaced = { tray = it.here()?.top ?: Float.NaN })
+                    PlayerStandIn(item, closed, trayPlaced = { tray = it.here()?.top ?: Float.NaN })
                 }
             }
         }
@@ -178,9 +171,9 @@ private val PhoneShape = RoundedCornerShape(48.dp)
 
 // Everything that differs from song to song is a plain line, but for the cover, which the backdrop is made from, and the lyrics.
 @Composable
-private fun PlayerStandIn(item: MediaItem?, lab: PlayerLab, coverPlaced: (LayoutCoordinates) -> Unit, trayPlaced: (LayoutCoordinates) -> Unit) {
+private fun PlayerStandIn(item: MediaItem?, closed: ClosedLyrics, trayPlaced: (LayoutCoordinates) -> Unit) {
     val colors = MaterialTheme.colorScheme
-    val sung = rememberSampleLyrics(lab)
+    val sung = rememberSampleLyrics(closed)
     Column(Modifier.fillMaxSize().padding(WindowInsets.systemBars.asPaddingValues()).padding(horizontal = 16.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Box(Modifier.fillMaxWidth().height(48.dp)) {
@@ -189,7 +182,7 @@ private fun PlayerStandIn(item: MediaItem?, lab: PlayerLab, coverPlaced: (Layout
             Box(Modifier.size(48.dp).align(Alignment.CenterEnd), contentAlignment = Alignment.Center) { MuonIcon("more", Modifier.size(20.dp)) }
         }
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-            CoverStandIn(item, lab, sung, Modifier.widthIn(max = 400.dp).aspectRatio(1f).onGloballyPositioned(coverPlaced))
+            CoverStandIn(item, closed, sung, Modifier.widthIn(max = 400.dp).aspectRatio(1f))
         }
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             PlaceholderLine(180.dp, 22.dp, 0.85f, Modifier.align(Alignment.Start))
@@ -213,7 +206,7 @@ private fun PlayerStandIn(item: MediaItem?, lab: PlayerLab, coverPlaced: (Layout
             TrackStandIn(0.3f, 16.dp, 44.dp, Modifier.weight(1f))
             MuonIcon("volume", Modifier.size(18.dp))
         }
-        TrayStandIn(lab, sung, Modifier.fillMaxWidth().onGloballyPositioned(trayPlaced))
+        TrayStandIn(closed, sung, Modifier.fillMaxWidth().onGloballyPositioned(trayPlaced))
     }
 }
 
@@ -224,31 +217,31 @@ private class SampleLyrics {
 }
 
 @Composable
-private fun rememberSampleLyrics(lab: PlayerLab): SampleLyrics {
-    val sung = remember(lab.closed) { SampleLyrics() }
+private fun rememberSampleLyrics(closed: ClosedLyrics): SampleLyrics {
+    val sung = remember(closed) { SampleLyrics() }
     LaunchedEffect(sung) { while (true) { delay(SAMPLE_LINE_MS); sung.line = (sung.line + 1) % SAMPLE_LYRICS.size } }
     return sung
 }
 
 @Composable
-private fun CoverStandIn(item: MediaItem?, lab: PlayerLab, sung: SampleLyrics, modifier: Modifier) {
-    val tap = if (lab.new && lab.tapsCover(sideways = false)) Modifier.clickable(interactionSource = null, indication = null, onClickLabel = "Show or hide lyrics") { sung.tapped = !sung.tapped }
+private fun CoverStandIn(item: MediaItem?, closed: ClosedLyrics, sung: SampleLyrics, modifier: Modifier, scale: Float = 1f) {
+    val tap = if (closed.tapsCover(sideways = false)) Modifier.clickable(interactionSource = null, indication = null, onClickLabel = "Show or hide lyrics") { sung.tapped = !sung.tapped }
         .semantics { contentDescription = "Album artwork" } else Modifier
     Box(modifier.clip(CoverShape).then(tap)) {
         Artwork(item?.mediaMetadata?.artworkUri?.toString(), Modifier.fillMaxSize(), item?.coverSeed() ?: 0)
-        androidx.compose.animation.AnimatedVisibility(lab.new && lab.lyricsOnCover(sung.tapped), enter = fadeIn(motionShort()), exit = fadeOut(motionShort())) {
-            CoverLyrics(SAMPLE_LYRICS, sung.line, lab) { 0f }
+        androidx.compose.animation.AnimatedVisibility(closed.onCover(sung.tapped), enter = fadeIn(motionShort()), exit = fadeOut(motionShort())) {
+            CoverLyrics(SAMPLE_LYRICS, sung.line, scale)
         }
     }
 }
 
 @Composable
-private fun TrayStandIn(lab: PlayerLab, sung: SampleLyrics, modifier: Modifier) {
+private fun TrayStandIn(closed: ClosedLyrics, sung: SampleLyrics, modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
     Column(modifier.clearAndSetSemantics {}, horizontalAlignment = Alignment.CenterHorizontally) {
         Spacer(Modifier.height(8.dp))
         Box(Modifier.size(32.dp, 4.dp).background(colors.onSurfaceVariant.copy(alpha = 0.6f), CircleShape))
-        AnimatedContent(lab.new && lab.lyricsInTray(sung.tapped), Modifier.padding(top = 6.dp), transitionSpec = {
+        AnimatedContent(closed.inTray(sung.tapped), Modifier.padding(top = 6.dp), transitionSpec = {
             val up = if (targetState) -1 else 1
             (slideInVertically(motionSpatialFull()) { it / 2 * up } + fadeIn(motionMedium())) togetherWith
                 (slideOutVertically(motionSpatialFull()) { -it / 2 * up } + fadeOut(motionMedium())) using null

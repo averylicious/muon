@@ -77,7 +77,7 @@ private fun queueSnapshot(player: Player, revision: Int): QueueSnapshot {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun QueueScreen(player: MediaController?, revision: () -> Int, sounding: Boolean, embedded: Boolean = false,
-    swipePlaysNext: Boolean = false, places: (TauonTrack) -> List<SongPlace> = { emptyList() }, back: () -> Unit) {
+    places: (TauonTrack) -> List<SongPlace> = { emptyList() }, back: () -> Unit) {
     val rev = revision()
     val snapshot = remember(player, rev) { player?.let { queueSnapshot(it, rev) } ?: QueueSnapshot(null, emptyList()) }
     val snackbar = remember { SnackbarHostState() }
@@ -295,19 +295,18 @@ internal fun QueueScreen(player: MediaController?, revision: () -> Int, sounding
                     } else Modifier.animateItem(fadeInSpec = null, placementSpec = motionSpatial(), fadeOutSpec = null)).then(gap),
                     gesturesEnabled = editable && dragKey == null,
                     // A refused removal (the queue changed under the finger) puts the row back.
-                    enableDismissFromStartToEnd = !swipePlaysNext || reorderable,
+                    enableDismissFromStartToEnd = reorderable,
                     onDismiss = { side ->
-                        if (swipePlaysNext && side == SwipeToDismissBoxValue.StartToEnd) {
+                        if (side == SwipeToDismissBoxValue.StartToEnd) {
                             scope.launch { state.reset() }
                             playNext(entry)
                         } else remove(entry) { scope.launch { state.reset() } }
                     },
                     backgroundContent = {
-                        val toEnd = state.dismissDirection == SwipeToDismissBoxValue.StartToEnd
-                        val next = swipePlaysNext && toEnd
+                        val next = state.dismissDirection == SwipeToDismissBoxValue.StartToEnd
                         Box(Modifier.fillMaxSize().padding(horizontal = GROUP_INSET).clip(shape)
                             .background(if (next) colors.primary else colors.errorContainer).padding(horizontal = 24.dp),
-                            contentAlignment = if (toEnd) Alignment.CenterStart else Alignment.CenterEnd) {
+                            contentAlignment = if (next) Alignment.CenterStart else Alignment.CenterEnd) {
                             CompositionLocalProvider(LocalContentColor provides if (next) colors.onPrimary else colors.onErrorContainer) {
                                 MuonIcon(if (next) "play-next" else "delete")
                             }

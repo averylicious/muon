@@ -5,17 +5,11 @@ import androidx.compose.animation.core.AnimationState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateTo
 import androidx.compose.animation.core.tween
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.text.drawText
 import androidx.compose.ui.unit.offset
-import androidx.compose.ui.unit.sp
-import kotlin.math.ceil
 import kotlin.math.roundToInt
 import android.os.SystemClock
 import androidx.compose.foundation.clickable
@@ -26,10 +20,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.draw.BlurredEdgeTreatment
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Density
 import androidx.compose.foundation.layout.*
@@ -70,7 +61,7 @@ internal fun lyricsHeaderHeight(windowHeight: Float, fontScale: Float): Float? =
  */
 @Composable
 internal fun LyricsScreen(item: MediaItem?, embedded: Boolean = false, position: () -> Long = { 0L },
-    playing: Boolean = false, seek: (Long) -> Unit = {}, look: OpenLyrics = openLyrics(LyricsLook.Blur), back: () -> Unit) {
+    playing: Boolean = false, seek: (Long) -> Unit = {}, look: OpenLyrics, back: () -> Unit) {
     key(item?.mediaId, item?.mediaMetadata?.title?.toString(),
         item?.mediaMetadata?.artist?.toString(), item?.mediaMetadata?.albumTitle?.toString()) {
         Lyrics(item, embedded, position, playing, seek, look, back)
@@ -262,9 +253,6 @@ private const val LYRIC_LOOK_MILLIS = 500
 private const val SPREAD_LINES = 5
 private val LyricSpread = 30.dp
 
-// A last line has no next one to say how long it is sung.
-private const val LAST_LINE_MS = 5_000L
-
 // The lines above change size on the way. animateScrollToItem aims at where the item was when it set off, so it
 // goes too far and snaps back at the end; this places the item itself each frame, whatever they do.
 private suspend fun LazyListState.glideToItem(item: Int, scrollOffset: Int) {
@@ -314,11 +302,7 @@ private fun SyncedLines(lines: List<LyricLine>, credit: LyricsCredit?, position:
             val flat by animateFloatAsState(look.flatten(distance), spec, label = "line tilt")
             val alpha by animateFloatAsState(look.alpha(distance), spec, label = "line fade")
             val ink by animateColorAsState(if (sung) colors.primary else colors.onSurface, tween(LYRIC_LOOK_MILLIS), label = "line ink")
-            val blur = if (Expressive.blur) look.blurDp(distance) else 0f
-            var rows by remember { mutableStateOf<TextLayoutResult?>(null) }
-            val sings = sung && look.sings
-            Text(line.text.ifBlank { "♪" }, style = style, color = if (sings) colors.primary.copy(alpha = 0.32f) else ink,
-                onTextLayout = { rows = it },
+            Text(line.text.ifBlank { "♪" }, style = style, color = ink,
                 modifier = Modifier.fillMaxWidth().clickable(onClickLabel = "Play from here") { seek(line.atMs) }
                     .padding(horizontal = 16.dp, vertical = 8.dp)
                     .layout { measurable, constraints ->
@@ -329,51 +313,14 @@ private fun SyncedLines(lines: List<LyricLine>, credit: LyricsCredit?, position:
                                 scaleX = size; scaleY = size * flat
                                 this.alpha = if (sung && flight?.carries(i) == true) 0f else alpha
                                 translationY = gather(distance)
-                                compositingStrategy = if (sings) CompositingStrategy.Auto else CompositingStrategy.ModulateAlpha
+                                compositingStrategy = CompositingStrategy.ModulateAlpha
                             }
                         }
                     }
-                    .then(flight?.inOpen(i) ?: Modifier)
-                    .cachedBlur(blur.dp)
-                    .drawWithContent {
-                        drawContent()
-                        val laid = rows
-                        if (!sings || laid == null) return@drawWithContent
-                        val end = lines.getOrNull(i + 1)?.atMs ?: (line.atMs + LAST_LINE_MS)
-                        val progress = (clock.longValue + lead - line.atMs).toFloat() / (end - line.atMs).coerceAtLeast(1)
-                        val widths = List(laid.lineCount) { laid.getLineRight(it) - laid.getLineLeft(it) }
-                        for (row in 0 until laid.lineCount) {
-                            val left = laid.getLineLeft(row)
-                            clipRect(left, laid.getLineTop(row), left + widths[row] * sungShare(progress, widths, row), laid.getLineBottom(row)) {
-                                drawText(laid, colors.primary)
-                            }
-                        }
-                    })
+                    .then(flight?.inOpen(i) ?: Modifier))
         }
     }
 }
-
-/** Padding around a cached blur layer so an unbounded Gaussian tail (3 sigma) is not clipped. */
-internal fun blurBleedPx(radiusPx: Float): Int = if (radiusPx <= 0f) 0 else ceil(radiusPx * 3f).toInt()
-
-// Caches the blurred result in an outer offscreen layer so moving backdrops do not re-run BlurEffect every frame.
-private fun Modifier.cachedBlur(radius: Dp): Modifier = if (radius <= 0.dp) this else this
-    .layout { measurable, constraints ->
-        val pad = blurBleedPx(radius.toPx())
-        val layer = measurable.measure(constraints.offset(pad * 2, pad * 2))
-        layout((layer.width - pad * 2).coerceAtLeast(0), (layer.height - pad * 2).coerceAtLeast(0)) {
-            layer.place(-pad, -pad)
-        }
-    }
-    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-    .layout { measurable, constraints ->
-        val pad = blurBleedPx(radius.toPx())
-        val content = measurable.measure(constraints.offset(-pad * 2, -pad * 2))
-        layout(content.width + pad * 2, content.height + pad * 2) {
-            content.place(pad, pad)
-        }
-    }
-    .blur(radius, BlurredEdgeTreatment.Unbounded)
 
 // Keeps its height without a [credit], so nothing moves once the source of lines that came with the view is known.
 @Composable

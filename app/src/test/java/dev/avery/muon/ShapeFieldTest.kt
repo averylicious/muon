@@ -25,7 +25,7 @@ class ShapeFieldTest {
 
     private fun gap(a: BumpingBody, b: BumpingBody) = hypot(b.x - a.x, b.y - a.y) - a.radius - b.radius
 
-    private fun runUntilBump(field: ShapeField, seconds: Float = 20f): Boolean {
+    private fun runUntilBump(field: ShapeField, seconds: Float = 60f): Boolean {
         repeat((seconds / frame).toInt()) {
             field.step(frame, energy = 1f)
             if (field.bodies.any { it.bumpGlow == 1f }) return true
@@ -122,26 +122,23 @@ class ShapeFieldTest {
     @Test fun nothingMovesAtRest() {
         val field = welcomeField(1080f, 2400f)
         val before = field.bodies.map { listOf(it.x, it.y, it.angle, it.morph) }
-        repeat(600) { field.step(frame, energy = 0f, macro = 1f, punch = 1f, speedReactive = true) }
+        repeat(600) { field.step(frame, energy = 0f, macro = 1f, punch = 1f) }
         assertEquals(before, field.bodies.map { listOf(it.x, it.y, it.angle, it.morph) })
     }
 
-    @Test fun beatSpeedGlidesBetweenKicksAndTracksMacroEnergy() {
-        fun motion(macro: Float, punch: Float, speedReactive: Boolean, activity: Float = 0f): Pair<Float, Float> {
+    @Test fun loudBusyMusicMovesTheShapesFaster() {
+        fun drift(macro: Float, punch: Float, activity: Float): Float {
             val body = BumpingBody(1f / 3f, 0.5f, heading = 0f, radius = 0.3f, restSpin = 10f)
             val field = field(body)
-            repeat(30) { field.step(frame, 1f, macro, punch, speedReactive, activity) }
-            return body.x - 1f to body.angle
+            repeat(30) { field.step(frame, 1f, macro, punch, activity) }
+            return body.x - 1f
         }
-        val (drift, turn) = motion(0f, 0f, speedReactive = false)
-        assertEquals("off, a beat changes nothing", drift to turn, motion(1f, 1f, speedReactive = false, activity = 1f))
-        val (calmDrift, _) = motion(0f, 0f, speedReactive = true, activity = 0f)
-        assertEquals("calm drift at whisper macro", drift * FIELD_SPEED_CRUISE, calmDrift, 1e-4f)
-        val (slowLoudDrift, _) = motion(1f, 0f, speedReactive = true, activity = 0f)
-        val (fastDropDrift, _) = motion(1f, 1f, speedReactive = true, activity = 1f)
-        assertTrue("fast drop moves faster than slow loud passage", fastDropDrift > slowLoudDrift * 1.5f)
-        val topPace = FIELD_SPEED_CRUISE + FIELD_SPEED_MACRO * 1.15f + FIELD_SPEED_PUNCH
-        assertEquals("drop drift at peak macro + activity + punch", drift * topPace, fastDropDrift, 1e-4f)
+        val calm = drift(0f, 0f, activity = 0f)
+        assertTrue("never still: $calm", calm > 0f)
+        val drop = drift(1f, 1f, activity = 1f)
+        assertTrue("a fast drop moves faster than a slow loud passage", drop > drift(1f, 0f, activity = 0f) * 1.5f)
+        val top = FIELD_SPEED_CRUISE + FIELD_SPEED_MACRO * 1.15f + FIELD_SPEED_PUNCH
+        assertEquals("drift at peak macro, activity and punch", calm * top / FIELD_SPEED_CRUISE, drop, 1e-4f)
     }
 
     @Test fun theReachFollowsLobesAndValleys() {
@@ -188,7 +185,7 @@ class ShapeFieldTest {
             val field = welcomeField(w, h)
             var bumps = 0
             repeat(3 * 60 * 60) {
-                field.step(frame, 1f, macro = 0.8f, punch = if (it % 30 < 3) 1f else 0f, speedReactive = true)
+                field.step(frame, 1f, macro = 0.8f, punch = if (it % 30 < 3) 1f else 0f)
                 if (field.bodies.any { b -> b.bumpGlow == 1f }) bumps++
                 outlinesCross(field)?.let { crossed -> throw AssertionError("${w}x$h frame $it: $crossed") }
             }
@@ -212,7 +209,7 @@ class ShapeFieldTest {
                 b.vx -= 0.02f
                 b.vy -= 0.02f
             }
-            field.step(frame, 1f, macro = 1f, punch = 1f, speedReactive = true)
+            field.step(frame, 1f, macro = 1f, punch = 1f)
             outlinesCross(field)?.let { crossed -> throw AssertionError("frame $it: $crossed") }
         }
     }
@@ -221,7 +218,7 @@ class ShapeFieldTest {
         for ((w, h) in listOf(1080f to 2400f, 2400f to 1080f)) {
             val field = welcomeField(w, h)
             repeat(20 * 60 * 60) {
-                field.step(frame, 1f, macro = 0.8f, punch = if (it % 30 < 3) 1f else 0f, speedReactive = true)
+                field.step(frame, 1f, macro = 0.8f, punch = if (it % 30 < 3) 1f else 0f)
                 for (b in field.bodies) {
                     val pad = b.radius * FIELD_OVERHANG + 1e-3f
                     assertTrue(b.x in -pad..field.width + pad && b.y in -pad..field.height + pad)

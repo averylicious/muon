@@ -1,15 +1,15 @@
 # Now Playing
 
-The mini player sits above the tabs with the current song, a play button and Next. Tapping it grows it into Now Playing: cover art, title, a seek bar, transport, shuffle and repeat, a media volume slider, and a tray that opens Lyrics and Up next. The older layout, `Today` in the [lab](./backdrop-lab.md), has a capsule with both instead of the tray. It is drawn by `MiniPlayer.kt`, `NowPlayingScreen.kt`, `PlayerMorph.kt` and `MiniPlayerDrag.kt`/`PlayerDismissDrag.kt` (open and close), `WavySeek.kt`, `MediaVolumeSlider.kt`, `LyricsScreen.kt`, `QueueScreen.kt` (Up next), `LivingBackdrop.kt`, `CoverBackdrop.kt` and `ArtworkTheme.kt` (backdrop and colours).
+The mini player sits above the tabs with the current song, a play button and Next. Tapping it grows it into Now Playing: cover art, title, a seek bar, transport, shuffle and repeat, a media volume slider, and a tray that opens Lyrics and Up next. It is drawn by `MiniPlayer.kt`, `NowPlayingScreen.kt`, `PlayerMorph.kt` and `MiniPlayerDrag.kt`/`PlayerDismissDrag.kt` (open and close), `MediaVolumeSlider.kt`, `LyricStack.kt` (lyrics in the tray and on the cover), `LyricsScreen.kt`, `QueueScreen.kt` (Up next), `LivingBackdrop.kt`, `HillBackdrop.kt`, `ShapeField.kt`, `CoverBackdrop.kt` and `ArtworkTheme.kt` (backdrop and colours), and `PlaybackBeat.kt`, which reads the beat from the player's audio, where `DrumEar.kt` tells drums from other notes.
 
 ## Sub-features
 
 - `np-mini`: `desc=Mini player, <title>, <artists>` with `desc=Play`/`Pause` and `desc=Next track`.
-- `np-open`: the player with `desc=Close Now Playing`, `desc=Now Playing lab` (its own [page](./backdrop-lab.md)), `desc=More options for this song`, `desc=Album artwork, …`, title and artists.
+- `np-open`: the player with `desc=Close Now Playing`, `desc=More options for this song`, `desc=Album artwork, …`, title and artists.
 - `np-transport`: `Playback position` seek bar with elapsed and total time, `Shuffle` and `Repeat` toggles (`checked`/`unchecked`), `Previous track`, `Play`/`Pause`, `Next track`.
 - `np-volume`: `Media volume` slider (the phone's media volume).
 - `np-tray`: with timed lyrics, the tray shows the line being sung as `desc=Lyrics`, and its round button is `desc=Up next`. Without them it shows the next song as `desc=Up next`, and the button is `desc=Lyrics`.
-- `np-cover-lyrics`: with timed lyrics, a tap on the cover moves them onto it, and another tap moves them back. Upright this needs the first `Lyrics while closed` choice in the [lab](./backdrop-lab.md); sideways it works by default.
+- `np-cover-lyrics`: with timed lyrics, a tap on the cover moves them onto it, and another tap moves them back. Upright that is the default, set by `At a glance` in Settings.
 - `np-lyrics`: `Lyrics` view. Timed lyrics are one tappable row per line, and a tap seeks there. Plain lyrics are one block of text. The first line of either names the source: `desc=Lyrics from <source>`, with `(fallback)` after Tauon when LRCLIB was asked and had none. With nothing to show there is an icon in a cookie shape over `Instrumental`, `No lyrics found` or `No lyrics in Tauon`, or an error with `Retry`. An empty Up next reads `End of queue` the same way.
 - `np-menu`: upright on the cover, `desc=More options for this song` moves the cover into its corner and shows the album, each artist, `Play again next`, `Add to queue` and `Download`. The cover, the button or Back closes it. Sideways, with large text and over Lyrics or Up next, it is the Library's song menu without `Play`.
 - `np-up-next`: `Up next` view: `Next up`, `<n> songs, <h> hours <m> min`, rows with `More options for <title>`. A tap on a row plays it. Its ⋮ opens the song menu with `Play`, `Play next` (not with shuffle on, nor for the first song), `Remove from queue`, and the album and artists.
@@ -36,8 +36,11 @@ Preconditions:
 - **Close.** Run `back`. The mini player returns above the tabs.
 - **Proof.** `shot <run>/np-player`, `shot <run>/np-lyrics`, `shot <run>/np-up-next`, and for playback two `.ui.txt` reads with different elapsed times.
 
+- **The backdrop moves.** Run `phone.py play` and take two `shot`s a second apart: the lines or shapes sit in different places. Run `phone.py pause`.
+
 ## Gotchas
 
+- With `Pure black` on in dark mode, Now Playing shows no backdrop. `Hills` and `Map lines` need Android 13; before that, `Hills` is one big shape.
 - After a restart, the queue is restored paused with `0:00` and a `disabled` seek bar until Play is tapped. That is not a bug.
 - Lyrics need the song to have them (from Tauon, or from LRCLIB when **Synced lyrics** is on). Without them the view says so. Report the step as not verified for that song.
 - Shuffle and Repeat are remembered settings. Toggle them back to their starting state.

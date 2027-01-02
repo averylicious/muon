@@ -15,7 +15,6 @@ SCREEN = re.compile(r'@Composable\s+(?:(?:private|internal) )?fun (?:<[^>]*> )?(
 SEEN_ELSEWHERE = {
     'ConnectPage': 'the frame of every ConnectScreen step',
     'EmptyScreen': 'what other screens show inside when they have nothing',
-    'NowPlayingLabSheet': 'the lab, which is not in Stable',
     'PreviewPage': 'the frame of BarsEditor and PlayerPreview',
     'SongSheet': 'the frame of SongActionsSheet',
 }

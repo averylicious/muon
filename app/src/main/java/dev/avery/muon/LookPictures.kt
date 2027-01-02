@@ -335,7 +335,7 @@ internal fun OpenLyricsPictures(chosen: LyricsLook, choose: (LyricsLook) -> Unit
     val colors = MaterialTheme.colorScheme
     val clock = pictureClock()
     val ground = lerp(colors.surface, colors.primaryContainer, 0.25f)
-    PictureChoices(listOf(LyricsLook.Stage, LyricsLook.Wheel), chosen, ::lyricsLookLabel, 112.dp, choose = choose) { look ->
+    PictureChoices(LyricsLook.entries, chosen, ::lyricsLookLabel, 112.dp, choose = choose) { look ->
         val steps = if (look == LyricsLook.Stage) STAGE_LINES else WHEEL_LINES
         onDrawBehind {
             drawRect(ground)

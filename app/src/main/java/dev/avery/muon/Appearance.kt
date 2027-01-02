@@ -118,71 +118,6 @@ internal fun backdropStyleLabel(style: BackdropStyle): String = when (style) {
 }
 
 /**
- * Under [BackdropStyle.Shapes]: four that drift and bump, solid or as outlines, or one giant shape in the
- * top corner. Tide adds two slow swells behind the lower controls.
- */
-enum class BackdropShape { Filled, Outline, Big, Tide }
-
-internal fun backdropShapeFrom(stored: String?): BackdropShape =
-    BackdropShape.entries.firstOrNull { it.name == stored } ?: BackdropShape.Outline
-
-internal fun backdropShapeLabel(shape: BackdropShape): String = when (shape) {
-    BackdropShape.Filled -> "Filled"
-    BackdropShape.Outline -> "Outline"
-    BackdropShape.Big -> "Big"
-    BackdropShape.Tide -> "Tide"
-}
-
-/** Not under Static. */
-enum class BackdropGround { Auto, CleanTonal, VibrantCover }
-
-internal fun backdropGroundFrom(stored: String?): BackdropGround =
-    BackdropGround.entries.firstOrNull { it.name == stored } ?: BackdropGround.VibrantCover
-
-internal fun backdropGroundLabel(ground: BackdropGround): String = when (ground) {
-    BackdropGround.Auto -> "Auto"
-    BackdropGround.CleanTonal -> "Tonal"
-    BackdropGround.VibrantCover -> "Vibrant"
-}
-
-/** How the moving lines and shapes show once paused, reached over the pause taper. */
-enum class BackdropPauseFade(val stored: String) { Keep("keep"), Dim("dim"), Hide("hide") }
-
-internal fun backdropPauseFadeFrom(stored: String?): BackdropPauseFade =
-    BackdropPauseFade.entries.firstOrNull { it.stored == stored } ?: BackdropPauseFade.Dim
-
-internal fun backdropPauseFadeLabel(fade: BackdropPauseFade): String = when (fade) {
-    BackdropPauseFade.Keep -> "Keep"
-    BackdropPauseFade.Dim -> "Dim"
-    BackdropPauseFade.Hide -> "Hide"
-}
-
-internal const val BACKDROP_OPACITY_MIN = 0.02f
-internal const val BACKDROP_OPACITY_MAX = 0.30f
-internal const val BACKDROP_OPACITY_DEFAULT = 0.30f
-internal const val BACKDROP_TAPER_MIN_SEC = 1f
-internal const val BACKDROP_TAPER_MAX_SEC = 8f
-internal const val BACKDROP_TAPER_DEFAULT_SEC = 3f
-internal const val BACKDROP_PLAY_RISE_MIN_SEC = 0.15f
-internal const val BACKDROP_PLAY_RISE_MAX_SEC = 2.0f
-internal const val BACKDROP_PLAY_RISE_DEFAULT_SEC = 0.15f
-internal const val BACKDROP_PAUSE_BLUR_MIN_DP = 1f
-internal const val BACKDROP_PAUSE_BLUR_MAX_DP = 8f
-internal const val BACKDROP_PAUSE_BLUR_DEFAULT_DP = 6f
-
-internal fun backdropOpacityFrom(stored: Float): Float =
-    if (stored.isNaN()) BACKDROP_OPACITY_DEFAULT else stored.coerceIn(BACKDROP_OPACITY_MIN, BACKDROP_OPACITY_MAX)
-
-internal fun backdropTaperFrom(stored: Float): Float =
-    if (stored.isNaN()) BACKDROP_TAPER_DEFAULT_SEC else stored.coerceIn(BACKDROP_TAPER_MIN_SEC, BACKDROP_TAPER_MAX_SEC)
-
-internal fun backdropPlayRiseFrom(stored: Float): Float =
-    if (stored.isNaN()) BACKDROP_PLAY_RISE_DEFAULT_SEC else stored.coerceIn(BACKDROP_PLAY_RISE_MIN_SEC, BACKDROP_PLAY_RISE_MAX_SEC)
-
-internal fun backdropPauseBlurDpFrom(stored: Float): Float =
-    if (stored.isNaN()) BACKDROP_PAUSE_BLUR_DEFAULT_DP else stored.coerceIn(BACKDROP_PAUSE_BLUR_MIN_DP, BACKDROP_PAUSE_BLUR_MAX_DP)
-
-/**
  * Held here rather than in [AppearanceSettings] because draw-phase blur code reads it outside
  * composition; being snapshot state, a flip still redraws.
  */
@@ -224,63 +159,14 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
         private set
     var floatTabHeight by mutableStateOf(floatTabHeightFrom(prefs.getInt(KEY_FLOAT_TAB_HEIGHT, FLOAT_TAB_HEIGHT_DEFAULT_DP)))
         private set
-    var songLook by mutableStateOf(SongLook.entries.firstOrNull { it.name == prefs.getString(KEY_SONG_LOOK, null) } ?: SongLook.Blend)
-        private set
     var backdropStyle by mutableStateOf(backdropStyleFrom(prefs.getString(KEY_BACKDROP_STYLE, null)))
-        private set
-    var backdropGround by mutableStateOf(backdropGroundFrom(prefs.getString(KEY_BACKDROP_GROUND, null)))
-        private set
-    var backdropOpacity by mutableStateOf(backdropOpacityFrom(prefs.getFloat(KEY_BACKDROP_OPACITY, BACKDROP_OPACITY_DEFAULT)))
-        private set
-    /** Seconds the backdrop takes to come to rest after a pause. */
-    var backdropTaperSec by mutableStateOf(backdropTaperFrom(prefs.getFloat(KEY_BACKDROP_TAPER, BACKDROP_TAPER_DEFAULT_SEC)))
-        private set
-    /** Seconds Play takes to clear pause blur/dim and return to full pace. */
-    var backdropPlayRiseSec by mutableStateOf(backdropPlayRiseFrom(prefs.getFloat(KEY_BACKDROP_PLAY_RISE, BACKDROP_PLAY_RISE_DEFAULT_SEC)))
-        private set
-    /** Moving styles pulse with the song's bass, read from the player's own audio. */
-    var backdropBeatReactive by mutableStateOf(prefs.getBoolean(KEY_BACKDROP_BEAT_REACTIVE, true))
-        private set
-    /** Under [backdropBeatReactive]: kicks lift the lines' opacity and glow. */
-    var backdropBeatPulse by mutableStateOf(prefs.getBoolean(KEY_BACKDROP_BEAT_PULSE, true))
-        private set
-    /** Under [backdropBeatReactive]: kicks speed the motion up and it coasts down between them. */
-    var backdropBeatSpeed by mutableStateOf(prefs.getBoolean(KEY_BACKDROP_BEAT_SPEED, true))
         private set
     /** Moving styles draw as often as the screen does, not 60 times a second. What shows is up to [smoothsBackdrop]. */
     var smootherBackdrop by mutableStateOf(prefs.getBoolean(KEY_SMOOTHER_BACKDROP, false))
         private set
-    /** Under [backdropBeatReactive]: [DrumEar] tells drums from other notes. */
-    var backdropTellDrums by mutableStateOf(prefs.getBoolean(KEY_BACKDROP_TELL_DRUMS, true))
+    var closedLyrics by mutableStateOf(closedLyricsFrom(prefs.getString(KEY_CLOSED_LYRICS, null)))
         private set
-    var backdropPauseFade by mutableStateOf(backdropPauseFadeFrom(prefs.getString(KEY_BACKDROP_PAUSE_FADE, null)))
-        private set
-    /** The lines and shapes go soft as a pause tapers, where blur is on. */
-    var backdropPauseBlur by mutableStateOf(prefs.getBoolean(KEY_BACKDROP_PAUSE_BLUR, true))
-        private set
-    /** Peak blur radius in dp reached at rest when [backdropPauseBlur] is on. */
-    var backdropPauseBlurDp by mutableStateOf(backdropPauseBlurDpFrom(prefs.getFloat(KEY_BACKDROP_PAUSE_BLUR_DP, BACKDROP_PAUSE_BLUR_DEFAULT_DP)))
-        private set
-    /** The mini player in the song's container colours rather than its plain surface variant. */
-    var vibrantMiniPlayer by mutableStateOf(prefs.getBoolean(KEY_VIBRANT_MINI_PLAYER, true))
-        private set
-    /** Android 17 QPR2 lab experiment: frosted backdrop blur behind Now Playing's pill controls. */
-    var backdropGlassControls by mutableStateOf(prefs.getBoolean(KEY_BACKDROP_GLASS_CONTROLS, false))
-        private set
-    /** Visual separation lab toggle A: quiet focus zone softening contours behind text and controls. */
-    var backdropFocusZone by mutableStateOf(prefs.getBoolean(KEY_BACKDROP_FOCUS_ZONE, false))
-        private set
-    /** Visual separation lab toggle B: tonal ink mix off primary so controls stay distinct. */
-    var backdropSoftInk by mutableStateOf(prefs.getBoolean(KEY_BACKDROP_SOFT_INK, false))
-        private set
-    /** Visual separation lab toggle C (Android 17 QPR2): progressive blur behind the lower controls. */
-    var backdropLowerBlur by mutableStateOf(prefs.getBoolean(KEY_BACKDROP_LOWER_BLUR, false))
-        private set
-    var playerLab by mutableStateOf(prefs.playerLab())
-        private set
-    var backdropShape by mutableStateOf(backdropShapeFrom(prefs.getString(KEY_BACKDROP_SHAPE, null)))
-        private set
-    var hillLook by mutableStateOf(prefs.hillLook())
+    var lyricsLook by mutableStateOf(lyricsLookFrom(prefs.getString(KEY_LYRICS_LOOK, null)))
         private set
 
     init {
@@ -315,84 +201,10 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
             .putBoolean(KEY_BACKDROP_FLOATING, backdropFloating).putBoolean(KEY_BACKDROP_EDGE, backdropEdge).apply()
     }
 
-    fun chooseSongLook(look: SongLook) {
-        if (look == songLook) return
-        songLook = look
-        prefs.edit().putString(KEY_SONG_LOOK, look.name).apply()
-    }
-
     fun chooseBackdropStyle(style: BackdropStyle) {
         if (style == backdropStyle) return
         backdropStyle = style
         prefs.edit().putString(KEY_BACKDROP_STYLE, style.name).apply()
-    }
-
-    fun chooseBackdropGround(ground: BackdropGround) {
-        if (ground == backdropGround) return
-        backdropGround = ground
-        prefs.edit().putString(KEY_BACKDROP_GROUND, ground.name).apply()
-    }
-
-    /** Shown at once, for a slider being dragged; [saveBackdropTuning] stores it when the finger lifts. */
-    fun previewBackdropOpacity(opacity: Float) { backdropOpacity = backdropOpacityFrom(opacity) }
-
-    fun previewBackdropTaper(seconds: Float) { backdropTaperSec = backdropTaperFrom(seconds) }
-
-    fun previewBackdropPlayRise(seconds: Float) { backdropPlayRiseSec = backdropPlayRiseFrom(seconds) }
-
-    fun previewBackdropPauseBlurDp(dp: Float) { backdropPauseBlurDp = backdropPauseBlurDpFrom(dp) }
-
-    fun saveBackdropTuning() {
-        prefs.edit().putFloat(KEY_BACKDROP_OPACITY, backdropOpacity).putFloat(KEY_BACKDROP_TAPER, backdropTaperSec)
-            .putFloat(KEY_BACKDROP_PLAY_RISE, backdropPlayRiseSec).putFloat(KEY_BACKDROP_PAUSE_BLUR_DP, backdropPauseBlurDp).apply()
-    }
-
-    fun chooseBackdropBeatReactive(enabled: Boolean) {
-        if (enabled == backdropBeatReactive) return
-        backdropBeatReactive = enabled
-        prefs.edit().putBoolean(KEY_BACKDROP_BEAT_REACTIVE, enabled).apply()
-    }
-
-    fun chooseBackdropBeatPulse(enabled: Boolean) {
-        if (enabled == backdropBeatPulse) return
-        backdropBeatPulse = enabled
-        prefs.edit().putBoolean(KEY_BACKDROP_BEAT_PULSE, enabled).apply()
-    }
-
-    fun chooseBackdropTellDrums(enabled: Boolean) {
-        if (enabled == backdropTellDrums) return
-        backdropTellDrums = enabled
-        prefs.edit().putBoolean(KEY_BACKDROP_TELL_DRUMS, enabled).apply()
-    }
-
-    fun chooseBackdropBeatSpeed(enabled: Boolean) {
-        if (enabled == backdropBeatSpeed) return
-        backdropBeatSpeed = enabled
-        prefs.edit().putBoolean(KEY_BACKDROP_BEAT_SPEED, enabled).apply()
-    }
-
-    fun chooseBackdropPauseFade(fade: BackdropPauseFade) {
-        if (fade == backdropPauseFade) return
-        backdropPauseFade = fade
-        prefs.edit().putString(KEY_BACKDROP_PAUSE_FADE, fade.stored).apply()
-    }
-
-    fun chooseBackdropPauseBlur(enabled: Boolean) {
-        if (enabled == backdropPauseBlur) return
-        backdropPauseBlur = enabled
-        prefs.edit().putBoolean(KEY_BACKDROP_PAUSE_BLUR, enabled).apply()
-    }
-
-    fun chooseVibrantMiniPlayer(enabled: Boolean) {
-        if (enabled == vibrantMiniPlayer) return
-        vibrantMiniPlayer = enabled
-        prefs.edit().putBoolean(KEY_VIBRANT_MINI_PLAYER, enabled).apply()
-    }
-
-    fun chooseBackdropGlassControls(enabled: Boolean) {
-        if (enabled == backdropGlassControls) return
-        backdropGlassControls = enabled
-        prefs.edit().putBoolean(KEY_BACKDROP_GLASS_CONTROLS, enabled).apply()
     }
 
     fun chooseSmootherBackdrop(enabled: Boolean) {
@@ -401,76 +213,16 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
         prefs.edit().putBoolean(KEY_SMOOTHER_BACKDROP, enabled).apply()
     }
 
-    fun chooseBackdropFocusZone(enabled: Boolean) {
-        if (enabled == backdropFocusZone) return
-        backdropFocusZone = enabled
-        prefs.edit().putBoolean(KEY_BACKDROP_FOCUS_ZONE, enabled).apply()
+    fun chooseClosedLyrics(choice: ClosedLyrics) {
+        if (choice == closedLyrics) return
+        closedLyrics = choice
+        prefs.edit().putString(KEY_CLOSED_LYRICS, choice.name).apply()
     }
 
-    fun chooseBackdropSoftInk(enabled: Boolean) {
-        if (enabled == backdropSoftInk) return
-        backdropSoftInk = enabled
-        prefs.edit().putBoolean(KEY_BACKDROP_SOFT_INK, enabled).apply()
-    }
-
-    fun chooseBackdropLowerBlur(enabled: Boolean) {
-        if (enabled == backdropLowerBlur) return
-        backdropLowerBlur = enabled
-        prefs.edit().putBoolean(KEY_BACKDROP_LOWER_BLUR, enabled).apply()
-    }
-
-    /** Follows a finger; [changePlayerLab] stores it. */
-    fun previewPlayerLab(next: PlayerLab) { playerLab = next.bounded() }
-
-    fun changePlayerLab(next: PlayerLab) {
-        previewPlayerLab(next)
-        prefs.savePlayerLab(playerLab)
-    }
-
-    fun chooseBackdropShape(shape: BackdropShape) {
-        if (shape == backdropShape) return
-        backdropShape = shape
-        prefs.edit().putString(KEY_BACKDROP_SHAPE, shape.name).apply()
-    }
-
-    /** Follows a finger; [changeHillLook] stores it. */
-    fun previewHillLook(next: HillLook) { hillLook = next.bounded() }
-
-    fun changeHillLook(next: HillLook) {
-        previewHillLook(next)
-        prefs.saveHillLook(hillLook)
-    }
-
-    /** Every backdrop choice back to its default; the rest of Appearance is left alone. */
-    fun resetBackdrop() {
-        backdropStyle = backdropStyleFrom(null)
-        backdropGround = backdropGroundFrom(null)
-        backdropOpacity = BACKDROP_OPACITY_DEFAULT
-        backdropTaperSec = BACKDROP_TAPER_DEFAULT_SEC
-        backdropPlayRiseSec = BACKDROP_PLAY_RISE_DEFAULT_SEC
-        backdropBeatReactive = true
-        backdropBeatPulse = true
-        backdropBeatSpeed = true
-        smootherBackdrop = false
-        backdropTellDrums = true
-        backdropPauseFade = backdropPauseFadeFrom(null)
-        backdropPauseBlur = true
-        backdropPauseBlurDp = BACKDROP_PAUSE_BLUR_DEFAULT_DP
-        vibrantMiniPlayer = true
-        backdropGlassControls = false
-        backdropFocusZone = false
-        backdropSoftInk = false
-        backdropLowerBlur = false
-        backdropShape = backdropShapeFrom(null)
-        changeHillLook(HillLook())
-        prefs.edit().remove(KEY_BACKDROP_STYLE).remove(KEY_BACKDROP_GROUND).remove(KEY_BACKDROP_OPACITY)
-            .remove(KEY_BACKDROP_TAPER).remove(KEY_BACKDROP_PLAY_RISE)
-            .remove(KEY_BACKDROP_BEAT_REACTIVE).remove(KEY_BACKDROP_BEAT_PULSE).remove(KEY_BACKDROP_BEAT_SPEED)
-            .remove(KEY_BACKDROP_TELL_DRUMS).remove(KEY_SMOOTHER_BACKDROP)
-            .remove(KEY_BACKDROP_PAUSE_FADE).remove(KEY_BACKDROP_PAUSE_BLUR).remove(KEY_BACKDROP_PAUSE_BLUR_DP)
-            .remove(KEY_VIBRANT_MINI_PLAYER).remove(KEY_BACKDROP_GLASS_CONTROLS).remove(KEY_BACKDROP_FOCUS_ZONE)
-            .remove(KEY_BACKDROP_SOFT_INK).remove(KEY_BACKDROP_LOWER_BLUR)
-            .remove(KEY_BACKDROP_SHAPE).apply()
+    fun chooseLyricsLook(look: LyricsLook) {
+        if (look == lyricsLook) return
+        lyricsLook = look
+        prefs.edit().putString(KEY_LYRICS_LOOK, look.name).apply()
     }
 
     fun changeLiquid(glass: LiquidGlass) {
@@ -526,25 +278,10 @@ class AppearanceSettings(private val prefs: SharedPreferences) {
         const val KEY_FLOAT_WIDTH = "float_width"
         const val KEY_FLOAT_TAB_HEIGHT = "float_tab_height"
         const val KEY_BACKDROP_STYLE = "backdrop_style"
-        const val KEY_SONG_LOOK = "lab_song_look"
-        const val KEY_BACKDROP_GROUND = "backdrop_ground"
-        const val KEY_BACKDROP_OPACITY = "backdrop_opacity"
-        const val KEY_BACKDROP_TAPER = "backdrop_taper"
-        const val KEY_BACKDROP_PLAY_RISE = "backdrop_play_rise"
-        const val KEY_BACKDROP_BEAT_REACTIVE = "backdrop_beat_reactive"
-        const val KEY_BACKDROP_BEAT_PULSE = "backdrop_beat_pulse"
-        const val KEY_BACKDROP_BEAT_SPEED = "backdrop_beat_speed"
         const val KEY_SMOOTHER_BACKDROP = "backdrop_smoother"
-        const val KEY_BACKDROP_TELL_DRUMS = "backdrop_tell_drums"
-        const val KEY_BACKDROP_PAUSE_FADE = "backdrop_pause_fade"
-        const val KEY_BACKDROP_PAUSE_BLUR = "backdrop_pause_blur"
-        const val KEY_BACKDROP_PAUSE_BLUR_DP = "backdrop_pause_blur_dp"
-        const val KEY_VIBRANT_MINI_PLAYER = "vibrant_mini_player"
-        const val KEY_BACKDROP_GLASS_CONTROLS = "backdrop_glass_controls"
-        const val KEY_BACKDROP_FOCUS_ZONE = "backdrop_focus_zone"
-        const val KEY_BACKDROP_SOFT_INK = "backdrop_soft_ink"
-        const val KEY_BACKDROP_LOWER_BLUR = "backdrop_lower_blur"
-        const val KEY_BACKDROP_SHAPE = "backdrop_shape"
+        // Named for the lab these choices were first made in; another name would forget what a phone has stored.
+        const val KEY_CLOSED_LYRICS = "lab_closed_lyrics"
+        const val KEY_LYRICS_LOOK = "lab_open_look"
     }
 }
 

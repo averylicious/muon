@@ -1,6 +1,5 @@
 package dev.avery.muon
 
-import androidx.compose.ui.geometry.Rect
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -10,69 +9,32 @@ import kotlin.math.hypot
 import kotlin.math.sin
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HillBackdropTest {
-    private val big = Rect(24f, 109f, 387f, 472f)
-    private val small = Rect(16f, 110f, 68f, 162f)
     private val frame = 1f / 120f
-
-    private fun tops(spot: HillSpot, cover: Rect? = big, reading: Boolean = false) = hillTops(spot, 411f, 914f, cover, reading)
-
-    @Test fun theCoverHillShowsAllRoundEitherCover() {
-        for (cover in listOf(big, small)) {
-            val hill = tops(HillSpot.Cover, cover)!!.single()
-            assertEquals(cover.center.x, hill.x, 0.01f)
-            assertEquals(cover.center.y, hill.y, 0.01f)
-            // Its troughs are 11% in from the crests.
-            assertTrue(hill.radius * 0.89f > cover.width / 2f)
-        }
-    }
-
-    @Test fun aCoverHillWaitsForItsCover() {
-        assertNull(tops(HillSpot.Cover, cover = null))
-        assertEquals(emptyList<HillTop>(), tops(HillSpot.None, cover = null))
-        assertEquals(2, tops(HillSpot.Two, cover = null)!!.size)
-    }
-
-    @Test fun twoHillsLeaveAValleyBetweenThem() {
-        for ((w, h) in listOf(411f to 914f, 914f to 411f)) for (reading in listOf(false, true)) {
-            val (a, b) = hillTops(HillSpot.Two, w, h, null, reading)!!
-            assertTrue(hypot(a.x - b.x, a.y - b.y) > a.radius + b.radius + 60f)
-        }
-    }
+    private val shut = hillTop(411f, 914f, reading = false)
+    private val open = hillTop(411f, 914f, reading = true)
 
     @Test fun openingLyricsMovesTheHillSmoothlyAndLandsExactly() {
         val motion = HillMotion()
-        val from = tops(HillSpot.Cover)!!
-        val to = tops(HillSpot.Cover, small, reading = true)!!
-        motion.settle(from, false)
-        var last = motion[0]
+        motion.settle(shut, false)
+        var last = motion.top
         var lastStep = 0f
         var seconds = 0f
-        while (!motion.settled(to, true)) {
-            motion.step(to, true, frame)
-            val step = abs(motion[0].radius - last.radius)
+        while (!motion.settled(open, true)) {
+            motion.step(open, true, frame)
+            val step = abs(motion.top.radius - last.radius)
             // A spring starting out speeds up by just over 1 dp a frame.
             assertTrue("jumped by $step", step - lastStep < 1.5f)
             lastStep = step
-            last = motion[0]
+            last = motion.top
             seconds += frame
             assertTrue("never landed", seconds < 3f)
         }
-        assertEquals(to.single(), motion[0])
+        assertEquals(open, motion.top)
         assertEquals(1f, motion.reading, 0f)
-    }
-
-    @Test fun aNewHillGrowsInPlace() {
-        val motion = HillMotion()
-        motion.settle(tops(HillSpot.Corner)!!, false)
-        val two = tops(HillSpot.Two)!!
-        motion.step(two, false, frame)
-        assertEquals(two[1].x, motion[1].x, 0.01f)
-        assertTrue(motion[1].radius < 5f)
     }
 
     // Pulses as the detector makes them, a jump and then its release, read as early as the app reads them.
@@ -127,13 +89,12 @@ class HillBackdropTest {
     }
 
     @Test fun aRippleReachesEveryCornerInItsTime() {
-        for (spot in HillSpot.entries) for (hill in tops(spot)!!) for (x in listOf(0f, 411f)) for (y in listOf(0f, 914f))
+        for (hill in listOf(shut, open)) for (x in listOf(0f, 411f)) for (y in listOf(0f, 914f))
             assertTrue(hypot(x - hill.x, y - hill.y) - hill.radius <= rippleReach(hill, 411f, 914f) + 0.01f)
     }
 
     @Test fun loudPartsRaiseTheHills() {
-        assertTrue(hillRise(1f, true) > hillRise(0f, true) * 1.4f)
-        assertEquals(hillRise(0f, false), hillRise(1f, false), 0f)
+        assertTrue(hillRise(1f) > hillRise(0f) * 1.4f)
     }
 
     @Test fun aRippleShowsEachKickLaterFurtherOut() {

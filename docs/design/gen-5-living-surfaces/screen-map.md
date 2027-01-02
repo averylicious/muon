@@ -17,7 +17,6 @@ Library ── Songs, Albums, Artists, Playlists, over Tauon or saved songs
   └─ playlist page
 Search ── artist page, album page
 Mini player, on every tab ── Now Playing ── Lyrics, Up next
-                               └─ Now Playing lab
 Any song ── song menu ── album page, artist page
 ```
 
@@ -63,13 +62,13 @@ A sheet over the blurred screen: cover, title, artists and album, then a `Play`,
 
 ## Now Playing
 
-| Player | Up next | Now Playing lab |
-| --- | --- | --- |
-| ![Now Playing](screens/now-playing.webp) | ![Up next](screens/up-next.webp) | ![Now Playing lab](screens/backdrop-lab.webp) |
+| Player | Up next |
+| --- | --- |
+| ![Now Playing](screens/now-playing.webp) | ![Up next](screens/up-next.webp) |
 
 **Player,** from the top:
 
-1. `Close Now Playing`, a drag handle, `Now Playing lab` and ⋮.
+1. `Close Now Playing`, a drag handle and ⋮.
 2. Cover, title and artists.
 3. Seek bar with elapsed and total time.
 4. `Shuffle`, `Previous track`, `Play`, `Next track`, `Repeat`.
@@ -77,8 +76,6 @@ A sheet over the blurred screen: cover, title, artists and album, then a `Play`,
 6. A capsule with `Lyrics` and `Up next`.
 
 `Lyrics` and `Up next` replace the cover and the volume slider, and shrink the title into a small header. Behind everything is the moving backdrop, in the cover's colours.
-
-**Now Playing lab** has 20 controls with drifting shapes: 5 choices, 4 sliders, 9 switches, `Play` and `Reset`. The picture shows the older `Style` row, which is now Static, Topo and Shapes. Whether it stays is still open ([#923](https://github.com/averylicious/muon/issues/923)).
 
 ## Settings
 
@@ -119,8 +116,6 @@ These are measured from the screenshots, on a 2400 px tall screen.
 
 **The same thing in more than one place:**
 
-- `Theme` and the backdrop style are in both Settings and the Now Playing lab.
-- `Vibrant mini player` changes the bars but is only in the Now Playing lab, not with the other bar settings.
 - Eight of the 12 `Appearance` rows are about the bars, blur or the backdrop.
 - The song menu's `Play` does what a tap on the song does.
 - Artists and albums appear as Library views, as Search shelves, and again when the search field opens.
@@ -133,7 +128,6 @@ These are suggestions from an agent, not decisions. Write **keep**, **change** o
 | --- | --- | --- | --- |
 | 2 | Settings: give `Appearance` its own page, or split it into Colours, Bars and Now Playing | It holds 12 of the 22 rows | |
 | 3 | Fold `Blur`, `Bottom bars` and `Blur made by` into one choice | All three decide how the bars look | |
-| 4 | Keep the backdrop style in one place | It is in Settings and the lab | |
 | 5 | Now Playing: hide the volume slider until it is needed | The phone's volume keys already do this | |
 | 6 | Artist page: show songs first, albums after | Songs start at 70% | |
 | 7 | Search: drop either the shelves at rest or `From your library` | They show the same kind of thing twice | |

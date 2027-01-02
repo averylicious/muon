@@ -1,9 +1,5 @@
 package dev.avery.muon
 
-import androidx.compose.animation.togetherWith
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -18,7 +14,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -64,7 +59,6 @@ internal fun TrackList(tracks: List<TauonTrack>, endpoint: ServerEndpoint?, curr
 internal fun TrackRow(t: TauonTrack, endpoint: ServerEndpoint?, current: Boolean, playing: Boolean, ready: Boolean,
     modifier: Modifier = Modifier, subtitle: String = trackSubtitle(t.artist, t.album, t.playable),
     actions: (() -> Unit)? = null, place: GroupPlace? = null, beside: Int = 0, play: () -> Unit) {
-    val look = LocalSongLook.current
     // The current song's pill is the list item's selected shape, so the group shape is the resting one.
     val group = place?.let { groupShape(it, current = false) }
     // The item's own modifier (its placement animation) goes on the outermost layout, the swipe's,
@@ -72,9 +66,9 @@ internal fun TrackRow(t: TauonTrack, endpoint: ServerEndpoint?, current: Boolean
     val outer = if (place == null || place.startsGroup) modifier else modifier.padding(top = GROUP_GAP)
     SwipeToQueue(t, t.playable && ready, outer, shape = if (group != null && current) GroupPill else group ?: LoneRow,
         inset = if (group != null) GROUP_INSET else 12.dp) {
-        if (place != null && look != SongLook.Today) LabTrackRow(t, endpoint, look, current, playing, ready, place, beside,
+        if (place != null) JoinedTrackRow(t, endpoint, current, playing, ready, place, beside,
             Modifier.saysTrack(t, subtitle, current, playing, joined = true, ready, actions, play), subtitle, actions, play)
-        else ExpressiveTrackRow(t, endpoint, current, playing, ready, Modifier, subtitle, actions, group, play)
+        else LoneTrackRow(t, endpoint, current, playing, ready, subtitle, actions, play)
     }
 }
 
@@ -113,16 +107,15 @@ private val GroupPill = RoundedCornerShape(GROUP_END)
  * disabled ones follow [current] too. Remembered per theme: every row of a fling asks for them.
  */
 @Composable
-private fun trackRowColors(joined: Boolean, current: Boolean): ListItemColors {
+private fun trackRowColors(current: Boolean): ListItemColors {
     val scheme = MaterialTheme.colorScheme
-    val base = if (joined) ListItemDefaults.segmentedColors() else ListItemDefaults.colors()
-    return remember(base, scheme, joined, current) {
-        val rest = if (joined) scheme.surfaceContainerLow else Color.Transparent
+    val base = ListItemDefaults.colors()
+    return remember(base, scheme, current) {
         val selectedQuiet = scheme.onSecondaryContainer.copy(alpha = 0.8f)
-        val ground = if (current) scheme.secondaryContainer else rest
+        val ground = if (current) scheme.secondaryContainer else Color.Transparent
         val ink = if (current) scheme.onSecondaryContainer else scheme.onSurface
         val quiet = if (current) selectedQuiet else scheme.onSurfaceVariant
-        base.copy(containerColor = rest, contentColor = scheme.onSurface,
+        base.copy(containerColor = Color.Transparent, contentColor = scheme.onSurface,
             supportingContentColor = scheme.onSurfaceVariant, trailingContentColor = scheme.onSurfaceVariant,
             selectedContainerColor = scheme.secondaryContainer, selectedContentColor = scheme.onSecondaryContainer,
             selectedSupportingContentColor = selectedQuiet, selectedTrailingContentColor = selectedQuiet,
@@ -146,39 +139,22 @@ private fun Modifier.saysTrack(t: TauonTrack, subtitle: String, current: Boolean
 }
 
 @Composable
-private fun ExpressiveTrackRow(t: TauonTrack, endpoint: ServerEndpoint?, current: Boolean, playing: Boolean,
-    ready: Boolean, modifier: Modifier, subtitle: String, actions: (() -> Unit)?, group: Shape?, play: () -> Unit) {
+private fun LoneTrackRow(t: TauonTrack, endpoint: ServerEndpoint?, current: Boolean, playing: Boolean,
+    ready: Boolean, subtitle: String, actions: (() -> Unit)?, play: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val quiet = if (current) colors.onSecondaryContainer.copy(alpha = 0.8f) else colors.onSurfaceVariant
     val defaultShapes = ListItemDefaults.shapes()
-    val shapes = remember(defaultShapes, group) {
-        defaultShapes.copy(shape = group ?: LoneRow, selectedShape = if (group != null) GroupPill else LoneRow)
-    }
-    val rowColors = trackRowColors(joined = group != null, current = current)
+    val shapes = remember(defaultShapes) { defaultShapes.copy(shape = LoneRow, selectedShape = LoneRow) }
     // Cleared after the inset, so focus outlines the card; the list item's own semantics (its selected
     // radio-button role too) come after this modifier, so they are cleared as well.
-    val rowModifier = modifier.fillMaxWidth().padding(horizontal = if (group != null) GROUP_INSET else 12.dp)
-        .saysTrack(t, subtitle, current, playing, joined = group != null, ready, actions, play)
+    val rowModifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)
+        .saysTrack(t, subtitle, current, playing, joined = false, ready, actions, play)
     val padding = PaddingValues(start = 12.dp, end = if (actions != null) 0.dp else 12.dp, top = 8.dp, bottom = 8.dp)
     val leading: @Composable () -> Unit = { TrackCover(t, endpoint, current, playing) }
-    // An untagged file has nothing to say here, so the line is left out. A joined row that is the
-    // current song says "Playing" or "Paused" in words as well as the cover's bars.
-    val status = group != null && current
-    val supporting: (@Composable () -> Unit)? = if (subtitle.isEmpty() && !status) null else {
-        {
-            Column {
-                if (subtitle.isNotEmpty()) Text(subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
-                if (status) AnimatedContent(playing, transitionSpec = { fadeIn(motionMedium()) togetherWith fadeOut(motionShort()) },
-                    label = "playing state") { on ->
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
-                        MuonIcon(if (on) "pause" else "play", Modifier.size(14.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text(if (on) "Playing" else "Paused", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
-                    }
-                }
-            }
-        }
-    }
+    // An untagged file has nothing to say here, so the line is left out.
+    val supporting: (@Composable () -> Unit)? = if (subtitle.isEmpty()) null else ({
+        Text(subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+    })
     val trailing: @Composable () -> Unit = {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(formatTime(t.durationMs), style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.End,
@@ -191,12 +167,8 @@ private fun ExpressiveTrackRow(t: TauonTrack, endpoint: ServerEndpoint?, current
             fontWeight = if (current) FontWeight.SemiBold else FontWeight.Medium)
     }
     // Centred however many lines in both: Material top-aligns a tall row's cover.
-    if (group != null) SegmentedListItem(selected = current, onClick = play, shapes = shapes, modifier = rowModifier,
-        enabled = t.playable && ready, onLongClick = actions, colors = rowColors,
-        contentPadding = padding, leadingContent = leading, supportingContent = supporting, trailingContent = trailing,
-        verticalAlignment = Alignment.CenterVertically, content = title)
-    else ListItem(selected = current, onClick = play, enabled = t.playable && ready, onLongClick = actions,
-        modifier = rowModifier, shapes = shapes, colors = rowColors,
+    ListItem(selected = current, onClick = play, enabled = t.playable && ready, onLongClick = actions,
+        modifier = rowModifier, shapes = shapes, colors = trackRowColors(current),
         contentPadding = padding, leadingContent = leading, supportingContent = supporting, trailingContent = trailing,
         verticalAlignment = Alignment.CenterVertically, content = title)
 }

@@ -7,7 +7,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.stateDescription
@@ -51,7 +50,7 @@ internal fun Control(kind: String, label: String, enabled: Boolean = true, actio
 
 @Composable
 internal fun ToggleControl(kind: String, label: String, state: String, active: Boolean, enabled: Boolean, modifier: Modifier = Modifier,
-    filled: Boolean = false, action: () -> Unit) {
+    action: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     // On shows only as shape and colour, so TalkBack hears [state].
     val haptics = LocalHapticFeedback.current
@@ -61,10 +60,8 @@ internal fun ToggleControl(kind: String, label: String, state: String, active: B
     },
         shapes = IconButtonDefaults.toggleableShapes(), enabled = enabled,
         colors = IconButtonDefaults.filledTonalIconToggleButtonColors(
-            containerColor = if (filled) colors.secondaryContainer else Color.Transparent,
-            contentColor = if (filled) colors.onSecondaryContainer else colors.onSurfaceVariant,
-            checkedContainerColor = if (filled) colors.secondary else colors.secondaryContainer,
-            checkedContentColor = if (filled) colors.onSecondary else colors.onSecondaryContainer),
+            containerColor = colors.secondaryContainer, contentColor = colors.onSecondaryContainer,
+            checkedContainerColor = colors.secondary, checkedContentColor = colors.onSecondary),
         modifier = modifier.semantics { contentDescription = label; stateDescription = state }) {
         MuonIcon(kind)
     }

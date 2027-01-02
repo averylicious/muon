@@ -10,18 +10,18 @@ import androidx.graphics.shapes.Cubic
 import androidx.graphics.shapes.Morph
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.abs
 import kotlin.math.hypot
+import kotlin.math.roundToInt
 
 class LivingBackdropTest {
     private val frame = 1f / 60f
 
-    private fun settle(energy: Float, playing: Boolean, seconds: Float, taper: Float): Float {
+    private fun settle(energy: Float, playing: Boolean, seconds: Float): Float {
         var e = energy
-        repeat((seconds / frame).toInt()) { e = stepBackdropEnergy(e, playing, frame, taper) }
+        repeat((seconds / frame).roundToInt()) { e = stepBackdropEnergy(e, playing, frame) }
         return e
     }
 
@@ -45,65 +45,40 @@ class LivingBackdropTest {
         return (hi + 0.05f) / (lo + 0.05f)
     }
 
-    @Test fun pausingComesToRestAroundTheTaper() {
-        val taper = 2.8f
-        assertTrue(settle(1f, playing = false, taper / 2f, taper) > 0.01f)
-        assertTrue(settle(1f, playing = false, taper * 0.85f, taper) > 0f)
-        assertEquals(0f, settle(1f, playing = false, taper, taper), 0f)
-    }
-
-    @Test fun pausingSpreadsOverTheWholeTaperAndStartsAndLandsGently() {
-        val taper = 8f
-        assertEquals(0.5f, settle(1f, playing = false, taper / 2f, taper), 0.03f)
-        val firstFrame = 1f - stepBackdropEnergy(1f, playing = false, frame, taper)
+    @Test fun aPauseSpreadsOverTheWholeTaperAndStartsAndLandsGently() {
+        assertEquals(0.5f, settle(1f, playing = false, BACKDROP_TAPER_SEC / 2f), 0.03f)
+        assertTrue(settle(1f, playing = false, BACKDROP_TAPER_SEC * 0.85f) > 0f)
+        assertEquals(0f, settle(1f, playing = false, BACKDROP_TAPER_SEC), 0f)
+        val firstFrame = 1f - stepBackdropEnergy(1f, playing = false, frame)
         var e = 1f
         var steepest = 0f
-        repeat((taper / frame).toInt()) {
-            val next = stepBackdropEnergy(e, playing = false, frame, taper)
+        repeat((BACKDROP_TAPER_SEC / frame).toInt()) {
+            val next = stepBackdropEnergy(e, playing = false, frame)
             steepest = maxOf(steepest, e - next)
             e = next
         }
         assertTrue("first frame barely moves: $firstFrame vs $steepest", firstFrame < steepest / 20f)
-        assertTrue("never drops faster than a straight line by more than pi/2: $steepest",
-            steepest <= frame / taper * 1.6f)
+        assertTrue("never drops faster than a straight line by more than pi/2: $steepest", steepest <= frame / BACKDROP_TAPER_SEC * 1.6f)
     }
 
     @Test fun resumingMidTaperContinuesFromTheSameEnergy() {
-        val half = settle(1f, playing = false, 1.4f, 2.8f)
-        val resumed = stepBackdropEnergy(half, playing = true, frame, 2.8f, playRiseSec = 0.35f)
+        val half = settle(1f, playing = false, BACKDROP_TAPER_SEC / 2f)
+        val resumed = stepBackdropEnergy(half, playing = true, frame)
         assertTrue("resume rises from where the pause was: $half -> $resumed", resumed > half && resumed - half < 0.2f)
     }
 
-    @Test fun aLongerTaperCoastsLonger() {
-        assertTrue(settle(1f, playing = false, 1f, taper = 4f) > settle(1f, playing = false, 1f, taper = 1f))
-    }
-
-    @Test fun playingRampsUpBrisklyAndSmoothlyRegardlessOfPauseTaper() {
-        var e = 0f
-        var previous = 0f
-        repeat(21) { // ~0.35 s at 60 Hz
-            e = stepBackdropEnergy(e, playing = true, frame, taperSec = 8f, playRiseSec = 0.35f)
-            assertTrue(e >= previous)
-            previous = e
-        }
-        assertEquals("clear at the 0.35 s play ramp even with an 8 s pause taper", 1f, e, 0f)
-        assertTrue("first frame of Play eases in: ${stepBackdropEnergy(0f, playing = true, frame, 8f, playRiseSec = 0.35f)}",
-            stepBackdropEnergy(0f, playing = true, frame, 8f, playRiseSec = 0.35f) < 0.03f)
-        assertEquals("ramp-up does not depend on pause taper",
-            stepBackdropEnergy(0f, playing = true, frame, 1f),
-            stepBackdropEnergy(0f, playing = true, frame, 8f), 0f)
-        assertTrue("shorter play ramp clears faster",
-            stepBackdropEnergy(0f, playing = true, frame, 4f, playRiseSec = 0.25f) >
-                stepBackdropEnergy(0f, playing = true, frame, 4f, playRiseSec = 1.5f))
-        assertEquals(1f, settle(e, playing = true, 2f, 8f), 0f)
+    @Test fun playClearsThePauseQuicklyAndSmoothly() {
+        val first = stepBackdropEnergy(0f, playing = true, frame)
+        assertTrue("the first frame eases in: $first", first > 0f && first < 0.04f)
+        assertEquals(1f, settle(0f, playing = true, BACKDROP_PLAY_RISE_SEC + frame), 0f)
     }
 
     @Test fun aResumeJumpCountsAsOneShortFrame() {
-        val jumped = stepBackdropEnergy(1f, playing = false, 30f, 2.8f)
-        assertEquals(stepBackdropEnergy(1f, playing = false, 0.1f, 2.8f), jumped, 0f)
+        val jumped = stepBackdropEnergy(1f, playing = false, 30f)
+        assertEquals(stepBackdropEnergy(1f, playing = false, 0.1f), jumped, 0f)
         assertEquals(1.0 + 0.1 * 0.5, advanceBackdropPhase(1.0, 0.5f, 30f), 1e-6)
         assertEquals(1.0, advanceBackdropPhase(1.0, 1f, -5f), 0.0)
-        assertEquals(0.4f, stepBackdropEnergy(0.4f, playing = false, -1f, 2.8f), 0f)
+        assertEquals(0.4f, stepBackdropEnergy(0.4f, playing = false, -1f), 0f)
     }
 
     @Test fun phaseStandsStillAtRestAndKeepsPrecisionAfterHours() {
@@ -113,27 +88,16 @@ class LivingBackdropTest {
         assertEquals(frame * BACKDROP_SPEED_CRUISE.toDouble(), stepped - hoursIn, 1e-9)
     }
 
-    @Test fun withoutBeatSpeedThePhaseKeepsAConstantPace() {
-        for (macro in listOf(0f, 0.5f, 1f)) for (punch in listOf(0f, 1f))
-            assertEquals(1f, targetBackdropPace(macro, punch, speedReactive = false), 0f)
-    }
-
     @Test fun beatPaceTracksMacroIntensityTempoActivityAndSlewLimit() {
-        assertEquals(BACKDROP_SPEED_CRUISE, targetBackdropPace(0f, 0f, speedReactive = true, activity = 0f), 1e-6f)
-        val slowLoud = targetBackdropPace(1f, 0f, speedReactive = true, activity = 0f)
-        val fastLoud = targetBackdropPace(1f, 0f, speedReactive = true, activity = 1f)
+        assertEquals(BACKDROP_SPEED_CRUISE, targetBackdropPace(0f, 0f, activity = 0f), 1e-6f)
+        val slowLoud = targetBackdropPace(1f, 0f, activity = 0f)
+        val fastLoud = targetBackdropPace(1f, 0f, activity = 1f)
         assertTrue("slow loud ballad stays calmer than fast drop: $slowLoud < $fastLoud", slowLoud < fastLoud - 1f)
-        val peak = targetBackdropPace(1f, 1f, speedReactive = true, activity = 1f)
-        assertEquals(peak, targetBackdropPace(5f, 5f, speedReactive = true, activity = 5f), 1e-5f)
-        assertEquals(BACKDROP_SPEED_CRUISE, targetBackdropPace(-2f, -3f, speedReactive = true, activity = -1f), 1e-6f)
+        val peak = targetBackdropPace(1f, 1f, activity = 1f)
+        assertEquals(peak, targetBackdropPace(5f, 5f, activity = 5f), 1e-5f)
+        assertEquals(BACKDROP_SPEED_CRUISE, targetBackdropPace(-2f, -3f, activity = -1f), 1e-6f)
         val slewed = stepBackdropPace(BACKDROP_SPEED_CRUISE, peak, frame)
         assertEquals(BACKDROP_SPEED_CRUISE + BACKDROP_PACE_SLEW_PER_SEC * frame, slewed, 1e-5f)
-    }
-
-    @Test fun softInkSeparatesBackdropLinesFromPrimaryControls() {
-        val colors = darkColorScheme()
-        assertEquals(colors.primary, backdropLineInk(colors, softInk = false))
-        assertNotEquals(colors.primary, backdropLineInk(colors, softInk = true))
     }
 
     @Test fun beatEnvelopeStaysProportionalRisesSmoothlyAndDecaysCleanly() {
@@ -170,72 +134,39 @@ class LivingBackdropTest {
         assertEquals(0.5f, glideBackdropLevel(0.5f, 0.9f, -1f), 0f)
     }
 
-    @Test fun pauseFadeKeepsDimsOrHidesTheLines() {
-        for (energy in listOf(0f, 0.5f, 1f)) assertEquals(1f, pauseVisibilityAlpha(energy, BackdropPauseFade.Keep), 0f)
-        assertEquals(1f, pauseVisibilityAlpha(1f, BackdropPauseFade.Dim), 1e-6f)
-        assertEquals(0.675f, pauseVisibilityAlpha(0.5f, BackdropPauseFade.Dim), 1e-6f)
-        assertEquals(0.35f, pauseVisibilityAlpha(0f, BackdropPauseFade.Dim), 1e-6f)
-        assertEquals(1f, pauseVisibilityAlpha(1f, BackdropPauseFade.Hide), 0f)
-        assertEquals(0.5f, pauseVisibilityAlpha(0.5f, BackdropPauseFade.Hide), 0f)
-        assertEquals(0f, pauseVisibilityAlpha(0f, BackdropPauseFade.Hide), 0f)
-        assertEquals(1f, pauseVisibilityAlpha(3f, BackdropPauseFade.Dim), 1e-6f)
-        assertEquals(0f, pauseVisibilityAlpha(-1f, BackdropPauseFade.Hide), 0f)
-    }
-
-    @Test fun pauseBlurIsNoneWhilePlayingAndSoftAtRest() {
-        assertEquals(0f, pauseBlurDp(1f, enabled = true), 0f)
-        assertEquals(3f, pauseBlurDp(0.5f, enabled = true), 1e-6f)
-        assertEquals(6f, pauseBlurDp(0f, enabled = true), 0f)
-        assertEquals(6f, pauseBlurDp(-2f, enabled = true), 0f)
-        assertEquals(4f, pauseBlurDp(0.5f, enabled = true, maxDp = 8f), 1e-6f)
-        assertEquals(8f, pauseBlurDp(0f, enabled = true, maxDp = 8f), 0f)
-        for (energy in listOf(0f, 0.5f, 1f)) assertEquals(0f, pauseBlurDp(energy, enabled = false), 0f)
+    @Test fun aPauseDimsAndSoftensTheLines() {
+        assertEquals(1f, pauseVisibilityAlpha(1f), 1e-6f)
+        assertEquals(0.675f, pauseVisibilityAlpha(0.5f), 1e-6f)
+        assertEquals(0.35f, pauseVisibilityAlpha(0f), 1e-6f)
+        assertEquals(1f, pauseVisibilityAlpha(3f), 1e-6f)
+        assertEquals(0f, pauseBlurDp(1f), 0f)
+        assertEquals(3f, pauseBlurDp(0.5f), 1e-6f)
+        assertEquals(6f, pauseBlurDp(0f), 0f)
+        assertEquals(6f, pauseBlurDp(-2f), 0f)
     }
 
     @Test fun aKickLiftsWhisperContoursWithoutRunningAway() {
         assertEquals(0.03f, beatContourOpacity(0.03f, 0f, 0f), 0f)
         assertEquals(0.03f + 0.85f * 0.066f, beatContourOpacity(0.03f, 1f, 1f), 1e-6f)
         assertEquals(0.12f + 0.85f * 0.07f, beatContourOpacity(0.12f, 1f, 1f), 1e-6f)
-        assertEquals(beatContourOpacity(BACKDROP_OPACITY_MAX, 1f, 1f), beatContourOpacity(BACKDROP_OPACITY_MAX, 5f, 5f), 0f)
+        assertEquals(beatContourOpacity(BACKDROP_OPACITY, 1f, 1f), beatContourOpacity(BACKDROP_OPACITY, 5f, 5f), 0f)
         assertEquals(0.08f, beatContourOpacity(0.08f, -2f, -1f), 0f)
     }
 
-    @Test fun shapeLinesScaleAcrossTheFullSliderAndKeepHeadroomForBeats() {
+    @Test fun shapeLinesGrowWithOpacityAndKeepHeadroomForBeats() {
         for (wash in listOf(false, true)) {
             val low = shapeLineAlpha(0.03f, wash, 0f, 0f)
             val mid = shapeLineAlpha(0.08f, wash, 0f, 0f)
             val fifteen = shapeLineAlpha(0.15f, wash, 0f, 0f)
-            val max = shapeLineAlpha(BACKDROP_OPACITY_MAX, wash, 0f, 0f)
+            val max = shapeLineAlpha(BACKDROP_OPACITY, wash, 0f, 0f)
             assertTrue("3% stays a whisper: $low", low < 0.25f)
             assertTrue("8% legible: $mid", mid in 0.40f..0.50f)
             assertTrue("15% still well below 1.0: $fifteen", fifteen in 0.60f..0.75f)
             assertTrue("30% visibly deeper than 15% and not hard-clipped: $max", max > fifteen + 0.15f && max < 0.94f)
-            assertTrue("beat still visibly lifts even at 30%", shapeLineAlpha(BACKDROP_OPACITY_MAX, wash, 1f, 0f) > max + 0.03f)
+            assertTrue("beat still visibly lifts even at 30%", shapeLineAlpha(BACKDROP_OPACITY, wash, 1f, 0f) > max + 0.03f)
             assertTrue("bump glow visibly lifts", shapeLineAlpha(0.08f, wash, 0f, 1f) > mid)
         }
         assertTrue(shapeLineAlpha(0.08f, true, 0f, 0f) > shapeLineAlpha(0.08f, false, 0f, 0f))
-    }
-
-    @Test fun theTideStaysBelowTheSeekBarsTimesAndNeverStandsStill() {
-        val timesEnd = 1731f / 2400f
-        for (swell in Swell.entries) {
-            val edges = (0..600).flatMap { t -> (0..20).map { tideEdge(swell, it / 20f, t * 0.5f, macro = 1f, punch = 1f) } }
-            assertTrue("$swell reaches ${edges.min()}", edges.min() > timesEnd)
-            assertTrue("$swell sinks to ${edges.max()}", edges.max() < 0.85f)
-            assertTrue("a loud part makes $swell taller",
-                abs(tideEdge(swell, 0.1f, 0f, 1f, 0f) - swell.rest) > abs(tideEdge(swell, 0.1f, 0f, 0f, 0f) - swell.rest))
-            assertTrue("a kick lifts $swell", tideEdge(swell, 0.5f, 3f, 0.5f, 1f) < tideEdge(swell, 0.5f, 3f, 0.5f, 0f))
-            assertNotEquals(tideEdge(swell, 0.5f, 0f, 0f, 0f), tideEdge(swell, 0.5f, 2f, 0f, 0f), 1e-4f)
-        }
-    }
-
-    @Test fun autoGroundFollowsTheTheme() {
-        assertEquals(BackdropGround.CleanTonal, resolveBackdropGround(BackdropGround.Auto, dark = true))
-        assertEquals(BackdropGround.VibrantCover, resolveBackdropGround(BackdropGround.Auto, dark = false))
-        for (dark in listOf(true, false)) {
-            assertEquals(BackdropGround.CleanTonal, resolveBackdropGround(BackdropGround.CleanTonal, dark))
-            assertEquals(BackdropGround.VibrantCover, resolveBackdropGround(BackdropGround.VibrantCover, dark))
-        }
     }
 
     @Test fun vividPixelsGetMoreSaturatedAndKeepTheirHue() {
@@ -301,41 +232,9 @@ class LivingBackdropTest {
         assertEquals(120f, mixHue(120f, 300f, 0f), 1e-3f)
     }
 
-    @Test fun storedTuningIsClampedToTheLabsRanges() {
-        assertEquals(BACKDROP_OPACITY_DEFAULT, backdropOpacityFrom(Float.NaN), 0f)
-        assertEquals(BACKDROP_OPACITY_MIN, backdropOpacityFrom(0f), 0f)
-        assertEquals(BACKDROP_OPACITY_MAX, backdropOpacityFrom(1f), 0f)
-        assertEquals(0.12f, backdropOpacityFrom(0.12f), 0f)
-        assertEquals(BACKDROP_TAPER_DEFAULT_SEC, backdropTaperFrom(Float.NaN), 0f)
-        assertEquals(BACKDROP_TAPER_MIN_SEC, backdropTaperFrom(0.2f), 0f)
-        assertEquals(BACKDROP_TAPER_MAX_SEC, backdropTaperFrom(9f), 0f)
-        assertEquals(BACKDROP_PLAY_RISE_DEFAULT_SEC, backdropPlayRiseFrom(Float.NaN), 0f)
-        assertEquals(BACKDROP_PLAY_RISE_MIN_SEC, backdropPlayRiseFrom(0.01f), 0f)
-        assertEquals(BACKDROP_PLAY_RISE_MAX_SEC, backdropPlayRiseFrom(9f), 0f)
-        assertEquals(BACKDROP_PAUSE_BLUR_DEFAULT_DP, backdropPauseBlurDpFrom(Float.NaN), 0f)
-        assertEquals(BACKDROP_PAUSE_BLUR_MIN_DP, backdropPauseBlurDpFrom(0f), 0f)
-        assertEquals(BACKDROP_PAUSE_BLUR_MAX_DP, backdropPauseBlurDpFrom(20f), 0f)
-    }
-
-    @Test fun unknownStoredStylesFallBackToTheLabDefaults() {
-        assertEquals(BackdropStyle.Hills, backdropStyleFrom(null))
-        for (retired in listOf("Breathing", "M3eShapes", "BigShape")) assertEquals(BackdropStyle.Hills, backdropStyleFrom(retired))
+    @Test fun anUnknownStoredStyleFallsBackToHills() {
+        for (stored in listOf(null, "Breathing", "M3eShapes", "BigShape")) assertEquals(BackdropStyle.Hills, backdropStyleFrom(stored))
         assertEquals(BackdropStyle.Topographic, backdropStyleFrom("Topographic"))
-        assertEquals(BackdropShape.Outline, backdropShapeFrom(null))
-        assertEquals(BackdropShape.Tide, backdropShapeFrom("Tide"))
-        assertEquals(BackdropGround.VibrantCover, backdropGroundFrom(null))
-        assertEquals(BackdropGround.Auto, backdropGroundFrom("Auto"))
-        assertEquals(BackdropGround.VibrantCover, backdropGroundFrom("VibrantCover"))
-        assertEquals(BackdropPauseFade.Dim, backdropPauseFadeFrom(null))
-        assertEquals(BackdropPauseFade.Dim, backdropPauseFadeFrom("Hide"))
-        assertEquals(BackdropPauseFade.Hide, backdropPauseFadeFrom("hide"))
-        assertEquals(BackdropPauseFade.Keep, backdropPauseFadeFrom("keep"))
-    }
-
-    @Test fun theVibrantMiniPlayerIsTintedTheOtherIsNot() {
-        val colors = darkColorScheme()
-        assertEquals(colors.surfaceVariant, miniPlayerTint(colors, vibrant = false))
-        assertNotEquals(colors.surfaceVariant, miniPlayerTint(colors, vibrant = true))
     }
 
     @Test fun topoSimplexGradMatchesFiniteDifferences() {
@@ -477,40 +376,6 @@ class LivingBackdropTest {
                         if (d < nearest) nearest = d
                     }
                     assertTrue("$label at p=$p missed corner by ${nearest * sidePx}px", nearest * sidePx <= 0.05f)
-                }
-            }
-        }
-    }
-
-    @Test fun tideSwellMeshBuildsValidAaBandAndBody() {
-        val mesh = TideSwellMesh()
-        mesh.build(1080f, 2400f, Swell.Back, phase = 2f, macro = 0.5f, punch = 0.25f, rgb24 = 0x445566, alpha = 0.5f)
-        val numVerts = mesh.vertFloatCount / 2
-        assertTrue(mesh.colors.size >= mesh.vertFloatCount)
-        assertEquals(0x00445566, mesh.colors[0])
-        assertEquals(0x80445566.toInt(), mesh.colors[1])
-        assertEquals(0x80445566.toInt(), mesh.colors[2])
-        for (k in 0 until mesh.indexCount) assertTrue(mesh.indices[k].toInt() in 0 until numVerts)
-        val steps = numVerts / 3 - 1
-        for ((width, height) in listOf(1080f to 2400f, 1440f to 3120f)) {
-            for (swell in Swell.entries) {
-                for (stepPhase in 0 until 20) {
-                    val phase = stepPhase * 0.7f
-                    mesh.build(width, height, swell, phase = phase, macro = 1f, punch = 1f, rgb24 = 0x445566, alpha = 0.5f)
-                    for (k in 0 until steps) {
-                        val i0 = k * 6
-                        val i1 = (k + 1) * 6
-                        val x0 = mesh.verts[i0]
-                        val y0 = 0.5f * (mesh.verts[i0 + 1] + mesh.verts[i0 + 3])
-                        val x1 = mesh.verts[i1]
-                        val y1 = 0.5f * (mesh.verts[i1 + 1] + mesh.verts[i1 + 3])
-                        val uMid = (k + 0.5f) / steps
-                        val errPx = distPointToSegment(
-                            uMid * width, tideEdge(swell, uMid, phase, macro = 1f, punch = 1f) * height,
-                            x0, y0, x1, y1,
-                        )
-                        assertTrue("$swell ${width}x$height phase=$phase crest error ${errPx}px", errPx <= 0.1f)
-                    }
                 }
             }
         }

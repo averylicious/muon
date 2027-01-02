@@ -193,12 +193,10 @@ private fun BarsFold(place: SettingsPlace, appearance: AppearanceSettings, adjus
 
 @Composable
 private fun NowPlayingFold(place: SettingsPlace, appearance: AppearanceSettings, preview: () -> Unit) {
-    val lab = appearance.playerLab
     var page by rememberSaveable { mutableStateOf(PlayerPage.Backdrop) }
-    val backdrop = backdropStyleLabel(appearance.backdropStyle)
     SettingsFoldCard(place, SettingsFold.NowPlaying, "music", "Now Playing",
-        supporting = if (lab.new) "$backdrop, ${lyricsLookLabel(lab.opened.look)} lyrics" else backdrop) {
-        if (lab.new) Choices(PlayerPage.entries, page, { it.label }) { page = it }
+        supporting = "${backdropStyleLabel(appearance.backdropStyle)}, ${lyricsLookLabel(appearance.lyricsLook)} lyrics") {
+        Choices(PlayerPage.entries, page, { it.label }) { page = it }
         val heights = remember { IntArray(PlayerPage.entries.size) }
         val covered by rememberUpdatedState(coveredByBars())
         LaunchedEffect(place) {
@@ -211,7 +209,7 @@ private fun NowPlayingFold(place: SettingsPlace, appearance: AppearanceSettings,
                 place.reveal(SettingsFold.NowPlaying, closed = null, covered, grows)
             }
         }
-        AnimatedContent(if (lab.new) page else PlayerPage.Backdrop, label = "Now Playing choices",
+        AnimatedContent(page, label = "Now Playing choices",
             transitionSpec = { fadeIn(motionMedium()) togetherWith fadeOut(motionShort()) using SizeTransform(clip = false) { _, _ -> motionSpatialFull() } }) { shown ->
             Column(Modifier.fillMaxWidth().onSizeChanged { heights[shown.ordinal] = it.height }, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 when (shown) {
@@ -221,9 +219,9 @@ private fun NowPlayingFold(place: SettingsPlace, appearance: AppearanceSettings,
                     }
                     PlayerPage.Lyrics -> {
                         FoldLabel("At a glance")
-                        ClosedLyricsPictures(lab.closed) { appearance.changePlayerLab(lab.copy(closed = it)) }
+                        ClosedLyricsPictures(appearance.closedLyrics, appearance::chooseClosedLyrics)
                         FoldLabel("Lyrics page")
-                        OpenLyricsPictures(lab.opened.look) { appearance.changePlayerLab(lab.copy(opened = openLyrics(it))) }
+                        OpenLyricsPictures(appearance.lyricsLook, appearance::chooseLyricsLook)
                     }
                 }
             }

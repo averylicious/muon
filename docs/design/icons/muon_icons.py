@@ -51,10 +51,7 @@ ICONS = {
     'forward': [('s', 'M9.5 6 L15.5 12 L9.5 18')],
     'swap': [('s', 'M7.5 9.5 L12 5 L16.5 9.5 M7.5 14.5 L12 19 L16.5 14.5')],
     'contrast': [('s', circle(12, 12, 8.5)), ('F', 'M12 3.5 A8.5 8.5 0 0 1 12 20.5 Z')],
-    # Vertical sliders: the backdrop lab. Upright, so it is not mistaken for settings' horizontal tune.
     'bars': [('s', rrect(4, 5, 16, 5, 2.2)), ('s', rrect(4, 14, 16, 5, 2.2))],
-    'tune': [('s', 'M6 4 V11.8 M6 16.2 V20 M12 4 V5.8 M12 10.2 V20 M18 4 V12.8 M18 17.2 V20'),
-             ('s', circle(6, 14, 2.2)), ('s', circle(12, 8, 2.2)), ('s', circle(18, 15, 2.2))],
     # Saved-copy actions, approved 2026-10-23.
     'more-vert': [('F', 'M12 3.5 A1.75 1.75 0 1 1 12 7 A1.75 1.75 0 1 1 12 3.5 Z M12 10.25 A1.75 1.75 0 1 1 12 13.75 A1.75 1.75 0 1 1 12 10.25 Z M12 17 A1.75 1.75 0 1 1 12 20.5 A1.75 1.75 0 1 1 12 17 Z')],
     'info': [('s', 'M12 3 A9 9 0 1 1 12 21 A9 9 0 1 1 12 3 Z M12 11 V16.5'), ('F', 'M12 6.6 A1.2 1.2 0 1 1 12 9 A1.2 1.2 0 1 1 12 6.6 Z')],
